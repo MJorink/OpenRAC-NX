@@ -222,6 +222,7 @@ public:
 #endif
     // Ends Vulkan work while the SDL window is still alive.
     void close_vulkan();
+    bool last_swap_presented() const { return m_last_swap_presented; }
 
     // The size to render at, in pixels (larger than the window's size on a
     // high-density display).
@@ -249,6 +250,9 @@ private:
 
     // Opens the window for GlApi::Vulkan; false (and nothing left open) when Vulkan cannot be had.
     bool open_vulkan(const WindowConfig& config, std::string& error);
+    // Switch deko3d test builds: opens dkgl on the native window (platform/switch/graphics.cpp).
+    bool open_deko3d(const WindowConfig& config, std::string& error);
+
     SDL_Window* m_window = nullptr;
     SDL_GLContextState* m_context = nullptr;
     bool m_vulkan = false;
@@ -256,6 +260,8 @@ private:
     bool m_hdr_window = false;        // Android: the window's colour mode asked for HDR
     float m_hdr_headroom = 0.0f;      // Android: the headroom the window asked for
     void (*m_gl_finish)() = nullptr;  // OpenGL's glFinish, for m_low_latency
+    bool m_deko3d = false;
+    bool m_last_swap_presented = true;
     bool m_vulkan_library = false;  // macOS: the Vulkan library this window had SDL load
     DisplayMode m_mode = DisplayMode::Windowed;
     std::string m_gl_version;

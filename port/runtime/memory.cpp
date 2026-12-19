@@ -21,6 +21,7 @@
 #define NOMINMAX
 #include <windows.h>
 #else
+#ifndef __SWITCH__
 #include <csignal>
 #include <fcntl.h>
 #include <unistd.h>
@@ -32,6 +33,9 @@
 #endif
 #if defined(__ANDROID__)
 #include <sys/syscall.h>
+#endif
+#else
+// Nintendo Switch stubs for memory management - skip POSIX headers since they don't exist on libnx
 #endif
 #endif
 
@@ -192,6 +196,7 @@ void Memory::map_all() {
 }
 
 #else  // POSIX
+#ifndef __SWITCH__
 
 namespace {
 
@@ -297,12 +302,28 @@ void Memory::map_all() {
     }
 }
 
+#else  // Nintendo Switch: G/GADDR translate into compact backing storage.
+void Memory::map_all() {
+    base_ = static_cast<std::uint8_t*>(std::aligned_alloc(0x1000, OPENRAC_COMPACT_SIZE));
+    if (base_ == nullptr) {
+        log::fatal("could not allocate compact game memory (about 49 MB)");
+    }
+    aliases_ = true;
+}
+#endif
+
 #endif
 
 Memory& Memory::create(std::uint32_t ram_size) {
     if (ram_size != GUEST_RAM_SIZE && ram_size != GUEST_RAM_EXPANDED_SIZE) {
         log::fatalf("game RAM size {:#x} is outside the supported range", ram_size);
     }
+#if defined(__SWITCH__) || defined(OPENRAC_COMPACT_GUEST_MEMORY)
+    // The compact backing (openrac/guest.h) holds the console's 32 MiB of RAM only.
+    if (ram_size != GUEST_RAM_SIZE) {
+        log::fatal("expanded game RAM is not supported with compact game memory");
+    }
+#endif
     if (g_memory != nullptr) {
         if (g_memory->ram_size_ != ram_size) {
             log::fatal("game memory was already created with a different RAM size");
@@ -350,14 +371,14 @@ std::span<std::uint8_t> Memory::bytes(gaddr address, std::size_t size) {
     if (!mapped(address, size)) {
         log::fatalf("game memory {:#010x}+{:#x} is not mapped", address, size);
     }
-    return {base_ + address, size};
+    return {static_cast<std::uint8_t*>(G(address)), size};
 }
 
 void Memory::clear() {
     std::memset(base_ + GUEST_RAM, 0, ram_size_);
     for (const Region& r : kPlainRegions) {
         if (r.saved) {
-            std::memset(base_ + r.address, 0, r.size);
+            std::memset(G(r.address), 0, r.size);
         }
     }
     openrac_guest_sp = GUEST_STACK_TOP;
@@ -380,7 +401,7 @@ bool Memory::save_snapshot(std::span<std::uint8_t> out) const {
     at += ram_size_;
     for (const Region& r : kPlainRegions) {
         if (r.saved) {
-            std::memcpy(out.data() + at, base_ + r.address, r.size);
+            std::memcpy(out.data() + at, G(r.address), r.size);
             at += r.size;
         }
     }
@@ -456,7 +477,7 @@ bool Memory::restore_snapshot(
         at += ram_size_;
         for (const Region& r : kPlainRegions) {
             if (r.saved) {
-                std::memcpy(base_ + r.address, in.data() + at, r.size);
+                std::memcpy(G(r.address), in.data() + at, r.size);
                 at += r.size;
             }
         }
@@ -487,12 +508,19 @@ bool Memory::restore_snapshot(
 }
 
 bool Memory::contains(const void* host, gaddr* address) const {
+#ifdef __SWITCH__
+    const auto offset = reinterpret_cast<std::uintptr_t>(host) - reinterpret_cast<std::uintptr_t>(base_);
+    if (offset >= OPENRAC_COMPACT_SIZE) return false;
+    *address = GADDR(host);
+    return true;
+#else
     auto* p = static_cast<const std::uint8_t*>(host);
     if (p < base_ || p >= base_ + kReservation) {
         return false;
     }
     *address = static_cast<gaddr>(p - base_);
     return true;
+#endif
 }
 
 }  // namespace openrac::runtime

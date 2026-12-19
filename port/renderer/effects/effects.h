@@ -342,6 +342,7 @@ private:
     unsigned m_quad_vao = 0, m_quad_indices = 0;
     std::size_t m_quad_capacity = 0;
     std::vector<Vertex> m_vertices;  // the frame's triangles, kept for their storage
+    std::size_t m_vertex_capacity = 0;  // Switch: m_vbo's orphaned store, at its high water
 };
 
 }  // namespace openrac::renderer

@@ -47,6 +47,9 @@
 #include <string_view>
 #include <system_error>
 #include <vector>
+#ifdef __SWITCH__
+#include <unistd.h>  // environ
+#endif
 
 #include "assets/disc/sector_map.h"
 #include "common/build_info.h"
@@ -57,6 +60,7 @@
 #include "common/profiler.h"
 #include "common/stats.h"
 #include "common/system_info.h"
+#include "test_logs.h"
 #include "mods.h"
 #include "openrac/ee.h"
 #include "openrac/elf.h"
@@ -66,6 +70,12 @@
 #include "openrac/sound_engine.h"
 #include "program/interface_runs.h"
 #include "program/program.h"
+#ifdef __SWITCH__
+#include "platform/switch/launcher.h"
+#ifdef OPENRAC_FRONTEND
+#include "platform/switch/overlay_stats.h"
+#endif
+#endif
 
 #ifdef OPENRAC_FRONTEND
 #include <SDL3/SDL_misc.h>
@@ -243,6 +253,9 @@ std::string campaign_mount;
 }  // namespace
 
 extern "C" {
+#ifdef OPENRAC_SWITCH_LOCK_STRAFE
+int openrac_switch_strafe_load(const openrac_api*, openrac_mod*);
+#endif
 const char* openrac_game_disc_files = nullptr;
 const char* openrac_game_card_dir = nullptr;
 const char* openrac_game_mods_dir = nullptr;
@@ -283,6 +296,7 @@ int (*openrac_game_loading_draws_world)(void) = nullptr;
 int (*openrac_game_mode)(uint32_t* mode) = nullptr;
 int (*openrac_game_touch)(const char** context, const char* hints[OPENRAC_TOUCH_HINTS_MAX]) =
     nullptr;
+int (*openrac_game_tick_rate)(float* seconds_per_tick) = nullptr;
 int (*openrac_game_hero_position)(float xyz[3]) = nullptr;
 int (*openrac_game_camera_position)(float xyz[3]) = nullptr;
 int (*openrac_game_updating_moby)(openrac_game_moby* out) = nullptr;
@@ -354,8 +368,26 @@ void open_session(int argc, char** argv) {
     const long offset = crash::local_offset();
     char started[40];
     crash::format_time(static_cast<long long>(std::time(nullptr)), offset, started, sizeof(started));
-    if (!log::open_session(g_options.data, program_name(), 5)) {
-        log::warn("the log cannot be written in {}", g_options.data.string());
+    fs::path log_dir = g_options.data;
+#ifdef __SWITCH__
+    // Keep the live game log beside env-applied, startup and overlay logs on the SD card.
+    log_dir = test_logs::root().parent_path();
+    const fs::path game_log = log_dir / (std::string(program_name()) + ".log");
+    // Preserve recovery of the last run when upgrading from the old data/ location.
+    std::error_code log_ec;
+    fs::create_directories(log_dir, log_ec);
+    if (!log_ec && !fs::exists(game_log, log_ec)) {
+        fs::copy_file(g_options.data / game_log.filename(), game_log,
+                      fs::copy_options::none, log_ec);
+    }
+    // Each run's logs into one folder on the SD card for copying after a test (test_logs.h): the
+    // last run's, if it did not end cleanly, before this run's log replaces it.
+    test_logs::begin(
+        game_log, static_cast<const char*>(started)
+    );
+#endif
+    if (!log::open_session(log_dir, program_name(), 5)) {
+        log::warn("the log cannot be written in {}", log_dir.string());
     }
     crash::configure(g_options.data / "crashes", program_name(), started);
 #ifdef OPENRAC_FRONTEND
@@ -375,6 +407,21 @@ void open_session(int argc, char** argv) {
     log::header(std::format("command   {}", command_line(argc, argv)));
     log::header(std::format("log       {}", level));
     log::header("=========================");
+#ifdef __SWITCH__
+    // The OPENRAC_ variables in effect for this run, in the run's own log: env-applied.log is a
+    // separate file, and attached logs of it have shown an older env.txt than the one the game log
+    // proved active (sessions 36-40), so this line is the one to trust.
+    {
+        std::string set;
+        for (char** variable = environ; variable != nullptr && *variable != nullptr; ++variable) {
+            if (std::strncmp(*variable, "OPENRAC_", 8) == 0) {
+                set += set.empty() ? "" : " ";
+                set += *variable;
+            }
+        }
+        log::info("environment in effect: {}", set.empty() ? std::string("no OPENRAC_ variables") : set);
+    }
+#endif
 }
 
 // The keyboard and mouse as a mod reads them (openrac_mod.h's openrac_input), from the frontend's
@@ -617,11 +664,20 @@ void load_mods() {
     host.graphics = frontend::mod_graphics;
     host.menu_rect = frontend::mod_menu::rect;
     host.menu_text = frontend::mod_menu::text_at;
-    host.open_url = [](const char* url) {
+    // SDL2 (the Switch) answers 0 for success, SDL3 true.
+    host.open_url = [](const char* url) -> bool {
+#if defined(__SWITCH__)
+        return SDL_OpenURL(url) == 0;
+#else
         return SDL_OpenURL(url);
+#endif
     };
-    host.set_clipboard = [](const char* text) {
+    host.set_clipboard = [](const char* text) -> bool {
+#if defined(__SWITCH__)
+        return SDL_SetClipboardText(text) == 0;
+#else
         return SDL_SetClipboardText(text);
+#endif
     };
     host.set_views = frontend::set_view_source;
     host.set_vulkan_setup = [](const openrac_vulkan_setup* setup) {
@@ -641,6 +697,12 @@ void load_mods() {
     }
     host.now = now;
     log::header(std::format("mods      {}", mods::load(host)));
+#ifdef OPENRAC_SWITCH_LOCK_STRAFE
+    // Console control feature, statically linked independently of external mods.
+    if (g_window) {
+        mods::load_switch_lock_strafe(host, openrac_switch_strafe_load);
+    }
+#endif
     std::atexit([] { mods::unload(); });
 }
 
@@ -684,6 +746,7 @@ bool has_virtual_sector_mappings(const fs::path& mount) {
 
 }  // namespace
 
+
 int main(int argc, char** argv) {
 #if defined(OPENRAC_IOS)
     auto ios_arguments = openrac::platform::ios_arguments();
@@ -696,6 +759,37 @@ int main(int argc, char** argv) {
     argv = ios_argv.data();
 #endif
     profiling::thread_name("Game");
+#ifdef __SWITCH__
+    openrac::env::load_switch_file();  // env.txt, if a static constructor has not loaded it yet
+    openrac::test_logs::prepare(); // keep this run's overlay/launcher startup messages
+#endif
+#ifdef __SWITCH__
+    bool from_switch_launcher = false;
+#endif
+#if defined(__SWITCH__) && defined(OPENRAC_FRONTEND)
+    openrac::platform::overlay_stats::initialize();
+#endif
+#ifdef __SWITCH__
+    // Homebrew Menu starts the setup dashboard. Explicit arguments retain CLI use.
+    if (argc <= 1) {
+        const int launch = openrac::platform::switch_launcher();
+        if (launch == 0) return 0;
+        from_switch_launcher = true;
+        static char app[] = "openrac-rac1-pal";
+        static char data_flag[] = "--data";
+        static char data[] = "sdmc:/switch/openrac/data";
+        static char frames_flag[] = "--frames";
+        static char frames[] = "300";
+        static char skip[] = "--skip-movies";
+        static char mods[] = "--no-mods";
+        static char stop[] = "--stop-on-missing";
+        static char window[] = "--window";
+        static char* game_args[] = {app, data_flag, data, window, mods, nullptr};
+        static char* boot_args[] = {app, data_flag, data, frames_flag, frames, skip, mods, stop, nullptr};
+        argc = launch == 2 ? 5 : 8;
+        argv = launch == 2 ? game_args : boot_args;
+    }
+#endif
 #if defined(_WIN32)
     // Windows sleeps in steps of 15.6 ms unless a program asks for 1 ms: the wait for the next
     // 20 ms tick would overshoot by up to a step, and the frames stagger.
@@ -784,6 +878,10 @@ int main(int argc, char** argv) {
     // (or with --boot-only) has to be made again.
     const fs::path iso = g_options.data / "iso_data" / openrac_game.game;
     const fs::path exe = iso / openrac_game.serial;
+#if defined(__SWITCH__)
+    // An on-device install keeps the ISO in place: its map is one run over that image.
+    program::ensure_switch_sector_map(g_options.data);
+#endif
     if (!fs::exists(exe) || !assets::disc::SectorMap::present(iso)) {
         log::fatalf(
             "{} has no {} and sectors.tsv (the disc's files): set the game up from your disc "
@@ -817,7 +915,12 @@ int main(int argc, char** argv) {
                return has_virtual_sector_mappings(mount);
            });
     if (expanded_streams) {
+#if defined(__SWITCH__)
+        // The Switch's compact game memory holds the console's 32 MiB only.
+        log::warn("expanded level streams are not supported on Switch; mods that need them may fail");
+#else
         ram_size = GUEST_RAM_EXPANDED_SIZE;
+#endif
     }
     if (ram_size > GUEST_RAM_SIZE) {
         log::info("expanded level streams enabled: guest RAM is {} MiB", ram_size >> 20);
@@ -846,6 +949,10 @@ int main(int argc, char** argv) {
     static std::string disc_path = iso.string();
     std::error_code made;
     fs::create_directories(g_options.cards, made);
+    if (made) {
+        log::error("Save storage could not be created at {}: {}", g_options.cards.string(), made.message());
+    }
+    log::info("Memory card 1: {}", g_options.cards.string());
     static std::string cards_path = g_options.cards.string();
     openrac_game_disc_files = disc_path.c_str();
     openrac_game_card_dir = cards_path.c_str();
@@ -869,6 +976,9 @@ int main(int argc, char** argv) {
     scene::set_port_memory(GUEST_PORT, runtime::Memory::get().bytes(GUEST_PORT, GUEST_PORT_SIZE));
     if (g_options.window) {
         std::string why;
+#ifdef __SWITCH__
+        settings::start_game(g_options.settings, from_switch_launcher);
+#else
         settings::load(g_options.settings);
         // The launcher's HDR (Settings > HDR) for this run, over the file's.
         if (const std::string_view hdr = env::value(env::Var::Hdr).value_or(""); !hdr.empty()) {
@@ -878,6 +988,7 @@ int main(int argc, char** argv) {
                 log::warn("OPENRAC_HDR={}: not off or on, ignored", hdr);
             }
         }
+#endif
         log::header("settings  " + settings::summary(), false);
         // The console's languages game_host.h names (openrac_game_language): 1 English to 5 Italian.
         constexpr int kFirstLanguage = 1;

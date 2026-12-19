@@ -80,6 +80,12 @@ fs::path levels_or_flat(const fs::path& own);
 
 // Where the levels are without --levels.
 fs::path default_levels(const fs::path& data);
+// On-device installs keep the original ISO in place, with a small path record.
+fs::path installed_disc(const fs::path& data);
+// Switch: the disc's sector map (assets/disc/sector_map.h) as one run over the installed ISO,
+// written when iso_data/<game>/ has none, so an on-device install reads its sectors from the
+// ISO it keeps in place instead of from extracted files. False when there is no ISO to map.
+bool ensure_switch_sector_map(const fs::path& data);
 
 // Reads the command line into Options, with the defaults where an option is not given. Prints the
 // usage and ends the program (exit code 64) on an unknown option, a missing value, or no data

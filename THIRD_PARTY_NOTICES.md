@@ -1,5 +1,25 @@
 # Third-party notices
 
+## Switch lock-strafe adaptation
+
+The Switch control extension uses the OpenRAC contributors' GPL-3.0-or-later
+[rac1-mods lock-strafe](https://github.com/OpenRAC/rac1-mods/tree/2c5139c106de03a7ae2d0ef55a703a1d7c290d09/lock-strafe),
+pinned at `2c5139c106de03a7ae2d0ef55a703a1d7c290d09`. Its copyright and license
+headers are retained in the fetched source. Switch-specific changes select
+ZL, use compact guest-memory access, and smooth facing and lateral movement.
+The dependency is fetched by `port/cmake/SwitchStrafe.cmake`; source and the
+GPL license are available at the pinned repository revision. See `COPYING`.
+
+## Switch launcher title font
+
+The Switch launcher's titles use Chakra Petch Bold
+(`port/platform/switch/fonts/ChakraPetch-Bold.ttf`), Copyright 2018 The Chakra Petch
+Project Authors (https://github.com/m4rc1e/Chakra-Petch.git), from the
+[google/fonts](https://github.com/google/fonts/tree/main/ofl/chakrapetch) repository at
+`6157dfaa640ca5738b4d1a7070fe389c3036d7fc`. It is licensed under the SIL Open Font
+License 1.1, included beside it as `port/platform/switch/fonts/OFL.txt`. The font is
+embedded unmodified; the rest of the launcher's text uses the console's system font.
+
 Third-party code and data used by OpenRAC's shared components. Each game
 directory lists its own in its `THIRD_PARTY_NOTICES.md` and source comments:
 
@@ -182,7 +202,7 @@ each at a pinned version ([port/cmake/Dependencies.cmake](port/cmake/Dependencie
 |---|---|---|---|
 | [SDL](https://github.com/libsdl-org/SDL) | 3.4.18 (Android: 3.2.24) | zlib | the platform layer: window, OpenGL context, input, audio |
 | [cgltf](https://github.com/jkuhlmann/cgltf) | 1.15 | MIT | the level viewer: reading the editor's glTF meshes |
-| [stb_image](https://github.com/nothings/stb) | commit 2c980bb | MIT or public domain | the level viewer: reading textures (PNG) |
+| [stb](https://github.com/nothings/stb) | commit 2c980bb | MIT or public domain | the level viewer: reading textures (PNG); the Switch launcher's font rasterizer (stb_truetype) |
 | [xxHash](https://github.com/Cyan4973/xxHash) | 0.8.2 | BSD-2-Clause | PCSX2 texture replacement keys |
 | [Dear ImGui](https://github.com/ocornut/imgui) | 1.91.9b | MIT | the games' debug overlay ([docs/port/DEBUGGING.md](docs/port/DEBUGGING.md)) |
 | [nanosvg](https://github.com/memononen/nanosvg) | commit 239e102 | zlib | the on-screen pad's action icons: reading and drawing them ([port/renderer/ui/touch_icons.h](port/renderer/ui/touch_icons.h)) |

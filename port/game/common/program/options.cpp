@@ -14,6 +14,7 @@
 #include <string_view>
 #include <system_error>
 
+#include "assets/disc/sector_map.h"
 #include "common/env.h"
 #include "common/json.h"
 #include "common/log.h"
@@ -48,7 +49,9 @@ namespace {
 // OpenRAC's folder in the player's data home, as the launcher finds it
 // (launcher/core/src/saves.rs, data_home).
 fs::path data_home() {
-#if defined(__APPLE__)
+#if defined(__SWITCH__)
+    fs::path base = "sdmc:/switch/openrac";
+#elif defined(__APPLE__)
     const std::optional<std::string> home = env::system_variable("HOME");
     fs::path base = fs::path(home.value_or(".")) / "Library/Application Support/OpenRAC";
 #elif defined(_WIN32)
@@ -186,6 +189,52 @@ fs::path games_root_of(const fs::path& data) {
 
 fs::path default_levels(const fs::path& data) {
     return levels_or_flat(data / "port" / game_version());
+}
+
+fs::path installed_disc(const fs::path& data) {
+    const auto folder = data / "iso_data" / openrac_game.game;
+    std::string image;
+    std::ifstream pointer(folder / "disc-path.txt");
+    if (std::getline(pointer, image) && !image.empty() && image.size() < 4096) {
+        if (image.back() == '\r') image.pop_back();
+        return fs::path(image);
+    }
+    return folder / "disc.iso";
+}
+
+bool ensure_switch_sector_map(const fs::path& data) {
+    const auto folder = data / "iso_data" / openrac_game.game;
+    std::error_code error;
+    if (fs::is_regular_file(folder / assets::disc::kSectorMapName, error)) {
+        return true;
+    }
+    const fs::path image = installed_disc(data);
+    const auto bytes = fs::file_size(image, error);
+    if (error || bytes == 0) {
+        return false;
+    }
+    const auto sectors = (bytes + assets::disc::kSectorSize - 1) / assets::disc::kSectorSize;
+    // An image inside the folder by its relative name; one kept elsewhere (disc-path.txt) by its
+    // absolute path, which the Switch build's map reader accepts.
+    const fs::path relative = image.lexically_relative(folder);
+    const fs::path run_file =
+        !relative.empty() && *relative.begin() != ".." ? relative : image.lexically_normal();
+    const fs::path temp = folder / (std::string(assets::disc::kSectorMapName) + ".partial");
+    {
+        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+        out << assets::disc::kSectorMapHeader << '\n'
+            << 0 << '\t' << sectors << '\t' << bytes << '\t' << run_file.generic_string() << '\n';
+        if (!out) {
+            return false;
+        }
+    }
+    fs::rename(temp, folder / assets::disc::kSectorMapName, error);
+    if (error) {
+        log::warn("cannot write the disc's sector map in {}: {}", folder.string(), error.message());
+        return false;
+    }
+    log::info("disc sector map written for {}", image.string());
+    return true;
 }
 
 Options parse(int argc, char** argv) {

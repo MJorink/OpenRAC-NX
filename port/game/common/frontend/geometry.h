@@ -14,6 +14,16 @@
 
 namespace openrac::frontend {
 
+// A camera can survive loading even when the tick submits no world. Clearing
+// those frames to a level's vivid background exposes a coloured transition flash.
+constexpr std::array<float,4> world_clear_colour(
+    bool has_camera,bool draws_world,const std::array<float,3>& background
+) {
+    return has_camera && draws_world
+        ? std::array<float,4>{background[0],background[1],background[2],1}
+        : std::array<float,4>{0,0,0,1};
+}
+
 // The shape of the picture the game was made for: a 4:3 TV.
 constexpr float kTvAspect = 4.0f / 3.0f;
 
@@ -77,6 +87,16 @@ renderer::Mat4 blend_matrix(
     float t,
     const renderer::Vec3* pace = nullptr
 );
+
+// Flight's canopy and engine effects are captured at the current game tick,
+// without previous effect vertices to interpolate. Keep the ship's model,
+// joints and camera at that same tick so those parts cannot drift apart just
+// because an intermediate display blends only the native model. `world` is
+// world_to_draw's (Kept::world), not the uploaded level (Kept::level), which
+// holds the flight world as level 98.
+inline float world_pose_alpha(int world, float alpha) {
+    return world == -2 ? 1.0f : alpha;
+}
 
 // The camera part way from the last tick's to this one's (a cut is not blended): a camera that
 // moved more than 8 units (64 is that squared), or turned so far that its forward axes' cosine is

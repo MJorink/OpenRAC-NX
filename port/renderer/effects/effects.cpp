@@ -699,12 +699,26 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
     // Optional material uploads may bind their own ARRAY_BUFFER. Restore the
     // core stream before writing the expanded strips/quads into it.
     glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
+#if defined(__SWITCH__)
+    if (const std::size_t bytes = m_vertices.size() * sizeof(Vertex); bytes > 0) {
+        // Orphan the previous store so the CPU need not wait for its last draw, at a high-water
+        // size so a particle burst does not change the allocation every frame.
+        if (bytes > m_vertex_capacity) {
+            m_vertex_capacity = std::max(bytes, m_vertex_capacity + m_vertex_capacity / 2);
+        }
+        glBufferData(
+            GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(m_vertex_capacity), nullptr, GL_STREAM_DRAW
+        );
+        glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(bytes), m_vertices.data());
+    }
+#else
     glBufferData(
         GL_ARRAY_BUFFER,
         static_cast<GLsizeiptr>(m_vertices.size() * sizeof(Vertex)),
         m_vertices.data(),
         GL_STREAM_DRAW
     );
+#endif
     if (quads && m_quad_indices) {
         reserve_quad_indices(input.effects.size());
     }
@@ -1265,6 +1279,7 @@ void EffectRenderer::release() {
     if (m_vbo != 0) {
         glDeleteBuffers(1, &m_vbo);
         m_vbo = 0;
+        m_vertex_capacity = 0;
     }
     if (m_vao != 0) {
         glDeleteVertexArrays(1, &m_vao);

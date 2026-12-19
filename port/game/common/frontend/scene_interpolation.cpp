@@ -173,13 +173,13 @@ void upload_instances(SceneFrame& frame) {
         return;
     }
 
-    const auto live = blend_instances(frame.scene, frame.output.alpha);
+    const auto live = blend_instances(frame.scene, frame.pose_alpha);
     std::vector<scene::LevelScene::JointColumns> blended;
-    const bool blend = frame.output.alpha < 1.0f && !frame.scene.prev_poses.empty();
+    const bool blend = frame.pose_alpha < 1.0f && !frame.scene.prev_poses.empty();
 
     // Exact tick frames borrow the captured palette without allocating a redundant copy.
     if (blend) {
-        blended = blend_palette(frame.scene, live, frame.output.alpha);
+        blended = blend_palette(frame.scene, live, frame.pose_alpha);
     }
 
     const auto& palette = blend ? blended : frame.scene.palette;
@@ -212,7 +212,7 @@ void upload_instances(SceneFrame& frame) {
             frame.owner.scene.add_shrub_effects(with_shrubs);
         }
         // Between ticks, a moved instance part way from where the last tick had it, as the mobys.
-        const float alpha = frame.output.alpha;
+        const float alpha = frame.pose_alpha;
         const auto& prev = frame.scene.prev_scenery;
         frame.owner.scene.add_moved_scenery(
             with_shrubs, scenery_ran, [&](std::size_t k, std::size_t i, const renderer::Mat4& now) {
@@ -307,7 +307,7 @@ void blend_shadows(SceneFrame& frame) {
     const Kept& scene = frame.scene;
     frame.shadows = scene.shadows;
     frame.input.shadow_capsules = frame.shadows;
-    const float alpha = frame.output.alpha;
+    const float alpha = frame.pose_alpha;
     frame.shadow_sets = scene.shadow_sets;
     frame.input.shadow_sets = frame.shadow_sets;
     if (alpha < 1.0f) {

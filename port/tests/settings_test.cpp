@@ -641,6 +641,44 @@ void test_menu_bar_key(const std::filesystem::path& file) {
     std::filesystem::remove(file);
 }
 
+void test_launcher_handoff(const std::filesystem::path& file) {
+    namespace settings = openrac::settings;
+    std::ofstream(file) << "volume = 100\nswitch_fov = 100\n";
+    settings::load(file);
+    auto& s = settings::get();
+    settings::set_volume(35);
+    s.switch_fov = 115;
+    s.switch_lock_strafe = false;
+    s.switch_resolution = 2;
+    s.switch_handheld_resolution = 3;
+    s.switch_docked_resolution = 6;
+    s.controller.camera_x = 150;
+    s.game_options["game_language"] = 4;
+    s.frame_rate = settings::FrameRate::Capped;
+    s.frame_cap = 30;
+    // Unsaved live edits must survive launcher -> game, even with stale disk data.
+    settings::start_game(file, true);
+    CHECK(s.volume == 35 && std::abs(settings::output_gain() - .35f) < .001f);
+    CHECK(s.switch_fov == 115 && !s.switch_lock_strafe);
+    CHECK(s.switch_handheld_resolution == 3 && s.switch_docked_resolution == 6);
+    CHECK(s.controller.camera_x == 150 && s.frame_cap == 30);
+    CHECK(settings::game_option("game_language", 0) == 4);
+    CHECK(settings::save());
+    const auto saved = read_file(file);
+    settings::load(file);
+    CHECK(settings::get().switch_fov == 115 && !settings::get().switch_lock_strafe);
+    CHECK(settings::get().switch_resolution == 2);
+    CHECK(settings::get().switch_handheld_resolution == 3 && settings::get().switch_docked_resolution == 6);
+    CHECK(settings::get().controller.camera_x == 150 && settings::get().frame_cap == 30);
+    CHECK(settings::save() && read_file(file) == saved);
+    // Direct/CLI starts still read the file, preserving intentional overrides.
+    std::ofstream(file) << "volume = 70\nswitch_fov = 90\n";
+    settings::start_game(file, false);
+    CHECK(settings::get().volume == 70 && settings::get().switch_fov == 90);
+    std::ofstream(file) << "";
+    settings::load(file);
+}
+
 }  // namespace
 
 int main() {
@@ -652,6 +690,7 @@ int main() {
         return 1;
     }
     const auto file = folder / "settings.ini";
+    test_launcher_handoff(file);
     settings::load(file);
     CHECK(settings::get().gtao);
     CHECK(!settings::get().ceiling_area_lights);
@@ -852,6 +891,47 @@ int main() {
     CHECK(settings::step_listed(settings::kTouchScales, 150, 1) == 150);
     CHECK(settings::step_listed(settings::kTouchScales, 50, -1) == 50);
     CHECK(settings::step_listed(settings::kTouchCameraSpeeds, 300, 1) == 300);
+    // Replacing settings repeatedly must work on filesystems that refuse an
+    // overwrite rename. A stop after moving the previous file is recoverable.
+    settings::set_volume(35);
+    auto& controls=settings::get().controller;
+    controls.movement_deadzone=12;controls.camera_deadzone=8;
+    controls.camera_x=135;controls.camera_y=75;controls.invert_y=true;controls.swap_sticks=true;
+    platform::controller::bind(controls,14,0);
+    const auto expected_controls=controls;
+    CHECK(settings::save());
+    settings::load(file);
+    CHECK(settings::get().controller.buttons==expected_controls.buttons);
+    CHECK(settings::get().controller.movement_deadzone==12 && settings::get().controller.camera_deadzone==8);
+    CHECK(settings::get().controller.camera_x==135 && settings::get().controller.camera_y==75);
+    CHECK(settings::get().controller.invert_y && settings::get().controller.swap_sticks);
+    settings::get().controller.invert_y=false;
+    settings::set_volume(70);
+    CHECK(settings::save());
+    settings::load(file);
+    CHECK(settings::get().volume == 70);
+    CHECK(!settings::get().controller.invert_y);
+    const auto previous = std::filesystem::path(file.string() + ".previous");
+    std::filesystem::rename(file, previous);
+    settings::load(file);
+    CHECK(settings::get().volume == 70);
+    CHECK(std::filesystem::is_regular_file(file));
+    // Malformed controller preferences retain usable defaults; obsolete menu
+    // backend preferences do not survive the next save.
+    std::ofstream(file) << "controller_camera_x = 0\ncontroller_movement_deadzone = 90\n"
+                          "controller_bind_cross = unknown\nswitch_launcher_deko3d = 1\n";
+    settings::load(file);
+    CHECK(settings::get().controller.camera_x == 100);
+    CHECK(settings::get().controller.movement_deadzone == 0);
+    CHECK(settings::get().controller.buttons[14] == 1);
+    CHECK(settings::save());
+    { std::ifstream in(file); const std::string text((std::istreambuf_iterator<char>(in)),{});
+      CHECK(text.find("switch_launcher_deko3d") == std::string::npos); }
+    const auto blocked = folder / "blocked";
+    std::ofstream(blocked) << "not a directory";
+    settings::load(blocked / "settings.ini");
+    CHECK(!settings::save());
+    std::filesystem::remove(blocked);
     // Only this test's file and newly created empty folder are removed.
     std::filesystem::remove(file);
     std::filesystem::remove(folder);

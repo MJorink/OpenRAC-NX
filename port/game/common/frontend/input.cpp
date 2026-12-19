@@ -16,7 +16,7 @@
 #include <string>
 #include <system_error>
 
-#include <SDL3/SDL.h>
+#include "platform/sdl.h"
 
 #include "button_labels.h"
 #include "common/env.h"
@@ -46,7 +46,7 @@ void draw_touch_pad(int window_width, int window_height) {
     SDL_Rect safe{};
     int w = 0;
     int h = 0;
-    if (SDL_GetWindowSafeArea(g->window->sdl(), &safe)
+    if (g->window->sdl() != nullptr && SDL_GetWindowSafeArea(g->window->sdl(), &safe)
         && SDL_GetWindowSize(g->window->sdl(), &w, &h) && h > 0) {
         const float height = static_cast<float>(h);
         touch.set_safe_area(
@@ -139,6 +139,10 @@ void pending_gyro(float& yaw, float& pitch) {
 void publish_button_device(bool keyboard_mouse) {
     button_labels::Device device;
     device.keys = g_prompt_device < 0 ? keyboard_mouse : g_prompt_device == 1;
+#if defined(__SWITCH__)
+    // The Switch's own pads: the Nintendo face buttons.
+    device.pad = button_labels::Pad::Nintendo;
+#else
     int count = 0;
     if (SDL_JoystickID* pads = SDL_GetGamepads(&count)) {
         if (count > 0) {
@@ -161,6 +165,7 @@ void publish_button_device(bool keyboard_mouse) {
         }
         SDL_free(pads);
     }
+#endif
     button_labels::set_device(device);
 }
 
@@ -169,6 +174,10 @@ void publish_button_device(bool keyboard_mouse) {
 // keyboard and mouse (platform/active_device.h), or on a gamepad too while the mouse plays beside
 // it (set_mouse_with_gamepad: a mouse, or a gyro a driver such as Steam Input turns into one).
 void apply_mouse_capture() {
+#if defined(__SWITCH__)
+    // No mouse or cursor on the Switch: only the prompts' device.
+    publish_button_device(false);
+#else
     if (!g || !g->window || g->window->sdl() == nullptr) {
         return;
     }
@@ -208,6 +217,7 @@ void apply_mouse_capture() {
     if (SDL_CursorVisible() != pointer) {
         pointer ? SDL_ShowCursor() : SDL_HideCursor();
     }
+#endif
 }
 
 bool keyboard_mouse_in_use() {
@@ -292,6 +302,7 @@ void open_controls(const std::filesystem::path& dir, const std::string& game) {
     }
     // Mappings for controllers SDL does not know as gamepads (SDL's gamecontrollerdb.txt format):
     // with one, a controller is read by position as any other.
+#if !defined(__SWITCH__)  // the Switch reads its pads through libnx, without SDL's mappings
     std::error_code error;
     const std::filesystem::path mappings = dir / "gamecontrollerdb.txt";
     if (std::filesystem::exists(mappings, error)) {
@@ -302,6 +313,7 @@ void open_controls(const std::filesystem::path& dir, const std::string& game) {
             log::info("controls: {} controller mapping(s) from {}", added, mappings.string());
         }
     }
+#endif
     const auto apply = [](const controls::Store::PlayerBindings& bindings,
                           const platform::Players& players) {
         g->input.set_bindings(bindings);

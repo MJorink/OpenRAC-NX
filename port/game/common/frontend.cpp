@@ -2,6 +2,10 @@
 // Copyright (c) 2026 the OpenRAC contributors
 
 #include "frontend.h"
+#ifdef __SWITCH__
+#include "platform/switch/render_resolution.h"
+#include "platform/switch/overlay_stats.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -24,7 +28,7 @@
 #include <utility>
 #include <vector>
 
-#include <SDL3/SDL.h>
+#include "platform/sdl.h"
 
 #include "common/breadcrumbs.h"
 #include "common/env.h"
@@ -164,6 +168,15 @@ float picture_aspect(int window_width, int window_height) {
     if (g != nullptr && g->movie_playing && window_width > 0 && window_height > 0) {
         return static_cast<float>(window_width) / static_cast<float>(window_height);
     }
+#ifdef __SWITCH__
+    const auto& s = settings::get();
+    const int preset = platform::switch_video::profile_resolution(s.switch_resolution,
+        s.switch_handheld_resolution, s.switch_docked_resolution, platform::overlay_stats::docked());
+    const auto& resolution = platform::switch_video::resolution(preset);
+    if (resolution.height != 0) {
+        return float(resolution.width) / float(resolution.height);
+    }
+#endif
     return settings::aspect_ratio(settings::get(), window_width, window_height);
 }
 
@@ -687,6 +700,11 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black) 
         debug_overlay::draw(shown);
     }
     swap_rendered_frame(frame);
+#ifdef __SWITCH__
+    if (g->window->last_swap_presented()) {
+        platform::overlay_stats::presented(width, height, window_width, window_height);
+    }
+#endif
     return true;
 }
 
@@ -716,6 +734,7 @@ void close() {
 #endif
     if (g) {
         const bool finished = finish_render();
+        dump_pacing_ring();  // OPENRAC_PACING_RING: written once, here, never while the game runs
         // Keep the mod's game-thread policy through teardown, after release_views clears it.
         const bool release_on_worker =
             finished && g->render_worker && !mods::vulkan_needs_game_thread();

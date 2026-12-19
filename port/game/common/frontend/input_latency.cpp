@@ -7,6 +7,15 @@
 
 #include "game/common/frontend/input_latency.h"
 
+#if defined(__SWITCH__)
+// The probe presses a virtual SDL3 gamepad, which the Switch's SDL2 and libnx pads do not have.
+namespace openrac::frontend::input_latency {
+void sampled(std::uint16_t) {}
+void pad_read(std::uint16_t, std::uint64_t) {}
+void shown(std::uint64_t) {}
+}  // namespace openrac::frontend::input_latency
+#else
+
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -184,3 +193,4 @@ void shown(std::uint64_t tick) {
 }
 
 }  // namespace openrac::frontend::input_latency
+#endif  // !__SWITCH__

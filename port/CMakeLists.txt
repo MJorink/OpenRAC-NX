@@ -19,6 +19,24 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
   set(OPENRAC_IOS ON)
   add_compile_definitions(OPENRAC_IOS=1)
 endif()
+if(SWITCH)
+  set(nx_version_header "${PROJECT_SOURCE_DIR}/platform/switch/version.h")
+  file(STRINGS "${nx_version_header}" nx_version_line REGEX "^#define OPENRAC_NX_VERSION ")
+  string(REGEX REPLACE "^#define OPENRAC_NX_VERSION \"([^\"]+)\".*" "\\1" OPENRAC_NX_VERSION "${nx_version_line}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${nx_version_header}")
+  # Native mod loading is stubbed on libnx; there is no libdl to link.
+  set(CMAKE_DL_LIBS "")
+  # Keep newlib's POSIX declarations (setenv/unsetenv, etc.) visible in strict C++.
+  add_compile_definitions(_DEFAULT_SOURCE=1)
+endif()
+# devkitA64's Windows compiler writes drive-letter paths into GCC depfiles.
+# MSYS Makefiles treat their colons as rule separators. Use CMake's own header
+# scanner for this host/target combination, including fetched dependencies.
+if(SWITCH AND CMAKE_HOST_SYSTEM_NAME STREQUAL "MSYS" AND CMAKE_GENERATOR STREQUAL "Unix Makefiles")
+  set(CMAKE_DEPENDS_USE_COMPILER FALSE)
+  set(CMAKE_C_DEPENDS_USE_COMPILER FALSE)
+  set(CMAKE_CXX_DEPENDS_USE_COMPILER FALSE)
+endif()
 # macOS: the menu bar's code is Objective-C++ (platform/macos_app.mm), and an SDL3 that is built
 # here (Dependencies.cmake) is Objective-C. Enabled here, for every directory below.
 if(APPLE)
@@ -59,7 +77,7 @@ endif()
 # by default, so a build with it draws as one without it until a player turns it on (renderer/gl/gl.h).
 # OFF leaves it out altogether.
 option(OPENRAC_ENHANCED_RENDERING "Compile in the experimental Vulkan lighting and shadows (off at run time by default)" ON)
-if(OPENRAC_ENHANCED_RENDERING)
+if(OPENRAC_ENHANCED_RENDERING AND NOT SWITCH)
   add_compile_definitions(OPENRAC_ENHANCED_RENDERING=1)
 endif()
 
@@ -70,6 +88,29 @@ if(OPENRAC_LIGHT_AUTHORING)
 endif()
 
 option(OPENRAC_PORT_WINDOW "Build the programs that open a window (needs SDL3)" ON)
+# Apply this here, rather than in our optional toolchain file: users can also
+# configure with devkitPro's Switch.cmake. Upstream SDL3 has no Switch backend.
+set(openrac_window_default ON)
+if(SWITCH)
+  set(openrac_window_default OFF)
+endif()
+option(OPENRAC_PORT_WINDOW "Build the programs that open a window (needs SDL3)" ${openrac_window_default})
+if(SWITCH AND OPENRAC_PORT_WINDOW)
+  option(OPENRAC_SWITCH_VULKAN "Experimental Switch NVK backend (requires a static NVK driver)" OFF)
+  if(OPENRAC_SWITCH_VULKAN)
+    # The NVK patches (port/patches/switch-vulkan, presentation on a native NWindow) were made for
+    # the Vulkan backend before upstream's render graph (launcher-v1.2.0) and are not ported yet.
+    message(FATAL_ERROR "OPENRAC_SWITCH_VULKAN is not ported to the current Vulkan backend yet; "
+                        "build the OpenGL (default) or deko3d (OPENRAC_SWITCH_DEKO3D=ON) renderer")
+  endif()
+  set(OPENRAC_VULKAN OFF CACHE BOOL "Build the Vulkan renderer" FORCE)
+  # The deko3d game renderer (renderer/dkgl): GL carried out on the Switch's native GPU API.
+  option(OPENRAC_SWITCH_DEKO3D "Experimental Switch deko3d game renderer (renderer/dkgl)" OFF)
+  if(OPENRAC_SWITCH_DEKO3D AND OPENRAC_SWITCH_VULKAN)
+    message(FATAL_ERROR "OPENRAC_SWITCH_DEKO3D and OPENRAC_SWITCH_VULKAN are separate builds: choose one")
+  endif()
+  set(OPENRAC_ENHANCED_RENDERING OFF CACHE BOOL "Switch uses the base OpenGL renderer" FORCE)
+endif()
 option(OPENRAC_GPU_MARKERS "Compile opt-in Vulkan GPU profiler labels" OFF)
 option(OPENRAC_PORT_GAMES "Build the games from their decompilations (needs Clang and Python 3)" ON)
 option(OPENRAC_PORT_GAMES_IN_ALL "Build the games' programs with the default target, not only when named" ON)
@@ -104,6 +145,7 @@ add_test(NAME rac1_hud_panels COMMAND rac1_hud_panels_test)
 set(OPENRAC_BUILD_INFO "${CMAKE_BINARY_DIR}/generated/build_info.cpp")
 add_custom_target(openrac_build_info
   COMMAND "${CMAKE_COMMAND}" "-DREPO=${PROJECT_SOURCE_DIR}/.." "-DOUT=${OPENRAC_BUILD_INFO}"
+          "-DNX_VERSION=${OPENRAC_NX_VERSION}"
           -P "${PROJECT_SOURCE_DIR}/cmake/BuildInfo.cmake"
   BYPRODUCTS "${OPENRAC_BUILD_INFO}"
   COMMENT "OpenRAC's version and commit"
@@ -168,7 +210,10 @@ openrac_add_test(stats LIBS openrac_common)
 openrac_add_test(perf_capture LIBS openrac_common)
 openrac_add_test(zip_writer LIBS openrac_common)
 openrac_add_test(parallel LIBS openrac_common Threads::Threads)
-openrac_add_test(slow_cpu LIBS openrac_common)
+if(NOT SWITCH)
+  # The test measures per-thread CPU time, which libnx does not expose.
+  openrac_add_test(slow_cpu LIBS openrac_common)
+endif()
 openrac_add_test(precise_wait LIBS openrac_common)
 openrac_add_test(sampler LIBS openrac_common)
 openrac_add_test(staged_file LIBS openrac_common)
@@ -197,6 +242,11 @@ openrac_add_test(joint_name INCLUDES .)
 # HDR output's arithmetic and choices (renderer/hdr.h); no GPU.
 openrac_add_test(hdr INCLUDES .)
 openrac_add_test(frame_counter INCLUDES .)
+openrac_add_test(stick_rim SOURCES tests/stick_rim_test.cpp platform/pad.cpp INCLUDES .)
+openrac_add_test(controller_profile SOURCES tests/controller_profile_test.cpp platform/pad.cpp INCLUDES .)
+openrac_add_c_test(strafe_smoothing INCLUDES . MATH)
+openrac_add_c_test(memory_card SOURCES tests/memory_card_test.c game/common/lib/mc.c
+  INCLUDES runtime/include game/common/include)
 openrac_add_test(render_worker SOURCES tests/render_worker_test.cpp
   game/common/frontend/render_worker.cpp INCLUDES . LIBS openrac_common Threads::Threads)
 openrac_add_test(settings SOURCES tests/settings_test.cpp game/common/settings.cpp
@@ -244,6 +294,33 @@ openrac_add_test(energy_effects INCLUDES . "${PROJECT_SOURCE_DIR}/../sdk/include
 # Where a menu's mobys drawn with a camera of their own go, alone and over a level's world drawn
 # under it (game/common/frontend/menu_layers.h).
 openrac_add_test(menu_layers INCLUDES .)
+# The 2D path's image transfers read tag by tag (game/common/frontend/image_sends.h).
+openrac_add_test(image_sends INCLUDES .)
+# A live moby's pose with the evaluation's temporaries reused (scene/moby_pose.h, moby_palette_into)
+# against the evaluation as it was, bit for bit, over synthetic game memory; and the allocations each
+# makes.
+openrac_add_test(moby_pose SOURCES tests/moby_pose_test.cpp scene/moby_pose.cpp
+  assets/geometry/moby_animation.cpp INCLUDES . LIBS openrac_common Threads::Threads)
+# The Switch clock steps env.txt may ask for (platform/switch/clock_choice.h): Nintendo's own, never
+# above each official maximum, the GPU held to 460.8 MHz handheld. Plain C++: runs on every host.
+openrac_add_test(switch_clock_choice INCLUDES .)
+# The Switch clocks' lifecycle (platform/switch/clocks.cpp) over fake clock services and a fake time:
+# delayed resets answered, override backoff, focus/mode/exit put-backs, refusals. Host only.
+if(NOT SWITCH)
+  openrac_add_test(switch_clocks_mock INCLUDES . tests/switch_clocks_fake LIBS openrac_common)
+endif()
+# The game's tick schedule (game/common/program/tick_pacing.h): wall time against ticks at 60 and 50 a
+# second, a rate change without a burst, catch-up inside the slack, no burst after a stall.
+openrac_add_test(tick_pacing INCLUDES .)
+# Diagnostic intervals from the environment (common/env_interval.h): unset, empty, 0, negative and
+# non-numbers off, a positive N kept (OPENRAC_DK_COUNTERS=0 used to mean every frame).
+openrac_add_test(env_interval INCLUDES .)
+# The game thread's tick phases (game/common/frontend/tick_phases.h): off, and on every 30 ticks.
+openrac_add_test(tick_phases INCLUDES . LIBS openrac_common)
+if(TARGET tick_phases_test)
+  add_test(NAME tick_phases_on COMMAND tick_phases_test)
+  set_tests_properties(tick_phases_on PROPERTIES ENVIRONMENT "OPENRAC_TICK_PHASES=30")
+endif()
 
 # The game fixes (game/common/fixes.h): rac1's list of differences, checked as the configure reads it
 # (cmake/Differences.cmake), and its fixes through the settings file. Needs no game.
@@ -470,6 +547,11 @@ openrac_add_c_test(mc_card INCLUDES runtime/include game/common/include LIBS ope
 openrac_add_c_test(guest_format INCLUDES . runtime/include game/common/include LIBS openrac_runtime)
 # The other games' saves on the first card: read, never written (the Barlow vendor's free weapons).
 openrac_add_c_test(mc_shared_card INCLUDES runtime/include game/common/include LIBS openrac_runtime)
+openrac_add_c_test(compact_guest INCLUDES runtime/include DEFINITIONS OPENRAC_COMPACT_GUEST_MEMORY)
+openrac_add_test(switch_resolution INCLUDES .)
+openrac_add_test(switch_overlay_stats INCLUDES .)
+openrac_add_test(switch_camera_ui INCLUDES .)
+openrac_add_test(particle_cpu INCLUDES .)
 
 # ---- assets, media, audio, the extractor: no window ----
 openrac_add_c_test(crate_init NO_STRICT_ALIASING WRAPV NO_FP_CONTRACT)
@@ -552,8 +634,12 @@ openrac_add_c_test(pose_anim MATH INCLUDES game/common/include)
 openrac_add_c_test(sim_digest)
 
 # The shared rac1 host C's bigger moby pool, with PAL's table and the same stand-in.
-openrac_add_c_test(moby_pool NO_STRICT_ALIASING WRAPV
-  INCLUDES tests/rac1_host game/common/include runtime/include game/rac1-pal/host)
+# This test reserves a sparse guest address space with mmap/VirtualAlloc;
+# libnx does not provide those desktop virtual-memory APIs.
+if(NOT SWITCH)
+  openrac_add_c_test(moby_pool NO_STRICT_ALIASING WRAPV
+    INCLUDES tests/rac1_host game/common/include runtime/include game/rac1-pal/host)
+endif()
 
 # The shared rac1 host C's figures' shots: each weapon noted, replayed or tracked, with PAL's table
 # and the same stand-in.
@@ -700,5 +786,17 @@ if(OPENRAC_PORT_GAMES)
                      --gen "${CMAKE_BINARY_DIR}/games/${version}/gen"
                      --allow "${PROJECT_SOURCE_DIR}/game/${version}/checks/stub_calls.tsv")
     set_tests_properties(${version}_stub_calls PROPERTIES SKIP_RETURN_CODE 77 LABELS game-${version})
+  endforeach()
+endif()
+
+if(SWITCH)
+  include(SwitchDeko3D)
+  # Console builds ship the games and NROs. Desktop inspection programs and
+  # test executables remain explicit targets, rather than part of every build.
+  get_property(openrac_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+  foreach(target IN LISTS openrac_targets)
+    if(target MATCHES "_test($|_)" OR target STREQUAL "openrac-viewer")
+      set_target_properties(${target} PROPERTIES EXCLUDE_FROM_ALL ON)
+    endif()
   endforeach()
 endif()

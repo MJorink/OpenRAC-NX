@@ -44,6 +44,9 @@
 #include "openrac/memory.h"
 #include "openrac/picture.h"
 #include "program/program.h"
+#ifdef __SWITCH__
+#include "platform/switch/input.h"
+#endif
 
 #ifdef OPENRAC_FRONTEND
 #include "debug/overlay.h"
@@ -1011,6 +1014,9 @@ void openrac_game_set_motors(int port, int small_motor, int large_motor) {
 
 int openrac_game_pad(int port, uint16_t* buttons, uint8_t analog[4]) {
     return c_boundary::call("openrac_game_pad", 0, [&]() -> int {
+#ifdef __SWITCH__
+        return platform::switch_read_pad(port, buttons, analog);
+#endif
 #ifdef OPENRAC_FRONTEND
         if (g_window && frontend::pad(port, buttons, analog)) {
             log_pad(port, buttons, analog);

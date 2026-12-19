@@ -108,6 +108,21 @@ SectorMap SectorMap::load(const std::filesystem::path& folder) {
 
         // Paths are "/"-separated and relative to the folder; none climbs out of it.
         const std::filesystem::path relative = std::filesystem::path(file).lexically_normal();
+#if defined(__SWITCH__)
+        // The Switch keeps the player's ISO where they put it: its map is one run over that
+        // image by its absolute path (program::ensure_switch_sector_map).
+        if (relative.is_absolute()) {
+            run.file = relative;
+            next = static_cast<u64>(run.first) + run.sectors;
+            if (next > 0xFFFFFFFFull) {
+                throw IoError(
+                    std::format("{}:{}: past the last sector", path.string(), number_of_line)
+                );
+            }
+            map.m_runs.push_back(std::move(run));
+            continue;
+        }
+#endif
         if (relative.is_absolute() || relative.empty() || *relative.begin() == "..") {
             throw IoError(
                 std::format("{}:{}: a file outside the folder", path.string(), number_of_line)

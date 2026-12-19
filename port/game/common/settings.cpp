@@ -13,6 +13,9 @@
 #include <map>
 #include <optional>
 #include <system_error>
+#ifdef __SWITCH__
+#include <unistd.h>
+#endif
 
 #include "common/log.h"
 #include "fixes.h"
@@ -441,6 +444,14 @@ Settings& get() {
 }
 
 void load(const std::filesystem::path& file) {
+    // Some devices cannot rename over an existing file. Recover the previous
+    // settings if a shutdown interrupted that device's replacement sequence.
+    std::error_code recovered;
+    const auto previous = std::filesystem::path(file.string() + ".previous");
+    if (!std::filesystem::exists(file, recovered)
+        && std::filesystem::is_regular_file(previous, recovered)) {
+        std::filesystem::rename(previous, file, recovered);
+    }
     g_file = file;
     g_file_seen = file_time();
     g_display_mode_in_file = false;
@@ -506,6 +517,16 @@ void load(const std::filesystem::path& file) {
                 (s.gameplay_fov + kGameplayFovStep / 2) / kGameplayFovStep * kGameplayFovStep;
         } else if (key == "render_scale") {
             known = parse_int(value, 25, 400, s.render_scale);
+        } else if (key == "switch_resolution") {
+            known = parse_int(value, 0, 6, s.switch_resolution);
+        } else if (key == "switch_handheld_resolution") {
+            known = parse_int(value, -1, 6, s.switch_handheld_resolution);
+        } else if (key == "switch_docked_resolution") {
+            known = parse_int(value, -1, 6, s.switch_docked_resolution);
+        } else if (key == "switch_lock_strafe") {
+            known = parse_bool(value, s.switch_lock_strafe);
+        } else if (key == "switch_fov") {
+            known = parse_int(value, 85, 120, s.switch_fov);
         } else if (key == "msaa") {
             known = parse_listed(value, kSampleCounts, s.msaa);
         } else if (key == "enhanced_rendering") {
@@ -726,6 +747,28 @@ void load(const std::filesystem::path& file) {
             known = parse_bool(value, s.skip_cutscenes);
         } else if (key == "cutscene_widescreen") {
             known = parse_bool(value, s.cutscene_widescreen);
+        } else if (key == "switch_launcher_deko3d") {
+            // Obsolete launcher backend setting: ignored for existing installations.
+        } else if (key == "controller_movement_deadzone") {
+            known = parse_int(value,0,30,s.controller.movement_deadzone);
+        } else if (key == "controller_camera_deadzone") {
+            known = parse_int(value,0,30,s.controller.camera_deadzone);
+        } else if (key == "controller_camera_x") {
+            known = parse_int(value,25,200,s.controller.camera_x);
+        } else if (key == "controller_camera_y") {
+            known = parse_int(value,25,200,s.controller.camera_y);
+        } else if (key == "controller_invert_x") {
+            known = parse_bool(value,s.controller.invert_x);
+        } else if (key == "controller_invert_y") {
+            known = parse_bool(value,s.controller.invert_y);
+        } else if (key == "controller_swap_sticks") {
+            known = parse_bool(value,s.controller.swap_sticks);
+        } else if (key.starts_with("controller_bind_")) {
+            known=false;
+            for(unsigned i=0;i<16;++i) if(key.substr(16)==platform::controller::kActionKeys[i]) {
+                const int physical=platform::controller::physical_from_key(value);
+                if(physical>=-1) { s.controller.buttons[i]=physical; known=true; }
+            }
         } else if (key == "strafe" || key == "lock_strafe") {
             old_strafe = true;
         } else if (key == "volume") {
@@ -792,6 +835,7 @@ void load(const std::filesystem::path& file) {
             file.string()
         );
     }
+    platform::controller::sanitize(s.controller);
     g_gain = gain_now();
     log::info("settings from {}: {}", file.string(), summary());
 }
@@ -802,6 +846,16 @@ bool first_start_display(bool scripted) {
     }
     g_settings.display_mode = DisplayMode::Borderless;
     return true;
+}
+
+void start_game(const std::filesystem::path& file, bool from_launcher) {
+    if (from_launcher && g_file.lexically_normal() == file.lexically_normal()) {
+        platform::controller::sanitize(g_settings.controller);
+        g_gain = gain_now();
+        log::info("using live launcher settings from {}", file.string());
+        return;
+    }
+    load(file);
 }
 
 std::string summary() {
@@ -828,9 +882,9 @@ std::string summary() {
     );
 }
 
-void save() {
+bool save() {
     if (g_file.empty()) {
-        return;
+        return false;
     }
     std::error_code made;
     std::filesystem::create_directories(g_file.parent_path(), made);
@@ -841,7 +895,7 @@ void save() {
     std::ofstream out(written, std::ios::trunc);
     if (!out) {
         log::warn("the settings could not be written to {}", g_file.string());
-        return;
+        return false;
     }
     const Settings& s = g_settings;
     out << "# OpenRAC: the port's settings (the Video options page of the game's menu changes "
@@ -857,6 +911,11 @@ void save() {
         << "hud = " << kHud[static_cast<int>(s.hud)] << "\n"
         << "gameplay_fov = " << s.gameplay_fov << "\n"
         << "render_scale = " << s.render_scale << "\n"
+        << "switch_resolution = " << s.switch_resolution << "\n"
+        << "switch_handheld_resolution = " << s.switch_handheld_resolution << "\n"
+        << "switch_docked_resolution = " << s.switch_docked_resolution << "\n"
+        << "switch_lock_strafe = " << (s.switch_lock_strafe ? 1 : 0) << "\n"
+        << "switch_fov = " << s.switch_fov << "\n"
         << "msaa = " << s.msaa << "\n"
         << "enhanced_rendering = " << (s.enhanced_rendering ? 1 : 0) << "\n"
         << "enhanced_graphics = " << (s.enhanced_graphics ? 1 : 0) << "\n"
@@ -949,6 +1008,14 @@ void save() {
         << "touch_scale = " << s.touch_scale << "\n"
         << "touch_camera = " << s.touch_camera << "\n"
         << "touch_style = " << s.touch_style << "\n";
+    out << "controller_movement_deadzone = " << s.controller.movement_deadzone << "\n"
+        << "controller_camera_deadzone = " << s.controller.camera_deadzone << "\n"
+        << "controller_camera_x = " << s.controller.camera_x << "\n"
+        << "controller_camera_y = " << s.controller.camera_y << "\n"
+        << "controller_invert_x = " << s.controller.invert_x << "\n"
+        << "controller_invert_y = " << s.controller.invert_y << "\n"
+        << "controller_swap_sticks = " << s.controller.swap_sticks << "\n";
+    for(unsigned i=0;i<16;++i) out << "controller_bind_" << platform::controller::kActionKeys[i] << " = " << platform::controller::binding_key(s.controller.buttons[i]) << "\n";
     if (!s.touch_layout.empty()) {
         out << "touch_layout = " << s.touch_layout << "\n";
     }
@@ -982,14 +1049,41 @@ void save() {
     }
     out.close();
     std::error_code moved;
+#ifdef __SWITCH__
+    // The stream must reach the SD before replacing the last good settings.
+    if (!out.fail()) {
+        FILE* sync = std::fopen(written.string().c_str(), "r+b");
+        bool ok = sync && fsync(fileno(sync)) == 0;
+        if (sync && std::fclose(sync) != 0) ok = false;
+        if (!ok) {
+            log::warn("the settings could not be flushed to {}", written.string());
+            return false;
+        }
+    }
+#endif
     if (!out.fail()) {
         std::filesystem::rename(written, g_file, moved);
+        if (moved == std::errc::file_exists || moved == std::errc::permission_denied) {
+            std::error_code backup_error;
+            if (std::filesystem::is_regular_file(g_file, backup_error)) {
+                const auto previous = std::filesystem::path(g_file.string() + ".previous");
+                std::filesystem::remove(previous, backup_error);
+                if (!backup_error) std::filesystem::rename(g_file, previous, backup_error);
+                if (!backup_error) {
+                    std::filesystem::rename(written, g_file, moved);
+                    if (moved) std::filesystem::rename(previous, g_file, backup_error);
+                    else std::filesystem::remove(previous, backup_error);
+                }
+            }
+        }
     }
     if (out.fail() || moved) {
         log::warn("the settings could not be written to {}", g_file.string());
         std::filesystem::remove(written, moved);
+        return false;
     }
     g_file_seen = file_time();
+    return true;
 }
 
 bool reread_keyboard_mouse() {

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 
 #include "scene/level.h"
+#include "scene/disc_cache.h"
 
 #include <algorithm>
 #include <array>
@@ -1089,6 +1090,19 @@ bool load_level(
     void (*prepare_geometry)(LevelData&)
 ) {
     const profiling::Zone trace("Load level assets");
+
+    // An on-device install (Switch, scene/iso_setup.cpp) keeps each level as one native cache.
+    if (std::error_code cached; edited.empty() && fs::is_regular_file(dir / "scene.orcache", cached)) {
+        if (!read_disc_cache(dir / "scene.orcache", out, error)) {
+            return false;
+        }
+        if (prepare_geometry) {
+            prepare_geometry(out);
+        }
+        prepare_chrome_geometry(out);
+        prepare_material_overrides(out);
+        return true;
+    }
 
     // The pack's pictures read ahead for this level and not used are freed, whatever the outcome.
     struct DropPictures {

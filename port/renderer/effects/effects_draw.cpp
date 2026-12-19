@@ -93,7 +93,13 @@ void EffectRenderer::draw_prepared(
     static const bool& upload_reference = stats::probe(
         "OPENRAC_VK_EFFECT_UPLOAD_REUSE_OFF", "Reference: copy and hash every effect texture upload"
     );
+#if defined(__SWITCH__)
+    // Switch (OpenGL and deko3d): repeated particles often share the same palette and image, and
+    // copying those bytes again costs the CPU more than the content check.
+    const bool reuse_uploads = !upload_reference;
+#else
     const bool reuse_uploads = gl::is_vulkan() && !upload_reference;
+#endif
     std::uint64_t reused_uploads = 0, reused_bytes = 0;
     const auto upload = [&](const ImageUpload& image) {
         const profiling::Zone trace("Effects texture upload");

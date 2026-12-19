@@ -15,11 +15,20 @@
 # The decompilations are only read: hostgen works on copies in the build tree.
 
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
+if(SWITCH AND CMAKE_HOST_SYSTEM_NAME STREQUAL "MSYS")
+  find_program(OPENRAC_HOST_CLANG NAMES clang
+    HINTS /mingw64/bin /clang64/bin NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+  execute_process(COMMAND /usr/bin/cygpath -m "${OPENRAC_HOST_CLANG}"
+    OUTPUT_VARIABLE openrac_clang_native OUTPUT_STRIP_TRAILING_WHITESPACE
+    COMMAND_ERROR_IS_FATAL ANY)
+  set(openrac_hostgen_env "OPENRAC_CLANG=${openrac_clang_native}")
+endif()
 include(MacApp)
 if(OPENRAC_IOS)
   include(IosApp)
 endif()
 include(Differences)
+set(OPENRAC_GAME_IDS "" CACHE STRING "Game IDs to build (semicolon-separated; empty builds all available games)")
 
 # How many hostgen translations Ninja runs at once. Their reading and writing of the C use every
 # core, but their assembly stage is one process, and a second executable's translation (Up Your
@@ -155,6 +164,9 @@ endfunction()
 function(openrac_add_game config)
   file(READ "${config}" json)
   string(JSON id GET "${json}" id)
+  if(OPENRAC_GAME_IDS AND NOT id IN_LIST OPENRAC_GAME_IDS)
+    return()
+  endif()
   string(JSON source GET "${json}" source)
   get_filename_component(config_dir "${config}" DIRECTORY)
   string(TOUPPER "${id}" ID)
@@ -185,7 +197,8 @@ function(openrac_add_game config)
   # hostgen.json (its sources and skips), so a change there configures again.
   set_property(DIRECTORY "${PROJECT_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${config}")
   execute_process(
-    COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_HOSTGEN}" --game "${config}"
+    COMMAND "${CMAKE_COMMAND}" -E env ${openrac_hostgen_env}
+            "${Python3_EXECUTABLE}" "${OPENRAC_HOSTGEN}" --game "${config}"
             --source "${game_source}" --out "${gen}" --list
     OUTPUT_VARIABLE listing
     RESULT_VARIABLE status)
@@ -341,7 +354,8 @@ function(openrac_add_game config)
     # Every version of the game binds each function alike, or port/game/<game>/parity.tsv says
     # why not (tools/versionmap/parity.py): a version that runs other code does not build.
     COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_PARITY}" --program "${id}"
-    COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_HOSTGEN}" --game "${config}"
+    COMMAND "${CMAKE_COMMAND}" -E env ${openrac_hostgen_env}
+            "${Python3_EXECUTABLE}" "${OPENRAC_HOSTGEN}" --game "${config}"
             --source "${game_source}" --out "${gen}" --quiet ${asm_args}
     COMMAND "${CMAKE_COMMAND}" -E touch "${gen}/hostgen.stamp"
     DEPENDS ${inputs} ${tool} ${tables} ${hand_inputs} ${parity_inputs}
@@ -486,6 +500,70 @@ function(openrac_add_game config)
     # (--moby-states, program/moby_states.h).
     add_executable(openrac-${id}-states "${OPENRAC_GAME_DIR}/common/main.cpp")
     list(APPEND targets openrac-${id}-states)
+    if(SWITCH)
+      set(switch_package_name "OpenRAC - ${id}")
+      if(OPENRAC_SWITCH_VULKAN)
+        set_target_properties(openrac-${id} PROPERTIES OUTPUT_NAME "openrac-${id}-vulkan")
+        target_compile_definitions(openrac-${id} PRIVATE OPENRAC_SWITCH_VULKAN_BUILD=1)
+        set(switch_package_name "OpenRAC Vulkan Test - ${id}")
+      endif()
+      if(OPENRAC_SWITCH_DEKO3D)
+        set_target_properties(openrac-${id} PROPERTIES OUTPUT_NAME "openrac-${id}-deko3d")
+        target_compile_definitions(openrac-${id} PRIVATE OPENRAC_SWITCH_DEKO3D_BUILD=1)
+        set(switch_package_name "OpenRAC deko3d Test - ${id}")
+      endif()
+      target_sources(openrac-${id} PRIVATE "${PROJECT_SOURCE_DIR}/platform/switch/launcher.cpp")
+      if(OPENRAC_PORT_WINDOW)
+        target_link_libraries(openrac-${id} PRIVATE openrac_launcher_artwork)
+        target_sources(openrac-${id} PRIVATE
+          "${PROJECT_SOURCE_DIR}/platform/switch/launcher_canvas.cpp"
+          "${PROJECT_SOURCE_DIR}/platform/switch/launcher_font.c"
+          "${PROJECT_SOURCE_DIR}/platform/switch/launcher_graphics.cpp")
+        set_source_files_properties("${PROJECT_SOURCE_DIR}/platform/switch/launcher_font.c"
+          PROPERTIES COMPILE_OPTIONS "-w")
+        if(OPENRAC_SWITCH_DEKO3D)
+          # The deko3d build shows the launcher with deko3d as well (launcher_graphics.cpp).
+          target_include_directories(openrac-${id} PRIVATE "${OPENRAC_DKGL_DEKO3D_INCLUDE}")
+          target_link_libraries(openrac-${id} PRIVATE "${OPENRAC_DKGL_DEKO3D_LIBRARY}")
+        endif()
+      endif()
+      target_sources(openrac-${id} PRIVATE "${PROJECT_SOURCE_DIR}/platform/switch/pad.cpp")
+      if(id MATCHES "^rac1-")
+        include(SwitchStrafe)
+        target_link_libraries(openrac-${id} PRIVATE openrac_switch_strafe)
+        target_compile_definitions(openrac-${id} PRIVATE OPENRAC_SWITCH_LOCK_STRAFE=1)
+      endif()
+      if(NOT OPENRAC_PORT_WINDOW)
+        target_sources(openrac-${id} PRIVATE "${PROJECT_SOURCE_DIR}/platform/pad.cpp")
+      endif()
+      if(COMMAND nx_create_nro)
+        set(nacp "${CMAKE_CURRENT_BINARY_DIR}/openrac-${id}.nacp")
+        nx_generate_nacp(OUTPUT "${nacp}" NAME "${switch_package_name}"
+          AUTHOR "OpenRAC contributors" VERSION "${OPENRAC_NX_VERSION}")
+        if(OPENRAC_SWITCH_DEKO3D)
+          # The precompiled shader pack dkgl reads (romfs:/dkgl, renderer/dkgl/dkgl.h).
+          set(dkgl_romfs "${CMAKE_CURRENT_BINARY_DIR}/generated/dkgl-romfs-${id}")
+          file(GLOB dkgl_pack CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/renderer/dkgl/pack/*")
+          # GLOB CONFIGURE_DEPENDS notices added/removed names, not changed
+          # shader bytes. Re-run the copy when an existing stage is rebuilt.
+          set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${dkgl_pack})
+          file(REMOVE_RECURSE "${dkgl_romfs}")
+          file(MAKE_DIRECTORY "${dkgl_romfs}/dkgl")
+          file(COPY ${dkgl_pack} DESTINATION "${dkgl_romfs}/dkgl")
+          # The same programs from devkitPro's unpatched uam (romfs:/dkgl-stock, OPENRAC_DK_PACK=stock),
+          # kept to compare on hardware with the scheduling-fixed pack above.
+          file(GLOB dkgl_stock_pack CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/renderer/dkgl/pack-stock-uam/*")
+          if(dkgl_stock_pack)
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${dkgl_stock_pack})
+            file(MAKE_DIRECTORY "${dkgl_romfs}/dkgl-stock")
+            file(COPY ${dkgl_stock_pack} DESTINATION "${dkgl_romfs}/dkgl-stock")
+          endif()
+          nx_create_nro(openrac-${id} NACP "${nacp}" ROMFS "${dkgl_romfs}")
+        else()
+          nx_create_nro(openrac-${id} NACP "${nacp}")
+        endif()
+      endif()
+    endif()
   endif()
   # The game fixes of this disc (cmake/Differences.cmake), which the game's host C reads through
   # openrac_game_fix: in every program, with a window or without.
@@ -524,10 +602,16 @@ function(openrac_add_game config)
     endif()
     # The window: the renderer draws what the game holds in memory (game/common/frontend.h).
     if(TARGET openrac_scene_renderer AND TARGET openrac_platform AND NOT target MATCHES "-states$")
+      if(SWITCH)
+        set(openrac_debug_overlay "${PROJECT_SOURCE_DIR}/platform/switch/debug_overlay.cpp")
+        set(debug_sources "")
+      else()
+        set(openrac_debug_overlay "${OPENRAC_GAME_DIR}/common/debug_overlay.cpp")
+      endif()
       target_sources(${target} PRIVATE "${OPENRAC_GAME_DIR}/common/frontend.cpp"
                                        "${OPENRAC_GAME_DIR}/common/controls_store.cpp"
                                        "${OPENRAC_GAME_DIR}/common/debug_menu.cpp"
-                                       "${OPENRAC_GAME_DIR}/common/debug_overlay.cpp"
+                                       "${openrac_debug_overlay}"
                                        "${OPENRAC_GAME_DIR}/common/exit_menu.cpp"
                                        "${OPENRAC_GAME_DIR}/common/menu_catalog.cpp"
                                        "${OPENRAC_GAME_DIR}/common/mod_menu.cpp"

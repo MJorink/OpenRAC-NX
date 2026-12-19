@@ -35,6 +35,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <stdarg.h>
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
 
 #include <sys/stat.h>
 
@@ -47,6 +51,8 @@
 #include <unistd.h>
 #define make_dir(p) mkdir((p), 0755)
 #endif
+
+#include "card_storage.h"
 
 #ifndef S_ISDIR
 #define S_ISDIR(m) (((m) & S_IFMT) == S_IFDIR)
@@ -88,6 +94,41 @@ enum {
 #define MC_ATTR_FILE 0x8497
 #define MC_ATTR_DIR 0x8427
 
+/* Keep diagnostics outside the card itself: an extra file in a PS2 save folder
+ * can make the game's exact file-count validator reject an otherwise good save. */
+static int card_trace_enabled(void) {
+#ifdef __SWITCH__
+    static int enabled = -1;
+    if (enabled < 0) {
+        const char* value = getenv("OPENRAC_MC_TRACE");
+        enabled = value && strcmp(value, "1") == 0;
+    }
+    return enabled;
+#else
+    return 0;
+#endif
+}
+
+static void card_trace(const char* format, ...) {
+#ifdef __SWITCH__
+    if (!card_trace_enabled()) return;
+    const int saved_errno = errno;
+    const Result fs_result = fsdevGetLastResult();
+    FILE* trace = fopen("sdmc:/switch/openrac/memory-card.log", "a");
+    if (trace) {
+        va_list args;
+        va_start(args, format);
+        vfprintf(trace, format, args);
+        va_end(args);
+        fprintf(trace, " [errno=%d fs=0x%X]\n", saved_errno, fs_result);
+        fclose(trace);
+    }
+    errno = saved_errno;
+#else
+    (void)format;
+#endif
+}
+
 /* The command that has finished and its result, for sceMcSync: in the game's memory where the game
  * says the console's library kept them (openrac_game_mc_state), else here. */
 static int pending_cmd;
@@ -98,6 +139,7 @@ static gaddr state_command, state_result;
 void openrac_game_mc_state(gaddr command, gaddr result) {
     state_command = command;
     state_result = result;
+    card_trace("SESSION root=%s command=0x%X result=0x%X", openrac_game_card_dir ? openrac_game_card_dir : "memcard", command, result);
 }
 
 static int no_name(gaddr name) {
@@ -374,9 +416,9 @@ static int card_present(int port) {
         return 0;
     }
     if (port == 0) {
-        make_dir(path); /* the first card is always inserted */
+        if (!card_directory(path)) return 0;
     }
-    return stat(path, &st) == 0;
+    return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
 /* sceMcInit */
@@ -977,8 +1019,10 @@ int openrac_lib_sceMcOpen(int port, int slot, gaddr name, int mode) {
         f = fopen(path, "rb");
     }
     if (f == NULL) {
+        card_trace("OPEN FAILED port=%d mode=0x%X path=%s", port, mode, path);
         return finish(MC_OPEN, MC_NOT_FOUND);
     }
+    card_trace("OPEN fd=%d port=%d mode=0x%X path=%s", fd, port, mode, path);
     files[fd] = f;
     snprintf(file_paths[fd], sizeof file_paths[fd], "%s", path);
     file_before[fd] = NULL;
@@ -1002,8 +1046,13 @@ int openrac_lib_sceMcClose(int fd) {
     if (file_fate[fd] == FATE_REDIRECTED) {
         settle(files[fd]);
     }
-    fclose(files[fd]);
+    const int closed = fclose(files[fd]);
+    card_trace("CLOSE fd=%d result=%d", fd, closed);
     files[fd] = NULL;
+    /* A close that failed did not land the write: nothing of it is taken as saved. */
+    if (closed != 0) {
+        file_written[fd] = 0;
+    }
 
     /* A player's game the write left a blank slot: the card page's new save. */
     if (file_before[fd] != NULL && file_written[fd] && !is_a_players_save(file_paths[fd])) {
@@ -1017,7 +1066,7 @@ int openrac_lib_sceMcClose(int fd) {
     if (file_foreign[fd]) {
         file_foreign[fd] = 0;
         file_read[fd] = 0;
-        return finish(MC_CLOSE, MC_OK);
+        return finish(MC_CLOSE, closed == 0 ? MC_OK : MC_FAILED);
     }
     /* The party's save just written: in place now, whole, or not at all. */
     if (file_fate[fd] == FATE_REDIRECTED) {
@@ -1033,7 +1082,7 @@ int openrac_lib_sceMcClose(int fd) {
         }
         file_written[fd] = 0;
         file_fate[fd] = FATE_ASKED;
-        return finish(MC_CLOSE, MC_OK);
+        return finish(MC_CLOSE, closed == 0 ? MC_OK : MC_FAILED);
     }
     const char* slash = strrchr(file_paths[fd], '/');
     const int slot = save_slot_of(slash != NULL ? slash + 1 : file_paths[fd]);
@@ -1059,7 +1108,7 @@ int openrac_lib_sceMcClose(int fd) {
     }
     file_written[fd] = 0;
     file_read[fd] = 0;
-    return finish(MC_CLOSE, MC_OK);
+    return finish(MC_CLOSE, closed == 0 ? MC_OK : MC_FAILED);
 }
 
 /* sceMcSeek(fd, offset, whence) */
@@ -1078,6 +1127,7 @@ int openrac_lib_sceMcRead(int fd, gaddr buffer, int size) {
     }
     const size_t n = fread(G(buffer), 1, (size_t)size, files[fd]);
     file_read[fd] += (long)n;
+    card_trace("READ fd=%d bytes=%d read=%u", fd, size, (unsigned)n);
     return finish(MC_READ, (int)n);
 }
 
@@ -1095,8 +1145,19 @@ int openrac_lib_sceMcWrite(int fd, gaddr buffer, int size) {
         return finish(MC_WRITE, size);
     }
     const size_t n = fwrite(G(buffer), 1, (size_t)size, files[fd]);
-    fflush(files[fd]);
+    if (fflush(files[fd]) != 0) {
+        card_trace("WRITE fflush failed fd=%d bytes=%d written=%u", fd, size, (unsigned)n);
+        return finish(MC_WRITE, MC_FAILED);
+    }
+#if defined(__SWITCH__)
+    /* Flush the SD file itself before telling the game its save completed. */
+    if (fsync(fileno(files[fd])) != 0) {
+        card_trace("WRITE fsync failed fd=%d bytes=%d written=%u", fd, size, (unsigned)n);
+        return finish(MC_WRITE, MC_FAILED);
+    }
+#endif
     file_written[fd] = 1;
+    card_trace("WRITE fd=%d bytes=%d written=%u", fd, size, (unsigned)n);
     return finish(MC_WRITE, (int)n);
 }
 
@@ -1283,6 +1344,9 @@ static int matches(const char* pattern, const char* name) {
     if (strcmp(pattern, "*") == 0) {
         return 1;
     }
+    /* The game's directory scans may use a prefix followed by '*'. */
+    const char* star = strchr(pattern, '*');
+    if (star && star[1] == '\0') return strncmp(pattern, name, (size_t)(star - pattern)) == 0;
     return strcmp(pattern, name) == 0;
 }
 
@@ -1355,6 +1419,22 @@ static void list(int port, const char* spec) {
         return;
     }
     listing_filter filter = {pattern, 0};
+#if defined(__SWITCH__)
+    /* A PS2 card always lists "." and "..", which Switch fsdev does not: RAC1 PAL rejects an
+     * otherwise valid save unless its eight files and these two make ten. Both carry the folder's
+     * own metadata (the card root must not expose its host parent); list_name skips them if the
+     * host lists them too. */
+    for (int i = 0; i < 2; ++i) {
+        const char* name = i == 0 ? "." : "..";
+        if (matches(pattern, name) && listing_count < MAX_ENTRIES) {
+            add_entry(path, "");
+            mc_entry* e = &listing[listing_count - 1];
+            e->size = 0;
+            e->attributes = MC_ATTR_DIR;
+            snprintf(e->name, sizeof e->name, "%s", name);
+        }
+    }
+#endif
     each_name(path, list_name, &filter);
     /* The first card's root also holds the other games' save folders it does not have itself. */
     if (port != 0 || foreign || !card_path(port, "/", root, sizeof root)
@@ -1395,6 +1475,8 @@ int openrac_lib_sceMcGetDir(
     if (mode == 0) {
         list(port, (const char*)G(name));
     }
+    /* libmc's count-only query has no destination table. */
+    if (max < 0) return finish(MC_GET_DIR, listing_count);
     int n = 0;
     while (n < max && listing_next < listing_count) {
         memcpy(G(table + (gaddr)n * sizeof(mc_entry)), &listing[listing_next++], sizeof(mc_entry));

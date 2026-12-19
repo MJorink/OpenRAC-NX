@@ -232,12 +232,15 @@ void savestate_restored(std::uint64_t tick);
 // An owned Vulkan job may remain in flight when the next game tick starts.
 // `late`: how long after its time the tick came (a machine that draws slower than the game ticks):
 // frame() leaves the frames of ticks that come more than a tick late undrawn. `work`: how long
-// the game's own work for it took, from the end of the wait before it.
+// the game's own work for it took, from the end of the wait before it. `behind`: as `late`, also past
+// the 100 ms after which vsync starts its count again (where `late` reads 0); it feeds
+// OPENRAC_PACING_COUNTS and OPENRAC_NO_BETWEEN_WHEN_BEHIND only.
 void set_tick(
     std::chrono::steady_clock::time_point tick,
     std::chrono::duration<double> period,
     std::chrono::duration<double> late = std::chrono::duration<double>(0.0),
-    std::chrono::duration<double> work = std::chrono::duration<double>(0.0)
+    std::chrono::duration<double> work = std::chrono::duration<double>(0.0),
+    std::chrono::duration<double> behind = std::chrono::duration<double>(0.0)
 );
 bool interpolating();
 

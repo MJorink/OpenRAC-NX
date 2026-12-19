@@ -23,7 +23,7 @@
 #include <string_view>
 #include <vector>
 
-#include <SDL3/SDL.h>
+#include "platform/sdl.h"
 
 #include "game/common/debug_camera.h"
 #include "game/common/menu_catalog.h"

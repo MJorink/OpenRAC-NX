@@ -13,6 +13,7 @@
 #include <windows.h>
 #else
 #include <cstring>
+#ifndef __SWITCH__
 #include <dlfcn.h>
 #include <string>
 #include <unistd.h>
@@ -23,6 +24,7 @@
 #include <sys/param.h>
 #elif !defined(__ANDROID__)
 #include <sys/vfs.h>
+#endif
 #endif
 #endif
 
@@ -71,6 +73,7 @@ const void* base_of(const void* address) {
 }
 
 #else
+#ifndef __SWITCH__
 
 #if !defined(__ANDROID__)
 // Whether a folder's disk keeps owners and modes at all: FAT, exFAT, NTFS, network and FUSE disks
@@ -177,7 +180,28 @@ const void* base_of(const void* address) {
     Dl_info info{};
     return dladdr(address, &info) != 0 ? info.dli_fbase : nullptr;
 }
+#else
+// Nintendo Switch stub implementations
+void* open(const std::filesystem::path& path, std::string& error) {
+    // No dynamic loading on Nintendo Switch - just return null to indicate failure
+    error = "Dynamic library loading not supported on Nintendo Switch";
+    return nullptr;
+}
 
+void* symbol(void* library, const char* name) {
+    // No symbol lookup on Nintendo Switch
+    return nullptr;
+}
+
+void close(void* library) {
+    // Nothing to do on Nintendo Switch
+}
+
+const void* base_of(const void* address) {
+    // No dynamic loading on Nintendo Switch - no base address available
+    return nullptr;
+}
+#endif
 #endif
 
 }  // namespace openrac::mods::library

@@ -29,6 +29,7 @@
 #include "renderer/settings/temporal_settings.h"
 #include "renderer/settings/volumetric_settings.h"
 #include "renderer/textures/texture_filter.h"
+#include "platform/switch/controller_profile.h"
 #include "renderer/ui/fps_counter.h"
 
 namespace openrac::scene {
@@ -107,7 +108,7 @@ inline constexpr const char* kEnhancedPresetNames[] = {"Low", "Medium", "High", 
 
 // Where Enhanced graphics start at the Medium preset: phones, handhelds and Apple Silicon. The
 // same effects at a lower cost; players can still pick High.
-#if defined(__ANDROID__) || (defined(__APPLE__) && defined(__aarch64__))
+#if defined(__ANDROID__) || defined(__SWITCH__) || (defined(__APPLE__) && defined(__aarch64__))
 inline constexpr bool kHandheldDefaults = true;
 #else
 inline constexpr bool kHandheldDefaults = false;
@@ -149,7 +150,16 @@ struct Settings {
     int gameplay_fov =
         kDefaultGameplayFov;  // Vertical field of view as a percentage of the gameplay camera.
     int render_scale = 100;  // the frame's resolution, as a percentage of the window's picture
+#if defined(__SWITCH__)
+    int msaa = 1;            // samples a pixel: 1 (off), 2, 4, 8, 16 (Switch: off by default)
+#else
     int msaa = 4;            // samples a pixel: 1 (off), 2, 4, 8, 16
+#endif
+    int switch_resolution = 0;  // Switch internal render preset; 0: automatic, minimum 480p
+    int switch_handheld_resolution = -1;  // -1 inherits the common resolution
+    int switch_docked_resolution = -1;
+    bool switch_lock_strafe = true;
+    int switch_fov = 100;  // world-camera tangent scale; 100 preserves the original camera
     renderer::GtaoSettings gtao_settings;
     // Enhanced rendering at all (port/enhanced; the launcher's Mods entry): read at start, Vulkan
     // only. Off, nothing of it is made and the game draws as a build without it.
@@ -323,6 +333,7 @@ struct Settings {
     // while still being queued the moment the GPU is free, so the frame rate stays the same.
     bool low_latency_frames = false;
     int volume = 100;  // of everything the port plays, 0 (nothing at all) to 100 (as mixed)
+    platform::controller::Profile controller;
     // The on-screen pad (platform/touch_pad.h): its controls' size and the camera's speed, in
     // percent of the pad's own, and where the player moved its groups (TouchPad::layout()).
     int touch_scale = 75;
@@ -354,6 +365,9 @@ Settings& get();
 
 // Reads `file` (missing or unreadable: the defaults) and remembers it for save().
 void load(const std::filesystem::path& file);
+// A same-process launcher already owns the live settings. Do not discard its edits
+// by reloading the SD file when starting the game (even if persistence failed).
+void start_game(const std::filesystem::path& file, bool from_launcher);
 
 // A first start, the file load() read having no display_mode (nor the older fullscreen key): the
 // game covers the screen (borderless) instead of opening a window. A file with either key keeps
@@ -364,8 +378,9 @@ bool first_start_display(bool scripted);
 // The settings in one line, for the log and its header.
 std::string summary();
 
-// Writes the settings to the file load() was given; nothing without one.
-void save();
+// Writes the settings to the file load() was given; false if it could not be persisted, including
+// when no settings file has been selected yet.
+bool save();
 // The keyboard and mouse's lines (kbm_*) read again when another program (the launcher) changed
 // the file since the port last read or wrote it: true when they changed.
 bool reread_keyboard_mouse();

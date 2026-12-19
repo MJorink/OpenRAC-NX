@@ -38,7 +38,11 @@
 #include "common/joining_thread.h"
 #include "platform/audio_ring.h"
 
+#ifdef __SWITCH__
+typedef struct _SDL_AudioStream SDL_AudioStream;
+#else
 struct SDL_AudioStream;
+#endif
 
 namespace openrac::platform {
 
@@ -136,6 +140,9 @@ private:
     bool m_paused = false;
     std::string m_open_error;
 
+#ifdef __SWITCH__
+    std::uint32_t m_switch_device = 0;
+#endif
     Callback m_callback;
     std::vector<std::int16_t> m_scratch;
     // SDL_GetTicks() of the callback's last run (written on the audio thread), of the stream's

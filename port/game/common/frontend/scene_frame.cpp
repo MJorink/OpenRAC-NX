@@ -13,6 +13,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -39,6 +40,11 @@
 #include "renderer/vulkan/vkgl.h"
 #endif
 #include "scene/moby_pose.h"
+#ifdef __SWITCH__
+#include "platform/switch/render_resolution.h"
+#include "platform/switch/overlay_stats.h"
+#include "platform/switch/camera_options.h"
+#endif
 
 namespace openrac::frontend {
 
@@ -171,6 +177,13 @@ float prepare_target(SceneFrame& frame) {
         render_scale = std::min(render_scale, kNativeRenderScale);
     }
     frame_size(output.box.width, output.box.height, render_scale, output.width, output.height);
+#ifdef __SWITCH__
+    const int preset = platform::switch_video::profile_resolution(
+        graphics.switch_resolution, graphics.switch_handheld_resolution,
+        graphics.switch_docked_resolution, platform::overlay_stats::docked()
+    );
+    platform::switch_video::target_size(preset, output.width, output.height);
+#endif
     resize_target(frame);
 
     // A wider picture preserves the central television framing; a movie's fills the width, as does
@@ -392,12 +405,19 @@ void set_camera(SceneFrame& frame) {
     auto& input = frame.input;
     const float picture_scale = frame.picture_scale;
     // Turned by the late camera latch (frontend/camera_latch.h) when it is on.
-    const auto state = turned_camera(
-        scene.has_prev_state && frame.output.alpha < 1.0f
-            ? blend_camera(scene.prev_state, scene.state, frame.output.alpha, camera_pace(scene))
+    auto state = turned_camera(
+        scene.has_prev_state && frame.pose_alpha < 1.0f
+            ? blend_camera(scene.prev_state, scene.state, frame.pose_alpha, camera_pace(scene))
             : scene.state,
         {frame.output.latch_yaw, frame.output.latch_pivot, frame.output.latch_pitch}
     );
+#ifdef __SWITCH__
+    const float fov = platform::switch_camera::fov_scale(
+        frame.graphics.switch_fov, platform::switch_camera::gameplay.load(std::memory_order_relaxed)
+    );
+    state.tan_half_fov_x *= fov;
+    state.tan_half_fov_y *= fov;
+#endif
     renderer::Camera camera;
     camera.view = state.view();
     camera.target = state.camera_target;
@@ -712,6 +732,36 @@ void render_scene(
     const crash::BreadcrumbScope breadcrumbs(output.source_frame);
     crash::breadcrumb("scene setup");
     SceneFrame frame{owner, snapshot, graphics, output};
+    // At the first frame and on each change: the settings that decide the scene's GPU work, so a
+    // performance log says what it measured.
+    {
+        static bool told = false;
+        static std::array<int, 9> last{};
+        const std::array<int, 9> now{
+            graphics.draw_distance, static_cast<int>(graphics.texture_filter),
+            graphics.anisotropy, graphics.msaa, graphics.render_scale, graphics.switch_resolution,
+            static_cast<int>(graphics.vsync), static_cast<int>(graphics.frame_rate), graphics.frame_cap
+        };
+        if (!told || now != last) {
+            told = true;
+            last = now;
+            log::info(
+                "graphics settings in use: draw distance {}%, texture filter {}, anisotropy {} (0 "
+                "auto), samples {}, render scale {}, Switch resolution preset {}, vsync {}, frame "
+                "rate mode {}, cap {}",
+                now[0], now[1], now[2],
+                now[3], now[4], now[5], now[6], now[7], now[8]
+            );
+        }
+    }
+    // OPENRAC_FLIGHT_POSE_AT_TICK=0 blends the flight between planets like other worlds again
+    // (docs/port/DKGL_SHIP_CANOPY_SOURCE_FIX_2026-10-29.md).
+    static const bool flight_at_tick = [] {
+        const char* v = std::getenv("OPENRAC_FLIGHT_POSE_AT_TICK");
+        return v == nullptr || std::string_view(v) != "0";
+    }();
+    frame.pose_alpha =
+        flight_at_tick ? world_pose_alpha(snapshot.world, output.alpha) : output.alpha;
     frame.temporal = prepare_temporal(frame);
     {
         const profiling::Zone trace("Upload scene");

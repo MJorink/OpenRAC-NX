@@ -5,11 +5,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <array>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <mutex>
+#include <memory>
 #include <optional>
 #include <unordered_map>
+#include <span>
 
 namespace openrac::scene {
 
@@ -237,6 +241,27 @@ std::optional<KeyGap> key_gap(
     return gap;
 }
 
+std::vector<rac1::JointMatrix> moby_palette_reference(std::span<const std::uint8_t> ram, std::uint32_t moby) {
+    return evaluate_moby(ram, moby, true, nullptr);
+}
+
+bool pose_reference() {
+    static const bool on = [] {
+        const char* v = std::getenv("OPENRAC_POSE_REFERENCE");
+        return v != nullptr && v[0] == '1' && v[1] == '\0';
+    }();
+    return on;
+}
+
+int pose_verify_every() {
+    static const int n = [] {
+        const char* v = std::getenv("OPENRAC_POSE_VERIFY");
+        const int asked = v != nullptr ? std::atoi(v) : 0;
+        return asked <= 0 ? 0 : (asked > 3600 ? 3600 : asked);
+    }();
+    return n;
+}
+
 namespace {
 
 std::vector<rac1::JointMatrix> evaluate_moby(
@@ -432,6 +457,16 @@ std::vector<rac1::JointModifier> extra_joint_modifiers(std::uint32_t moby) {
         return {};
     }
     return extra->second;
+}
+
+bool moby_palette_into(
+    std::span<const std::uint8_t> ram, std::uint32_t moby, std::vector<rac1::JointMatrix>& out
+) {
+    // The evaluation with reused temporaries (Switch v0.2.0) followed the evaluator before its
+    // port-memory, layer-record and extra-modifier reads; until it is ported again this is
+    // moby_palette itself, into `out`.
+    out = evaluate_moby(ram, moby, true, nullptr);
+    return !out.empty();
 }
 
 }  // namespace openrac::scene

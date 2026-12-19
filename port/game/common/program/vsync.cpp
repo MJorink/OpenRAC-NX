@@ -9,6 +9,7 @@
 // docs/port/DEBUGGING.md), and ends the program at --frames or when the window closes (finish,
 // leave).
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <csignal>
@@ -29,6 +30,7 @@
 #include "common/log.h"
 #include "common/precise_wait.h"
 #include "common/stats.h"
+#include "common/timing_samples.h"
 #include "mods.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -37,11 +39,17 @@
 #include "program/control.h"
 #include "program/moby_states.h"
 #include "program/program.h"
+#include "program/tick_pacing.h"
 #include "program/undrawn_ticks.h"
+#ifdef __SWITCH__
+#include <switch.h>
+#include "platform/switch/launcher.h"
+#endif
 
 #ifdef OPENRAC_FRONTEND
 #include "debug_overlay.h"
 #include "frontend.h"
+#include "game/common/frontend/tick_phases.h"
 #include "platform/performance_hint.h"
 #include "scene/moby_pose.h"
 #endif
@@ -211,6 +219,46 @@ void apply_writes() {
     }
 }
 
+// The tick rate (tick_rate): 60 a second, or the rate of the time base the game's own timing constants
+// are in, when the game reports one (openrac_game_tick_rate). rac1/pal: its constants are for 50
+// updates a second until its 60 Hz mode reaches them (the title switches the video mode; the next
+// level start switches the constants), and 60 after: ticked at 60 while they are for 50, the game ran
+// 1.2 times too fast. Read before each tick is paced, so a change applies from the next tick.
+// OPENRAC_TICK_RATE_60=1 (reference): always 60, as before.
+// 0 until the game reports its time base: tick_rate() is then the game's built-in rate.
+int g_tick_rate = 0;
+
+bool tick_rate_fixed() {
+    static const bool fixed = [] {
+        const char* v = std::getenv("OPENRAC_TICK_RATE_60");
+        const bool on = v != nullptr && std::string_view(v) == "1";
+        if (on) {
+            log::info("tick rate: REFERENCE OPENRAC_TICK_RATE_60=1: 60 ticks a second whatever the game's "
+                      "time base");
+        }
+        return on;
+    }();
+    return fixed;
+}
+
+// Takes the game's time base for the next tick; whether the rate changed.
+bool refresh_tick_rate() {
+    if (openrac_game_tick_rate == nullptr || tick_rate_fixed()) {
+        return false;
+    }
+    float seconds = 0.0f;
+    const int rate = openrac_game_tick_rate(&seconds);
+    const int was = tick_rate();
+    if ((rate != 50 && rate != 60) || rate == was) {
+        return false;
+    }
+    log::info("tick rate {} a second (was {}): the game's timing constants are for {:.5f} s a tick, its {} Hz "
+              "timing (frame {})",
+              rate, was, seconds, rate, g_frame);
+    g_tick_rate = rate;
+    return true;
+}
+
 // When the game's work for the next tick began: the end of the wait before it (the clock's epoch
 // before the first).
 std::chrono::steady_clock::time_point g_tick_resumed{};
@@ -253,6 +301,9 @@ const std::chrono::steady_clock::time_point g_started = std::chrono::steady_cloc
 int tick_rate() {
     // The game's own rate where its code has one built in (Going Commando's PAL counts in fiftieths:
     // its 1.2x steps and 1/50 s constants); otherwise 60, a PAL game being kept in its own 60 Hz mode.
+    if (g_tick_rate != 0) {
+        return g_tick_rate;  // the time base the game reported (refresh_tick_rate)
+    }
     return openrac_game.tick_rate == 50 ? 50 : 60;
 }
 
@@ -315,6 +366,70 @@ int vsync() {
     crash::breadcrumb(
         crash::BreadcrumbThread::Main, "game tick yielded", g_frame, crash::BreadcrumbValue::Tick
     );
+    // Optional wall interval in the guest/game between host-vsync calls. This
+    // excludes host pacing/render waits, but includes I/O or waits in game code;
+    // it is not a sampled CPU profile and does not identify individual functions.
+    struct GameInterval {
+        static int period() {
+            static const int n=[] {
+                const auto* v=std::getenv("OPENRAC_GAME_TIMING");
+                return v && std::atoi(v)>0 ? std::clamp(std::atoi(v),30,3600) : 0;
+            }();
+            return n;
+        }
+        static std::chrono::steady_clock::time_point& resumed() {
+            static std::chrono::steady_clock::time_point value{};
+            return value;
+        }
+        GameInterval() {
+            if(!period()) return;
+            const auto now=std::chrono::steady_clock::now();
+            if(resumed().time_since_epoch().count()) {
+                static TimingSamples samples;
+                samples.add(std::chrono::duration<double,std::milli>(now-resumed()).count());
+                if(samples.values.size()>=std::size_t(period())) {
+                    log::info("game wall interval outside host vsync: mean {:.3f} ms p95 {:.3f} max {:.3f} over {} ticks (includes game-side waits/I/O)",
+                              samples.mean(),samples.p95(),samples.maximum(),samples.values.size());
+                    samples.clear();
+                }
+            }
+        }
+        ~GameInterval() { if(period()) resumed()=std::chrono::steady_clock::now(); }
+    } game_interval;
+#ifdef OPENRAC_FRONTEND
+    // OPENRAC_TICK_PHASES: the game thread's tick by phase (frontend/tick_phases.h); a few clock
+    // reads a tick when set, nothing otherwise.
+    const frontend::tick_phases::Vsync tick_phase_scope;
+#endif
+#ifdef __SWITCH__
+    // The system asked the program to end (the HOME menu's close): the same orderly shutdown as
+    // L+R+Minus below and the window's close (leave: sound, then rendering and the GPU context,
+    // then the sound readers), not a bare std::exit, which left them to static destruction in
+    // whatever order and the loader to start after them.
+    if (!appletMainLoop()) {
+#ifdef OPENRAC_FRONTEND
+        if (g_window) leave();
+#endif
+        openrac_sound_stop_readers();
+        std::exit(0);
+    }
+    static PadState exit_pad;
+    static bool exit_pad_ready = false;
+    if (!exit_pad_ready) { padInitializeDefault(&exit_pad); exit_pad_ready = true; }
+    padUpdate(&exit_pad);
+    const u64 exit_buttons = HidNpadButton_L | HidNpadButton_R | HidNpadButton_Minus;
+    if ((padGetButtons(&exit_pad) & exit_buttons) == exit_buttons) {
+#ifdef OPENRAC_FRONTEND
+        // Use the same orderly shutdown as closing the game window: direct
+        // std::exit bypasses audio/graphics ownership cleanup and can corrupt
+        // the heap while returning to the homebrew loader.
+        if (g_window) leave();
+#endif
+        openrac_sound_stop_readers();
+        std::exit(0);
+    }
+    platform::switch_update_console();
+#endif
     // [debug tools] The game's own code stops here and goes on when this returns: its time is the
     // tick's (common/stats.h). The tick's frame of measurements begins.
     stats::game_yielded();
@@ -330,7 +445,12 @@ int vsync() {
         scene::set_moby_class_region({ram + GUEST_PORT_LOW, GUEST_PORT_LOW_SIZE}, GUEST_PORT_LOW);
 
         // Only a completed handoff may present or begin the next graphics measurement frame.
-        if (!frontend::prepare_frame(memory) || !frontend::finish_render()) {
+        bool prepared = false;
+        {
+            const frontend::tick_phases::Timer phase(frontend::tick_phases::Prepare);
+            prepared = frontend::prepare_frame(memory);
+        }
+        if (!prepared || !frontend::finish_render()) {
             leave();
         }
     }
@@ -380,6 +500,10 @@ int vsync() {
                                           : std::chrono::duration<double>(0.0),
             counted && g_tick_resumed.time_since_epoch().count() != 0
                 ? std::chrono::duration<double>(now - g_tick_resumed)
+                : std::chrono::duration<double>(0.0),
+            // Without the 100 ms cut-off: pacing counts and the opt-in between-frame experiment only.
+            g_next_frame.time_since_epoch().count() != 0 && now > g_next_frame
+                ? std::chrono::duration<double>(now - g_next_frame)
                 : std::chrono::duration<double>(0.0)
         );
         const auto* ram = runtime::Memory::get().base();
@@ -586,18 +710,18 @@ int vsync() {
         return static_cast<int>(g_frame & 1);
     }
 
-    if (g_next_frame.time_since_epoch().count() == 0 || now > g_next_frame + milliseconds(100)) {
-        g_next_frame = now;
-    }
-
+    // The schedule (tick_pacing.h): a period after the last tick was due; from now after a stall of
+    // more than 100 ms or a new tick rate (the game's time base changed).
+    const bool rate_changed = refresh_tick_rate();
     const auto period = tick_period();
-    g_next_frame += period;
+    g_next_frame = tick_pacing::next_due(g_next_frame, now, period, rate_changed);
 #ifdef OPENRAC_FRONTEND
     // Until the next tick is due, frames at the display's rate (each swap waits for a refresh),
     // the scene moved on from the last tick's to this one's by when each is shown.
     if (g_window) {
         int frames = 0;
         if (frontend::wants_between()) {
+            const frontend::tick_phases::Span phase(frontend::tick_phases::Between);
             g_next_frame += frontend::take_shot_time();
             for (int drawn; (drawn = frontend::between(g_next_frame)) != 0; ++frames) {
                 if (drawn < 0) {
@@ -619,6 +743,9 @@ int vsync() {
         if (!render_pending) {
             wait.emplace("wait", profiling::ZoneColour::Idle);
         }
+#ifdef OPENRAC_FRONTEND
+        const frontend::tick_phases::Timer phase(frontend::tick_phases::Sleep);
+#endif
         precise_wait::until(g_next_frame);
     }
 #ifdef OPENRAC_FRONTEND

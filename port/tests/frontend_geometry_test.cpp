@@ -424,6 +424,16 @@ int main() {
     test_attached_effects_agree_across_source_ticks();
     test_attached_effects_follow_rotating_parents();
     test_attached_effects_allow_singular_parents();
+    CHECK(openrac::frontend::world_pose_alpha(-2, 0.25f) == 1.0f);
+    CHECK(openrac::frontend::world_pose_alpha(-2, 1.0f) == 1.0f);
+    CHECK(openrac::frontend::world_pose_alpha(3, 0.25f) == 0.25f);
+    CHECK(openrac::frontend::world_pose_alpha(-1, 0.25f) == 0.25f);
+    const std::array<float,3> cyan{.35f,1.f,1.f};
+    const std::array<float,4> black{0,0,0,1},level{.35f,1.f,1.f,1};
+    CHECK(openrac::frontend::world_clear_colour(true,true,cyan)==level);
+    CHECK(openrac::frontend::world_clear_colour(true,false,cyan)==black);
+    CHECK(openrac::frontend::world_clear_colour(false,true,cyan)==black);
+    CHECK(openrac::frontend::world_clear_colour(false,false,cyan)==black);
     test_a_four_by_three_window_is_filled();
     test_a_wide_window_centres_a_full_height_box();
     test_a_portrait_window_centres_a_full_width_box();

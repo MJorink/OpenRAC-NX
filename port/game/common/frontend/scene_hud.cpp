@@ -4,6 +4,7 @@
 // Binds captured HUD data and offscreen menu objects without accessing live game memory.
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -17,6 +18,7 @@
 #include "renderer/direct/direct.h"
 #include "renderer/gl/gl.h"
 #include "scene/vendor_preview.h"
+#include "common/log.h"
 #if defined(OPENRAC_VULKAN)
 #include "renderer/vulkan/vkgl.h"
 #endif
@@ -53,6 +55,23 @@ void draw_target_mobys(SceneRenderState& owner, const Kept& scene, const MobyTar
     const std::uint32_t first = static_cast<std::uint32_t>(target.marker);
     // The HUD marker packs the first game address below a 16-bit instance count.
     const std::uint32_t count = static_cast<std::uint32_t>(target.marker >> 32) & 0xFFFFu;
+    // OPENRAC_DK_PANEL_TRACE=1: the first 8 panel requests; N > 1: the first N/4 (at least 8, at most
+    // 128), matching the larger draw budget dkgl takes from the same number.
+    static const unsigned request_budget = [] {
+        const auto* v = std::getenv("OPENRAC_DK_PANEL_TRACE");
+        const int n = v ? std::atoi(v) : 0;
+        return n <= 0 ? 0u : n == 1 ? 8u : unsigned(std::clamp(n / 4, 8, 128));
+    }();
+    static unsigned traced = 0;
+    if (traced < request_budget) {
+        ++traced;
+        log::info(
+            "panel request: tick {} first {:#x} count {} framebuffer {} extent {} centre {} {} "
+            "clear-depth {}",
+            scene.frame, first, count, target.framebuffer, target.size, target.centre_x,
+            target.centre_y, target.clear_depth
+        );
+    }
     std::vector<scene::Instance> instances;
     const host::GameState* camera = nullptr;
 

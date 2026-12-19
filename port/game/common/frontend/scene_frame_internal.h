@@ -31,6 +31,7 @@ struct SceneFrame {
     // The moby layer as uploaded when split-screen views draw mobys of their own (Kept::live_views):
     // each view's world takes its own, then this one goes back (split_views.cpp).
     std::optional<std::vector<scene::Instance>> mobys{};
+    float pose_alpha = 1;     // Shared time for camera, instances and skeletons.
 };
 
 // The camera part way from the last tick's to this one's (a cut is not blended). `pace`: the eye's

@@ -24,6 +24,7 @@
 #include <csignal>
 #include <windows.h>
 #else
+#ifndef __SWITCH__
 #include <csignal>
 #include <cstring>
 #include <dlfcn.h>
@@ -34,6 +35,9 @@
 #include <sys/ucontext.h>
 #if defined(__linux__)
 #include <ucontext.h>
+#endif
+#else
+// Nintendo Switch - skip POSIX headers since they don't exist on libnx
 #endif
 #endif
 
@@ -194,7 +198,7 @@ void on_abort(int) {
 }
 
 #else
-
+#ifndef __SWITCH__
 // OPENRAC_GUARD (guard_writes): the guarded range and the pages it lies in, read-only while armed.
 gaddr g_guard_low = 0, g_guard_high = 0;
 std::uint8_t* g_guard_page = nullptr;
@@ -360,13 +364,13 @@ void on_fault(int sig, siginfo_t* info, void*) {
 
     report(sig == SIGABRT ? nullptr : info->si_addr, what, crash::Kind::Signal);
 }
-
+#endif
 #endif
 
 }  // namespace
 
 void rearm_soft_faults() {
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__SWITCH__)
     const auto size = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
 
     while (g_soft_open_count > 0) {
@@ -376,7 +380,7 @@ void rearm_soft_faults() {
 }
 
 const SoftFault* soft_fault_at(unsigned index) {
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__SWITCH__)
     return index < g_soft_fault_count ? &g_soft_faults[index] : nullptr;
 #else
     (void)index;
@@ -385,6 +389,7 @@ const SoftFault* soft_fault_at(unsigned index) {
 }
 
 void guard_writes(gaddr address, std::uint32_t bytes, std::uint32_t skip) {
+#ifndef __SWITCH__
 #if !defined(_WIN32)
     const auto page = static_cast<std::uintptr_t>(sysconf(_SC_PAGESIZE));
     const auto first = reinterpret_cast<std::uintptr_t>(openrac_guest_base + address) & ~(page - 1);
@@ -412,6 +417,12 @@ void guard_writes(gaddr address, std::uint32_t bytes, std::uint32_t skip) {
 
     mprotect(g_guard_page, g_guard_span, PROT_READ);
 #else
+    (void)address;
+    (void)bytes;
+    (void)skip;
+#endif
+#else
+    // Nintendo Switch stub - no memory protection on libnx
     (void)address;
     (void)bytes;
     (void)skip;
@@ -463,6 +474,7 @@ void install_crash_handler() {
     SetUnhandledExceptionFilter(on_unhandled);
     std::signal(SIGABRT, on_abort);
 #else
+#ifndef __SWITCH__
     crash::prepare_thread();
     g_soft_faults_on = env::flag(env::Var::SoftFaults);
     struct sigaction action{};
@@ -477,6 +489,9 @@ void install_crash_handler() {
     sigaction(SIGFPE, &action, nullptr);
     sigaction(SIGABRT, &action, nullptr);
     sigaction(SIGTRAP, &action, nullptr);  // OPENRAC_GUARD replaces it with its single step
+#else
+    // Nintendo Switch stub - no signal handling on libnx
+#endif
 #endif
 }
 

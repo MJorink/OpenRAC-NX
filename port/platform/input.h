@@ -44,7 +44,9 @@
 
 union SDL_Event;
 struct SDL_Gamepad;
-struct SDL_Sensor;
+#ifndef __SWITCH__
+struct SDL_Sensor;  // SDL2 (the Switch) declares it as a typedef of its own
+#endif
 
 namespace openrac::platform {
 

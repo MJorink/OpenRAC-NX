@@ -30,6 +30,7 @@ bool g_loaded = false;
 Api g_api = Api::Desktop;
 bool g_vulkan = false;
 bool g_parallel_compile = false;
+bool g_deko3d = false;
 std::set<std::string, std::less<>> g_extensions;
 
 // KHR_parallel_shader_compile's glMaxShaderCompilerThreadsKHR (ARB's has the same shape).
@@ -82,6 +83,9 @@ bool load(GetProcAddress get, std::string& missing) {
     g_vulkan =
         version != nullptr
         && std::strstr(reinterpret_cast<const char*>(version), "OpenRAC on Vulkan") != nullptr;
+    g_deko3d =
+        version != nullptr
+        && std::strstr(reinterpret_cast<const char*>(version), "OpenRAC on deko3d") != nullptr;
     g_api = version != nullptr
                     && std::strncmp(reinterpret_cast<const char*>(version), "OpenGL ES", 9) == 0
                 ? Api::ES
@@ -197,6 +201,10 @@ bool is_vulkan() {
 
 bool parallel_shader_compile() {
     return g_parallel_compile;
+}
+
+bool is_deko3d() {
+    return g_deko3d;
 }
 
 namespace {

@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <format>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -976,9 +977,11 @@ void Window::swap([[maybe_unused]] int drawable_width, [[maybe_unused]] int draw
 #if defined(OPENRAC_VULKAN)
     if (m_vulkan) {
         vkgl::present(drawable_width, drawable_height);
+        m_last_swap_presented = true;
         return;
     }
 #endif
+    m_last_swap_presented = true;
     SDL_GL_SwapWindow(m_window);
     if (m_low_latency && m_gl_finish != nullptr) {
         m_gl_finish();  // the next frame begins once this one is done, not queued behind it

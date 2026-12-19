@@ -157,8 +157,7 @@ void LevelScene::add_textures(
 
     for (const Material& m : level.materials) {
         if (m.cutout && m.image >= 0 && static_cast<std::size_t>(m.image) < level.images.size()
-            && level.image_paths[static_cast<std::size_t>(m.image)].find("/textures/moby_")
-                   != std::string::npos) {
+            && moby_texture_path(level.image_paths[static_cast<std::size_t>(m.image)])) {
             cutout_moby[static_cast<std::size_t>(m.image)] = true;
         }
     }
@@ -1985,8 +1984,24 @@ void LevelScene::draw_visible_layer(
                 continue;
             }
             // Inspection includes blended and chrome geometry in the selected frustum filter.
+#if defined(__SWITCH__)
+            // The static layers' blended pass leaves out the instances wholly outside the camera's
+            // view too (the same boxes and planes as the solid and cutout passes; the survivors
+            // keep their order, so blending is unchanged): ties translucent cost 17.8 ms a frame on
+            // the Switch against 7.0 ms for the culled cutout pass of the same geometry.
+            // OPENRAC_STATIC_TRANSLUCENT_CULL_OFF=1: every PVS-visible instance, as on desktop.
+            static const bool& static_translucent_cull_off = stats::probe(
+                "OPENRAC_STATIC_TRANSLUCENT_CULL_OFF",
+                "Reference: static layers' translucent pass draws every PVS-visible instance"
+            );
+            const bool culled = gpu_view.plane_count
+                                && (inspection
+                                    || (mobys ? !metal
+                                              : pass <= 1 || (pass == 2 && !static_translucent_cull_off)));
+#else
             const bool culled =
                 gpu_view.plane_count && (inspection || (mobys ? !metal : pass <= 1));
+#endif
             const int instances = culled ? g.camera_count : g.pvs_count;
             if (!instances) {
                 continue;
