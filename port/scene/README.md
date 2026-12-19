@@ -5,7 +5,7 @@ memory (meshes, textures, placements, the baked camera visibility), the poses an
 mobys a running game holds in its memory, the level drawn as one renderer bucket per layer, and a
 frame written to a PNG. The viewer program (`viewer/`) and the game programs (`game/common`) draw
 with it. It is not the renderer: the level is drawn as buckets of `renderer/`'s frame, with the
-port's OpenGL calls (`renderer/gl.h`), which the Vulkan backend carries out in a Vulkan build. What
+port's OpenGL calls (`renderer/gl/gl.h`), which the Vulkan backend carries out in a Vulkan build. What
 the renderers read of a running game besides the mobys (the camera, which mobys are live) is the
 game state, which each game keeps in its own folder (rac1's `game/rac1/game_state.h`) and the game
 programs read through the game's profile (`game/common/profile.h`).
@@ -14,8 +14,8 @@ Libraries `openrac_scene` (the CPU side: the level's loading, the poses, the sha
 the PNG; the probe tools link it without a graphics context) and `openrac_scene_renderer` (the
 level renderer and its embedded shaders, `scene_shaders.h`), in the namespace `openrac::scene`. The
 files came from `viewer/` (restructure packages P2-02 and P2-37); the viewer program's own code
-(`viewer/camera.h`) keeps `openrac::viewer`. The enhanced renderer's probe and early lighting is
-not the scene's: it registers with the scene's lighting hook (`level_lighting.h`, restructure
+(`viewer/camera.h`) forwards the shared fly camera through compatibility names. The enhanced
+renderer's probe and early lighting is not the scene's: it registers with the scene's lighting hook (`level_lighting.h`, restructure
 package P2-39b).
 
 ## Interface
@@ -23,17 +23,28 @@ package P2-39b).
 | Header | Declares |
 |---|---|
 | [`level.h`](level.h) | `LevelData`, one level of the editor's export loaded whole on the CPU (one vertex and one index array, every texture as an RGBA8 image, the placements of each `Layer`); `load_level`, the sky's textures, `kManifestFormat`, the export format this port reads |
+| [`fly_camera.h`](fly_camera.h) | Shared Z-up free-flight camera and controls for the viewer and in-game inspection |
 | [`pvs.h`](pvs.h) | `Pvs`, rac1's baked camera visibility (`pvs.json`, `pvs.bin`): the grid's lookup of which instances a camera position can see |
 | [`level_renderer.h`](level_renderer.h) | `LevelScene`, a loaded level on the GPU (shared buffers, instanced draws per class and material, skinned live mobys, culling, the enhanced lighting and shadows when they are on), and `LayerRenderer`, one of its layers as a bucket of `renderer::Renderer` |
 | [`level_lighting.h`](level_lighting.h) | `LevelLighting`, the level renderer's lighting hook: what a `LevelScene` asks of the probe and early lighting registered with `set_level_lighting` (the shaders' lighting GLSL, the bake's load, the uniforms, the early pass); the enhanced renderer's `lighting::SceneLighting` implements it |
-| [`emission.h`](emission.h) | `EmissionMask` and `kAuthoredEmissions`: the reviewed materials that emit, which `load_level` applies to a level's materials and the probe baker reads |
-| [`moby_pose.h`](moby_pose.h) | `moby_palette` and `moby_pose_matrices`: a live moby's joint matrices, evaluated from its animation fields in game memory as the game's VU0 evaluator did |
+| [`moby_pose.h`](moby_pose.h) | `moby_palette` and `moby_pose_matrices`: a live moby's joint matrices, evaluated from its animation fields in game memory as the game's VU0 evaluator did; `key_gap`: how far apart two frames of a class pose its joints |
 | [`sun_shadow.h`](sun_shadow.h) | `sun_cascades` and `SunCascades`: the sun's four cascades over the camera's view, their snapped matrices and caster volumes; `StaticShadowKey`, what the static shadow cache compares |
 | [`hero_shadow.h`](hero_shadow.h) | `hero_shadow_projection`, the view Ratchet's shadow map is drawn from, and `hero_airborne`, read from game memory |
 | [`motion.h`](motion.h) | Current and previous displayed poses supplied to `LevelScene::draw_motion`, including batched rigid and skinned motion |
 | [`shadow_atlas.h`](shadow_atlas.h) | the shadow atlas's size and its rectangles: the four cascades and the hero's map |
 | [`moby_shadow.h`](moby_shadow.h) | `moby_shadow_state` and `moby_shadows`: a moby's stencil shadow (direction, ground slab, fade) and its capsules, from game memory |
 | [`screenshot.h`](screenshot.h) | `write_png`: an RGBA frame written to a PNG file |
+
+## Renderer implementation
+
+`level_renderer.cpp` owns uploads/layer drawing; `level_instances.cpp` handles groups, poses and
+palettes; `level_lighting_pass.cpp` owns early lighting. Shadows split into setup
+(`level_shadows.cpp`), atlas submission (`shadow_atlas_renderer.cpp`), casters (`shadow_casters.cpp`)
+and persistent caches (`shadow_scroll_renderer.cpp`). `level_renderer_internal.h` shares private
+utilities; the public `LevelScene` interface is unchanged.
+
+`chrome_geometry.cpp` links retail chrome packets to editable colour slots and creates Lit
+replacements for chrome-only faces. Original restores the linked retail packet and its texture.
 
 ## Depends on
 
@@ -67,11 +78,18 @@ package P2-39b).
   instead of regrouping them (`moby-pose-in-place`). It also keeps a static shadow cache when
   `shadow-static-cache` is on, and the registered static instances of the GPU culling
   (`gpu-resident-instances`), all let go by `release`.
+- Models loaded into the level after `upload` (a mod's prop meshes) are added with
+  `align_models`, `load_model` and `add_loaded_models`, on the thread that owns the graphics with
+  no frame in flight. Each call's meshes get vertex, position and index buffers of their own (a
+  chunk) that are never written again, so the level's buffers, its other models and the groups
+  already made are untouched. Such a model is drawn as a live moby, with the same index in the
+  level and in the scene.
 
 ## Errors
 
-- `load_level`, `LevelScene::upload` and the enhanced passes' switches (`enable_hero_shadow`,
-  `enable_sun_shadow`) return `false` and say why in their `std::string& error`.
+- `load_level`, `LevelScene::upload`, `add_loaded_models` and the enhanced passes' switches
+  (`enable_hero_shadow`, `enable_sun_shadow`) return `false` and say why in their
+  `std::string& error`.
 - `load_level` logs a warning and goes on for what it can do without: a texture or a sky panorama
   that does not decode, a placement of an unknown class.
 - The pose and shadow functions return an empty result for a moby whose fields do not describe one
@@ -89,7 +107,7 @@ and `OPENRAC_SUN_TIMING_DETAIL`. [docs/port/DEBUGGING.md](../../docs/port/DEBUGG
 each one. The enhanced lighting and shadows follow the `enhanced_rendering` setting
 ([enhanced/lighting/README.md](../enhanced/lighting/README.md)).
 
-Its render optimisations are entries of the optimisation registry (`renderer/render_opt.h`,
+Its render optimisations are entries of the optimisation registry (`renderer/settings/render_opt.h`,
 switched off with `OPENRAC_RENDER_OPT_OFF`): `texture-prepare`, `gpu-resident-instances`,
 `shadow-static-cache` (off by default), `moby-pose-in-place` and `shadow-atlas-discard`
 ([docs/port/RENDER_PERF.md](../../docs/port/RENDER_PERF.md)).
@@ -103,9 +121,11 @@ switched off with `OPENRAC_RENDER_OPT_OFF`): `texture-prepare`, `gpu-resident-in
 | `probe_scene`, `bake_liquids` | the probe tools turn a `LevelData` into the scene they bake |
 | `hero_shadow_cpu`, `sun_shadow_cpu` | the shadow arithmetic: the cascades' split, snapping and caster volumes, the static cache's key, the hero's projection and airborne flag (`tests/sun_shadow_test.cpp`, `tests/hero_shadow_test.cpp`) |
 | `hero_shadow_vulkan`, `sun_shadow_vulkan`, `sun_shadow_filter_reference_vulkan`, `probe_gpu_vulkan`, `early_lighting_vulkan`, `gtao_vulkan`, `enhanced_rendering_compat` | the enhanced passes the level renderer draws, and that a build with them switched off draws as one without |
+| `object_picker` | click hit testing, BVH traversal, nearest geometry, animated poses, stable selection and JSON reports |
 | `geometry_moby_animation` | the pose arithmetic `moby_pose.h` runs, against the game's own (in `assets/geometry`) |
+| `moby_key_gap`, `moby_shadow` | `key_gap` on frames laid out as the game keeps them; Going Commando's shadow state against retail's values |
 
-`moby_pose.h` and `moby_shadow.h` have no test of their own: what they read of game memory is
+Beyond these, what `moby_pose.h` and `moby_shadow.h` read of game memory is
 checked by the maintainers' regression comparison of the game programs
 ([docs/port/REGRESSION.md](../../docs/port/REGRESSION.md)).
 
@@ -117,3 +137,48 @@ checked by the maintainers' regression comparison of the game programs
   visibility, which `pvs.h` reads.
 - [viewer/README.md](../viewer/README.md): the export the level comes from and how the viewer draws
   it.
+
+## Developer Object Viewer
+
+**Developer > Object Viewer** uses the click picker to isolate an object without changing the
+live level. Its camera follows Unity Scene-view controls: Alt+LMB orbit, MMB pan, Alt+RMB dolly,
+RMB look with WASD/QE fly (Shift speeds up), wheel zoom and F to frame. RMB+wheel changes fly speed.
+See the [Unity navigation reference](https://docs.unity3d.com/Manual/SceneViewNavigation.html).
+
+Freeze the displayed pose, follow gameplay, or use **Default / bind pose** to restore the model's
+original rest mesh and bone frames. The rest pose is not necessarily a T-pose. Existing animation
+sequences are not exported into preview models yet, so independent sequence playback is unavailable.
+Bone overlays work with classic graphics; optional enhanced light authoring stays in a separate
+foldout (see [enhanced](../enhanced/README.md#object-light-authoring)).
+
+### Shadow graph phases
+
+`shadow_graph.h` records the existing shadow draws and depth copies between explicit
+Vulkan graph dependencies. Fresh caches and complete maps clear their depth; partial
+static and scrolling updates preserve all previously valid depth outside dirty regions.
+The static-cache copy feeds depth-attachment writes in the dynamic atlas, followed by
+sampled exports for combination and lighting. Separate sun/hero maps use the same contract.
+
+These phases share renderer-owned images with the native depth-combination graph and
+early-lighting graph through their actual allocation state. They do not change caster
+selection, batching, cache keys or submissions. Graph ranges cover whole depth images;
+scissors still define the dirty pixel rectangles inside a recording callback. Existing
+mesh, animation and deformation input synchronisation remains with the draw path.
+
+On Vulkan, shadow preparation retains allocations and copied
+callback captures until their shared plan executes. Cache keys and scrolling-grid
+validity advance after their writers record. Completion publishes culling counters
+and discards unused atlas attachments after composition.
+
+`sky_renderer.cpp` prepares current shadows and transport, then queues authored sky
+and its fog overlay in one shared scope. The registered lighting provider explicitly
+opts into preparation. Terrain still prepares transport when a level has no sky
+bucket. Without active atmosphere, late shadows join the surface-lighting plan.
+`shadow_graph` compares fresh, partial, cache-hit and recreated allocations against
+the reference path. Enhanced scene tests compare both scheduling modes with
+atmosphere, hero motion, changing resolutions, deformation and scrolling caches.
+
+`material_overrides.h` prepares immutable model/material identities, layered catalogs and resolved
+surface records. Original materials remain available for classic rendering and coverage passes;
+enhanced colour and probe geometry use the resolved records. Live edits reuse decoded texture
+identities. See [Materials](../materials/README.md) for precedence and authoring.

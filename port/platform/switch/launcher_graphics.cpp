@@ -7,7 +7,7 @@
 
 #include "platform/switch/launcher_ui.h"
 #include "platform/switch/overlay_stats.h"
-#include "renderer/gl.h"
+#include "renderer/gl/gl.h"
 
 #include <SDL2/SDL.h>
 #if defined(OPENRAC_SWITCH_DEKO3D_BUILD)

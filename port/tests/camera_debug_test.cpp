@@ -1,0 +1,665 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// Camera-tool lifecycle and finite clip geometry; no SDL window, GPU or retail data is needed.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <vector>
+
+#include "game/common/debug_camera.h"
+#include "renderer/debug/debug_lines.h"
+#include "scene/camera_glide.h"
+#include "scene/sun_shadow.h"
+#include "tests/check.h"
+
+namespace {
+using namespace openrac;
+
+// A known game pose and off-axis perspective make accidental observer/culling coupling visible.
+renderer::Camera camera() {
+    renderer::Camera result;
+    result.position = {7, 9, 3};
+    result.view = renderer::look_along(result.position, {1, 0, 0}, {0, 0, 1});
+    result.projection = renderer::perspective_off_centre_reversed(-.5f, .7f, .4f, -.6f, .1f, 500);
+    return result;
+}
+
+// Free flight preserves the lens, holds visibility independently and resets after travel or exit.
+void test_camera_lifecycle() {
+    frontend::DebugCamera tools;
+    frontend::CameraDebugFrame frame;
+    renderer::FrameInput input;
+    const auto game = camera();
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    CHECK(input.camera.view == game.view);
+    CHECK(!input.culling_camera);
+    CHECK(input.keep_pvs_history);
+    frame.settings.enabled = true;
+    frame.settings.mode = frontend::CameraDebugMode::CullingInspection;
+    tools.apply(input, frame, 1);
+    CHECK(input.culling_camera.has_value());
+    CHECK(input.keep_pvs_history);
+    const auto held = *input.culling_camera;
+    frame.controls.forward = true;
+    frame.seconds = .05f;
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    CHECK(input.camera.position[0] > game.position[0]);
+    CHECK(input.camera.view != held.view);
+    CHECK(input.camera.projection == game.projection);
+    CHECK(input.culling_camera->view == held.view);
+    CHECK(input.culling_inspection == 0);
+    // A paused game still supplies new displayed-frame controls.
+    const auto before = input.camera.position;
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    CHECK(input.camera.position[0] > before[0]);
+    frame.seconds = 0;
+    input.camera = game;
+    tools.apply(input, frame, 2);
+    CHECK(input.camera.position == game.position);
+    CHECK(input.culling_camera->position == game.position);
+    frame.settings = {};
+    input.camera = game;
+    tools.apply(input, frame, 2);
+    CHECK(input.camera.view == game.view);
+    CHECK(!input.culling_camera);
+}
+
+// A queued view survives until its level renders, then ordinary flight continues from it.
+void test_review_placement() {
+    frontend::DebugCamera tools;
+    frontend::CameraDebugFrame frame;
+    renderer::FrameInput input;
+    frame.settings.enabled = true;
+    frame.placement = frontend::CameraDebugPlacement{2, {20, 30, 40}, {0, 1, 0}, 1};
+    input.camera = camera();
+    tools.apply(input, frame, 1);
+    CHECK(input.camera.position == camera().position);
+    input.camera = camera();
+    tools.apply(input, frame, 2);
+    CHECK(input.camera.position == frame.placement->position);
+    CHECK(std::abs(input.camera.view[6] + 1) < 1e-5f);
+
+    frame.controls.forward = true;
+    frame.seconds = .05f;
+    input.camera = camera();
+    tools.apply(input, frame, 2);
+    CHECK(input.camera.position[1] > 30);
+    const float moved = input.camera.position[1];
+    input.camera = camera();
+    tools.apply(input, frame, 2);
+    CHECK(input.camera.position[1] > moved);
+
+    frame.controls = {};
+    ++frame.placement->serial;
+    input.camera = camera();
+    tools.apply(input, frame, 2);
+    CHECK(input.camera.position == frame.placement->position);
+}
+
+void test_review_lighting_requires_active_freecam() {
+    frontend::CameraDebugFrame frame;
+    frame.settings.enabled = true;
+    frame.placement = frontend::CameraDebugPlacement{2, {20, 30, 40}, {0, 1, 0}, 1};
+    CHECK(!frame.review_lighting_for(2));
+    for (int mode : {0, 4}) {
+        frame.placement->lighting = mode;
+        CHECK(frame.review_lighting_for(2) == mode);
+        CHECK(!frame.review_lighting_for(1));
+
+        auto returning = frame;
+        returning.settings.enabled = false;
+        returning.since_off = 0.1f;
+        CHECK(!returning.review_lighting_for(2));
+    }
+}
+
+// Inspection tracks a changing game or cutscene pose independently of the freecam.
+void test_live_game_culling() {
+    frontend::DebugCamera tools;
+    frontend::CameraDebugFrame frame;
+    renderer::FrameInput input;
+    frame.settings.enabled = true;
+    input.camera = camera();
+    tools.apply(input, frame, 1);
+    frame.controls.forward = true;
+    frame.seconds = .05f;
+    input.camera = camera();
+    tools.apply(input, frame, 1);
+    frame.settings.mode = frontend::CameraDebugMode::CullingInspection;
+    auto game = camera();
+    game.position = {30, 40, 50};
+    game.view = renderer::look_along(game.position, {0, 1, 0}, {0, 0, 1});
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    CHECK(input.culling_camera->position == game.position);
+    CHECK(input.culling_camera->view == game.view);
+    CHECK(input.camera.position != game.position);
+    game.position[0] += 5;
+    game.view = renderer::look_along(game.position, {0, -1, 0}, {0, 0, 1});
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    CHECK(input.culling_camera->position == game.position);
+    CHECK(input.culling_camera->view == game.view);
+}
+
+// Each inspection target selects only its bounds while retaining the live game culling camera.
+void test_culling_targets() {
+    frontend::DebugCamera tools;
+    frontend::CameraDebugFrame frame;
+    renderer::FrameInput input;
+    frame.settings.enabled = true;
+    frame.settings.mode = frontend::CameraDebugMode::CullingInspection;
+    for (int target = 0; target <= 4; ++target) {
+        frame.settings.culling_target = target;
+        input.camera = camera();
+        tools.apply(input, frame, 1);
+        CHECK(input.culling_camera->view == camera().view);
+        CHECK(input.culling_inspection == static_cast<unsigned>(target));
+    }
+}
+
+// The default freecam follows its own culling pose and travels along its pitched view.
+void test_default_free_look() {
+    frontend::DebugCamera tools;
+    frontend::CameraDebugFrame frame;
+    renderer::FrameInput input;
+    const auto game = camera();
+    CHECK(frame.settings.mode == frontend::CameraDebugMode::FreeLook);
+    frame.settings.enabled = true;
+    frame.controls.look_y = -200;
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    frame.controls = {};
+    frame.controls.forward = true;
+    frame.seconds = .05f;
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    CHECK(input.camera.position[0] > game.position[0]);
+    CHECK(input.camera.position[2] > game.position[2]);
+    CHECK(!input.culling_camera);
+    CHECK(!input.culling_inspection);
+    CHECK(!input.keep_pvs_history);
+    frame.controls = {};
+    frame.controls.up = true;
+    const auto before_up = input.camera.position;
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    CHECK(input.camera.position[2] == before_up[2] + 1);
+    CHECK(input.camera.position[0] == before_up[0]);
+    CHECK(input.camera.position[1] == before_up[1]);
+    frame.settings.mode = frontend::CameraDebugMode::CullingInspection;
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    CHECK(input.culling_camera.has_value());
+    CHECK(input.culling_inspection == 0);
+    CHECK(input.keep_pvs_history);
+    frame.settings.mode = frontend::CameraDebugMode::FreeLook;
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    CHECK(!input.culling_camera);
+    CHECK(!input.culling_inspection);
+    CHECK(!input.keep_pvs_history);
+}
+
+// Diagonal FPS travel retains the same speed, while the viewer's original flight stays available.
+void test_normalise_movement() {
+    scene::FlyCamera camera;
+    scene::FlyControls controls;
+    controls.normalise_movement = controls.forward = controls.right = true;
+    camera.pitch = .5f;
+    camera.update(controls, .05f);
+    CHECK(camera.position[2] > 0);
+    CHECK(std::abs(renderer::dot(camera.position, camera.position) - 1) < 1e-5f);
+    controls.right = false;
+    camera.position = {};
+    camera.update(controls, .05f);
+    const auto ahead = camera.position;
+    controls.forward = false;
+    controls.back = true;
+    camera.update(controls, .05f);
+    CHECK(renderer::dot(ahead, ahead) > .99f);
+    CHECK(renderer::dot(camera.position, camera.position) < 1e-5f);
+    camera.position = {};
+    controls.back = false;
+    controls.forward = controls.right = true;
+    controls.normalise_movement = false;
+    camera.update(controls, .05f);
+    CHECK(camera.position[2] > 0);
+    CHECK(std::abs(renderer::dot(camera.position, camera.position) - 2) < 1e-5f);
+}
+
+// Ctrl gives quarter-speed precision movement even when Shift is also held.
+void test_slow_movement() {
+    scene::FlyCamera camera;
+    scene::FlyControls controls;
+    controls.forward = controls.slow = true;
+    camera.update(controls, .05f);
+    CHECK(std::abs(camera.position[0] - .25f) < 1e-5f);
+    camera.position = {};
+    controls.fast = true;
+    camera.update(controls, .05f);
+    CHECK(std::abs(camera.position[0] - .25f) < 1e-5f);
+}
+
+// A gamepad's analog push flies as far as it is pushed; a full diagonal is no faster than one axis.
+void test_analog_movement() {
+    scene::FlyCamera camera;
+    scene::FlyControls controls;
+    controls.normalise_movement = true;
+    controls.ahead = .5f;
+    camera.update(controls, .05f);
+    CHECK(std::abs(camera.position[0] - .5f) < 1e-5f);
+    camera.position = {};
+    controls.ahead = 1;
+    controls.sideways = 1;
+    controls.vertical = 1;
+    camera.update(controls, .05f);
+    CHECK(std::abs(renderer::dot(camera.position, camera.position) - 1) < 1e-5f);
+    // A key and a stick in the same direction are not faster than either.
+    camera.position = {};
+    controls = {};
+    controls.normalise_movement = controls.forward = true;
+    controls.ahead = 1;
+    camera.update(controls, .05f);
+    CHECK(std::abs(camera.position[0] - 1) < 1e-5f);
+}
+
+// A stick's dead zone is round, and the push rises from it to the rim with its direction kept.
+void test_stick_dead_zone() {
+    float x = .1f;
+    float y = -.1f;
+    scene::stick_past_dead_zone(x, y, .2f);
+    CHECK(x == 0 && y == 0);
+    x = .6f;
+    y = 0;
+    scene::stick_past_dead_zone(x, y, .2f);
+    CHECK(std::abs(x - .5f) < 1e-5f && y == 0);
+    x = y = 1;
+    scene::stick_past_dead_zone(x, y, .2f);
+    CHECK(std::abs(x - y) < 1e-6f && std::abs(x * x + y * y - 1) < 1e-5f);
+}
+
+// Every finite endpoint projects onto a true clip-space corner, including asymmetric lenses.
+void check_clip(const renderer::Mat4& clip) {
+    std::vector<renderer::DebugLineVertex> lines;
+    CHECK(renderer::append_debug_frustum(lines, clip, {1, 1, 0}));
+    CHECK(lines.size() == 24);
+    for (const auto& vertex : lines) {
+        const auto point = renderer::transform_point(clip, vertex.position);
+        const float w = clip[3] * vertex.position[0] + clip[7] * vertex.position[1]
+                        + clip[11] * vertex.position[2] + clip[15];
+        for (float coordinate : point) {
+            CHECK(std::abs(std::abs(coordinate / w) - 1) < .002f);
+        }
+    }
+}
+
+// Both camera and snapped orthographic shadow boxes use the same edge convention.
+void test_clip_geometry() {
+    check_clip(renderer::identity());
+    const auto view = camera();
+    check_clip(renderer::multiply(view.projection, view.view));
+    const auto shadows = scene::sun_cascades(view, {1, 2, -3}, {-100, -100, -20}, {100, 100, 100});
+    for (const auto& clip : shadows.matrices) {
+        check_clip(clip);
+    }
+    std::vector<renderer::DebugLineVertex> lines;
+    CHECK(!renderer::append_debug_frustum(lines, {}, {1, 1, 0}));
+    CHECK(lines.empty());
+}
+
+float distance(const renderer::Vec3& a, const renderer::Vec3& b) {
+    const float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
+    return std::sqrt(x * x + y * y + z * z);
+}
+
+// How far apart two views turn, as the largest difference of their rotation parts.
+float turn_apart(const renderer::Mat4& a, const renderer::Mat4& b) {
+    float most = 0;
+    for (const int i : {0, 1, 2, 4, 5, 6, 8, 9, 10}) {
+        most = std::max(
+            most, std::abs(a[static_cast<std::size_t>(i)] - b[static_cast<std::size_t>(i)])
+        );
+    }
+    return most;
+}
+
+// The angle between two views' rotations, radians.
+float angle_apart(const renderer::Mat4& a, const renderer::Mat4& b) {
+    const auto p = scene::view_rotation(a);
+    const auto q = scene::view_rotation(b);
+    const float d = std::abs(p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3]);
+    return 2 * std::acos(std::min(d, 1.0f));
+}
+
+bool finite(const renderer::Mat4& m) {
+    for (const float v : m) {
+        if (!std::isfinite(v)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Flies the freecam away from the game camera and turns it off: the frame that turns it off.
+void fly_away(frontend::DebugCamera& tools, frontend::CameraDebugFrame& frame) {
+    renderer::FrameInput input;
+    frame.settings.enabled = true;
+    frame.settings.return_seconds = 2;
+    frame.seconds = .1f;
+    frame.controls.back = true;
+    frame.controls.look_x = 60;  // about 50 degrees in all
+    for (int i = 0; i < 5; ++i) {
+        input.camera = camera();
+        tools.apply(input, frame, 1);
+    }
+    frame.controls = {};
+    frame.settings.enabled = false;
+    frame.since_off = 0;
+}
+
+// The glide starts on the freecam pose, closes in on the game camera with every frame and ends
+// exactly on it, with culling following the drawn camera until then.
+void test_glide_back() {
+    frontend::DebugCamera tools;
+    frontend::CameraDebugFrame frame;
+    fly_away(tools, frame);
+    renderer::FrameInput input;
+    const auto game = camera();
+    // The freecam's last pose, from a frame that does not move it.
+    frame.settings.enabled = true;
+    frame.seconds = 0;
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    const auto freecam = input.camera;
+    frame.settings.enabled = false;
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    CHECK(distance(input.camera.position, freecam.position) < 1e-4f);
+    CHECK(turn_apart(input.camera.view, freecam.view) < 1e-4f);
+    CHECK(!input.keep_pvs_history);
+    CHECK(tools.drawn());
+    float left = distance(input.camera.position, game.position);
+    float turned = angle_apart(input.camera.view, game.view);
+    const float start = left;
+    CHECK(left > 1);
+    CHECK(turned > .5f);
+    for (int i = 0; i < 19; ++i) {
+        frame.since_off += .1f;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        CHECK(tools.drawn());
+        CHECK(!input.keep_pvs_history);
+        CHECK(input.pvs_bypass);  // the baked visibility is the game camera's
+        const float now = distance(input.camera.position, game.position);
+        const float now_turned = angle_apart(input.camera.view, game.view);
+        CHECK(now <= left + 1e-5f);
+        CHECK(now_turned <= turned + 1e-5f);
+        CHECK(input.camera.projection == game.projection);
+        left = now;
+        turned = now_turned;
+    }
+    CHECK(left < start * .01f);
+    frame.since_off += .1f;
+    input.camera = game;
+    input.pvs_bypass = false;
+    tools.apply(input, frame, 1);
+    CHECK(!tools.drawn());
+    CHECK(input.keep_pvs_history);
+    CHECK(!input.pvs_bypass);
+    CHECK(input.camera.view == game.view);
+    CHECK(input.camera.position == game.position);
+}
+
+// A moving target pulls the glide along, and the glide ends on where it is then.
+void test_glide_follows_target() {
+    frontend::DebugCamera tools;
+    frontend::CameraDebugFrame frame;
+    fly_away(tools, frame);
+    frame.settings.return_seconds = 1;
+    renderer::FrameInput input;
+    auto game = camera();
+    for (int i = 0; i < 25; ++i) {
+        frame.since_off += .05f;
+        game.position[0] += .5f;
+        game.view = renderer::look_along(game.position, {1, 0, 0}, {0, 0, 1});
+        input.camera = game;
+        tools.apply(input, frame, 1);
+    }
+    CHECK(!tools.drawn());
+    CHECK(input.camera.position == game.position);
+    CHECK(input.camera.view == game.view);
+}
+
+// Jump gives the game's camera back at once; travel, a reset or turning it on again end a glide.
+void test_glide_cancelled() {
+    const auto game = camera();
+    {
+        frontend::DebugCamera tools;
+        frontend::CameraDebugFrame frame;
+        fly_away(tools, frame);
+        frame.settings.return_mode = frontend::CameraReturn::Jump;
+        renderer::FrameInput input;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        CHECK(input.camera.view == game.view);
+        CHECK(input.keep_pvs_history);
+        CHECK(!tools.drawn());
+    }
+    {
+        frontend::DebugCamera tools;
+        frontend::CameraDebugFrame frame;
+        fly_away(tools, frame);
+        renderer::FrameInput input;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        CHECK(tools.drawn());
+        input.camera = game;
+        tools.apply(input, frame, 2);
+        CHECK(!tools.drawn());
+        CHECK(input.camera.view == game.view);
+        CHECK(input.camera.position == game.position);
+    }
+    {
+        frontend::DebugCamera tools;
+        frontend::CameraDebugFrame frame;
+        fly_away(tools, frame);
+        renderer::FrameInput input;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        frame.reset = true;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        CHECK(!tools.drawn());
+        CHECK(input.camera.view == game.view);
+    }
+    {
+        frontend::DebugCamera tools;
+        frontend::CameraDebugFrame frame;
+        fly_away(tools, frame);
+        renderer::FrameInput input;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        frame.settings.enabled = true;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        frame.settings.enabled = false;
+        frame.settings.return_mode = frontend::CameraReturn::Jump;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        CHECK(!tools.drawn());
+        CHECK(input.camera.view == game.view);
+    }
+}
+
+// Opposite views, and views a hair apart, blend with no NaN; the rotation survives a round trip.
+void test_glide_rotations() {
+    const renderer::Mat4 ahead = renderer::look_along({0, 0, 0}, {1, 0, 0}, {0, 0, 1});
+    const renderer::Mat4 behind = renderer::look_along({0, 0, 0}, {-1, 0, 0}, {0, 0, 1});
+    CHECK(turn_apart(scene::view_from(scene::view_rotation(ahead), {0, 0, 0}), ahead) < 1e-5f);
+    const auto eye = camera();
+    const auto round = scene::view_from(scene::view_rotation(eye.view), eye.position);
+    CHECK(turn_apart(round, eye.view) < 1e-5f);
+    for (int i = 12; i < 15; ++i) {
+        CHECK(
+            std::abs(round[static_cast<std::size_t>(i)] - eye.view[static_cast<std::size_t>(i)])
+            < 1e-4f
+        );
+    }
+    for (const auto& target : {behind, ahead}) {
+        scene::CameraGlide glide;
+        glide.start(ahead, {0, 0, 0}, 1);
+        for (int i = 0; i < 12; ++i) {
+            renderer::Mat4 view = target;
+            renderer::Vec3 position{1, 2, 3};
+            glide.step(view, position, {.elapsed = .1f * static_cast<float>(i + 1)});
+            CHECK(finite(view));
+            CHECK(std::isfinite(position[0]) && std::isfinite(position[1]));
+        }
+        CHECK(!glide.active());
+    }
+    CHECK(scene::smootherstep(0) == 0);
+    CHECK(scene::smootherstep(1) == 1);
+    CHECK(std::abs(scene::smootherstep(.5f) - .5f) < 1e-6f);
+}
+
+// Round the hero, the eye keeps away from him and swings sideways, even from straight in front to
+// straight behind.
+void test_glide_arc() {
+    const renderer::Vec3 hero{0, 0, 1};
+    const renderer::Vec3 front{5, 0, 1};
+    const renderer::Vec3 behind{-3, 0, 2};
+    CHECK(distance(scene::arc(front, behind, hero, 0), front) < 1e-5f);
+    CHECK(distance(scene::arc(front, behind, hero, 1), behind) < 1e-4f);
+    for (int i = 0; i <= 20; ++i) {
+        const auto at = scene::arc(front, behind, hero, static_cast<float>(i) / 20);
+        CHECK(std::isfinite(at[0]) && std::isfinite(at[1]) && std::isfinite(at[2]));
+        CHECK(distance(at, hero) > 2.9f);
+        CHECK(at[2] > 1 - 1e-4f && at[2] < 2 + 1e-4f);  // round the side, never over the top
+    }
+    // Straight above the pivot to straight below still has a way round.
+    const auto mid = scene::arc({0, 0, 5}, {0, 0, -5}, {0, 0, 0}, .5f);
+    CHECK(std::abs(distance(mid, {0, 0, 0}) - 5) < 1e-4f);
+
+    frontend::DebugCamera tools;
+    frontend::CameraDebugFrame frame;
+    fly_away(tools, frame);
+    const auto game = camera();
+    frame.pivot = renderer::Vec3{9, 9, 3};
+    renderer::FrameInput input;
+    for (int i = 0; i < 21; ++i) {
+        frame.since_off += .1f;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        CHECK(finite(input.camera.view));
+    }
+    CHECK(!tools.drawn());
+    CHECK(input.camera.position == game.position);
+    CHECK(input.camera.view == game.view);
+}
+
+// A wall between the hero and the plain swing: the glide takes a path that keeps him in sight and
+// never puts the eye past the wall, and still ends on the target.
+void test_glide_walls() {
+    // A wall at x = 2 from y -10 to 10 and z 0 to 3, a hero at the origin.
+    const scene::CameraWalls walls({
+        {{{2, -10, 0}, {2, 10, 0}, {2, 10, 3}}},
+        {{{2, -10, 0}, {2, 10, 3}, {2, -10, 3}}},
+    });
+    CHECK(walls.clear({0, 0, 1}, {5, 0, 1}) < .5f);
+    CHECK(std::abs(walls.clear({0, 0, 1}, {5, 0, 1}) - .4f) < 1e-4f);
+    CHECK(walls.clear({0, 0, 1}, {0, 5, 1}) == 1);
+    CHECK(walls.clear({0, 0, 1}, {5, 0, 8}) == 1);  // over the wall
+
+    const renderer::Vec3 hero{0, 0, 1};
+    const renderer::Vec3 start{0, -5, 1};
+    const renderer::Vec3 end{0, 5, 1};
+    scene::CameraGlide glide;
+    glide.start(renderer::look_along(start, {0, 1, 0}, {0, 0, 1}), start, 2);
+    const auto target = renderer::look_along(end, {0, -1, 0}, {0, 0, 1});
+    for (int i = 1; i < 25; ++i) {
+        renderer::Mat4 view = target;
+        renderer::Vec3 position = end;
+        glide.step(
+            view, position, {.elapsed = .1f * static_cast<float>(i), .pivot = hero, .walls = &walls}
+        );
+        CHECK(finite(view));
+        CHECK(position[0] < 2);  // never past the wall
+        CHECK(walls.clear(hero, position) == 1);
+        if (!glide.active()) {
+            CHECK(position == end);
+            CHECK(view == target);
+        }
+    }
+    CHECK(!glide.active());
+    CHECK(scene::glide_ease(0) == 0);
+    CHECK(std::abs(scene::glide_ease(1) - 1) < 1e-5f);
+    float last = 0;
+    for (int i = 1; i <= 50; ++i) {
+        const float e = scene::glide_ease(static_cast<float>(i) / 50);
+        CHECK(e >= last);
+        last = e;
+    }
+    // Most of the way early, a long slow settle at the end.
+    CHECK(scene::glide_ease(.6f) > .85f);
+    CHECK(1 - scene::glide_ease(.9f) > 0);
+}
+
+// The hero runs at the eye and past where it started: the glide never jumps on the way.
+void test_glide_hero_runs_past() {
+    const renderer::Vec3 start{3, 0, 2};
+    scene::CameraGlide glide;
+    glide.start(renderer::look_along(start, {-1, 0, 0}, {0, 0, 1}), start, 3);
+    renderer::Vec3 last = start;
+    for (int i = 1; i < 180; ++i) {
+        const float hero_x = .05f * static_cast<float>(i);  // 3 units a second toward +x
+        const renderer::Vec3 pivot{hero_x, 0, 1};
+        const renderer::Vec3 end{hero_x - 3, 0, 2};
+        renderer::Mat4 view = renderer::look_along(end, {1, 0, 0}, {0, 0, 1});
+        renderer::Vec3 position = end;
+        glide.step(view, position, {.elapsed = static_cast<float>(i) / 60, .pivot = pivot});
+        CHECK(finite(view));
+        CHECK(distance(position, last) < .25f);
+        last = position;
+    }
+}
+
+// Face the hero stands in front of him at the given distance and height, looking back at him.
+void test_face_hero() {
+    renderer::Vec3 position{};
+    renderer::Vec3 forward{};
+    frontend::face_hero({10, 20, 30}, 0, 2.5f, 1, position, forward);
+    CHECK(distance(position, {12.5f, 20, 31}) < 1e-5f);
+    CHECK(distance(forward, {-1, 0, 0}) < 1e-5f);
+    frontend::face_hero({0, 0, 0}, 1.5707963f, 2, .5f, position, forward);
+    CHECK(distance(position, {0, 2, .5f}) < 1e-5f);
+    CHECK(distance(forward, {0, -1, 0}) < 1e-5f);
+}
+}  // namespace
+
+int main() {
+    test_camera_lifecycle();
+    test_review_placement();
+    test_review_lighting_requires_active_freecam();
+    test_live_game_culling();
+    test_culling_targets();
+    test_default_free_look();
+    test_normalise_movement();
+    test_slow_movement();
+    test_analog_movement();
+    test_stick_dead_zone();
+    test_clip_geometry();
+    test_glide_back();
+    test_glide_follows_target();
+    test_glide_cancelled();
+    test_glide_rotations();
+    test_glide_arc();
+    test_glide_hero_runs_past();
+    test_glide_walls();
+    test_face_hero();
+    return openrac::test::result();
+}

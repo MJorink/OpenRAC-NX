@@ -13,7 +13,8 @@
 #include <vector>
 
 #include "common/stats.h"
-#include "renderer/gl.h"
+#include "renderer/frame/colour_transfer.h"
+#include "renderer/gl/gl.h"
 #include "renderer/ui/fps_counter_sample.h"
 
 namespace openrac::renderer::ui::fps_counter {
@@ -64,21 +65,31 @@ struct State {
     double gpu_ms = 0;              // Completed GPU pass times.
     int gpu_frames = 0;             // Frames with available GPU measurements.
     std::string text;
-    std::string drawn;  // the text the texture holds
-    int width = 0;
+    std::string drawn;            // the text the texture holds
+    std::uint32_t drawn_ink = 0;  // and its colours
+    std::uint32_t drawn_paper = 0;
+    int width = 0;     // the text's width in the texture
+    int capacity = 0;  // the texture's width: it only grows, so a new text rarely makes a new image
     unsigned texture = 0;
     unsigned framebuffer = 0;
 };
+
 State s;
 
-// The text as a picture: light glyphs on a dark box, top row first.
-std::vector<std::uint8_t> picture(const std::string& text, int& width, int& height) {
-    width = static_cast<int>(text.size()) * kCell - 1 + 2 * kMargin;
-    height = kRows + 2 * kMargin;
+// The text's width in pixels, its box included.
+int text_width(const std::string& text) {
+    return static_cast<int>(text.size()) * kCell - 1 + 2 * kMargin;
+}
+
+// The text as a picture `stride` pixels wide (at least the text's width): `ink` glyphs on a
+// `paper` box, top row first.
+std::vector<std::uint8_t> picture(
+    const std::string& text, std::uint32_t ink, std::uint32_t paper, int stride, int height
+) {
+    const int width = stride;
     std::vector<std::uint8_t> rgba(static_cast<std::size_t>(width) * height * 4);
     for (std::size_t i = 0; i < rgba.size(); i += 4) {
-        const std::uint32_t dark = 0xFF101010u;
-        std::memcpy(&rgba[i], &dark, 4);
+        std::memcpy(&rgba[i], &paper, 4);
     }
     int x = kMargin;
     for (char c : text) {
@@ -86,8 +97,11 @@ std::vector<std::uint8_t> picture(const std::string& text, int& width, int& heig
             for (int r = 0; r < kRows; ++r) {
                 for (int col = 0; col < 5; ++col) {
                     if (rows[r * 5 + col] == '#') {
-                        const std::uint32_t light = 0xFF40FFF0u;  // yellow-green, as A B G R bytes
-                        std::memcpy(&rgba[(static_cast<std::size_t>(kMargin + r) * width + x + col) * 4], &light, 4);
+                        std::memcpy(
+                            &rgba[(static_cast<std::size_t>(kMargin + r) * width + x + col) * 4],
+                            &ink,
+                            4
+                        );
                     }
                 }
             }
@@ -172,43 +186,59 @@ void frame_drawn(std::chrono::steady_clock::time_point now, double swap_seconds,
     }
 }
 
-void draw(unsigned framebuffer, int width, int height) {
+void draw(
+    unsigned framebuffer,
+    int width,
+    int height,
+    std::uint32_t ink,
+    std::uint32_t paper,
+    Corner corner
+) {
     if (s.text.empty() || width <= 0 || height <= 0) {
         return;
     }
     int w = s.width;
-    int h = kRows + 2 * kMargin;
+    const int h = kRows + 2 * kMargin;
     if (s.texture == 0) {
         glGenTextures(1, &s.texture);
         glGenFramebuffers(1, &s.framebuffer);
     }
     glBindFramebuffer(GL_READ_FRAMEBUFFER, s.framebuffer);
-    // The texture is sent again only when the text changed.
-    if (s.text != s.drawn) {
-        const std::vector<std::uint8_t> rgba = picture(s.text, w, h);
-        glBindTexture(GL_TEXTURE_2D, s.texture);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(GL_RGBA8), w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE,
-                     rgba.data());
+    // The texture is sent again only when the text or its colours changed.
+    if (s.text != s.drawn || ink != s.drawn_ink || paper != s.drawn_paper) {
+        w = text_width(s.text);
+        // A texture of a new size is a new image (and framebuffer) on Vulkan: up to 2 ms on
+        // Adreno when the text's length changed. The width is kept and only grows.
+        if (w > s.capacity) {
+            s.capacity = (w + 63) / 64 * 64;
+        }
+        const std::vector<std::uint8_t> rgba = picture(s.text, ink, paper, s.capacity, h);
+        upload_rgba8(s.texture, s.capacity, h, rgba);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, static_cast<GLint>(GL_NEAREST));
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, static_cast<GLint>(GL_NEAREST));
-        glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s.texture, 0);
+        glFramebufferTexture2D(
+            GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s.texture, 0
+        );
         glBindTexture(GL_TEXTURE_2D, 0);
         s.drawn = s.text;
+        s.drawn_ink = ink;
+        s.drawn_paper = paper;
         s.width = w;
     }
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
-    glDisable(GL_SCISSOR_TEST);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     // Whole pixels of the picture, two to a 448-line frame's line, so the glyphs stay sharp.
     // Include both four-pixel outer margins when fitting the longer timing line.
     const int scale = std::max(1, std::min((height + 224) / 448 * 2, width / (w + 8)));
-    const int x0 = 4 * scale;
-    const int y1 = height - 4 * scale;
+    const bool right = corner == Corner::TopRight || corner == Corner::BottomRight;
+    const bool bottom = corner == Corner::BottomLeft || corner == Corner::BottomRight;
+    const int x0 = right ? width - 4 * scale - w * scale : 4 * scale;
+    const int y1 = bottom ? 4 * scale + h * scale : height - 4 * scale;
     // The picture's first row is its top; GL's framebuffer counts rows from the bottom.
-    glBlitFramebuffer(0, 0, w, h, x0, y1, x0 + w * scale, y1 - h * scale, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    blit_colour(
+        "frame counter",
+        s.framebuffer,
+        framebuffer,
+        {{0, 0}, {w, h}, {x0, y1}, {x0 + w * scale, y1 - h * scale}}
+    );
 }
 
 void release() {

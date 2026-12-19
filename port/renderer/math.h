@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cmath>
+#include <optional>
 
 namespace openrac::renderer {
 
@@ -61,6 +62,37 @@ inline Vec3 normalize(const Vec3& v) {
     return length > 0.0f ? Vec3{v[0] / length, v[1] / length, v[2] / length} : v;
 }
 
+// Inverts an affine transform, preserving nonuniform scale; singular frames cannot host gizmos.
+inline std::optional<Mat4> inverse_affine(const Mat4& m) {
+    const Vec3 a{m[0], m[1], m[2]}, b{m[4], m[5], m[6]}, c{m[8], m[9], m[10]};
+    const auto x = cross(b, c), y = cross(c, a), z = cross(a, b);
+    const float determinant = dot(a, x);
+    // A zero scale has no inverse and must not yield NaN light positions.
+    if (!std::isfinite(determinant) || determinant == 0) {
+        return std::nullopt;
+    }
+    Mat4 out = identity();
+    for (std::size_t i = 0; i < 3; ++i) {
+        out[i * 4] = x[i] / determinant;
+        out[i * 4 + 1] = y[i] / determinant;
+        out[i * 4 + 2] = z[i] / determinant;
+    }
+    const Vec3 offset = transform_point(out, {m[12], m[13], m[14]});
+    for (std::size_t i = 0; i < 3; ++i) {
+        out[12 + i] = -offset[i];
+    }
+    return out;
+}
+
+// Transforms a direction without translating or normalizing it.
+inline Vec3 transform_vector(const Mat4& m, const Vec3& v) {
+    return {
+        m[0] * v[0] + m[4] * v[1] + m[8] * v[2],
+        m[1] * v[0] + m[5] * v[1] + m[9] * v[2],
+        m[2] * v[0] + m[6] * v[1] + m[10] * v[2]
+    };
+}
+
 // A camera at `eye` looking along `forward`, with `up` roughly up: world to
 // view space (GL's: X right, Y up, looking down -Z).
 inline Mat4 look_along(const Vec3& eye, const Vec3& forward, const Vec3& up) {
@@ -112,6 +144,67 @@ inline Mat4 perspective_reversed(float fov_y, float aspect, float near_z, float 
         -(2.0f * far_z * near_z) / (near_z - far_z),
         0
     };
+}
+
+// perspective_reversed with a frustum that need not be centred (a headset's eye, OpenXR's
+// XrFovf): the angles of its left, right, top and bottom edges from straight ahead, in radians
+// (left and down negative).
+inline Mat4 perspective_off_centre_reversed(
+    float angle_left, float angle_right, float angle_up, float angle_down, float near_z, float far_z
+) {
+    const float left = std::tan(angle_left);
+    const float right = std::tan(angle_right);
+    const float up = std::tan(angle_up);
+    const float down = std::tan(angle_down);
+    return {
+        2.0f / (right - left),
+        0,
+        0,
+        0,
+        0,
+        2.0f / (up - down),
+        0,
+        0,
+        (right + left) / (right - left),
+        (up + down) / (up - down),
+        -(far_z + near_z) / (near_z - far_z),
+        -1,
+        0,
+        0,
+        -(2.0f * far_z * near_z) / (near_z - far_z),
+        0
+    };
+}
+
+// The view of an eye at `position`, turned by the unit quaternion `orientation` (x, y, z, w), both
+// in the view space of `view` (GL's, as OpenXR's: X right, Y up, looking down -Z): world to the
+// eye's view space.
+inline Mat4 eye_view(
+    const Mat4& view, const Vec3& position, const std::array<float, 4>& orientation
+) {
+    const float x = orientation[0], y = orientation[1], z = orientation[2], w = orientation[3];
+    // The eye's rotation, transposed (its inverse), column-major.
+    const Mat4 inverse_rotation = {
+        1 - 2 * (y * y + z * z),
+        2 * (x * y - z * w),
+        2 * (x * z + y * w),
+        0,
+        2 * (x * y + z * w),
+        1 - 2 * (x * x + z * z),
+        2 * (y * z - x * w),
+        0,
+        2 * (x * z - y * w),
+        2 * (y * z + x * w),
+        1 - 2 * (x * x + y * y),
+        0,
+        0,
+        0,
+        0,
+        1,
+    };
+    return multiply(
+        inverse_rotation, multiply(translation({-position[0], -position[1], -position[2]}), view)
+    );
 }
 
 }  // namespace openrac::renderer

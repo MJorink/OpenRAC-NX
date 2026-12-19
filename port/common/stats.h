@@ -4,7 +4,7 @@
 // What the port measures about itself, for the debug overlay (game/common/debug_overlay.h) and the
 // per-frame dump (--debug-dump): counters, timed sections and the frames they belong to. Any code
 // of the port may count and time through here; nothing here draws or knows OpenGL (the renderer
-// installs the GPU timers: renderer/gl_stats.h).
+// installs the GPU timers: renderer/gl/gl_stats.h).
 //
 // The shape is OpenGOAL's frame profiler (game/graphics/opengl_renderer/Profiler.h; ISC License,
 // Copyright (c) 2020-2026 OpenGOAL Team): a tree of named sections per frame, each with its time
@@ -18,6 +18,7 @@
 //
 // Counters are always on (an add each). Sections, gauges and the frame history only work while
 // enabled() (the overlay is shown or a dump is open); otherwise each costs one test of a bool.
+// Optional Tracy scopes record independently of these clients and their frame ownership.
 // Frame history, counters and section stacks have one owner at a time. The game thread begins a
 // frame, transfers measurement ownership with its render job, and drains that job before reading
 // or closing the frame. Game timing fields remain game-thread-only; probe registration is locked.
@@ -27,10 +28,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory_resource>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "common/profiler.h"
 
 namespace openrac::stats {
 
@@ -82,7 +86,7 @@ void set_enabled(Client client, bool on);
 inline constexpr unsigned kGpu = 1;  // Scope: time the section's GL commands on the GPU as well
 
 struct Section {
-    std::string name;
+    std::pmr::string name;
     int depth = 0;
     double cpu_ms = 0.0;
     double gpu_ms = -1.0;  // -1: not measured (not asked for, no timer queries, or not back yet)
@@ -105,13 +109,37 @@ void set_pass_hooks(const PassHooks& hooks);
 // Times from its construction to its destruction, in the frame that is open. Sections nest.
 class Scope {
 public:
-    explicit Scope(std::string_view name, unsigned flags = 0) {
+    explicit Scope(
+        std::string_view name,
+        unsigned flags = 0,
+        [[maybe_unused]] std::source_location location = std::source_location::current()
+    )
+#ifdef OPENRAC_TRACY
+        : m_trace(name, (flags & kGpu) != 0, location)
+#endif
+    {
         if (g_enabled) {
             begin(name, flags);
         }
         if ((flags & kGpu) != 0 && g_pass_hooks.begin != nullptr) {
             g_pass_hooks.begin(name);
             m_pass = true;
+        }
+    }
+
+    // Colours a CPU wait in Tracy without changing debug-overlay section accounting.
+    explicit Scope(
+        std::string_view name,
+        [[maybe_unused]] profiling::ZoneColour colour,
+        [[maybe_unused]] std::source_location location = std::source_location::current()
+    )
+#ifdef OPENRAC_TRACY
+        : m_trace(name, colour, location)
+#endif
+    {
+        // Overlay timing remains opt-in even when Tracy is connected.
+        if (g_enabled) {
+            begin(name, 0);
         }
     }
 
@@ -131,6 +159,9 @@ private:
     void begin(std::string_view name, unsigned flags);
     void end();
 
+#ifdef OPENRAC_TRACY
+    profiling::Zone m_trace;
+#endif
     int m_index = -1;
     bool m_gpu = false;
     bool m_pass = false;
@@ -145,8 +176,8 @@ void lap(std::string_view name);
 void gauge(std::string_view name, double value);
 
 // The innermost section open now, its name ("hud", "ties solid"); empty when none is or nothing is
-// measured. For a backend that says where in the frame a costly event happened.
-std::string open_section();
+// measured. The view is valid until the next change to the recorded sections.
+std::string_view open_section();
 
 // ---- Frames ----
 
@@ -160,6 +191,10 @@ enum class FrameKind : std::uint8_t {
 const char* frame_kind_name(FrameKind kind);
 
 struct Frame {
+    explicit Frame(std::pmr::memory_resource* storage = std::pmr::get_default_resource())
+        : sections(storage),
+          gauges(storage) {}
+
     std::uint64_t serial = 0;  // counts every frame begun
     std::uint64_t tick = 0;    // the game tick it shows
     FrameKind kind = FrameKind::Tick;
@@ -172,9 +207,14 @@ struct Frame {
     // The GPU's time for the whole frame, where the backend measures it around all its work
     // (gpu_frame_begin); -1 when it does not.
     double gpu_frame_ms = -1.0;
+    // Pass sampling (set_pass_sampling) was on when it began; and the GPU ended its render pass
+    // around each timed section, so that its sections' GPU times are their own (and the frame's
+    // whole GPU time is longer than it would be).
+    bool passes_sampled = false;
+    bool passes_split = false;
     std::array<std::uint64_t, kCounterCount> counters{};
-    std::vector<Section> sections;
-    std::vector<std::pair<std::string, double>> gauges;
+    std::pmr::vector<Section> sections;
+    std::pmr::vector<std::pair<std::pmr::string, double>> gauges;
 
     // The time of the top-level section of that name, or 0.
     double cpu_ms(std::string_view section) const;
@@ -200,7 +240,7 @@ inline constexpr std::size_t kHistory = 512;
 const Frame* history(std::size_t back);
 std::size_t history_size();
 
-// ---- GPU timers: installed by the renderer (renderer/gl_stats.h) ----
+// ---- GPU timers: installed by the renderer (renderer/gl/gl_stats.h) ----
 
 struct GpuHooks {
     // Starts timing what is drawn from now for that frame's section; false if it cannot (a timer
@@ -214,6 +254,14 @@ struct GpuHooks {
 void set_gpu_hooks(const GpuHooks& hooks);
 bool gpu_timers();  // hooks are installed
 void gpu_result(std::uint64_t serial, int section, double ms);
+
+// Pass sampling: on a tile-based GPU (a phone's) a section's GPU time is only its own when its
+// render pass is ended around it, which slows the frame. With sampling on, the backend does that
+// in one drawn frame of `every` (0: never) and tells which (gpu_passes_split); the others keep
+// their whole-frame GPU time true. The performance capture turns it on while it records.
+void set_pass_sampling(int every);
+int pass_sampling();
+void gpu_passes_split(std::uint64_t serial);
 
 // The GPU time of a whole frame, timed by a backend around all of its work. Vulkan does this
 // outside its render passes: on a tiled GPU (Adreno, Mali) a timestamp inside a render pass is
@@ -267,7 +315,7 @@ std::vector<Probe*>& probes();
 //
 // Each embedded file with its path under port/ and its text as built in, and the port/ folder the
 // build read them from: what a program's sources are matched against to find the files to read
-// again (renderer/gl_stats.h, reload).
+// again (renderer/gl/gl_stats.h, reload).
 
 struct ShaderFile {
     const char* path;  // under port/, as "renderer/shaders/direct.vert"

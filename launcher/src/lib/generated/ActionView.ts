@@ -22,4 +22,17 @@ blockers: Array<string>,
 /**
  * Its `artifact` exists: for a step that makes one, it has been done.
  */
-done: boolean, };
+done: boolean, 
+/**
+ * It needs its own `artifact` (Play, its program) and that is not there: only a step that
+ * makes it (a build) unblocks it, never reading the levels again.
+ */
+missingArtifact: boolean, 
+/**
+ * Listed only with Developer tools on (`Action::developer`).
+ */
+developer: boolean, 
+/**
+ * Confirmed before it starts (`Action::warning`).
+ */
+warning: string | null, };

@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "game/common/lib/guest_format.h"
 #include "openrac/game_lib.h"
 #include "openrac/host_env.h"
 #include "openrac/sound_engine.h"
@@ -63,10 +64,13 @@ uint32_t openrac_lib_wad_decompress(const uint8_t *src, uint8_t *dst, uint32_t c
  * retail routine streams through the scratchpad with its DMA channel and returns the size it wrote,
  * which the game's declarations of it do not read; the port decompresses straight from game
  * memory. Its output may run to the end of main memory. The level loader's gameplay header gets its
- * bigger moby pool here (moby_pool.c). */
+ * bigger moby pool here (moby_pool.c), and the flight to an added planet its pictures
+ * (flight_pictures.c), whose bytes the size returned covers. The game's font is copied first, while
+ * the level's data it sits in is still there. */
 int func_0020C468(int src, int dst) {
-    const uint32_t end_of_ram = 0x02000000u;
+    const uint32_t end_of_ram = openrac_guest_ram_size;
     const gaddr to = (gaddr)dst;
+    rac1_flight_font_capture();
     const uint32_t made = openrac_lib_wad_decompress((const uint8_t *)G(src), (uint8_t *)G(to),
                                                      to < end_of_ram ? end_of_ram - to : 0);
     if (openrac_env_string("OPENRAC_TRACE_WAD")) {
@@ -75,7 +79,7 @@ int func_0020C468(int src, int dst) {
                 (unsigned)to, in[0], in[1], in[2], in[3], (unsigned)made);
     }
     rac1_wad_decompressed(to);
-    return (int)made;
+    return (int)made + rac1_flight_pictures(to, made);
 }
 
 /*
@@ -83,97 +87,20 @@ int func_0020C468(int src, int dst) {
  * InitOnce uploads from D_0010E4C0 to VU0 address 0xC80): the entry at 0xC80 adds pi/2 and goes on
  * into the sine at 0xC90, which folds the angle into [-pi/2, pi/2] (max(min(x, pi - x), -pi - x))
  * and sums x + c0 x^3 + c1 x^5 + c2 x^7 + c3 x^9 in that order. (ReRAC's moby_light.rs describes
- * the same microprogram, as a reference.) The constants are the microprogram's own: they are read
- * from its I-register immediates in the game's memory the first time, so nothing of the game is
- * copied here; the Taylor terms stand in only if they cannot be found.
+ * the same microprogram, as a reference.) The port computes it natively; the constants are the
+ * microprogram's I-register immediates, written here as numbers (data: the same words on every
+ * Ratchet & Clank disc): pi/2 0x3FC90FDA, pi 0x40490FDA, then 0xBE2AAAA4, 0x3C08873E, 0xB94FB21D
+ * and 0x362E9C14.
  */
-
-
-/* A word of the VU0 patch microprogram in the game's memory (D_0010E4C0). */
-static unsigned word(int i) {
-    unsigned w;
-    memcpy(&w, G(RAC1_ADDR(0x0010E4C0u) + (gaddr)i * 4u), 4);
-    return w;
-}
-
-static float as_float(unsigned w) {
-    float f;
-    memcpy(&f, &w, 4);
-    return f;
-}
-
-static float sincos_half_pi = 1.57079625f;
-static float sincos_pi = 3.1415925f;
-static float sincos_c[4] = {-1.0f / 6.0f, 1.0f / 120.0f, -1.0f / 5040.0f, 1.0f / 362880.0f};
-static int sincos_ready;
-
-/* True when `v` lies within a tenth of a percent of `want`. */
-static int sincos_near(float v, float want) {
-    float d = v - want;
-    float tolerance = want * 0.001f;
-    if (tolerance < 0.0f) {
-        tolerance = -tolerance;
-    }
-    return d <= tolerance && d >= -tolerance;
-}
-
-static void sincos_init(void) {
-    int i;
-    int found = 0;
-
-    sincos_ready = 1;
-    /* The program follows its MPG code (0x4A, 0x5E instructions, at 0x190); the immediates are the
-       lower words of the pairs whose upper word has the I bit (bit 31) set. */
-    for (i = 0; i < 64; i++) {
-        if (word(i) == 0x4A5E0190u) {
-            break;
-        }
-    }
-    if (i == 64) {
-        return;
-    }
-    i++;
-    if (i & 1) {
-        i++;
-    }
-    for (; i + 1 < 64 + 0x5E * 2; i += 2) {
-        unsigned upper = word(i + 1);
-        float v;
-
-        if ((upper & 0x80000000u) == 0) {
-            continue;
-        }
-        v = as_float(word(i));
-        if (sincos_near(v, 1.5707963f)) {
-            sincos_half_pi = v;
-            found |= 1;
-        } else if (sincos_near(v, 3.1415926f)) {
-            sincos_pi = v;
-            found |= 2;
-        } else if (sincos_near(v, -1.0f / 6.0f)) {
-            sincos_c[0] = v;
-            found |= 4;
-        } else if (sincos_near(v, 1.0f / 120.0f)) {
-            sincos_c[1] = v;
-            found |= 8;
-        } else if (sincos_near(v, -1.0f / 5040.0f) || (v < -1.9e-4f && v > -2.0e-4f)) {
-            sincos_c[2] = v;
-            found |= 16;
-        } else if (v > 2.5e-6f && v < 2.9e-6f) {
-            sincos_c[3] = v;
-            found |= 32;
-        }
-    }
-    (void)found;
-}
+static const float sincos_half_pi = 0x1.921fb4p+0f;
+static const float sincos_pi = 0x1.921fb4p+1f;
+static const float sincos_c[4] =
+    {-0x1.555548p-3f, 0x1.110e7cp-7f, -0x1.9f643ap-13f, 0x1.5d3828p-19f};
 
 /* The microprogram's sine of an angle in radians (entry 0xC90). */
 static float vu0_sine(float a) {
     float x, folded, x2, x3, x5, x7, x9, sum;
 
-    if (!sincos_ready) {
-        sincos_init();
-    }
     /* min(x, pi - x), then max with -pi - x */
     folded = sincos_pi - a;
     x = a < folded ? a : folded;
@@ -194,9 +121,6 @@ static float vu0_sine(float a) {
 
 /* FastCos(a): the sine of a + pi/2 (entry 0xC80). */
 float func_001F9F90(float a) {
-    if (!sincos_ready) {
-        sincos_init();
-    }
     return vu0_sine(a + sincos_half_pi);
 }
 
@@ -334,82 +258,8 @@ void game_D_0023B578(gaddr moby) {
 #endif
 
 /*
- * The conversions the game's formats use (d i u x X o c s f e g %, with flags, width and
- * precision), from host arguments: a string argument is a game address. At most `size` - 1
- * characters go to `out`, which is terminated; the count written is returned. sprintf below and
- * the kernel library's prints (rac1-pal/host/kprintf.c) format with it.
- */
-int rac1_vformat(char *out, size_t size, const char *f, va_list args) {
-    size_t n = 0;
-
-    if (size == 0) {
-        return 0;
-    }
-    while (*f != '\0' && n + 1 < size) {
-        char spec[32];
-        size_t k = 0;
-        char piece[512];
-        int made = 0;
-
-        if (*f != '%') {
-            out[n++] = *f++;
-            continue;
-        }
-        spec[k++] = *f++;
-        while (*f != '\0' && strchr("-+ #0123456789.", *f) != NULL && k + 2 < sizeof(spec)) {
-            spec[k++] = *f++;
-        }
-        while (*f == 'l' || *f == 'h') {
-            f++;  /* the game's int and long are passed as host ints here */
-        }
-        if (*f == '\0') {
-            break;
-        }
-        spec[k++] = *f;
-        spec[k] = '\0';
-        switch (*f++) {
-            case 'd':
-            case 'i':
-            case 'u':
-            case 'x':
-            case 'X':
-            case 'o':
-            case 'c':
-                made = snprintf(piece, sizeof(piece), spec, va_arg(args, int));
-                break;
-            case 's': {
-                const gaddr s = (gaddr)va_arg(args, int);
-                made = snprintf(piece, sizeof(piece), spec, s != 0 ? (const char *)G(s) : "(null)");
-                break;
-            }
-            case 'f':
-            case 'e':
-            case 'g':
-                made = snprintf(piece, sizeof(piece), spec, va_arg(args, double));
-                break;
-            case '%':
-                made = snprintf(piece, sizeof(piece), "%%");
-                break;
-            default:
-                made = 0;
-                break;
-        }
-        if (made > 0) {
-            size_t take = (size_t)made < sizeof(piece) ? (size_t)made : sizeof(piece) - 1;
-            if (n + take >= size) {
-                take = size - 1 - n;
-            }
-            memcpy(out + n, piece, take);
-            n += take;
-        }
-    }
-    out[n] = '\0';
-    return (int)n;
-}
-
-/*
  * sprintf (newlib, in the executable). The translated formatter passes a va_list into game
- * memory, which hostgen cannot carry, so the port formats here (rac1_vformat). The result is
+ * memory, which hostgen cannot carry, so the port formats here (openrac_guest_vformat). The result is
  * written into game memory at `buffer`.
  */
 int func_00116248(gaddr buffer, gaddr format, ...) {
@@ -418,7 +268,7 @@ int func_00116248(gaddr buffer, gaddr format, ...) {
     va_list args;
 
     va_start(args, format);
-    n = rac1_vformat(out, sizeof(out), (const char *)G(format), args);
+    n = openrac_guest_vformat(out, sizeof(out), (const char*)G(format), args);
     va_end(args);
     memcpy(G(buffer), out, (size_t)n + 1);
     return n;
@@ -432,10 +282,18 @@ int func_00116248(gaddr buffer, gaddr format, ...) {
  * a 64-bit register passed on as it came (FontPrintWindow takes it as a long): a caller's int
  * colour sign-extended, another's `0x80F0F0F0LL` not (libraries.tsv gives both their prototype).
  */
+#ifndef RAC1_FONT_PRINT_WINDOW
+/* The routine both draw with; a version whose text is drawn by a routine of its own names it
+ * (NTSC-J's, rac1-jp/host/rac1_version.h). */
+#define RAC1_FONT_PRINT_WINDOW func_001F7070
+#endif
+
 void func_001F7560(gaddr a, long long b, gaddr c, int d) {
-    func_001F7070(a, b, c, d, func_001F4868(1), OPENRAC_DATA(RAC1_ADDR(0x001DF3D0u)));
+    RAC1_FONT_PRINT_WINDOW(a, b, c, d, func_001F4868(1), OPENRAC_DATA(RAC1_ADDR(0x001DF3D0u)));
 }
 
+#if !RAC1_OMIT(func_001F75D0)
 void func_001F75D0(gaddr a, long long b, gaddr c, int d) {
     func_001F7070(a, b, c, d, func_001F4868(2), OPENRAC_DATA(RAC1_ADDR(0x001DF770u)));
 }
+#endif

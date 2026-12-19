@@ -1,11 +1,10 @@
 // The launcher's themes (Settings → General): its surfaces, text, lines and states. The accent is
-// not a theme's: on Android it is the picked game's (themes.ts, accentProperties), elsewhere the
-// launcher's orange, under every theme. "openrac" is app.css's own colours, the website's. The
+// not a theme's: it is the picked game's (themes.ts, accentProperties), under every theme. "openrac" is app.css's own colours, the website's. The
 // game's options drawer wears the same (port/game/common/ui_colors.h).
 
 import data from "./palettes.json";
 
-export type PaletteId = "openrac" | "gruvbox" | "oled" | "nord" | "mocha";
+export type PaletteId = "openrac" | "oled" | "nord" | "mocha";
 
 export interface Palette {
   id: PaletteId;
@@ -37,11 +36,16 @@ export const PALETTE_TOKENS = [...new Set(PALETTES.flatMap((p) => Object.keys(p.
 const STORED = "openrac-theme";
 
 /** Puts theme `id` on the page and keeps it for the next start. */
-export function applyPalette(id: string | null | undefined, root: HTMLElement = document.documentElement) {
+export function applyPalette(
+  id: string | null | undefined,
+  root: HTMLElement = document.documentElement,
+) {
   const p = palette(id);
+
   for (const name of PALETTE_TOKENS) root.style.removeProperty(name);
   for (const [name, value] of Object.entries(p.colors)) root.style.setProperty(name, value);
   root.dataset.theme = p.id;
+
   try {
     localStorage.setItem(STORED, p.id);
   } catch {

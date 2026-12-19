@@ -30,7 +30,7 @@
 #include <utility>
 #include <vector>
 
-#include "renderer/gs.h"
+#include "renderer/direct/gs.h"
 
 namespace openrac::frontend::image_sends {
 

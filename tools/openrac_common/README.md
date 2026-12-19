@@ -1,30 +1,26 @@
 # openrac_common
 
-The helpers OpenRAC's Python tools share: finding the repository, reading a game's manifest and the
-tab-separated tables, hashing a file, placing files, running a program and reading a disc image.
-Before it, each of these was written several times over in `tools/`, `port/tools/`, `sdk/tools/`
-and `editor/` (five readers of `game.json`, nine of `libraries.tsv`, four of a disc image), each
-copy with its own small differences. Each helper here is written from the best existing copy, keeps
-the quirks every caller relies on, and names its sources in its module docstring.
+The helpers OpenRAC's Python tools share: finding the repository, reading a game's manifest and
+the `.tsv` tables, hashing a file, placing files, running a program and reading a disc image. Each
+used to be written several times over, with small differences; each helper here keeps the quirks
+its callers rely on and names its sources in its docstring.
 
-It is not a framework and not a place for one tool's logic: a helper belongs here when at least two
-tools need it. It holds no game knowledge beyond the layout of `games/<game>/game.json` and the
-format of a PS2 disc, and no game data.
+A helper belongs here when at least two tools need it. No game knowledge beyond the layout of
+`games/<game>/game.json` and the PS2 disc format, and no game data.
 
-The tools in `tools/` use it since P1-05, `port/tools` (hostgen, versionmap, regress) and the probe
-tools since P2-10; `editor/` and `sdk/tools/` move onto it in their own packages
-([PROGRESS.md](../../docs/restructure/PROGRESS.md)). Who uses what today:
+Used by `tools/`, `port/tools` (hostgen, versionmap, regress), the probe tools, `extractor/` and
+`sdk/tools/`:
 
 | Module | Used by |
 |---|---|
-| `paths` | every tool in `tools/` that knows the repository: `openrac`, `extractor`, `sources`, `shared`, `xmap`, `versions`, `port`, `permuter`, `build_port`, `build_android`, `bundle_standalone`, `fcheck_gate`; `port/tools`: hostgen's `retail` and `priority`, versionmap's `versionmap`, `carry_functions` and `hostnames`, regress's `runner`; the probe tools' `seed_regions` and `moby_seeds` |
-| `games` | `openrac`, `extractor`, `sources`, `xmap`, `permuter` (`source_checkout`); `fcheck_gate` (`source_checkout`); `versionmap` |
+| `paths` | every tool in `tools/` that knows the repository: `openrac`, `extractor`, `sources`, `shared`, `xmap`, `versions`, `port`, `permuter`, `build_port`, `build_android`, `bundle_standalone`, `fcheck_gate`; hostgen's `retail` and `priority`, versionmap's `versionmap`, `carry_functions` and `hostnames`, regress's `runner`; the probe tools' `seed_regions` and `moby_seeds`; `sdk/tools/catalogue.py` |
+| `games` | `openrac`, `extractor`, `sources`, `xmap`, `permuter` (`source_checkout`); `fcheck_gate` (`source_checkout`); `versionmap`; the editor's `games` and `util` |
 | `tables` | `fcheck_gate`, `port`, `xmap`, `versions`, `permuter`; hostgen's `hostgen` and `no_c`, versionmap's `carry_functions` |
-| `digest` | `openrac`, `extractor`, `shared`, `build_port`, `build_android`, `fcheck_gate`; the probe tools' `bake_all` and `seed_regions` |
-| `files` | `openrac` (`place_link`), `extractor`, `bundle_standalone` |
+| `digest` | `openrac`, `extractor`, `shared`, `build_port`, `build_android`, `fcheck_gate`; the probe tools' `bake_all` and `seed_regions`; the editor's `assets` and `overrides` |
+| `files` | `openrac` (`place_link`), `extractor`, `bundle_standalone`; the editor's asset exports, audio, mod packs and level publication; probe planning and bake publication |
 | `proc` | every `git` call in `tools/` (`permuter` fetching decomp-permuter included); `build_android`'s and `bundle_standalone`'s commands |
-| `iso9660` | `openrac`, `extractor` |
-| `background` | `build_port` (below-normal priority, Ninja's job count); the probe tools' `bake_all` (priority, the threads its levels share) |
+| `iso9660` | `openrac`, `extractor`; the editor's `disc` and `wads` (which keep their own stricter checks) |
+| `background` | `build_port` (below-normal priority, Ninja's job count); the probe tools' `bake_all`; the editor's `extract` |
 
 Two places in `tools/` keep their own code on purpose. `fcheck_level_build.py` runs copied alone
 inside rac1-decomp's container, from rac1-decomp's root, where neither OpenRAC nor this package is.
@@ -39,9 +35,10 @@ inside rac1-decomp's container, from rac1-decomp's root, where neither OpenRAC n
 | `games` | `load(game)`, `load_all()`, `versions()`, `games_dir()`, `manifest_path(game)`, `version_dir(game, name)`: `games/<game>/game.json`; `source_checkout(game_id, version_name)`, `source_variable(game_id, version_name)`: where a version's sister project is checked out |
 | `tables` | `read_tsv(path, columns=None, strip=False, required=False)`, `header(path)`, `is_data(line)`, `split_row(line)`: the `.tsv` tables and their comment and header conventions |
 | `digest` | `sha1(path)`, `sha256(path)`, `file_digest(path, algorithm)`: hex digests read in 1 MiB blocks |
-| `files` | `link_or_copy(source, dest, keep_metadata=True)`, `copy_tree(source, dest, keep)` |
+| `files` | `link_or_copy(source, dest, keep_metadata=True)`, `copy_tree(source, dest, keep)`, `rename(source, dest)`, `replace(source, dest)` |
 | `proc` | `run(cmd, cwd, env, echo, check, capture)`, `git(repo, *args, check, binary)`: no shell, ever |
 | `iso9660` | `boot_serial(image)`, `parse_boot2(text)`, `files(image)`, `read(image, path)`, `find(f, path)`, `walk`, `records`, `root_directory`, `IsoError` |
+| `background` | `lower_priority()`: this process and what it starts below normal, unless `OPENRAC_PRIORITY=normal`; `cpu_budget(cpus=None)`: the threads long work should use, all but an eighth (at least two kept free) |
 
 `repo_root` accepts two kinds of top directory, and both are meant: a checkout, marked by
 `CONTRIBUTING.md`, and the copy of the tools the launcher carries for players
@@ -69,6 +66,10 @@ still wins when set.
 
 Every function takes a `pathlib.Path` or a string for a path. The functions that read the repository
 (`games.*`) take an optional `root`, so a test can point them at a synthetic tree.
+
+`files.rename`/`files.replace` preserve `os.rename`/`os.replace` destination rules. Export, mod-pack
+and probe publication retries Windows access/sharing/lock errors for up to 2.06 seconds.
+Other errors fail immediately; persistent locks fail without copying or changing permissions.
 
 ### Using it
 
@@ -100,12 +101,12 @@ The rule, decided in P2-10:
   carries the package and the probe tools, but no `CONTRIBUTING.md`. Once the package is imported,
   `paths.repo_root(__file__)` finds the top of either kind of root, by `CONTRIBUTING.md` or `STANDALONE`.
 - **Second on the path.** `tools/` goes after the script's own folder, so a module of the script's
-  keeps its name when `tools/` holds one of the same (`editor/port.py` beside `tools/port.py`), and
+  keeps its name when `tools/` holds one of the same (`extractor/port.py` beside `tools/port.py`), and
   before the installed packages, so a module of `tools/` (`tools/mips.py`, which
   `port/tools/versionmap` imports) is not shadowed by an installed one.
 
-`port/tools/hostgen`, `versionmap`, `regress` and `port/enhanced/tools/probes` use it (P2-10); `editor/` and `sdk/tools/` move onto it with their own
-packages.
+`port/tools/hostgen`, `versionmap`, `regress`, `port/enhanced/tools/baker`, `extractor/` and
+`sdk/tools/` use it this way.
 
 ## Depends on
 
@@ -142,14 +143,12 @@ Synthetic data only: the disc images are built by the test (a small ISO 9660 wit
 directories and a root directory longer than one sector), never read from a disc. Two kinds of test:
 
 - each helper's own behaviour, with expected values from the format (ECMA-119) or from `hashlib`;
-- characterisation: the existing copy each helper was written from runs on the same input, and both
-  must agree. The copies in `tools/` are gone (P1-05), and those in `port/tools` and the probe
-  tools (P2-10), and their comparisons with them; those left are `tools/openrac.py`'s `checksums`
-  and `fcheck_gate.py`'s `fcheck_commit` (which use the package's results),
-  `sdk/tools/gen_binding.py` and `editor/disc.py`. hostgen's readers keep their characterisation
-  in `port/tools/hostgen/test_tables.py`, with the values the old readers gave written out. This
-  checkout's own `port/game/*/libraries.tsv` are read too, for their headers. When a copy is
-  removed by the package that moves its callers, its comparison goes with it.
+- characterisation: where an older copy of a helper is left, both must agree on the same input.
+  Those left are `tools/openrac.py`'s `checksums`, `fcheck_gate.py`'s `fcheck_commit` and
+  `sdk/tools/gen_binding.py`. hostgen's readers keep theirs in `port/tools/hostgen/test_tables.py`,
+  and the editor's stricter disc checks are tested in `extractor/test_disc.py`. This checkout's own
+  `port/game/*/libraries.tsv` are read too, for their headers. When a copy goes, its comparison
+  goes with it.
 - the bootstrap: `paths.BOOTSTRAP` run from a script in a synthetic checkout and in a synthetic
   bundled copy (no `CONTRIBUTING.md`), and every script outside `tools/` that imports the package
   checked for the line.
@@ -161,5 +160,4 @@ The tools that use the package have their own tests beside it (`test_openrac.py`
 ## Further reading
 
 - [docs/LAYOUT.md](../../docs/LAYOUT.md): where a tool goes.
-- [docs/restructure/PROGRESS.md](../../docs/restructure/PROGRESS.md): which tools have moved onto it.
 - ECMA-119 (ISO 9660), the format `iso9660` reads.

@@ -65,22 +65,12 @@ void func_00204340(gaddr a0, gaddr a1, gaddr a2, gaddr a3, int a4) {
 #endif
 
 /*
- * A marker in the display list, where the game's write pointer (D_00161000) is: a DMA cnt of two
- * quadwords with VIF DIRECT, a PACKED GIF tag of one A+D register, then the A+D write of `value` to
- * the NOP register, as ui2d.c's quad markers. The chip ignores it; the window reads its top 16 bits
- * (renderer::GifInterpreter's kUiQuadMarker, kMobyMarker and kWorldMarker).
+ * The frame recorder's place for what follows (openrac/frame.h, docs/port/FRAME_RECORDER.md): the
+ * display list's write pointer (D_00161000), where the game's next packet goes. Nothing is written
+ * into the list; the window finds that place among what the list still draws.
  */
-static void put_marker(uint64_t value) {
-    const gaddr at = GREF(gaddr, OPENRAC_DATA(RAC1_ADDR(0x00161000u)));
-    GREF(uint32_t, at + 0) = 0x10000002u;
-    GREF(uint32_t, at + 4) = 0;
-    GREF(uint32_t, at + 8) = 0;
-    GREF(uint32_t, at + 12) = 0x50000002u;
-    GREF(uint64_t, at + 16) = 1ull | (1ull << 15) | (1ull << 60);
-    GREF(uint64_t, at + 24) = 0xEull;
-    GREF(uint64_t, at + 32) = value;
-    GREF(uint64_t, at + 40) = 0x7Full;
-    GREF(gaddr, OPENRAC_DATA(RAC1_ADDR(0x00161000u))) = at + 48;
+static void anchor(void) {
+    openrac_frame_anchor_at(OPENRAC_DATA(RAC1_ADDR(0x00161000u)));
 }
 
 /* a moby texture DMA */
@@ -100,16 +90,23 @@ void func_00212578(int a0, int a1) {
 
 /*
  * What MobyProc decides for each moby of the list before drawing it, which the game reads back:
- * +0x31, drawn this frame (the moby loop keeps a drawn moby active; vehicles, enemies and effects
- * test it). The list runs COUNT mobys of 0x100 bytes from FIRST (a negative count: on to its end),
- * and ends early at a moby whose state (+0x20) is -1, the list's end marker; a moby with another
- * negative state (being removed) is passed over, its +0x31 left as it was. Not drawn: a moby whose
- * group mask (+0x36) has no bit of the current one (the table at D_001940C0, which MobyProc copies
- * to the scratchpad, at +0x37), a hidden one (mode +0x34 bits 0x81), and, as ReRAC's moby_lod.rs
+ * +0x31, drawn this frame. It is game logic, not only drawing: the moby loop keeps a drawn moby
+ * and its whole group active and lists it as a target, the lock-on reads it, and many classes act
+ * on it (a frog wanders only while drawn; crates and bolts make their glows and sparkles, which
+ * take random numbers). So it is always the console's test, whatever the window draws: the port's
+ * renderer culls the mobys it draws itself (host::moby_proc_distance_fade) and animates the far
+ * ones the game leaves asleep (frontend/sleeping_mobys.h).
+ *
+ * The list runs COUNT mobys of 0x100 bytes from FIRST (a negative count: on to its end), and ends
+ * early at a moby whose state (+0x20) is -1, the list's end marker; a moby with another negative
+ * state (being removed) is passed over, its +0x31 left as it was. Not drawn: a moby whose group
+ * mask (+0x36) has no bit of the current one (the table at D_001940C0, which MobyProc copies to
+ * the scratchpad, at +0x37), a hidden one (mode +0x34 bits 0x81), and, as ReRAC's moby_lod.rs
  * replays the culls, a bounding sphere (+0x00, x y z r in units of 1/1024) beyond the draw distance
  * (+0x32, s16 units, at most the global one at D_00160030), wholly in front of the near plane, or
- * wholly outside a side plane of the view. The side planes are the port's picture's, wider than
- * 4:3 when it is (moby_view.h).
+ * wholly outside a side plane of the game's 4:3 view. The game fix fix_wide_moby_effects
+ * (differences.json) opens the side planes as the port's picture and the player's Field of View
+ * open them (moby_view.h).
  */
 static void mark_drawn_mobys(gaddr first, int count) {
     float cam[3], rows[12], view[12];
@@ -134,18 +131,19 @@ static void mark_drawn_mobys(gaddr first, int count) {
     if (!(ty > 0.05f && ty < 10.0f)) {
         ty = tx * 0.756f;
     }
-    /* The picture's sides: the game's 4:3 tangent opened as the port's picture is (moby_view.h).
-     * The game fix fix_wide_moby_effects (differences.json); off, the console's 4:3 test. */
     static const unsigned char* fix;
     if (!fix) {
         fix = openrac_game_fix("fix_wide_moby_effects");
     }
-    const float wider = *fix ? openrac_game_picture_wider() : 1.0f;
+    const float opened = *fix ? openrac_game_view_opened() : 1.0f;
+    const float wider = *fix ? openrac_game_picture_wider() * opened : 1.0f;
+    ty *= opened;
     const gaddr end = first + (gaddr)count * 0x100u;
     const int max_distance = GREF(int, OPENRAC_DATA(RAC1_ADDR(0x00160030u)));
     const uint8_t* groups = G(OPENRAC_DATA(RAC1_ADDR(0x001940C0u)));
     for (gaddr m = first; count < 0 || m != end; m += 0x100) {
-        if (m - first >= 0x100u * 4096u) {
+        /* At most 4096 mobys in the console's arena, as before; an expanded one holds more. */
+        if (m - first >= 0x100u * (openrac_guest_ram_size > GUEST_RAM_SIZE ? 32768u : 4096u)) {
             break;
         }
         uint8_t* b = G(m);
@@ -180,12 +178,10 @@ static void mark_drawn_mobys(gaddr first, int count) {
 int func_00212658(int a0, int a1, int a2, int a3) {
     mark_drawn_mobys((gaddr)a0, a2);
     openrac_game_draw(OPENRAC_DRAW_MOBYS);
-    if (openrac_game_mobys_drawn((gaddr)a0, a2)) {
-        /* A moby marker in the display list (put_marker), the count in bits 32-39 and the first
-         * moby in the low word: the mobys of a screen the game renders to a texture (the vendor's
-         * item and salesman) are drawn into it there. */
-        put_marker((0x4D42ull << 48) | ((uint64_t)(a2 & 0xFF) << 32) | (uint32_t)a0);
-    }
+    /* The list's mobys where the game draws them: the mobys of a screen the game renders to a
+     * texture (the vendor's item and salesman) are drawn into it there. */
+    anchor();
+    openrac_frame_mobys((gaddr)a0, a2);
     (void)a0;
     (void)a1;
     (void)a2;
@@ -209,12 +205,32 @@ void func_00218B10(void) {
     if (openrac_guest_overlay() < 0) {
         return;  // the boot program (title, menus, the flight) keeps no particle pool there
     }
+#ifdef RAC1_PARTPROC_ENTRY
+    /* Renderer tests: the call for the PS2 model, which runs the level's copy (list_stream). */
+    if (openrac_game_list_armed()) {
+        const openrac_game_list_routine call = {
+            .entry = OPENRAC_CODE(RAC1_PARTPROC_ENTRY),
+            .gp = RAC1_QUAD_GP,
+            .list_pointer = OPENRAC_DATA(RAC1_QUAD_LIST_POINTER),
+            .place = OPENRAC_DATA(RAC1_QUAD_LIST_POINTER),
+        };
+        const openrac_game_list_uploads uploads = {
+            OPENRAC_CODE(RAC1_PARTPROC_UPLOADS),
+            RAC1_PARTPROC_QUEUE,
+            RAC1_PARTPROC_CURSOR,
+            RAC1_PARTPROC_LEAD,
+        };
+        openrac_game_list_call_uploads(&call, &uploads);
+    }
+#endif
     // The pool's globals are the level programs' own (level 0's addresses, relocated to the level
     // loaded); the boot program keeps other things there.
     const gaddr pool = GREF(gaddr, OPENRAC_LDATA(0, RAC1_LADDR(00, 0x0016022Cu)));
     const int high = GREF(int, OPENRAC_LDATA(0, RAC1_LADDR(00, 0x00160234u)));
     const gaddr table = OPENRAC_LDATA(0, RAC1_LADDR(00, 0x001B1C00u)) + 0x200;
-    if (pool == 0 || pool >= 0x01FE0000u) {
+    // Under the top of game memory: 32 MiB, or more for a level mounted in expanded memory, whose
+    // pool then lies past the console's 32 MiB.
+    if (pool == 0 || pool + 2048u * 0x40u > openrac_guest_ram_size) {
         return;
     }
     for (int i = 0; i <= high && i < 2048; ++i) {
@@ -222,9 +238,16 @@ void func_00218B10(void) {
         if ((r[1] & 0x80) != 0) {
             continue;
         }
+        if (r[2] >= RAC1_PARTICLE_TEXTURE_FIRST) {
+            // A mod's texture (particle_texture_register, 1.33): an id past the table's 128 entries.
+            uint32_t pixels = 0, clut = 0;
+            rac1_particle_texture_at(r[2], &pixels, &clut);
+            openrac_game_particle(r, pixels, clut, 5, 0);
+            continue;
+        }
         uint64_t entry;
         memcpy(&entry, G(table + (gaddr)r[2] * 8), 8);
-        openrac_game_particle(r, (uint32_t)(entry >> 32) >> 4, (uint32_t)entry >> 4, 5);
+        openrac_game_particle(r, (uint32_t)(entry >> 32) >> 4, (uint32_t)entry >> 4, 5, 0);
     }
 }
 
@@ -263,6 +286,9 @@ void func_002298B0(int a0, int a1) {
 
 /* ShrubProc, the shrub renderer */
 void func_00229F00(void) {
+    /* The previous callback list draws both ice layers before the shrubs' scuff decals. */
+    anchor();
+    openrac_frame_world_shrubs();
     openrac_game_draw(OPENRAC_DRAW_SHRUBS);
 }
 
@@ -303,6 +329,12 @@ void func_0022CC40(gaddr a0) {
     (void)a0;
 }
 
+/* A mapped level may place its sky data in the expanded arena. Check guest spans against active RAM
+ * before converting their addresses through G(). */
+static int sky_ram_span(gaddr at, uint32_t bytes) {
+    return at <= openrac_guest_ram_size && bytes <= openrac_guest_ram_size - at;
+}
+
 /*
  * SkySpriteProc: the sky's sprites (stars, glows), from the sky header (+0x08 their count, +0x10 the
  * texture table, 16 bytes an entry with the TEX0 first, +0x1C the 0x20-byte records; a negative
@@ -311,29 +343,37 @@ void func_0022CC40(gaddr a0) {
 void func_0022CEB8(void) {
     openrac_game_draw(OPENRAC_DRAW_SKY);
     const gaddr sky = GREF(gaddr, OPENRAC_DATA(RAC1_ADDR(0x0016055Cu)));
-    if (sky == 0 || sky >= 0x01FFF000u) {
+    if (sky == 0 || !sky_ram_span(sky, 0x20u)) {
         return;
     }
     const gaddr records = GREF(gaddr, sky + 0x1C);
-    const int count = GREF(uint16_t, sky + 0x08);
+    const unsigned count = GREF(uint16_t, sky + 0x08);
     const gaddr textures = GREF(gaddr, sky + 0x10);
-    if (records == 0 || textures == 0 || records >= 0x01FFF000u) {
+    if (records == 0 || textures == 0 || !sky_ram_span(records, count * 0x20u)) {
         return;
     }
-    for (int i = 0; i < count && i < 1024; ++i) {
+    for (unsigned i = 0; i < count; ++i) {
         const uint8_t* r = G(records + (gaddr)i * 0x20);
         if ((int8_t)r[2] < 0) {
             continue;
         }
+        const uint32_t texture_offset = (uint32_t)r[2] * 16u;
+        if (textures > UINT32_MAX - texture_offset) {
+            return;
+        }
+        const gaddr texture = textures + texture_offset;
+        if (!sky_ram_span(texture, sizeof(uint64_t))) {
+            return;
+        }
         uint64_t tex0;
-        memcpy(&tex0, G(textures + (gaddr)r[2] * 16), 8);
+        memcpy(&tex0, G(texture), sizeof(tex0));
         openrac_game_sky_sprite(r, tex0);
     }
 }
 
 /*
- * TfragProc, the terrain renderer. The world's marker goes into the display list here (kWorldMarker,
- * 0x574C in the top 16 bits): DrawWorld's first native pass after the sky, where the window draws
+ * TfragProc, the terrain renderer. The world goes to the frame recorder here
+ * (openrac_frame_world): DrawWorld's first native pass after the sky, where the window draws
  * the world. The 2D path before it (the frame's clear and blur, the sky's setup) is drawn before the
  * world, the rest (the draw callbacks' effects, the HUD, the fades) after it. The first VU1 program
  * a frame started stood for it before, but the port's world renderers send none, and the first is
@@ -342,7 +382,8 @@ void func_0022CEB8(void) {
  */
 void func_002352C8(void) {
     openrac_game_draw(OPENRAC_DRAW_TERRAIN);
-    put_marker(0x574Cull << 48);
+    anchor();
+    openrac_frame_world(OPENRAC_DRAW_TERRAIN);
 }
 
 /* ComputeTfragTextureUsage */
@@ -473,10 +514,18 @@ int func_L00_002963D8(void) {
 
 /* moby_anim_eval_chain (hand-written VU0, 2640 bytes): the pose matrices of the joints marked in
  * a1 for the moby a0, into the scratchpad (MobyGetBoneMatrix reads them: the menu panels' corners,
- * items in Ratchet's hands). The port's evaluator (viewer/moby_pose, after ReRAC's evaluate_chains;
+ * items in Ratchet's hands). The port's evaluator (scene/moby_pose, after ReRAC's evaluate_chains;
  * post-scale records are not skipped yet as the chain form does). */
 void func_00211808(gaddr a0, gaddr a1) {
     openrac_game_moby_chain(a0, a1);
+}
+
+/* MobyAnimDecodeLocalPose (the game's C): the moby's joint records in the scratchpad. A mod's
+ * joint offsets on the hero (openrac_api.hero_set_joints) go into them too, as the port's evaluator
+ * draws him: the items he wears (O2 mask, helmets) copy his head from these records. */
+void func_L00_00255B90(gaddr s) {
+    func_L00_00255B90__game(s);
+    openrac_game_moby_local_pose(s);
 }
 
 #if !RAC1_OMIT(func_L00_00254218)

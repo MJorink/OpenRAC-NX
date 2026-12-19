@@ -57,8 +57,7 @@ band is |x − 2048| ≤ 1024 and |y − 2048| ≤ 832 pixels.
 
 The sky uses a variant with w = z / n and no translation
 ([SHRUB_SKY.md](../formats/SHRUB_SKY.md#7-how-the-sky-is-drawn)); the terrain
-constant block the VU1 program reads is in [TFRAG.md](../formats/TFRAG.md#8-the-vu1-program-in-short)
-and [VU1.md](VU1.md#terrain-55907-and-903379).
+constant block the VU1 program reads is in [TFRAG.md](../formats/TFRAG.md#8-the-vu1-program-in-short).
 
 ## 4. Fog
 
@@ -69,6 +68,12 @@ near and far intensity In, If (GS fog values, 255 = no fog).
     cf10 = (If − In) · n / (Df − Dn)        (the projection's w column)
     cf14 = (In · Df − If · Dn) / (Df − Dn)
     F(z) = In + (If − In) · (z − Dn) / (Df − Dn), clamped to [If, In]
+
+The programs clamp with If last: the terrain program as `max(min(F, In), If)`,
+the moby program as `min(max(F, If), 255)`. With In below If the whole view
+gets If, so If = 255 fogs nothing, whatever In says: Going Commando's
+Electrolyzer puzzles set In 100, If 255 for their board (shared level code,
+level 2's `func_L02_003C26F0`) and restore the level's pair on leaving.
 
 F is linear in camera **depth**, not distance. The GS fogs RGB after the
 texture, alpha untouched: `C = FOGCOL + (C − FOGCOL) · F / 255`, F
@@ -122,4 +127,4 @@ and far distance and density).
 Sources: ReRAC (https://github.com/re-rac/rerac, ISC, Copyright (c) 2026
 ReRAC contributors), `docs/plan/game_camera_fog.md`,
 `docs/plan/world_animation.md` sections 5–6, `docs/plan/sky_render_notes.md`
-section 5; PAL names from `games/rac1/config/overlays/us_map.tsv`.
+section 5; PAL names from `games/rac1/decomp/config/overlays/us_map.tsv`.

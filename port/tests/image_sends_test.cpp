@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "game/common/frontend/image_sends.h"
-#include "renderer/gs.h"
+#include "renderer/direct/gs.h"
 #include "tests/check.h"
 #include "tests/renderer_gif_builder.h"
 

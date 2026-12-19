@@ -18,37 +18,122 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
-#include "renderer/framebuffer.h"
-#include "renderer/gpu_draw.h"
+#include "renderer/debug/debug_lines.h"
+#include "renderer/frame/raster_pass.h"
+#include "renderer/gl/framebuffer.h"
+#include "renderer/gl/gpu_draw.h"
+#include "renderer/gl/shader.h"
 #include "renderer/renderer.h"
-#include "renderer/shader.h"
+#include "renderer/settings/render_opt.h"
 #include "renderer/world/gpu.h"
 #include "scene/level.h"
 #include "scene/level_lighting.h"
 #include "scene/motion.h"
+#include "scene/shadow_atlas.h"
+#include "scene/shadow_draws.h"
+#include "scene/shadow_scroll.h"
 #include "scene/shadow_transition.h"
+#include "scene/shrub_draw.h"
 #include "scene/sun_shadow.h"
 
 namespace openrac::scene {
 
+// The ties and shrubs as the game holds them this tick (GameProfile::scenery_matrices), one per
+// instance as loaded in each layer's order: the matrices' first three columns and translation; and
+// per tie its bounding sphere and the point lights its record lists (+0x1A, four nibbles, 0xF
+// ends). Empty: drawn as loaded.
+struct GameScenery {
+    std::array<std::vector<std::array<float, 12>>, 2> matrices;
+    std::vector<std::array<float, 4>> tie_spheres;
+    std::vector<std::uint16_t> tie_lights;
+    // The same of the shrubs (their records' +0 and +0x1E).
+    std::vector<std::array<float, 4>> shrub_spheres;
+    std::vector<std::uint16_t> shrub_lights;
+    // Per tie and per shrub, nonzero where the game has hidden it in its record: a tie's +0x1E bit
+    // 2, a shrub's +0x16 bit 0, which Going Commando's TieProc (0x2F133C) and ShrubProc
+    // (0x2E15B0) test to leave it undrawn. Empty: none hidden.
+    // The frontend also applies the scaled draw-distance limits.
+    // Camera PVS and near-plane culls leave shadow casters resident; the visible pass applies them.
+    std::vector<std::uint8_t> tie_hidden;
+    std::vector<std::uint8_t> shrub_hidden;
+    // Each terrain fragment's occlusion word, in the game's fragment order (its tfrag records'
+    // +0x3B byte and +0x3A bit), for a game whose frame mask stands in for a baked grid
+    // (LevelScene::set_game_pvs). Empty: the words as loaded.
+    std::vector<std::uint16_t> terrain_occlusion;
+    // Per terrain fragment, nonzero where it is past the terrain's far cull this tick (the
+    // level's, 960 units, times Draw distance). Empty: none.
+    std::vector<std::uint8_t> terrain_far;
+    // The ties a mod hides (openrac_api.tie_hide), sorted: for every game, with or without the
+    // records above.
+    std::vector<int> mod_hidden_ties;
+};
+
 class LevelScene {
 public:
+    // Supplies optional visual deformation to external velocity passes without owning the provider.
+    std::string deformation_vertex(std::string source) const;
+    // Optional surface-layer alpha coverage for the object's velocity pass.
+    std::string motion_fragment(std::string source) const;
+    // Reports actual resource-backed deformation, not merely a model's eligibility.
+    bool deformation_active() const;
+    // Authored anchors of water attachments, shared by every deformation pass.
+    void floating_anchors(std::vector<std::pair<renderer::Vec3, std::uint64_t>>& anchors) const;
+
     // Upload a level; the GL context must be current.
     bool upload(const LevelData& level, renderer::TexturePool& textures, std::string& error);
     void release();
+    // Frees the level's textures in `textures`, the pool upload() made them in. The pool outlives
+    // the level, so without this each level load would keep every texture of the last one.
+    void release_textures(renderer::TexturePool& textures);
 
-    void draw_layer(Layer layer, const renderer::FrameInput& input, renderer::RenderState& state);
+    // Models loaded into `level` (load_model) after upload, drawn without uploading the level
+    // again. Call from the thread that owns the graphics, with no frame in flight: it extends
+    // what a render job reads (the models, the materials, the textures).
+    //
+    // The index of a model is the same in the level and in the scene, so that an Instance and the
+    // level's own data (the models' bounds, the picker) agree. The scene keeps copies of some of
+    // the level's models after them (upload's material-order copies), so a model loaded later
+    // would be given an index the scene has in use: align_models first pads `level.models` with
+    // empty models up to the scene's count, and the next load_model then gets the index the scene
+    // will give it. Models the level was read with before upload need none of this.
+    std::size_t model_count() const { return m_models.size(); }
+
+    void align_models(LevelData& level) const;
+    // Adds what `level` gained since upload, or since the last call: its models after the aligned
+    // ones, the materials and images they came with. A model is drawn as a moby is (the live layer,
+    // Instance::model) and nowhere else (not in the static layers, not in a level's own tables).
+    // The vertices and indices of one call go into buffers of their own (a chunk), so the level's
+    // buffers are not touched, and the cost is that of the new meshes, not of the level. False,
+    // with `error`, when the level is not the one uploaded or the models were not aligned.
+    bool add_loaded_models(
+        const LevelData& level, renderer::TexturePool& textures, std::string& error
+    );
+    void prepare_transparent_winding(const LevelData& level);
+
+    void draw_layer(
+        Layer layer,
+        const renderer::FrameInput& input,
+        renderer::RenderState& state,
+        std::string_view pass_name = {},
+        bool world_view = true
+    );
+    // The mod-only animated scenery layer at this presentation time (seconds since startup).
+    std::vector<Instance> animated_instances(double seconds) const;
     bool needs_early_lighting(const renderer::FrameInput& input) const;
 
     // Registers the level's probe and early lighting (scene/level_lighting.h), replacing what it
     // had; without one the scene lights as the game does. Before upload.
-    void set_level_lighting(std::unique_ptr<LevelLighting> lighting) {
-        m_lighting = std::move(lighting);
+    void set_level_lighting(std::unique_ptr<LevelLighting> provider) {
+        m_lighting = std::move(provider);
     }
 
     // The registered lighting, or null.
@@ -69,6 +154,10 @@ public:
 
     bool batches_opaque_colour() const;
     bool colour_blend_barrier(Layer layer) const;
+    // Borrows view-matched lighting buffers owned by the registered provider through this frame.
+    std::span<const unsigned> opaque_colour_buffers(
+        const renderer::FrameInput& input, const renderer::RenderState& state
+    ) const;
 
     bool sun_shadow_enabled() const { return m_sun_enabled; }
 
@@ -91,14 +180,48 @@ public:
     // Replaces a layer's instances (live mobys, each frame).
     void set_instances(Layer layer, const std::vector<Instance>& instances);
 
-    // "Scenery detail: Original" (settings.h), from the camera at `eye` seeing through
-    // `projection`: the ties and shrubs beyond their draw distances (LevelData::draw_distances) left
+    // Draws the faces of the level's swapped texture (LevelData::variant_image: Going Commando's
+    // ship paint jobs) with the game's `number`; one the level does not have leaves the one bound.
+    void set_variant(int number);
+
+    // Draw distance (settings.h) for the ties and shrubs, from the camera at `eye` seeing through
+    // `projection`: those beyond their draw distances (LevelData::draw_distances) times `scale` left
     // out, every one drawn at its most detailed LOD. A layer is grouped again only when one of its
     // instances changes, so the test holds back by a few units: an instance leaves only some way
     // past its distance, by straight-line distance however the camera turns; it comes back as soon
-    // as the game would draw it. Off, the instances as loaded: never set again unless the setting
-    // was on, so the default draws the level's resident ties and shrubs untouched.
-    void choose_scenery(bool original, const renderer::Vec3& eye, const renderer::Mat4& projection);
+    // as the game would draw it. Scale 0 (Unlimited): the instances as loaded, never set again
+    // unless a distance was in use.
+    void choose_scenery(float scale, const renderer::Vec3& eye, const renderer::Mat4& projection);
+
+    // ShrubProc's choice for the tick (GameProfile::shrub_draws), one per shrub as loaded: at
+    // "Draw distance: Original" the shrubs' layer then keeps those it draws whole (choose_scenery)
+    // and add_shrub_effects the rest. Empty, or not one per shrub: the draw distances alone.
+    void set_shrub_draws(std::vector<ShrubDraw> draws);
+
+    // The fading shrubs and the billboards drawn in place of the far ones, as the live mobys' list
+    // takes them (Instance::blend 4 and 5), appended to `live`.
+    void add_shrub_effects(std::vector<Instance>& live) const;
+
+    // The ties' and the shrubs' class-to-world matrices as the game holds them this tick
+    // (GameProfile::scenery_matrices), one per instance as loaded in each layer's order, the
+    // matrix's first three columns and its translation; empty: drawn as loaded. An instance the
+    // game moved leaves its layer and is drawn with the mobys (add_moved_scenery) where the game
+    // puts it; one whose matrix the game zeroed, or that its record hides, is not drawn. A layer
+    // is grouped again only when the set of moved instances changes.
+    // A tie that a point light reaches (its list) is lit again with it each tick, as the game does.
+    void move_scenery(const GameScenery& scenery);
+
+    // The instances move_scenery found moved, at their place now, appended to `live`, of the
+    // scenery layers `layers` names (0 ties, 1 shrubs: the ones whose pass the game ran this tick);
+    // `at`, when given, places each (scenery layer, instance, matrix now) for a frame drawn between
+    // ticks.
+    void add_moved_scenery(
+        std::vector<Instance>& live,
+        const std::array<bool, 2>& layers,
+        const std::function<Mat4(std::size_t, std::size_t, const Mat4&)>& at = {}
+    ) const;
+
+    bool has_moved_scenery() const { return m_moved_count > 0; }
 
     // Draws depth-tested rigid and skinned velocities into the caller's target, without changing history.
     void draw_motion(
@@ -124,6 +247,12 @@ public:
     // Replaces the joint palettes the mobys' instances index (Instance::palette), each frame.
     void set_palette(const std::vector<JointColumns>& matrices);
 
+    // The owned displayed palette, shared read-only with registered attachment providers.
+    std::span<const renderer::Mat4> joint_palette() const { return m_palette_data; }
+
+    // Draws requested visibility diagnostics using the displayed camera, never the culling camera.
+    void draw_culling_debug(const renderer::FrameInput& input, renderer::RenderState& state);
+
     bool lighting = true;
 
     bool probes_active() const { return m_lighting && m_lighting->active(); }
@@ -146,6 +275,33 @@ public:
         }
     }
 
+    // The settings sweep's experiments (debug/capture.cpp): the blended passes of every layer
+    // (static translucent texels, the mobys' translucent pass) left out, drawn without probe
+    // light, or drawn with the full (not the cheaper) probe light.
+    void set_sweep_translucent(bool off, bool unlit, bool full) {
+        m_sweep_translucent_off = off;
+        m_sweep_translucent_unlit = unlit;
+        m_sweep_translucent_full = full;
+    }
+
+    // Another of the sweep's experiments: the mobys' glow, blended and metal passes left out (the
+    // late passes other than their translucent one), to time them on a device.
+    void set_sweep_moby_blended_off(bool off) { m_sweep_moby_blended_off = off; }
+
+    // And another: every draw of the world's layers cut to its first triangle, in the prepass and
+    // the colour passes alike. What is left is the cost of the draws themselves.
+    void set_sweep_one_triangle(bool on) { m_sweep_one_triangle = on; }
+
+    // Controls the GI-coloured edge light on essential gameplay objects.
+    void set_gameplay_rim(bool enabled, float strength, float falloff) {
+        m_gameplay_rim = {enabled ? strength : 0.0f, falloff};
+    }
+
+    // Compresses dim GI luminance for the rim only; exponent one leaves it unchanged.
+    void set_gameplay_rim_lift(bool enabled, float exponent, float max_gain) {
+        m_gameplay_rim_lift = {enabled ? exponent : 1.0f, max_gain};
+    }
+
     void set_probe_bias(float normal, float view) {
         // Without registered lighting there are no probe lookups to bias.
         if (m_lighting) {
@@ -153,10 +309,31 @@ public:
         }
     }
 
-    void set_probe_spheres(bool shown) {
+    void set_probe_spheres(bool shown, bool show_invalid = false) {
         // Without registered lighting there are no probes to show.
         if (m_lighting) {
-            m_lighting->set_spheres(shown);
+            m_lighting->set_spheres(shown, show_invalid);
+        }
+    }
+
+    // Shows generated ceiling sources through the registered lighting provider.
+    void set_area_lights(bool shown) {
+        // Ordinary rendering has no enhanced source diagnostics.
+        if (m_lighting) {
+            m_lighting->set_area_lights(shown);
+        }
+    }
+
+    // Shows reflection diagnostics through the registered lighting provider.
+    void set_medial_axis_debug(bool shown) {
+        if (m_lighting) {
+            m_lighting->set_medial_axis_debug(shown);
+        }
+    }
+
+    void set_environment_probe_debug(bool shown) {
+        if (m_lighting) {
+            m_lighting->set_environment_probe_debug(shown);
         }
     }
 
@@ -186,12 +363,31 @@ public:
     void draw_probe_spheres(const renderer::FrameInput& input, renderer::RenderState& state) {
         // Without registered lighting there are no probes to draw.
         if (m_lighting) {
-            m_lighting->draw_spheres(input, state);
+            m_lighting->draw_spheres(input, state, m_hero_centre);
         }
     }
 
     // Eight point lights after the 16 directional sets: colour, position/radius.
     void set_point_lights(const std::array<float, 64>& lights) { m_point_lights = lights; }
+
+    // Immutable frame light bank for registered lighting providers.
+    const std::array<float, 64>& point_lights() const { return m_point_lights; }
+
+    void set_point_emitters(std::vector<renderer::PointEmitter> lights) {
+        m_point_emitters = std::move(lights);
+    }
+
+    std::span<const renderer::PointEmitter> point_emitters() const { return m_point_emitters; }
+
+    // Each point-lit moby's third light for the original lighting (colour, then world direction),
+    // indexed by moby_light.x / 256 - 1 (mesh.vert); empty for a game whose moby program has none.
+    void set_moby_point_lights(std::vector<std::array<float, 8>> lights) {
+        m_moby_point_lights = std::move(lights);
+    }
+
+    // Whether the terrain's colours take the point lights (point_lights(), mesh.vert); off for a
+    // game whose terrain program has none.
+    void set_terrain_point_lights(bool on) { m_terrain_point_lights = on; }
 
     // The game's fog for this frame (GameState): FOGCOL 0..1, the depths in raw units (game
     // units x 1024) and the GS F at them (255 = none). The world layers are fogged as the GS
@@ -206,19 +402,48 @@ public:
 
     // The light bank the mobys are lit from this frame (16 sets of 16 floats, as the game holds
     // it); until set, the level's exported sets.
+    // Shared lighting for optional world materials outside the mesh renderer.
+    std::string atmosphere_source() const;
+    void bind_atmosphere(const renderer::Shader&) const;
+    void bind_surface_lighting(
+        const renderer::Shader& shader, const renderer::Camera& camera
+    ) const;
+
+    // The game's occlusion mask this tick (std::nullopt when the game has none).
+    void set_game_pvs(const std::optional<Pvs::Mask>& mask) { m_pvs.game = mask; }
+
     void set_light_sets(const std::vector<float>& sets) {
         if (sets.size() == 16 * 16) {
             m_light_sets = sets;
         }
     }
 
+    std::optional<renderer::Vec3> authored_light_direction(bool fill) const;
+
+    void set_directional_light_controls(
+        bool fill_enabled,
+        std::optional<renderer::Vec3> fill_direction,
+        std::optional<renderer::Vec3> fill_colour,
+        std::array<float, 2> intensity
+    ) {
+        m_fill_light_enabled = fill_enabled;
+        m_fill_direction_override = fill_direction;
+        m_fill_colour_override = fill_colour;
+        m_directional_intensity = intensity;
+    }
+
 private:
+    // Returns the selected preview clip matrix, or no value when its shadow maps are unavailable.
+    [[nodiscard]] std::optional<renderer::Mat4> inspection_clip(
+        const renderer::FrameInput& input
+    ) const;
     // One consecutive run of compatible motion instances, preserving draw order.
     struct MotionBatch {
-        std::uint32_t model = 0;  // Shared geometry and material runs.
-        unsigned group = 0;       // Current moby geometry VAO.
-        int first = 0;            // First nine-texel pose record.
-        int count = 0;            // Instances submitted together.
+        std::uint32_t model = 0;       // Shared geometry and material runs.
+        unsigned group = 0;            // Current moby geometry VAO.
+        int first = 0;                 // First nine-texel pose record.
+        int count = 0;                 // Instances submitted together.
+        bool floats_on_water = false;  // Shared deformation selection for this batch.
     };
 
     // Builds stable pose records and batches; multi-material models retain instance-major order.
@@ -242,8 +467,10 @@ private:
         const renderer::Shader& shader,
         std::uint32_t model,
         renderer::TexturePool& textures,
-        int instances = 1
+        int instances = 1,
+        bool floats_on_water = false
     );
+
     struct CasterBounds {
         renderer::Vec3 low{}, high{};
         bool valid = false;
@@ -260,8 +487,9 @@ private:
     };
 
     struct Group {
-        bool may_glow = true;  // conservative until instance data is filled
         bool hero_shadow_caster = false;
+        bool gameplay_essential = false;
+        bool floats_on_water = false;
         bool shadow_solid_instances = false;  // tint/glow cannot discard opaque static faces
         std::uint32_t model = 0;
         int blend = 0;  // Instance::blend of all its instances
@@ -273,9 +501,11 @@ private:
         bool bounded = false;
         renderer::Vec3 low{}, high{};
         std::vector<InstanceData> cpu_instances;
+        std::vector<std::uint64_t> floating_ids;  // CPU only, independent of GPU instance layout.
         std::vector<CasterBounds> caster_bounds;
         std::vector<renderer::GpuCullBounds> gpu_bounds;
         renderer::GpuInstanceBatch gpu_camera, gpu_pvs;
+        std::vector<CasterBounds> shadow_geometry_bounds;
         std::vector<std::uint16_t> occlusion;
         unsigned pvs_vao = 0, pvs_instances = 0;
         int pvs_count = 0;
@@ -285,55 +515,111 @@ private:
         int camera_count = 0;
         bool camera_valid = false;
         renderer::Mat4 camera_clip{};
-        // The squared distance from the eye to the nearest kept instance's box centre, when the
-        // camera culling last ran (OPENRAC_STATIC_FRONT_TO_BACK orders the opaque passes by it).
-        float nearest = 0.0f;
     };
-    std::vector<std::size_t> m_group_order;  // draw_layer's group order for a pass
 
-    // OPENRAC_TERRAIN_BATCH=1 (experiment): the terrain's solid pass drawn as a few draws a frame.
-    // The level's terrain is a thousand one-instance groups (a fragment each); those the camera
-    // kept, with identical instance data, are drawn together: their solid primitives' indices
-    // copied in material order into one index buffer of the batch, one draw a material, with the
-    // first member's instance (equal to every member's). Rebuilt only when the kept set or the
-    // PVS mask changes.
-    struct TerrainBatch {
-        std::size_t representative = 0;     // the member whose place and vertex array draw it
-        std::vector<std::size_t> members;   // group indices, in group order
-        std::vector<Primitive> primitives;  // one a material, first_index into `indices`
-        unsigned indices = 0;               // GL element buffer
-        std::uint64_t signature = 0;
-        std::size_t index_count = 0;
-    };
-    std::vector<TerrainBatch> m_terrain_batches;
-    std::vector<int> m_terrain_batch_of;  // by group index: its batch, -1 none
-    struct TerrainBatchStats {
-        std::uint64_t batches = 0, members = 0, rebuilds = 0, draws_replaced = 0;
-    } m_terrain_batch_stats;
-    void build_terrain_batches(
-        const std::vector<Group>& groups, const std::vector<bool>& visible, bool use_pvs,
-        const Pvs::Mask& pvs_mask
-    );
-
+    // Checks whether the registered transport provider can prepare stable graph declarations.
+    bool can_prepare_atmosphere(const renderer::FrameInput& input) const;
+    // Prepares current shadows and transport once, within a caller-owned execution scope.
+    void prepare_atmosphere_inputs(const renderer::FrameInput& input, renderer::RenderState& state);
+    // Prepares transport before terrain colour when the level has no sky bucket.
+    void prepare_atmosphere(const renderer::FrameInput& input, renderer::RenderState& state);
+    // Queues authored sky and its transport overlay after preparing their shadow/atmosphere inputs.
+    void record_sky(const renderer::FrameInput& input, renderer::RenderState& state);
+    // Executes eligible shadows, transport and sky from one shared plan; references stay immediate.
+    void render_sky(const renderer::FrameInput& input, renderer::RenderState& state);
+    // Draws authored sky shells with the original material blending and camera-relative transforms.
     void draw_sky(const renderer::FrameInput& input, renderer::RenderState& state);
+    // Declares the prepared level streams and possible material reads before classic colour draws.
+    renderer::RasterInputs classic_colour_inputs(
+        Layer layer,
+        renderer::RenderState& state,
+        const renderer::GpuCullView& view = {},
+        bool inspection = false
+    );
+    // Draws existing material runs using visibility and instance streams prepared by draw_layer.
+    void draw_visible_layer(
+        Layer layer,
+        const renderer::FrameInput& input,
+        renderer::RenderState& state,
+        const renderer::GpuCullView& view,
+        bool inspection,
+        bool colour_batch,
+        bool pvs_enabled,
+        std::uint64_t pvs_rejected,
+        bool world_view
+    );
+    // Updates the hero projection and renders its separate map when the atlas is unavailable.
     void prepare_hero_shadow(const renderer::FrameInput& input, renderer::RenderState& state);
+    // Updates cascade/caster views and renders separate maps when the atlas is unavailable.
     void prepare_sun_shadow(const renderer::FrameInput& input, renderer::RenderState& state);
+    // Joins an active lighting plan, or executes shadow production before atmosphere consumes it.
     void prepare_shadows(const renderer::FrameInput& input, renderer::RenderState& state);
+    // Prepares stable shadow allocations and scoped caster callbacks without forcing execution.
+    void prepare_shadow_passes(const renderer::FrameInput& input, renderer::RenderState& state);
+    void set_shadow_quality(renderer::ShadowQuality quality);
     bool make_shadow_atlas(std::string& error);
+    // Records atlas casters through the depth graph after preparing any persistent static caches.
     void draw_shadow_atlas(renderer::RenderState& state);
+    // Unbinds earlier shadow sampling and refreshes the five atlas matrices and draw buckets.
+    void prepare_shadow_atlas_draws();
+    // Clears depth and optionally unused attachment contents before a complete atlas refresh.
+    void clear_shadow_atlas(bool discard);
+    // Records the unchanged sun/hero draw buckets, retaining copied static depth when requested.
+    void record_shadow_atlas(
+        unsigned scrolling, bool cache, bool discard, renderer::RenderState& state
+    );
+    // Clears and draws only the atlas views of `views` (one bit each, the hero's after the sun's):
+    // one pass of a frame that keeps other cascades (shadow-far-alternate).
+    void record_shadow_atlas_views(unsigned views, bool discard, renderer::RenderState& state);
+    // Keeps the far cascades the last frame drew in place of this frame's while this frame's
+    // receivers fit inside them (shadow-far-alternate); sets m_kept_cascades.
+    void keep_far_cascades(bool level_bounds);
+    // Restores the world target and releases attachment contents no lighting pass samples.
+    void finish_shadow_atlas(bool discard, const renderer::RenderState& state);
+    // Finishes unused attachment cleanup and publishes counters after every deferred shadow producer.
+    void complete_shadow_atlas(
+        const renderer::RenderState& state,
+        bool discard,
+        renderer::FrameStats before,
+        unsigned rerendered
+    );
     // Which casters a shadow map draws: all of them, or, for the static shadow cache (R-18), the
     // static layers (terrain, ties, shrubs) into the cache or the mobys over a copy of it.
     enum class ShadowCasters : std::uint8_t {
         All,
         Static,
         Dynamic,
+        StaticOpaque,  // Persistent coverage: opaque, unskinned static layers only.
+        DynamicAlpha,  // Mobys and all static coverage that can require alpha testing.
     };
-    // Draws the sun cascades whose static casters changed into the static shadow cache, copies
-    // the cache into the atlas and draws the dynamic casters over it; returns the cascades it drew
-    // into the cache (shadow-static-cache, docs/port/RENDER_PERF.md, R-18).
+
+    // A cache key decision is made before callbacks can change any persistent contents.
+    struct StaticShadowUpdate {
+        std::array<StaticShadowKey, kSunCascades> keys{};  // New complete cache identities.
+        std::array<bool, kSunCascades> missed{};           // Rectangles that need redrawing.
+        unsigned count = 0;                                // Number of changed cascades.
+        unsigned last = 0;   // Last changed cascade flushes draw buckets.
+        bool fresh = false;  // A new allocation needs a complete clear.
+    };
+
+    // Compares current caster views with retained cache keys without issuing GPU commands.
+    StaticShadowUpdate static_shadow_update() const;
+    // Allocates a cache matching the atlas, retaining the original all-caster fallback on failure.
+    bool make_static_shadow_target();
+    // Clears the entire fresh cache, or only changed cascade rectangles of an existing cache.
+    void clear_static_shadow_updates(const StaticShadowUpdate& update);
+    // Records changed static casters as one graph phase after its clear/preserve declaration.
+    void record_static_shadow_updates(
+        const StaticShadowUpdate& update, renderer::RenderState& state
+    );
+    // Copies complete cached depth into the dynamic atlas under an explicit transfer dependency.
+    void copy_static_shadow_depth();
+    // Updates changed static cascades and copies cached depth into the atlas; returns the update count.
+    // An absent cache on allocation failure tells the caller to clear and draw all casters instead.
     unsigned draw_cached_cascades(renderer::RenderState& state);
     // Binds `framebuffer`, the atlas or the cache, for depth-only shadow drawing over all of it.
     void begin_shadow_target(unsigned framebuffer);
+    // Publishes cascade and geometry rejection counters after the queued caster draws record.
     void report_sun_culling() const;
     void draw_shadow_map(
         unsigned target,
@@ -345,9 +631,36 @@ private:
         unsigned cascade = kSunCascades,
         int atlas_view = -1,
         bool flush_atlas = false,
-        ShadowCasters casters = ShadowCasters::All
+        ShadowCasters casters = ShadowCasters::All,
+        const std::array<int, 4>* region = nullptr
     );
+    // Independent toroidal caches; any failed cascade falls back to ordinary atlas drawing.
+    void prepare_scrolling_shadows(
+        renderer::Vec3 direction, renderer::Vec3 low, renderer::Vec3 high
+    );
+    bool make_scrolling_target(unsigned cascade);
+    // Records dirty physical strips as one complete-clear or preserved-depth graph phase.
+    void draw_scrolling_regions(unsigned cascade, renderer::RenderState& state);
+    unsigned update_scrolling_shadows(renderer::RenderState& state);
+    // Combines cached opaque and dynamic depth, restoring atlas casters when composition fails.
+    void combine_scrolling_shadows(unsigned mask, renderer::RenderState& state);
+    void release_scrolling_shadows();
+
+    // The three buffers a model's vertex arrays read: the level's (upload), or those of the chunk
+    // the model was added in (add_loaded_models).
+    struct MeshBuffers {
+        unsigned vertices = 0;
+        unsigned positions = 0;  // the vertices' positions alone (vertex-position-stream)
+        unsigned indices = 0;
+        std::size_t first_vertex = 0;
+    };
+
+    MeshBuffers buffers_of(std::uint32_t model) const;
+    // The compact vertex array shadow casting shares between the groups of one set of buffers.
+    Group& shadow_compact_of(std::uint32_t model);
     Group make_group(std::uint32_t model);
+    void point_positions(const MeshBuffers& buffers) const;
+    void sync_position_stream();
     void fill_group(Group& g, const std::vector<InstanceData>& list, unsigned usage);
     void build_groups(Layer layer, const std::vector<Instance>& instances, bool live);
     // build_groups' parts, also for set_instances' in-place path (level_renderer.cpp says more).
@@ -357,7 +670,8 @@ private:
         const Model& shape,
         const InstanceData& data,
         const std::array<float, 4>& sphere,
-        bool sphere_off
+        bool sphere_off,
+        bool floats_on_water = false
     );
     static renderer::GpuCullBounds gpu_cull_bounds(
         const CasterBounds& bounds, const InstanceData& data, std::uint16_t occlusion
@@ -381,10 +695,20 @@ private:
 
     std::vector<Model> m_models;
 
+    struct ClassicMaterials {
+        std::vector<int> slots;
+        bool cutout = false;
+        bool metal = false;
+    };
+
+    std::vector<ClassicMaterials> m_classic_materials;
+    std::vector<Instance> m_animated_base;
+    std::vector<SpinAnimation> m_spins;
+
     // choose_scenery: per layer (the ties, the shrubs) the instances as loaded, their draw
     // distances, their bounds' world centres and whether each is drawn now, 1 or 0 (empty while
-    // the setting is off). A layer whose export has no distances keeps an empty source and is
-    // never chosen.
+    // the setting is off). A layer whose export has no distances is never chosen; its source is
+    // kept for the instances the game moves (move_scenery).
     struct Scenery {
         std::vector<Instance> source;
         std::vector<float> distances;
@@ -394,27 +718,125 @@ private:
 
     static constexpr std::array<Layer, 2> kSceneryLayers{Layer::Ties, Layer::Shrubs};
     std::array<Scenery, kSceneryLayers.size()> m_scenery;
+
+    // move_scenery: per layer, each instance's state (0 as loaded, 1 moved, 2 removed) and its
+    // matrix now; the instances a layer leaves out for it. `checked`: whether the game's matrices
+    // were found to be the loaded ones (per layer: -1 not yet, 0 no, 1 yes).
+    struct MovedScenery {
+        std::vector<std::uint8_t> state;
+        std::vector<Mat4> matrix;
+        // A tie's matrix, light set and point lights when it was last lit again
+        // (relight_moved_tie); lit_set 0xFF: its colours as loaded.
+        std::vector<Mat4> lit;
+        std::vector<std::uint8_t> lit_set;
+        std::vector<std::array<float, 32>> lit_points;
+        int checked = -1;
+    };
+
+    // The ties' relighting data (LevelData::tie_relight_classes, tie_relight, tie_slots) and their
+    // colours as loaded, for putting a tie back.
+    std::vector<TieRelightClass> m_tie_relight_classes;
+    std::vector<TieRelight> m_tie_relight;
+    std::vector<std::uint32_t> m_tie_slots;
+    std::vector<std::uint32_t> m_light_colours;
+    // The shrubs' relighting data (LevelData::shrub_relight_classes, shrub_relight).
+    std::vector<std::array<std::array<std::int16_t, 4>, 24>> m_shrub_relight_classes;
+    std::vector<LevelData::ShrubRelight> m_shrub_relight;
+    // Lights shrub `i` again by `matrix` and the point lights `list` names, merged from `centre`
+    // (nullptr: its colours as loaded), into the light texture.
+    void relight_shrub(
+        std::size_t i, const Mat4* matrix, std::uint16_t list, const std::array<float, 4>& centre
+    );
+    // Writes `colours` into the light texture's copy from texel `first`; flush_light_colours
+    // uploads what changed.
+    void upload_light_colours(std::size_t first, std::span<const std::uint32_t> colours);
+    // Uploads the texels upload_light_colours changed, in a few runs, not one per instance: each
+    // upload is a copy with its own barriers on the GPU.
+    void flush_light_colours();
+    // The light texture's texels as the GPU has them, and the texel spans changed since the last
+    // flush.
+    std::vector<std::uint32_t> m_light_texels;
+    std::vector<std::pair<std::size_t, std::size_t>> m_light_dirty;
+    // Lights tie `i` again by `matrix` and `points` (nullptr: its colours as loaded) into the
+    // light texture.
+    void relight_moved_tie(
+        std::size_t i,
+        const Mat4* matrix,
+        std::span<const TiePointLight> points = {},
+        const std::array<float, 4>& sphere = {}
+    );
+    std::array<MovedScenery, kSceneryLayers.size()> m_moved;
+    std::vector<int> m_mod_hidden_ties;  // GameScenery::mod_hidden_ties, sorted
+    std::size_t m_moved_count = 0;  // instances moved now, over both layers
+    // A layer's instances as the scene draws them: its chosen ones (choose_scenery) or all of
+    // them, without the ones the game moved or removed.
+    std::vector<Instance> resident_scenery(std::size_t k) const;
+    // Whether instance `i` of scenery layer `k` is a tie a mod hides.
+    bool mod_hidden(std::size_t k, std::size_t i) const;
+    // set_shrub_draws: the tick's choice; per shrub as loaded its billboard's model (-1 none) and
+    // its average lit colour (0x80 = 1.0), the billboard's.
+    std::vector<ShrubDraw> m_shrub_draws;
+    std::vector<int> m_shrub_billboards;
+    std::vector<std::array<float, 4>> m_shrub_colours;
+    // m_shrub_draws holds one per shrub as loaded, each with its billboard and colour.
+    bool shrub_draws_usable() const;
     std::vector<std::vector<bool>> m_shadow_solid_primitives;
+    // Both solid-shader eligibility modes, rebuilt with geometry/materials on level upload.
+    std::vector<std::array<std::vector<ShadowDrawRange>, 2>> m_static_shadow_ranges;
+    std::vector<std::vector<ShadowGeometryRange>> m_shadow_geometry;
+    std::vector<std::uint8_t> m_prepass_coverage;  // Static solid/cutout material passes per model.
+    std::array<std::uint64_t, 2> m_shadow_geometry_indices{};  // Tested and rejected indices.
+    std::vector<std::uint8_t>
+        m_static_shadow_coverage;  // Alpha-tested (1) and permanent opaque (2).
 
     Group m_shadow_compact;
     std::vector<InstanceData> m_shadow_survivors;
     std::array<CascadeCulling, kSunCascades> m_sun_culling{};
     std::vector<InstanceData> m_camera_survivors;
     Pvs m_pvs;
+
+    // The view inputs whose GPU batches can be reused within one recording.
+    struct CameraVisibility {
+        renderer::Mat4 clip{};
+        Pvs::Mask mask{};
+        std::uint64_t recording = 0;
+        bool culling_off = false;
+    };
+
+    // Instance updates invalidate their layer; a new recording or view rebuilds its batches.
+    std::array<CameraVisibility, kLayerCount> m_camera_visibility{};
     std::vector<InstanceData> m_pvs_survivors;
 
     struct PvsModel {
         Pvs::Mask mask{};
         bool valid = false;
         unsigned indices = 0;
+        std::size_t index_bytes = 0;
         std::size_t rejected = 0;
         std::vector<Primitive> primitives;
     };
 
+    // Prepares the original or material-sorted index stream for this frame's terrain mask.
+    const PvsModel& prepare_terrain_indices(std::uint32_t model, const Pvs::Mask& mask);
+    bool terrain_primitive_visible(const Primitive& primitive, const Pvs::Mask& mask) const;
+
     // Terrain filtering must preserve material runs instead of leaving holes
     // in the sorted index buffer and turning each fragment into another draw.
     std::vector<std::uint32_t> m_cpu_indices;
+
+    struct RepairedWinding {
+        unsigned buffer = 0;
+        std::uint32_t first_index = 0;
+        std::size_t bytes = 0;
+        bool checked = false;
+    };
+
+    std::vector<RepairedWinding> m_repaired_winding;
     std::vector<PvsModel> m_pvs_models;
+    // The terrain fragments past the game's far cull this tick (GameScenery::terrain_far).
+    std::vector<std::uint8_t> m_terrain_far;
+    // The terrain chunk the game's records are (move_scenery); -1 every chunk.
+    int m_terrain_chunk = -1;
     std::array<CameraCulling, kLayerCount> m_camera_culling{};
     // Each model's copy in material order, for the opaque pass of the static layers (upload); a
     // model of one primitive, or one only live mobys use, is its own.
@@ -423,6 +845,9 @@ private:
     std::array<std::vector<bool>, kLayerCount> m_colour_visible;
     std::vector<Material> m_materials;
     std::vector<renderer::TextureHandle> m_textures;  // by image
+    // The swapped texture's image (-1 none) and the handle of each variant, by the game's number.
+    int m_variant_image = -1;
+    std::vector<renderer::TextureHandle> m_variants;
     renderer::TextureHandle m_white = 0;
     std::array<std::vector<Group>, kLayerCount> m_groups;
     // The groups a live layer does not draw this frame, kept for the frames it does (set_instances).
@@ -432,6 +857,7 @@ private:
     struct InstanceGroup {
         std::uint32_t key = 0;
         std::vector<InstanceData> instances;
+        std::vector<std::uint64_t> floating_ids;
         std::vector<std::array<float, 4>> spheres;  // CPU only: no extra GPU instance attributes
         std::vector<std::uint16_t> occlusion;
     };
@@ -455,35 +881,97 @@ private:
     MobyLayout m_moby_layout;
     std::size_t m_palette_rows = 0;  // the palette texture's height now
     unsigned m_vertices = 0;
+    std::size_t m_vertex_count = 0;
+    std::vector<renderer::RasterBuffer> m_classic_geometry;
+    std::vector<renderer::RasterTexture> m_classic_textures;
+    std::vector<renderer::TextureHandle> m_classic_material_images;
+    unsigned m_positions = 0;        // the vertices' positions alone (vertex-position-stream)
+    bool m_position_stream = false;  // the vertex arrays read positions from m_positions
     unsigned m_indices = 0;
+    // The models add_loaded_models added: each call's meshes in a chunk of buffers of their own,
+    // never written again (a buffer of the level is written once, at upload, too). m_model_chunk
+    // names a model's chunk (1 + its place in m_chunks), 0 the level's buffers; models past its end
+    // are the level's. A chunk's vertex numbers and primitives' first indices are its own.
+    std::vector<MeshBuffers> m_chunks;
+    std::vector<std::uint32_t> m_model_chunk;
+    // The shadow casters' compact vertex array of each chunk (the level's is m_shadow_compact).
+    std::vector<Group> m_chunk_shadow_compact;
+
+    // The sizes of the level as the scene has it (upload, add_loaded_models): what is added next
+    // starts there.
+    struct LevelSizes {
+        std::size_t models = 0, vertices = 0, indices = 0, materials = 0, images = 0;
+    };
+
+    LevelSizes m_known;
+    // Makes the textures of the level's images from `first_image` on (m_textures), as upload and
+    // add_loaded_models take them.
+    void add_textures(
+        const LevelData& level, std::size_t first_image, renderer::TexturePool& textures
+    );
     unsigned m_palette = 0;           // RGBA32F texture, four texels per matrix
     unsigned m_lights = 0;            // RGBA8 texture, the ties' lit colours
     std::vector<float> m_light_sets;  // the level's 16 directional light sets (LevelData)
+    std::array<float, 16>
+        m_level_directional_lights{};  // Level defaults for Enhanced direct light.
+    bool m_fill_light_enabled = false;
+    std::optional<renderer::Vec3> m_fill_direction_override, m_fill_colour_override;
+    std::array<float, 2> m_directional_intensity{1.f, 1.f};
     std::array<float, 64> m_point_lights{};
+    std::vector<renderer::PointEmitter> m_point_emitters;
+    std::vector<std::array<float, 8>> m_moby_point_lights;
+    bool m_terrain_point_lights = false;
+    bool m_sweep_translucent_off = false;
+    bool m_sweep_translucent_unlit = false;
+    bool m_sweep_translucent_full = false;
+    bool m_sweep_moby_blended_off = false;
+    bool m_sweep_one_triangle = false;
+    std::array<float, 2> m_gameplay_rim{0.30f, 6.46f};
+    std::array<float, 2> m_gameplay_rim_lift{0.09f, 7.1f};
     std::unique_ptr<LevelLighting> m_lighting;  // The probe and early lighting; null: none.
     bool m_early_capable = false;
     void bind_hero_shadow(const renderer::Shader& shader) const;
+    void bind_light_sets(const renderer::Shader& shader) const;
     void bind_shadow_atlas(const renderer::Shader& shader) const;
-    void bind_sun_shadow(const renderer::Shader& shader, const renderer::Camera& camera) const;
+    void bind_sun_shadow(
+        const renderer::Shader& shader,
+        const renderer::Camera& camera,
+        renderer::ShadowFilter filter = renderer::ShadowFilter::Soft
+    ) const;
+    void bind_cloud_shadows(
+        const renderer::Shader& shader, const renderer::FrameInput& input, bool world_view
+    ) const;
     std::array<float, 4> m_fog_colour{0, 0, 0, 0};        // w = 1: fog on
     std::array<float, 4> m_fog_params{0, 255, 255, 255};  // slope, offset, lower, upper clamp
     std::vector<JointColumns> m_palette_data;
     renderer::Shader m_mesh;
+    renderer::Shader m_probe_fallback, m_probe_fallback_solid;
     renderer::Shader m_early_mesh, m_early_solid;
-    renderer::Shader m_colour_opaque, m_early_colour_opaque, m_static_translucent;
+    renderer::Shader m_colour_opaque, m_early_colour_opaque, m_static_translucent,
+        m_static_translucent_full, m_static_translucent_early;
     // Static solid, static alpha-tested, then opaque mobys (optional skinning).
     std::array<renderer::Shader, 3> m_colour_specialised, m_early_colour_specialised;
     // mesh.frag's opaque path alone, without discard (the static layers' opaque pass; draw_layer).
     renderer::Shader m_solid;
+    // The probe coverage view's colour shaders (OPENRAC_PROBE_COVERAGE), alpha and solid.
+    renderer::Shader m_coverage, m_coverage_solid;
+    // The mobys' blended passes with the cheaper probe light (probe-fast-blended).
+    renderer::Shader m_mesh_fast;
     renderer::Shader m_depth, m_depth_solid;
+    std::array<renderer::Shader, 2> m_rigid_depth, m_rigid_surface_depth;
+    bool make_rigid_depth_programs(std::string& error);
+    void release_rigid_depth_programs();
     renderer::Shader m_surface_depth;        // Smooth-normal prepass with alpha testing.
     renderer::Shader m_surface_depth_solid;  // Smooth-normal prepass for opaque static geometry.
     renderer::Shader m_sky;
     std::unique_ptr<renderer::FrameBuffer> m_hero_map;
     renderer::Shader m_hero_depth, m_shadow_solid;
     renderer::Shader m_atlas_depth, m_atlas_solid;
+    std::array<renderer::Shader, 2> m_dry_shadow, m_dry_atlas;
+    bool make_dry_shadow_programs(bool atlas, std::string& error);
     std::unique_ptr<renderer::FrameBuffer> m_shadow_atlas;
     bool m_shadow_atlas_active = false;
+    ShadowAtlasLayout m_shadow_layout;
     std::array<renderer::Mat4, 5> m_shadow_view_projection;
     // The sun cascades' static casters, in the atlas's layout, kept between frames, and what each
     // cascade's rectangle was drawn for (shadow-static-cache, R-18).
@@ -492,24 +980,63 @@ private:
     // Bumped whenever the static layers' instances change (an upload, set_instances of one).
     std::uint64_t m_static_generation = 1;
 
+    struct ScrollingShadow {
+        ShadowScrollGrid grid;
+        ShadowScrollUpdate update;
+        std::unique_ptr<renderer::FrameBuffer> statics;
+        unsigned combined = 0;
+        bool active = false;
+    };
+
+    std::array<ScrollingShadow, kSunCascades> m_scroll_shadows;
+    bool m_scroll_requested = false;
+
     struct ShadowDraw {
         unsigned vao;
         int instances;
         renderer::GpuInstanceBatch batch;
         std::uint32_t first, count;
         bool solid, skinning;
+        bool floats_on_water;
         int material, view;
     };
 
     std::array<std::vector<ShadowDraw>, 3> m_shadow_draws;
+    std::vector<renderer::GpuIndexRange> m_shadow_ranges;
     renderer::Mat4 m_hero_matrix = renderer::identity();
     std::optional<renderer::Vec3> m_hero_centre;
+    std::optional<std::array<float, 4>> m_ship_shadow_sphere;
+    std::optional<Instance> m_wetness_hero;
     bool m_hero_enabled = false, m_hero_ready = false, m_hero_airborne = false;
     ShadowTransition m_hero_transition;  // Shared ease-out for projection and overlap darkening.
     std::optional<bool> m_hero_logged_airborne;
     std::array<std::unique_ptr<renderer::FrameBuffer>, kSunCascades> m_sun_maps;
     SunCascades m_sun_cascades;
+
+    // shadow-far-alternate: the far cascades as the atlas last drew them, and what they were drawn
+    // for. A frame after one that drew a cascade keeps it while its receivers fit inside it.
+    struct DrawnCascades {
+        SunCascades cascades;
+        // The cascades the atlas holds as drawn, one bit each: the last frame's, or with
+        // shadow-far-quarter also older ones kept since.
+        unsigned fresh = 0;
+        bool separate_hero = false;
+        std::uint64_t generation = 0;
+        int atlas_size = 0;
+    };
+
+    DrawnCascades m_drawn_cascades;
+    unsigned m_kept_cascades = 0;  // the cascades this frame keeps from the last, one bit each
+    unsigned m_far_phase = 0;      // shadow-far-quarter: which far cascade this frame draws
+    renderer::Camera m_sun_camera;        // View whose splits produced the current shadow maps.
+    bool m_culling_lines_failed = false;  // Retry failed diagnostic shaders after scene release.
+    std::unique_ptr<renderer::DebugLines>
+        m_culling_lines;  // Allocated only for inspection; the scene retains move ownership.
     bool m_sun_enabled = false, m_sun_ready = false;
+    bool m_space_shadows = false;
+    bool m_ship_fill_ready = false;
+    float m_fill_shadow_end = 0;
+    renderer::Vec3 m_fill_direction{};
 };
 
 // One layer of a LevelScene, as a bucket of the renderer.
@@ -518,6 +1045,9 @@ public:
     LayerRenderer(LevelScene& scene, Layer layer);
 
     void render(const renderer::FrameInput& input, renderer::RenderState& state) override;
+    [[nodiscard]] Result<void> record_colour(
+        const renderer::FrameInput& input, renderer::RenderState& state
+    ) override;
 
     renderer::AoLighting ao_lighting() const override { return m_scene.ao_lighting(); }
 
@@ -528,6 +1058,14 @@ public:
     }
 
     bool opaque_colour_barrier() const override { return m_scene.colour_blend_barrier(m_layer); }
+
+    bool prepares_colour_chain() const override;
+
+    std::span<const unsigned> opaque_colour_buffers(
+        const renderer::FrameInput& input, const renderer::RenderState& state
+    ) const override {
+        return m_scene.opaque_colour_buffers(input, state);
+    }
 
     void render_opaque_colour(
         unsigned phase, const renderer::FrameInput& input, renderer::RenderState& state
@@ -541,6 +1079,13 @@ public:
 
     bool needs_early_lighting(const renderer::FrameInput& input) const override {
         return m_layer == Layer::Terrain && m_scene.needs_early_lighting(input);
+    }
+
+    // Shadow callbacks retain their captures until the shared lighting plan executes.
+    bool prepares_surface_chain(
+        const renderer::FrameInput&, const renderer::RenderState&
+    ) const override {
+        return renderer::render_opt::enabled(renderer::render_opt::Opt::ShadowFrameReuse);
     }
 
     void render_early_lighting(

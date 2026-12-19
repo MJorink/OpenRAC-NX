@@ -8,6 +8,7 @@
 #include "audio/sound_player.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "tests/check.h"
 
@@ -112,15 +113,15 @@ std::size_t active_voices(SoundPlayer& p) {
     return p.mixer().active_voices();
 }
 
-// Renders `ticks` script ticks and returns the loudest sample.
+// Renders `ticks` script ticks and returns the loudest sample, in 16-bit steps.
 int render_ticks(SoundPlayer& p, int ticks) {
-    std::vector<std::int16_t> out(static_cast<std::size_t>(2 * kFramesPerTick * ticks));
+    std::vector<float> out(static_cast<std::size_t>(2 * kFramesPerTick * ticks));
     p.render(out);
-    int loudest = 0;
-    for (const std::int16_t s : out) {
-        loudest = std::max(loudest, std::abs(static_cast<int>(s)));
+    float loudest = 0.0f;
+    for (const float s : out) {
+        loudest = std::max(loudest, std::abs(s));
     }
-    return loudest;
+    return static_cast<int>(std::lround(loudest * 32768.0f));
 }
 
 void volume_and_pan() {
@@ -186,6 +187,22 @@ void registers_and_skips() {
     CHECK(!q.playing(s));
 }
 
+void stop_grain_releases_looping_tones() {
+    SoundPlayer p;
+    // An explicitly timed Stop ends a looping tone even though the sample has no natural end.
+    // Replaying the effect must not leave earlier instances sounding behind it.
+    const auto bank = p.load_bank(make_bank({{127, 0, 0, 0, {{kTone}, {kStop, 24}}}}));
+    for (int play = 0; play < 4; ++play) {
+        const auto sound = p.play(bank, 0);
+        CHECK(render_ticks(p, 12) > 1000);
+        CHECK(p.playing(sound) && active_voices(p) == 1);
+        render_ticks(p, 200);
+        CHECK(!p.playing(sound));
+        CHECK(active_voices(p) == 0);
+        CHECK(render_ticks(p, 4) == 0);
+    }
+}
+
 void instance_limits() {
     // Limit 1, the oldest gives way.
     SoundPlayer p;
@@ -207,20 +224,54 @@ void pausing_and_groups() {
     SoundPlayer p;
     const auto bank = p.load_bank(make_bank({{127, 3, 0, 0, {{kTone}}}}));
     p.play(bank, 0);
-    const auto before = p.mixer().voice(0).volume();
-    CHECK(before[0] != 0);
+    const auto before = p.mixer().voice(0).gain();
+    CHECK(before[0] != 0.0f);
     p.pause_groups(1u << 3);
-    CHECK((p.mixer().voice(0).volume() == std::array<std::uint16_t, 2>{0, 0}));
-    CHECK(p.mixer().voice(0).pitch() == 0);
+    CHECK((p.mixer().voice(0).gain() == std::array<float, 2>{0.0f, 0.0f}));
+    CHECK(p.mixer().voice(0).speed() == 0.0f);
     p.continue_groups(1u << 3);
-    CHECK(p.mixer().voice(0).volume() == before && p.mixer().voice(0).pitch() != 0);
+    CHECK(p.mixer().voice(0).gain() == before && p.mixer().voice(0).speed() != 0.0f);
     p.set_master_volume(3, 0);
-    CHECK((p.mixer().voice(0).volume() == std::array<std::uint16_t, 2>{0, 0}));
+    CHECK((p.mixer().voice(0).gain() == std::array<float, 2>{0.0f, 0.0f}));
     p.set_master_volume(3, kFullVolume);
-    CHECK(p.mixer().voice(0).volume() == before);
+    CHECK(p.mixer().voice(0).gain() == before);
     // Unloading the bank silences its sounds.
     p.unload_bank(bank);
     CHECK(p.sounds_playing() == 0 && active_voices(p) == 0 && !p.bank(bank));
+}
+
+void pausing_keeps_envelopes() {
+    SoundPlayer p;
+    SoundPlayer reference;
+    const auto bytes = make_bank({{127, 3, 0, 0, {{kTone}}}});
+    const SoundHandle sound = p.play(p.load_bank(bytes), 0);
+    reference.play(reference.load_bank(bytes), 0);
+
+    // Pausing before the first frame must keep the attack at its start, even while the output
+    // keeps pulling audio. The first frames after continuing match an uninterrupted voice.
+    p.pause_groups(1u << 3);
+    CHECK(render_ticks(p, 4) == 0);
+    CHECK(p.mixer().voice(0).envelope().level() == 0.0f);
+    CHECK(p.mixer().voice(0).envelope().phase() == EnvelopePhase::Attack);
+    p.continue_groups(1u << 3);
+    std::vector<float> resumed(32);
+    std::vector<float> expected(resumed.size());
+    p.render(resumed);
+    reference.render(expected);
+    CHECK(resumed == expected);
+
+    // A paused release must not expire either. After continuing, the same remaining release
+    // plays and the voice can then be reclaimed normally.
+    p.stop(sound);
+    p.pause_groups(1u << 3);
+    const float level = p.mixer().voice(0).envelope().level();
+    CHECK(render_ticks(p, 4) == 0);
+    CHECK(p.playing(sound) && active_voices(p) == 1);
+    CHECK(p.mixer().voice(0).envelope().phase() == EnvelopePhase::Release);
+    CHECK(p.mixer().voice(0).envelope().level() == level);
+    p.continue_groups(1u << 3);
+    render_ticks(p, 4);
+    CHECK(!p.playing(sound) && active_voices(p) == 0);
 }
 
 }  // namespace
@@ -229,7 +280,9 @@ int main() {
     volume_and_pan();
     tone_on_and_off();
     registers_and_skips();
+    stop_grain_releases_looping_tones();
     instance_limits();
     pausing_and_groups();
+    pausing_keeps_envelopes();
     return openrac::test::result();
 }

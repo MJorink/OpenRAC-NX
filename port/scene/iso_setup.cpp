@@ -3,6 +3,7 @@
 #include "scene/disc_cache.h"
 #include "extract/extractor.h"
 #include "assets/disc/checksum.h"
+#include "assets/disc/sector_map.h"
 #include "common/json.h"
 #include <fstream>
 #include <format>
@@ -69,6 +70,8 @@ void prepare_switch_disc(const fs::path& image, const fs::path& data, const Setu
     const auto absolute_image = (image.string().find(':') != std::string::npos
         ? image : fs::absolute(image)).lexically_normal();
     text_file(card / "disc-path.txt",absolute_image.string() + "\n");
+    // The sector map (one run over the image) is written again for this image at the game's start.
+    { std::error_code ec; fs::remove(card / d::kSectorMapName,ec); }
     text_file(card / std::string(version.serial),std::string(reinterpret_cast<const char*>(boot_bytes.data()),boot_bytes.size()));
     text_file(card / "SYSTEM.CNF",std::string(reinterpret_cast<const char*>(cnf_bytes.data()),cnf_bytes.size()));
     text_file(card / "buildinfo.json",std::format("{{\"serial\":\"{}\",\"version\":\"rac1/pal\",\"boot_sha1\":\"{}\",\"disc_sha1\":\"{}\",\"on_device\":true}}\n",version.serial,identity.boot_sha1,version.disc_sha1));

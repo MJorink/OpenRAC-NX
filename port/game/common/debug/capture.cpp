@@ -6,6 +6,7 @@
 // it runs, and once it is finished zipped with the frames it measured and copied to the
 // clipboard, ready to paste. docs/port/PERFORMANCE_CAPTURE.md describes it.
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -31,11 +32,21 @@
 #include "common/system_info.h"
 #include "common/zip_writer.h"
 #include "debug/overlay.h"
+#include "enhanced/fsr3/fsr3.h"
+#include "game/common/frontend/effects_dump.h"
+#include "openrac/game_host.h"
 #include "options_menu.h"
-#include "renderer/gl.h"
-#include "renderer/gl_stats.h"
+#include "platform/performance_hint.h"
+#include "program/file_places.h"
+#include "program/options.h"
+#include "renderer/gl/gl.h"
+#include "renderer/gl/gl_stats.h"
+#include "renderer/settings/render_opt.h"
 #include "scene/stb_extra.h"
 #include "settings.h"
+#if defined(OPENRAC_VULKAN)
+#include "renderer/vulkan/vkgl.h"
+#endif
 
 namespace openrac::frontend::debug_overlay {
 
@@ -43,6 +54,8 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
+// One frame in this many has its passes split out to time them on a tile-based GPU.
+constexpr int kPassSampling = 10;
 // The capture lengths the drawer and the menu offer, in seconds; 0 runs until stopped.
 constexpr double kLengths[] = {15.0, 30.0, 60.0, 120.0, 0.0};
 // The simulated slow processor's factors they offer (common/slow_cpu.h); 1 is off.
@@ -56,18 +69,288 @@ struct Capture {
     std::string path;                           // the report's file; empty: one of its own
     bool hid_panel = false;                     // the panel was hidden for the capture
     bool opened_dump = false;                   // the frame dump beside it is the capture's own
-    // OPENRAC_PERF_CAPTURE=FRAME:SECONDS[:FILE]: a capture by script.
+    // OPENRAC_PERF_CAPTURE=FRAME:SECONDS[:FILE]: a capture by script ("sweep" as the seconds:
+    // the settings sweep).
     std::uint64_t script_frame = 0;
     double script_seconds = 0.0;
     std::string script_path;
+    bool script_sweep = false;  // the settings sweep in place of a plain capture
     bool scripted = false;
     // What the device said when the capture started, said again at its end.
     std::string clocks_at_start, thermal_at_start;
     int level_at_start = -1;
     std::uint64_t tick_at_start = 0;
+    int pass_sampling = 0;  // one frame in this many split to time its passes; 0 none
 };
 
 Capture c;
+
+// The settings sweep: one recording that changes the graphics settings every few seconds, with
+// VSync off so that each step's frame time is the device's own, not a multiple of the refresh.
+// Frames split to time their passes (pass sampling) are left out of a step's GPU time.
+struct SweepStep {
+    const char* name;
+    void (*apply)(settings::Settings&);
+    // A drawing optimisation (renderer/render_opt.h) switched off for the step alone, to measure
+    // what it saves; registry-selftest, which draws nothing, when the step switches none.
+    renderer::render_opt::Opt opt_off = renderer::render_opt::Opt::RegistrySelftest;
+};
+
+void effects_off(settings::Settings& g) {
+    g.temporal_quality = renderer::TemporalQuality::Off;
+    g.motion_blur = false;
+    g.agx_preview = false;
+    g.gtao = false;
+    g.enhanced_shadows = false;
+    g.sweep_rim_light_off = true;
+    g.probe_gi_multiplier = 0.0f;
+    g.texture_filter = renderer::TextureFilter::Normal;
+}
+
+// The steps measure Enhanced graphics as the player set it, one part at a time. The pairs at full
+// and half render scale tell a cost that follows the pixels (shading, bandwidth) from one that does
+// not (vertices, binning, fixed passes): on an Adreno 830 most of the probe lighting's cost did not.
+constexpr SweepStep kSweep[] = {
+    {"as set", [](settings::Settings&) {}},
+    {"enhanced graphics off", [](settings::Settings& g) { g.enhanced_graphics = false; }},
+    {"enhanced off, render scale 50%",
+     [](settings::Settings& g) {
+         g.enhanced_graphics = false;
+         g.render_scale = 50;
+     }},
+    {"as set, render scale 50%", [](settings::Settings& g) { g.render_scale = 50; }},
+    // A sixteenth of the pixels: nearly all that is left does not follow the pixels.
+    {"as set, render scale 25%", [](settings::Settings& g) { g.render_scale = 25; }},
+    // The same draws with no triangles to speak of: what a draw costs by itself.
+    {"as set, every world draw cut to one triangle",
+     [](settings::Settings& g) { g.sweep_one_triangle = true; }},
+    // The remaining cost is compared at fewer pixels and with probe lighting disabled.
+    {"as set, one triangle a draw, render scale 25%",
+     [](settings::Settings& g) {
+         g.sweep_one_triangle = true;
+         g.render_scale = 25;
+     }},
+    {"as set, one triangle a draw, probe lighting off",
+     [](settings::Settings& g) {
+         g.sweep_one_triangle = true;
+         g.sweep_probe_lighting_off = true;
+     }},
+    // The prepass's draws with the general depth shader: whether a draw costs more with a larger
+    // shader.
+    {"as set, prepass with the general shader (prepass-rigid off)",
+     [](settings::Settings&) {},
+     renderer::render_opt::Opt::PrepassRigid},
+    {"as set, probe lighting off",
+     [](settings::Settings& g) { g.sweep_probe_lighting_off = true; }},
+    {"as set, probe lighting off, render scale 50%",
+     [](settings::Settings& g) {
+         g.sweep_probe_lighting_off = true;
+         g.render_scale = 50;
+     }},
+    {"as set, blended passes left out",
+     [](settings::Settings& g) { g.sweep_translucent_off = true; }},
+    {"as set, blended passes without probes",
+     [](settings::Settings& g) { g.sweep_translucent_unlit = true; }},
+    {"as set, mobys' glow, blended and metal passes left out",
+     [](settings::Settings& g) { g.sweep_moby_blended_off = true; }},
+    {"as set, draw distance original (fewer far triangles)",
+     [](settings::Settings& g) { g.draw_distance = 100; }},
+    {"as set, opaque depth EQUAL (opaque-depth-gequal off)",
+     [](settings::Settings&) {},
+     renderer::render_opt::Opt::OpaqueDepthGequal},
+    {"as set, positions in the wide vertex (vertex-position-stream off)",
+     [](settings::Settings&) {},
+     renderer::render_opt::Opt::VertexPositionStream},
+    {"as set, temporal off (native)",
+     [](settings::Settings& g) { g.temporal_quality = renderer::TemporalQuality::Off; }},
+    {"as set, temporal performance (2x)",
+     [](settings::Settings& g) { g.temporal_quality = renderer::TemporalQuality::Performance; }},
+    {"as set, motion blur off", [](settings::Settings& g) { g.motion_blur = false; }},
+    {"as set, GTAO off", [](settings::Settings& g) { g.gtao = false; }},
+    {"as set, modern shadows off", [](settings::Settings& g) { g.enhanced_shadows = false; }},
+    {"as set, AgX off", [](settings::Settings& g) { g.agx_preview = false; }},
+    {"as set, rim light off", [](settings::Settings& g) { g.sweep_rim_light_off = true; }},
+    {"enhanced, every effect off", effects_off},
+    // The same with the player's upscaler kept: at the render size of "as set", so the two differ
+    // by the effects alone.
+    {"enhanced, every effect off, upscaler as set",
+     [](settings::Settings& g) {
+         const renderer::TemporalQuality kept = g.temporal_quality;
+         effects_off(g);
+         g.temporal_quality = kept;
+     }},
+    {"as set, anisotropic filtering off", [](settings::Settings& g) { g.anisotropy = 1; }},
+    {"as set, shadow filtering fast",
+     [](settings::Settings& g) { g.shadow_filter = renderer::ShadowFilter::Fast; }},
+    {"as set, occlusion quality low",
+     [](settings::Settings& g) { g.gtao_settings.quality = renderer::GtaoQuality::Low; }},
+    {"as set, far sun cascades every frame (shadow-far-alternate off)",
+     [](settings::Settings&) {},
+     renderer::render_opt::Opt::ShadowFarAlternate},
+    {"as set, far sun cascades every other frame (shadow-far-quarter off)",
+     [](settings::Settings&) {},
+     renderer::render_opt::Opt::ShadowFarQuarter},
+    {"as set, blended passes with probe light (blended-early-light off)",
+     [](settings::Settings&) {},
+     renderer::render_opt::Opt::BlendedEarlyLight},
+    {"as set, motion blur flood at full size (motion-blur-half-flood off)",
+     [](settings::Settings&) {},
+     renderer::render_opt::Opt::MotionBlurHalfFlood},
+    {"as set, effects detail high",
+     [](settings::Settings& g) { g.effects_detail = renderer::render_opt::EffectsDetail::High; }},
+    {"as set, effects detail low",
+     [](settings::Settings& g) { g.effects_detail = renderer::render_opt::EffectsDetail::Low; }},
+    {"preset high",
+     [](settings::Settings& g) { g.apply_enhanced_preset(settings::EnhancedPreset::High); }},
+    {"preset medium",
+     [](settings::Settings& g) { g.apply_enhanced_preset(settings::EnhancedPreset::Medium); }},
+    {"preset low",
+     [](settings::Settings& g) { g.apply_enhanced_preset(settings::EnhancedPreset::Low); }},
+    {"as set (again)", [](settings::Settings&) {}},
+};
+constexpr int kSweepSteps = static_cast<int>(std::size(kSweep));
+constexpr double kSweepStepS = 4.0;    // each step's length
+constexpr double kSweepSettleS = 1.5;  // its first part not counted: targets and history renewed
+// Nor the frames up to this long after the workers made a pipeline: drawn with a stand-in.
+constexpr double kSweepCompiledS = 0.25;
+// The most the steps wait for the workers in all: a step's time stands still while they make its
+// pipelines, as in the first sweep of a build.
+constexpr double kSweepHoldS = 90.0;
+
+struct Sweep {
+    bool asked = false;    // the next capture is a sweep
+    bool running = false;  // settings changed and not yet given back
+    settings::Settings saved;
+    int step = -1;
+
+    struct Boundary {
+        std::uint64_t serial;
+        double start_s;
+        int step;  // which of kSweep: a step a long frame ran over is left out
+    };
+
+    std::vector<Boundary> starts;  // where each step's frames begin
+    // When the pre-warm workers last had a pipeline to make (stats' seconds): a step's frames
+    // count only after it, drawn with their own pipelines (shader variants).
+    double compiled_s = 0.0;
+    double held_s = 0.0;  // how long the steps have waited for the workers (kSweepHoldS)
+    double seen_s = 0.0;  // the capture's time at the frame before
+    std::uint64_t done_serial = 0;
+    // Each step's pictures: when each began, and its GPU time where measured. A tick the game
+    // runs without drawing is a frame of its own in stats' history, and not counted.
+    std::vector<std::vector<double>> picture_s, gpu_ms;
+    std::vector<std::string> results;  // the report's lines, once it ended
+    // The optimisation the step switched off, and whether it was on before.
+    renderer::render_opt::Opt opt_off = renderer::render_opt::Opt::RegistrySelftest;
+    bool opt_was_on = false;
+};
+
+Sweep sweep;
+
+// Gives back the optimisation the last step switched off. The switch is an atomic the render
+// thread reads per draw, so a frame may straddle the change; the step's settle time leaves it out.
+void sweep_restore_opt() {
+    if (sweep.opt_off != renderer::render_opt::Opt::RegistrySelftest) {
+        renderer::render_opt::set(sweep.opt_off, sweep.opt_was_on);
+        sweep.opt_off = renderer::render_opt::Opt::RegistrySelftest;
+    }
+}
+
+void sweep_apply(int step) {
+    settings::Settings next = sweep.saved;
+    next.vsync = settings::VSync::Off;
+    next.frame_rate = settings::FrameRate::Unlimited;
+    kSweep[step].apply(next);
+    settings::get() = next;
+    sweep_restore_opt();
+    const renderer::render_opt::Opt off = kSweep[step].opt_off;
+    if (off != renderer::render_opt::Opt::RegistrySelftest) {
+        sweep.opt_was_on = renderer::render_opt::enabled(off);
+        sweep.opt_off = off;
+        renderer::render_opt::set(off, false);
+    }
+    s.settings_changed = true;
+    sweep.step = step;
+    const stats::Frame* last = stats::history(0);
+    sweep.starts.push_back(
+        last != nullptr
+            ? Sweep::Boundary{last->serial + 1, last->start_s + last->interval_ms / 1000.0, step}
+            : Sweep::Boundary{0, 0.0, step}
+    );
+}
+
+// The frames closed since the last look, a few behind the newest so that their GPU times are in.
+void sweep_collect() {
+    const std::size_t size = stats::history_size();
+    for (std::size_t back = std::min<std::size_t>(size, 96); back-- > 6;) {
+        const stats::Frame* f = stats::history(back);
+        if (f == nullptr || f->serial <= sweep.done_serial) {
+            continue;
+        }
+        sweep.done_serial = f->serial;
+        int step = -1;
+        for (int i = 0; i < static_cast<int>(sweep.starts.size()); ++i) {
+            if (f->serial >= sweep.starts[i].serial) {
+                step = i;
+            }
+        }
+        const bool picture = f->gpu_frame_ms >= 0.0 || f->cpu_ms("render") > 0.0;
+        if (step < 0 || !picture || f->start_s < sweep.starts[step].start_s + kSweepSettleS
+            || f->start_s < sweep.compiled_s + kSweepCompiledS) {
+            continue;
+        }
+        sweep.picture_s[step].push_back(f->start_s);
+        if (f->gpu_frame_ms >= 0.0 && !f->passes_split) {
+            sweep.gpu_ms[step].push_back(f->gpu_frame_ms);
+        }
+    }
+}
+
+double percentile(std::vector<double> v, double p) {
+    if (v.empty()) {
+        return 0.0;
+    }
+    std::sort(v.begin(), v.end());
+    return v[std::min(v.size() - 1, static_cast<std::size_t>(p * static_cast<double>(v.size())))];
+}
+
+// The settings given back, and each step's picture times written down for the report.
+void sweep_end() {
+    if (!sweep.running) {
+        return;
+    }
+    sweep.running = false;
+    settings::get() = sweep.saved;
+    sweep_restore_opt();
+    s.settings_changed = true;
+    sweep.results.clear();
+    for (int i = 0; i < static_cast<int>(sweep.starts.size()); ++i) {
+        const std::vector<double>& starts = sweep.picture_s[i];
+        if (starts.size() < 3) {
+            continue;
+        }
+        std::vector<double> frames;
+        for (std::size_t n = 1; n < starts.size(); ++n) {
+            frames.push_back((starts[n] - starts[n - 1]) * 1000.0);
+        }
+        const double mean =
+            (starts.back() - starts.front()) * 1000.0 / static_cast<double>(starts.size() - 1);
+        sweep.results.push_back(
+            std::format(
+                "{:2} {:<58} {:6.2f} ms a picture ({:5.1f} fps), median {:6.2f}, p90 {:6.2f}; gpu "
+                "median {:6.2f}; {} pictures",
+                sweep.starts[i].step,
+                kSweep[sweep.starts[i].step].name,
+                mean,
+                mean > 0.0 ? 1000.0 / mean : 0.0,
+                percentile(frames, 0.5),
+                percentile(frames, 0.9),
+                percentile(sweep.gpu_ms[i], 0.5),
+                starts.size()
+            )
+        );
+    }
+}
 
 void configure_capture() {
     if (c.configured) {
@@ -79,36 +362,35 @@ void configure_capture() {
         char* end = nullptr;
         c.script_frame = std::strtoull(text.c_str(), &end, 10);
         if (end != nullptr && *end == ':') {
-            c.script_seconds = std::strtod(end + 1, &end);
+            // "sweep" in place of the seconds: the graphics settings sweep, as long as it takes.
+            if (std::string_view(end + 1).starts_with("sweep")) {
+                c.script_sweep = true;
+                end += 1 + std::string_view("sweep").size();
+            } else {
+                c.script_seconds = std::strtod(end + 1, &end);
+            }
+
             if (end != nullptr && *end == ':') {
                 c.script_path = end + 1;
             }
         }
-        c.scripted = c.script_seconds > 0.0;
+
+        c.scripted = c.script_sweep || c.script_seconds > 0.0;
+
         if (!c.scripted) {
-            log::warn("OPENRAC_PERF_CAPTURE: expected FRAME:SECONDS[:FILE], got {}", text);
+            log::warn("OPENRAC_PERF_CAPTURE: expected FRAME:SECONDS|sweep[:FILE], got {}", text);
         }
     }
 }
 
-// The folder the captures go to: the working folder's perf/; on Android, whose apps run in "/",
-// the app's own files (HOME), which the Files app shows as "Diagnostics recordings".
+// The folder the captures go to (program::recordings_dir), absolute so the report says where.
 std::filesystem::path capture_dir() {
-    std::filesystem::path dir = "perf";
-#if defined(__ANDROID__)
-    if (const std::optional<std::string> home = env::system_variable("HOME");
-        home && !home->empty()) {
-        dir = std::filesystem::path(*home) / "perf";
-    }
-#endif
-    std::error_code ignored;
-    std::filesystem::create_directories(dir, ignored);
-    return dir;
+    return program::recordings_dir();
 }
 
 std::string level_name(int level) {
-    return level >= 0 && level < static_cast<int>(kLevelNames.size())
-               ? std::format("{} (level {})", kLevelNames[static_cast<std::size_t>(level)], level)
+    return openrac_game_has_level(level)
+               ? std::format("{} (level {})", openrac_game_level_name(level), level)
                : std::string("the boot program");
 }
 
@@ -126,7 +408,17 @@ void begin_capture(const Shown& shown, double seconds, std::string path) {
         return;
     }
     c.path = std::move(path);
-    sampler::start();  // where the window and render threads' time goes (common/sampler.h)
+    // On a tile-based GPU (a phone's) a pass's own GPU time needs its render pass ended around it,
+    // which slows the frame: done in one frame of ten (stats::set_pass_sampling), the rest kept true.
+    c.pass_sampling = 0;
+#if defined(OPENRAC_VULKAN)
+    if (gl::is_vulkan() && vkgl::tile_based() && !vkgl::split_pass_timing()) {
+        c.pass_sampling = kPassSampling;
+    }
+#endif
+    stats::set_pass_sampling(c.pass_sampling);
+    effects_dump::arm(true);  // snapshots of effects and the game's notes (effects_dump.h)
+    sampler::start();         // where the window and render threads' time goes (common/sampler.h)
     c.clocks_at_start = system_info::cpu_clocks();
     c.thermal_at_start = system_info::thermal();
     c.level_at_start = s.level;
@@ -185,8 +477,11 @@ perf_capture::Context context(const Shown& shown) {
     if (!thermal.empty()) {
         add("thermal", std::format("start {}; end {}", c.thermal_at_start, thermal));
     }
+    // Android: whether the system was told each frame's work (ADPF), so that a recording with
+    // OPENRAC_ADPF_OFF reads as one.
+    add("performance hint", platform::hint_status());
     const renderer::gl_stats::Info& gpu = renderer::gl_stats::info();
-    const char* api = s.gl_subset ? "Vulkan" : gl::is_es() ? "OpenGL ES" : "OpenGL";
+    const char* api = gl::is_vulkan() ? "Vulkan" : gl::is_es() ? "OpenGL ES" : "OpenGL";
     add("graphics",
         std::format(
             "{} on {} ({}), {}{}",
@@ -223,9 +518,11 @@ perf_capture::Context context(const Shown& shown) {
           kRenderScale,
           kMsaa,
           kAnisotropy,
-          kSceneryDetail,
+          kDrawDistance,
+          kActiveDistance,
           kFrameRate,
           kFrameCap,
+          kLowLatency,
           kVSync}) {
         settings_line +=
             std::format("{}{} {}", settings_line.empty() ? "" : ", ", label(row), value(row));
@@ -242,14 +539,67 @@ perf_capture::Context context(const Shown& shown) {
     }
     const auto& graphics = settings::get();
     if (gl::enhanced_rendering_available()) {
+        // What each costly part of it was set to, so that two recordings compare like for like.
         add("enhanced",
             std::format(
-                "{}{}{}{}",
+                "{}{}{}, temporal {} (upscaler {}), shadows {}, GTAO {}, motion blur {}, AgX {}, "
+                "rim {}",
                 graphics.enhanced_graphics ? "on" : "off",
                 graphics.enhanced_shadows ? ", modern shadows" : "",
-                graphics.probe_lighting ? ", probe lighting" : "",
-                graphics.gtao ? ", GTAO" : ""
+                graphics.enhanced_graphics ? ", probe lighting" : "",
+                renderer::kTemporalKeys[static_cast<int>(graphics.temporal_quality)],
+                enhanced::Fsr3::active_upscaler(),
+                renderer::kShadowQualityKeys[static_cast<int>(graphics.shadow_quality)],
+                graphics.gtao ? std::format(
+                                    "{} {}x{}{}",
+                                    graphics.gtao_settings.quality == renderer::GtaoQuality::Quality
+                                        ? "quality"
+                                    : graphics.gtao_settings.quality == renderer::GtaoQuality::Low
+                                        ? "low"
+                                        : "performance",
+                                    graphics.gtao_settings.slices,
+                                    graphics.gtao_settings.steps,
+                                    graphics.gtao_settings.half_resolution ? " half" : ""
+                                )
+                              : std::string("off"),
+                graphics.motion_blur ? "on" : "off",
+                graphics.agx_preview ? "on" : "off",
+                graphics.sweep_rim_light_off ? "off" : "on"
             ));
+    }
+#if defined(OPENRAC_VULKAN)
+    if (gl::is_vulkan()) {
+        add("gpu passes",
+            std::format(
+                "{}tile-based GPU, {}",
+                vkgl::tile_based() ? "" : "not a ",
+                vkgl::split_pass_timing()
+                    ? std::string(
+                          "each timed pass split out in every frame (OPENRAC_GPU_PASS_TIMING: "
+                          "its GPU times are its own; the frame is slower)"
+                      )
+                : c.pass_sampling > 0
+                    ? std::format(
+                          "passes split out in one frame of {} to time them; those frames are left "
+                          "out of the frame's GPU time",
+                          c.pass_sampling
+                      )
+                    : std::string("passes not split (their GPU times are their own here)")
+            ));
+    }
+#endif
+    if (!sweep.results.empty()) {
+        add("settings sweep",
+            std::format(
+                "VSync off, {:.0f} s a step, its first {:.1f} s not counted; frames tagged by the "
+                "\"settings sweep step\" gauge",
+                kSweepStepS,
+                kSweepSettleS
+            ));
+        for (std::string& line : sweep.results) {
+            add("sweep", std::move(line));
+        }
+        sweep.results.clear();
     }
     const stats::ProcessMemory memory = stats::process_memory();
     add("process",
@@ -284,6 +634,11 @@ std::vector<std::uint8_t> file_bytes(const std::filesystem::path& path) {
 }
 
 void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) {
+    stats::set_pass_sampling(0);
+    if (sweep.running) {
+        sweep_collect();
+        sweep_end();
+    }
     // The hot functions of the threads sampled while it ran, at the report's end.
     const std::string report = recorder.report(context(shown)) + sampler::stop();
     if (c.opened_dump) {
@@ -309,6 +664,11 @@ void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) 
         if (c.opened_dump) {
             entries.push_back({base + ".jsonl", file_bytes(frames)});
         }
+        if (const std::string effects = effects_dump::latest(); !effects.empty()) {
+            entries.push_back(
+                {base + "_effects.json", std::vector<std::uint8_t>(effects.begin(), effects.end())}
+            );
+        }
         std::string error;
         const std::filesystem::path zip = dir / (base + ".zip");
         written = zip_writer::write(zip, entries, deflate, error);
@@ -326,6 +686,7 @@ void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) 
         }
     }
     c.opened_dump = false;
+    effects_dump::arm(false);
     if (!written) {
         if (std::ofstream out(path, std::ios::binary); out) {
             out << report;
@@ -333,19 +694,32 @@ void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) 
         }
     }
     const bool copied = SDL_SetClipboardText(report.c_str());
-    log::info(
-        "performance capture: {} frames, report {}{}",
-        recorder.frames(),
-        written ? path.string() : "not written",
-        copied ? ", copied to the clipboard" : ""
-    );
-    s.toast = std::format(
-        "Diagnostics report {}{}",
-        copied ? "copied to the clipboard" : "ready",
-        written ? " · saved to " + path.string() : std::string(" (could not be saved)")
-    );
-    s.toast_until = ImGui::GetTime() + 8.0;
-    s.message = s.toast;
+    // UTF-8 whatever the user's name: path.string() throws on Windows for a letter outside the
+    // system's code page.
+    const std::u8string where8 = path.u8string();
+    const std::string where(where8.begin(), where8.end());
+    if (written) {
+        log::info(
+            "performance capture: {} frames, report {}{}",
+            recorder.frames(),
+            where,
+            copied ? ", copied to the clipboard" : ""
+        );
+    } else {
+        log::warn("performance capture: could not write {}", where);
+    }
+    Notification done{
+        .title =
+            written
+                ? std::format("Diagnostics report {}", copied ? "copied to the clipboard" : "ready")
+                : std::string("The diagnostics report could not be saved"),
+        .text = (written ? "Saved to " : "Not written to ") + where,
+        .where = written ? program::kFilesHint : std::string(),
+        .tone = written ? Tone::Done : Tone::Error,
+        .seconds = written ? 8.0 : 15.0,
+    };
+    s.message = done.title + ": " + done.text;
+    notify(std::move(done));
     if (c.hid_panel) {
         set_visible(true);
         c.hid_panel = false;
@@ -400,6 +774,16 @@ void toggle_capture(bool after_drawer) {
     c.wait_for_drawer = after_drawer;
     c.start_at = Clock::now() + std::chrono::seconds(after_drawer ? 3 : 0);
     c.path.clear();
+    sweep.asked = false;
+}
+
+void toggle_settings_sweep() {
+    toggle_capture(true);
+    sweep.asked = c.start_at.has_value();
+}
+
+double settings_sweep_seconds() {
+    return kSweepSteps * kSweepStepS;
 }
 
 bool capture_busy() {
@@ -427,30 +811,96 @@ std::string capture_badge() {
     if (length > 0.0 && elapsed >= length) {
         return "Recording finished, writing the report";
     }
+    if (sweep.running && sweep.step >= 0) {
+        return std::format(
+            "REC {:.0f} s, step {} of {}: stand still", elapsed, sweep.step + 1, kSweepSteps
+        );
+    }
     return length > 0.0 ? std::format("REC {:.0f} / {:.0f} s", elapsed, length)
                         : std::format("REC {:.0f} s", elapsed);
 }
+
+namespace {
+
+// The graphics settings sweep: one capture as long as all its steps, the first step applied.
+void begin_sweep(const Shown& shown, const std::string& path) {
+    begin_capture(shown, settings_sweep_seconds() + kSweepHoldS, path);
+
+    if (!perf_capture::active()) {
+        return;
+    }
+
+    sweep.running = true;
+    sweep.saved = settings::get();
+    sweep.step = -1;
+    sweep.starts.clear();
+    sweep.compiled_s = 0.0;
+    sweep.held_s = 0.0;
+    sweep.seen_s = 0.0;
+    sweep.done_serial = 0;
+    sweep.picture_s.assign(kSweepSteps, {});
+    sweep.gpu_ms.assign(kSweepSteps, {});
+    sweep_apply(0);
+}
+
+}  // namespace
 
 void capture_frame(const Shown& shown) {
     configure_capture();
     if (c.scripted && s.tick >= c.script_frame && !perf_capture::active()) {
         c.scripted = false;
-        begin_capture(shown, c.script_seconds, c.script_path);
+
+        if (c.script_sweep) {
+            begin_sweep(shown, c.script_path);
+        } else {
+            begin_capture(shown, c.script_seconds, c.script_path);
+        }
     }
     if (c.start_at) {
-        if (c.wait_for_drawer && (s.drawer_open || s.drawer_at > 0.0f)) {
+        if (c.wait_for_drawer && (s.menu_open || s.menu_at > 0.0f)) {
             c.start_at = Clock::now() + std::chrono::seconds(3);  // counted from when it is gone
         } else {
             c.wait_for_drawer = false;
             if (Clock::now() >= *c.start_at) {
                 c.start_at.reset();
-                begin_capture(shown, s.capture_seconds, {});
+                if (sweep.asked) {
+                    sweep.asked = false;
+                    begin_sweep(shown, {});
+                } else {
+                    begin_capture(shown, s.capture_seconds, {});
+                }
             }
         }
     }
+    if (sweep.running && perf_capture::active()) {
+        const double now = perf_capture::elapsed_s();
+
+#if defined(OPENRAC_VULKAN)
+        if (const stats::Frame* last = stats::history(0);
+            last != nullptr && gl::is_vulkan() && vkgl::pipeline_prewarm_busy()) {
+            sweep.compiled_s = last->start_s + last->interval_ms / 1000.0;
+            sweep.held_s = std::min(kSweepHoldS, sweep.held_s + now - sweep.seen_s);
+        }
+#endif
+
+        sweep.seen_s = now;
+        sweep_collect();
+        const double at = now - sweep.held_s;
+
+        // Every step has had its time: the capture ends before the time kept for waiting.
+        if (at >= settings_sweep_seconds()) {
+            perf_capture::stop();
+        }
+
+        const int step = std::min(static_cast<int>(at / kSweepStepS), kSweepSteps - 1);
+        if (step != sweep.step) {
+            sweep_apply(step);
+        }
+        stats::gauge("settings sweep step", sweep.step);
+    }
     if (perf_capture::active()) {
         // Opening the drawer pauses the game: the capture ends with what it has.
-        if (s.drawer_open) {
+        if (s.menu_open) {
             perf_capture::stop();
         }
         if (const std::unique_ptr<perf_capture::Recorder> done = perf_capture::take_finished()) {

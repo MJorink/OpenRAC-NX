@@ -18,6 +18,7 @@
 
 #include "openrac/guest.h"
 #include "program/options.h"
+#include "program/picture_lists.h"
 
 namespace openrac::program {
 
@@ -32,6 +33,12 @@ extern gaddr g_chain;
 // A vertical blank was waited for since the last frame was sent: a frame sent with none ends at
 // the send instead (openrac_game_dma_send).
 extern bool g_vsync_since_kick;
+
+// The lists of a picture the game said spans its sends (openrac_game_picture_spans_sends), and
+// whether the vertical blank running now is one a send made inside such a picture: the window draws
+// nothing at it (program/picture_lists.h).
+extern PictureLists g_picture_lists;
+extern bool g_send_within_picture;
 
 // The program has a window (--window) and the renderer draws the game's frames; false without one
 // (no window asked for, or a program built without it).
@@ -55,7 +62,16 @@ int vsync();
 // `lsn` from the player's disc image in the window, with the ADPCM channel `channel`, blocking as
 // the game's own player does; Start skips it when `start_skips`. Returns 1 if skipped (and with
 // --skip-movies), 0 if played to the end or when there is no window or no movie support to play it.
-int play_movie(std::uint32_t lsn, std::uint32_t bytes, int channel, int start_skips);
+// With an `overlay` (openrac_game_play_movie_over), each blank is a tick of the game instead: the
+// overlay is handed the picture and sends the game's list that draws it, and vsync draws and
+// paces it.
+int play_movie(
+    std::uint32_t lsn,
+    std::uint32_t bytes,
+    int channel,
+    int start_skips,
+    void (*overlay)(const std::uint8_t* rgba, int width, int height) = nullptr
+);
 
 // The command line, read by main before anything else runs (program/options.h).
 extern Options g_options;
@@ -64,13 +80,21 @@ extern Options g_options;
 // by it. Zero until the first tick.
 extern std::chrono::steady_clock::time_point g_next_frame;
 
-// The game's ticks a second: 60 for every version. The PAL game runs in its own 60 Hz mode
-// (options_menu.cpp keeps it there), so its time base is a sixtieth of a second too.
+// The game's ticks a second: 60, Ratchet & Clank's PAL game running in its own 60 Hz mode
+// (options_menu.cpp keeps it there), so its time base is a sixtieth of a second too; 50 for a disc
+// whose code has 50 Hz built in and no such mode (Going Commando's PAL, hostgen.json "tick_rate").
 int tick_rate();
 
 // Ends the run's records: OPENRAC_REACH's file written, the functions without C that were reached
 // logged, and the frame count. main has it run at exit.
 void finish();
+
+// The developer tools (tools.cpp), once a vertical blank: OPENRAC_GIVE, OPENRAC_INVINCIBLE,
+// OPENRAC_TELEPORT, OPENRAC_SKIP_SCENES and OPENRAC_STUCK.
+void run_tools();
+
+// OPENRAC_STATE_DUMP's file: the game's state now, as JSON (tools.cpp).
+void write_state_dump();
 
 #ifdef OPENRAC_FRONTEND
 // The window was closed: the player quit, or Android ended the game's activity (closed from
@@ -104,6 +128,10 @@ void open_sound(bool report = true);
 // Once a frame: a device that stalled is opened again, and one that could not be opened is tried
 // again every few seconds (a phone's audio can be busy with a call or another app at the start).
 void watch_sound();
+
+// The app is back from the background (Android, iOS): the device is opened again at once, as a
+// stalled one would be, so the sound comes back with the picture.
+void reopen_sound();
 #endif
 
 // A level's program: the pieces the game's ParseBin copies in, each a header (load address, size,
@@ -122,10 +150,15 @@ void load_level_program(int level);
 // the title's 99) is read as the window reads it, without a window. A level that cannot be read, or
 // that has nothing to draw, is named with the reason; when all are whole, `verified-<format>.json`
 // (the extracted levels' format, scene::kManifestFormat) is written beside them, which the
-// launcher asks for before it offers Play. A game started over levels that are missing or cut short
-// shows its HUD over a black world and says nothing else; levels of an older format fail the check
-// (their manifests are refused), so the launcher reads them from the disc again.
-int check_levels(const fs::path& levels);
+// launcher asks for before it offers Play. With MODS, the same per-level model and texture
+// overrides the game reads are checked too; a failed mod check leaves the base-level stamp alone.
+// A game started over levels that are missing or cut short shows its HUD over a black world and
+// says nothing else; levels of an older format fail the check (their manifests are refused), so
+// the launcher reads them from the disc again.
+int check_levels(const fs::path& levels, const fs::path& mods = {});
 #endif
+
+// Loads the part of the game built from the player's disc (asm_part.cpp), where there is one.
+void load_asm_part(const Options& o);
 
 }  // namespace openrac::program

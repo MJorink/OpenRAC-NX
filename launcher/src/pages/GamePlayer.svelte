@@ -5,49 +5,36 @@
   // (a recent crash, the logs); the level editor is under Mods. Each button runs
   // the actions the Develop tab lists (launcher/actions.json), found by their ids.
   // With developer tools on, one row of chips under the band leads there.
+  import { tick } from "svelte";
+  import { cubicOut } from "svelte/easing";
+  import { fly, slide } from "svelte/transition";
+
   import CountUp from "$components/CountUp.svelte";
   import CrashNotice from "$components/CrashNotice.svelte";
   import DifferencesBlock from "$components/DifferencesBlock.svelte";
   import DiscSwitch from "$components/DiscSwitch.svelte";
   import FolderPrompt from "$components/FolderPrompt.svelte";
   import GamesFrame from "$components/GamesFrame.svelte";
+  import GameShortcuts from "$components/GameShortcuts.svelte";
+  import GameTiles, { type Tile } from "$components/GameTiles.svelte";
   import Icon from "$components/Icon.svelte";
   import JobProgress from "$components/JobProgress.svelte";
+  import Menu from "$components/Menu.svelte";
+  import ModsSwitch from "$components/ModsSwitch.svelte";
   import ProgressBar from "$components/ProgressBar.svelte";
-  import Menu, { type MenuItem } from "$components/Menu.svelte";
-  import ReportsBlock from "$components/ReportsBlock.svelte";
+  import RegionChip from "$components/RegionChip.svelte";
   import SaveManagerBlock from "$components/SaveManagerBlock.svelte";
-  import { api, ask, onAndroid, pickMemoryCard, type ActionView, type ReportEntry } from "$lib/api";
-  import {
-    app,
-    clock,
-    currentVersion,
-    gameWindow,
-    guard,
-    jobs,
-    openDevelop,
-    run,
-    saveConfig,
-    toast,
-    uninstallGame,
-  } from "$lib/app.svelte";
+  import TexturesSwitch from "$components/TexturesSwitch.svelte";
+  import { type ActionView, api, onAndroid } from "$lib/api";
+  import { app, clock, currentVersion, guard, openDevelop, run } from "$lib/app.svelte";
   import { choiceFor, programOf } from "$lib/discChoice";
   import { pct } from "$lib/format";
+  import { gameMenu, pageAsks, startsPlay } from "$lib/gameMenu.svelte";
+  import { titleLines } from "$lib/labels";
   import { SITE_URL } from "$lib/links";
-  import { WITH_MODS } from "$lib/modsText";
   import { gameArt, hideMissing } from "$lib/media";
-  import { arrive } from "$lib/motion";
-  import { tick } from "svelte";
-  import { fly } from "svelte/transition";
-  import { place, when } from "$lib/reports";
-  import {
-    isBuilt,
-    playerAct,
-    playerState,
-    playerVersion,
-    rebuild as rebuildGame,
-    rebuildSteps,
-  } from "$lib/player.svelte";
+  import { arrive, reduced } from "$lib/motion";
+  import { isBuilt, playerAct, playerState, playerVersion, updateStep } from "$lib/player.svelte";
   import { themeStyle } from "$lib/themes";
 
   // One game, whatever the region: the page plays the version your disc is (playerVersion),
@@ -59,176 +46,64 @@
   const scope = $derived({ kind: "version" as const, key: v?.key ?? "" });
   // Developer tools on and two of the game's discs found: the switch beside Play (DiscSwitch).
   const choice = $derived(developer && game ? choiceFor(app.discChoices, game.id) : null);
-  const action = (id: string): ActionView | null => v?.actions.find((a) => a.id === id && a.thisPlatform) ?? null;
+  const action = (id: string): ActionView | null =>
+    v?.actions.find((a) => a.id === id && a.thisPlatform) ?? null;
 
-  const rebuild = $derived(action("port-rebuild"));
   const levels = $derived(action("port-levels"));
   const levelsCheck = $derived(action("port-levels-check"));
   /** The levels were read from the disc and, where the version has the check, the game read them all. */
   const levelsReady = $derived(levelsCheck ? levelsCheck.done : !!levels?.done);
-  const playGodot = $derived(action("editor-preview"));
-  const extract = $derived(action("editor-extract"));
 
   // Each game's still picture, under its band and behind the page.
   const art = $derived(v ? gameArt(v.game) : null);
+  const name = $derived(titleLines(v?.title ?? ""));
 
   /** The game has a PC port to play (or to build and play); without one, the page says how far it is. */
   const portReady = $derived(!!action("play") && action("play")?.state !== "planned");
+  /** What Play warns of before it starts (actions.json `warning`: a game far from finished), said on the page too. */
+  const playWarning = $derived(action("play")?.warning ?? null);
 
   const next = $derived(v && game ? playerState(game, v) : null);
   /** Built by an OpenRAC from before an update that changed it (port_build.rs), and nothing runs. */
-  const updateReady = $derived(!!v?.portOutdated && !!rebuild?.runnable && next?.kind === "play");
+  const update = $derived(v ? updateStep(v, app.config?.incrementalBuilds ?? false) : null);
+  const updateReady = $derived(!!v?.portOutdated && !!update && next?.kind === "play");
   const setUp = $derived(game?.install?.extracted ?? null);
   const built = $derived(!!v && !!game && isBuilt(game, v));
   /** The steps are shown while there is one left that the player can take. */
-  const showSteps = $derived(!!next && next.kind !== "play" && next.kind !== "playing" && next.kind !== "return");
+  const showSteps = $derived(
+    !!next && next.kind !== "play" && next.kind !== "playing" && next.kind !== "return",
+  );
 
-  async function removeSetUp() {
-    if (!v) return;
-    const sure = await ask(
-      `Remove what was set up from your ${v.title} disc? Your disc image and your saves are kept; set it up again any time.`,
-      "Remove",
-    );
-    if (sure) await uninstallGame(v.game);
-  }
+  /** The open tile under the band (GameTiles). */
+  let tile = $state<Tile>("saves");
 
-  /** The last step towards playing that stopped with an error (set-up, build, levels), while nothing
-   *  runs: the page says so under the main button, with the way to what it printed. */
-  const stopped = $derived.by(() => {
-    if (!v || next?.job) return null;
-    const ids = [`install:${v.game}`, "port-build", "port-rebuild", "port-levels", "port-levels-check"];
-    const mine = jobs.list.filter(
-      (j) => ids.includes(j.actionId) && (j.scope.kind === "repository" || j.scope.key === v.key),
-    );
-    const last = mine.at(-1);
-    return last?.state === "failed" ? last : null;
-  });
-
-  /** The newest log or crash report: "Last played today at 18:15 on Batalia", under the main button. */
-  let last = $state<ReportEntry | null>(null);
-  /** The newest read wins: switching games while one is read drops the older answer. */
-  let reading = 0;
-  $effect(() => {
-    // Again whenever the game ends (app.reportsChanged) or another game is shown.
-    const game = v?.game;
-    const mine = ++reading;
-    last = null;
-    if (!game || !setUp) return;
-    void api
-      .reportsList(game)
-      .then((entries) => {
-        if (mine === reading) last = entries[0] ?? null;
-      })
-      .catch(() => undefined);
-  });
-  const lastPlayed = $derived.by(() => {
-    if (!last) return "";
-    const day = when(last.time);
-    return `Last played ${day.charAt(0).toLowerCase()}${day.slice(1)} ${place(last)}`;
-  });
-
-  /** Android's Help, folded at the page's foot until opened. */
-  let helpOpen = $state(false);
-
-  /** The menu's way to the logs: Help, with its logs unfolded. */
+  /** The menu's way to the logs: the Logs tile, with its logs unfolded. */
   async function showLogs() {
-    helpOpen = true;
+    tile = "logs";
     await tick();
     document.getElementById("logs-list")?.setAttribute("open", "");
     const logs = document.getElementById("logs");
+
     logs?.scrollIntoView({ behavior: "smooth", block: "start" });
     logs?.focus({ preventScroll: true });
   }
 
-  /** The Mods switch under Play, kept in the settings (config.playWithMods): off, Play starts the game
-   *  without mods; on, with what the Mods tab switched on (player.svelte.ts, play). */
-  const withMods = $derived(app.config?.playWithMods ?? false);
-  const startsGame = $derived(next?.kind === "play" || next?.kind === "build" || next?.kind === "levels");
-
-  async function setWithMods(on: boolean) {
-    if (app.config) await saveConfig({ ...app.config, playWithMods: on });
-  }
-
-  /** How many mods the Mods tab has switched on for this game: its gameplay mods and its packs.
-   *  Read again when the game shown changes; null until read (or where they cannot be). */
-  let modsOn = $state<number | null>(null);
+  // Opened from Games' "..." menu on its logs. The ask is used once, so it never opens another
+  // game's logs later.
   $effect(() => {
-    const shown = v;
-    modsOn = null;
-    if (!shown || !setUp) return;
-    let current = true;
-    void Promise.all([
-      api.pluginsList(shown.game, shown.name).catch(() => []),
-      api.overridesList(shown.game).catch(() => []),
-    ]).then(([mods, packs]) => {
-      if (current) modsOn = mods.filter((m) => m.enabled).length + packs.filter((p) => p.enabled).length;
-    });
-    return () => {
-      current = false;
-    };
+    if (!pageAsks.logs) return;
+    pageAsks.logs = false;
+    if (setUp) void showLogs();
   });
 
-  /** The game's saves from a PCSX2 memory card onto OpenRAC's card, after a backup of it. */
-  async function importPcsx2(serial: string) {
-    const dir = await api.pcsx2MemcardsDir().catch(() => null);
-    const source = await pickMemoryCard("Choose a PCSX2 memory card", dir);
-    if (!source) return;
-    const yes = await ask(
-      "Copy this game's saves from the PCSX2 memory card? The saves on OpenRAC's card are backed up first, then replaced.",
-      "Import saves",
-    );
-    if (!yes) return;
-    try {
-      const done = await api.importPcsx2Saves(serial, source);
-      app.savesChanged++; // the saves list reads the card again
-      const kept = done.backup ? " The saves that were there are in Backups." : "";
-      toast(`Imported the saves from PCSX2.${kept}`, "info");
-    } catch (e) {
-      toast(`Import failed: ${String(e)}`, "error");
-    }
-  }
+  /** How the lines under the main button open and close. */
+  const GROW = { duration: reduced ? 0 : 260, easing: cubicOut };
+
+  /** The Mods switch under Play while Play would start the game (ModsSwitch). */
+  const startsGame = $derived(startsPlay(next));
 
   /** What is done less often than playing, in the menu beside the main button. */
-  const menu = $derived.by<MenuItem[]>(() => {
-    if (!v) return [];
-    const dir = v.dir;
-    const items: MenuItem[] = [];
-    if (next?.kind === "return") {
-      items.push({ label: "Stop the game", icon: "x", danger: true, run: () => void gameWindow(true) });
-    }
-    // From scratch: everything built before is deleted first (tools/build_port.py --clean); on
-    // Android, the levels are read from the disc again (rebuildSteps).
-    if (built && (next?.kind === "play" || next?.kind === "levels") && rebuildSteps(v)) {
-      items.push({ label: "Rebuild the game", icon: "build", run: () => void rebuildGame(v) });
-    }
-    if (playGodot?.runnable) {
-      items.push({ label: "Preview a level in Godot", icon: "play", run: () => void run(scope, playGodot) });
-    }
-    if (extract && extract.state !== "planned" && !onAndroid) {
-      // Android has no Godot: its Mods tab has the mods and packs, not the level editor.
-      items.push({ label: "Edit its levels (Mods)", icon: "edit", run: () => (app.page = "mods") });
-    }
-    if (setUp) {
-      items.push({
-        label: "Logs and crash reports",
-        icon: "book",
-        run: () => void showLogs(),
-      });
-    }
-    // Android: the game's files are in the Files app (Settings, Your files), and the activity log
-    // is the rail's running job.
-    // Not on Android: its file picker hands over no path to read the card from.
-    const serial = v.serial;
-    if (setUp && serial && !onAndroid) {
-      items.push({ label: "Import saves from PCSX2", icon: "save", run: () => void importPcsx2(serial) });
-    }
-    if (!onAndroid) {
-      items.push({ label: "Open the game's folder", icon: "folder", run: () => void guard(api.openPath(dir)) });
-      items.push({ label: "Activity log", icon: "terminal", run: () => (app.page = "tasks") });
-    }
-    if (setUp) items.push({ label: "Remove the set-up", icon: "trash", danger: true, run: () => void removeSetUp() });
-    return items;
-  });
+  const menu = $derived(game && v ? gameMenu(game, v, next, () => void showLogs()) : []);
 </script>
 
 <GamesFrame>
@@ -260,15 +135,31 @@
             <p class="grow">The games show, but no actions: {app.library.actionsError}</p>
           </div>
         {/if}
-        {#if updateReady && rebuild}
+        {#if playWarning}
+          <div class="panel notice" role="alert">
+            <Icon name="warn" />
+            <p class="grow">{playWarning}</p>
+          </div>
+        {/if}
+        {#if updateReady && update}
           <!-- Recommended, never forced: Play still starts the build there is. -->
           <div class="panel notice" role="status">
             <Icon name="warn" />
             <p class="grow">
-              An update is ready. Rebuild {v.title} to play the latest version: it takes a few minutes, and your saves and
-              levels are kept.
+              {#if update.incremental}
+                An update is ready. Build {v.title} again to play the latest version: only what changed
+                is built (the Incremental builds setting), and your saves and levels are kept.
+              {:else}
+                An update is ready. Rebuild {v.title} to play the latest version: it takes a few minutes,
+                and your saves and levels are kept.
+                {#if update.cleanBecause}
+                  From scratch even with Incremental builds on, because {update.cleanBecause}.
+                {/if}
+              {/if}
             </p>
-            <button class="primary" onclick={() => void run(scope, rebuild)}>Rebuild now</button>
+            <button class="primary" onclick={() => void run(scope, update.action)}>
+              {update.incremental ? "Build now" : "Rebuild now"}
+            </button>
           </div>
         {/if}
         {#if app.stopped?.game === v.game}
@@ -280,65 +171,74 @@
         <section class="hero" aria-label={v.title} in:fly|global={arrive()}>
           {#if art}
             <div class="hero-backdrop" aria-hidden="true">
-              <img src={art} alt="" class="hero-bg" decoding="sync" fetchpriority="high" onerror={hideMissing} />
+              <img
+                src={art}
+                alt=""
+                class="hero-bg"
+                decoding="sync"
+                fetchpriority="high"
+                onerror={hideMissing}
+              />
               <div class="hero-overlay"></div>
             </div>
           {/if}
           <div class="title box">
-            {v.title}
-            {#if game.year}<small>{game.year}</small>{/if}
+            <!-- The series, then the game's own name: on its own line on Android (as on Games' banner);
+                 on the desktop it goes to a line of its own, whole, when both do not fit on one. -->
+            <span class="part">{name.series}</span>
+            {#if name.game}<span class="part">{name.game}</span>{/if}
+            <small><RegionChip {game} version={v} /></small>
           </div>
 
-          <div class="go">
-            <div class="go-row">
-              <button
-                class="big"
-                class:primary={next.primary}
-                disabled={next.disabled}
-                onclick={() => void playerAct(v, next)}
-              >
-                {#if next.job}<span class="spinner"></span>{:else}<Icon name={next.icon} size={22} />{/if}{next.label}
-              </button>
-              <!-- An empty menu is not shown, but keeps its place: the button does not move when it fills. -->
-              {#if menu.length}<Menu items={menu} />{:else}<span class="menu-slot" aria-hidden="true"></span>{/if}
-            </div>
-            {#if choice}<DiscSwitch {game} {choice} busy={!!next.job} />{/if}
-            {#if startsGame && !next.job}
-              <!-- Whether Play brings the mods: a switch, and what it means, the count a way to them. -->
-              <div class="with-mods">
-                <label title={WITH_MODS.hint}
-                  >{WITH_MODS.label}<input
-                    type="checkbox"
-                    role="switch"
-                    class="switch"
-                    checked={withMods}
-                    onchange={(e) => void setWithMods(e.currentTarget.checked)}
-                  /></label
+          {#if onAndroid}
+            <!-- Android: Play, the Mods switch and the menu are beside the disc on Games; the band only
+                 leads back there. -->
+            <button class="back" onclick={() => (app.page = "library")}
+              ><Icon name="arrow" size={16} />Games</button
+            >
+          {:else}
+            <div class="go">
+              <div class="go-row">
+                <button
+                  class="big"
+                  class:primary={next.primary}
+                  disabled={next.disabled}
+                  onclick={() => void playerAct(v, next)}
                 >
-                {#if withMods}
-                  <button class="link" onclick={() => (app.page = "mods")}
-                    >{WITH_MODS.count(modsOn)}<Icon name="next" size={12} /></button
-                  >
-                {:else}
-                  <span class="dim">{WITH_MODS.original}</span>
-                {/if}
+                  {#if next.job}<span class="spinner"></span>{:else}<Icon
+                      name={next.icon}
+                      size={22}
+                    />{/if}{next.label}
+                </button>
+                <!-- An empty menu is not shown, but keeps its place: the button does not move when it fills. -->
+                {#if menu.length}<Menu items={menu} />{:else}<span
+                    class="menu-slot"
+                    aria-hidden="true"
+                  ></span>{/if}
               </div>
-            {/if}
-            {#if next.hint && !next.job}<p class="line">{next.hint}</p>{/if}
-            {#if lastPlayed && next.kind === "play"}<p class="line last">{lastPlayed}</p>{/if}
-            {#if stopped}
-              <p class="stopped">
-                <Icon name="warn" size={14} />{stopped.title} stopped with an error.
-                <button class="link" onclick={() => (app.page = "tasks")}>See what it printed</button>
-              </p>
-            {/if}
-          </div>
+              {#if choice}<DiscSwitch {game} {choice} busy={!!next.job} />{/if}
+              <!-- What comes and goes under the button (a read that arrives late, a job's end)
+                   opens out, so the band grows smoothly rather than jumping. -->
+              {#if startsGame}
+                <div class="switches" transition:slide={GROW}>
+                  <ModsSwitch compact version={v} setUp={!!setUp} />
+                  <TexturesSwitch compact version={v} />
+                </div>
+              {/if}
+              {#if next.hint && (next.disabled || !next.primary) && !next.job}<p
+                  class="line"
+                  transition:slide={GROW}
+                >
+                  {next.hint}
+                </p>{/if}
+            </div>
+          {/if}
 
           {#if next.job}<JobProgress job={next.job} now={clock.now} />{/if}
 
           {#if showSteps}
             <ol class="steps" aria-label="Setting the game up">
-              <li class:done={!!setUp}>Disc set up</li>
+              <li class:done={!!setUp}>Setup done</li>
               {#if next.kind !== "unavailable" && (next.kind !== "set-up" || next.primary)}
                 <li class:done={built}>Game built</li>
                 {#if levels}<li class:done={levelsReady}>Levels ready</li>{/if}
@@ -366,9 +266,10 @@
           <section class="panel coming" aria-labelledby="coming-title" in:fly|global={arrive(90)}>
             <h2 id="coming-title">Not playable yet</h2>
             <p class="muted">
-              OpenRAC is rebuilding {v.title} so it runs natively on your computer. Play appears here when it is ready{setUp
-                ? "; your disc is already set up for it."
-                : ". You can set your disc up now, so it is ready too."}
+              OpenRAC is rebuilding {v.title} so it runs natively on your computer. Play appears here
+              when it is ready{setUp
+                ? "; your setup is already done."
+                : ". You can run Setup now, so it is ready too."}
             </p>
             {#if v.progress}
               <div class="progress">
@@ -384,22 +285,25 @@
             </p>
           </section>
         {/if}
-        {#if !!setUp || portReady}
-          <!-- Android: the saves alone here; Help folds at the page's foot, as a player seldom needs it. -->
-          <div class="below" class:pair={!!setUp && !onAndroid} in:fly|global={arrive(90)}>
-            <SaveManagerBlock version={v} />
-            {#if setUp && !onAndroid}<ReportsBlock game={v.game} program={choice ? programOf(v.key) : null} />{/if}
+        {#if setUp}
+          <!-- Saves, Backups and Logs as three tiles, the picked one open under them. -->
+          <div class="below" in:fly|global={arrive(90)}>
+            <GameTiles version={v} program={choice ? programOf(v.key) : null} bind:tab={tile} />
           </div>
+        {:else if portReady}
+          <!-- Not set up yet, but playable: the saves alone. -->
+          <div class="below" in:fly|global={arrive(90)}>
+            <SaveManagerBlock version={v} />
+          </div>
+        {/if}
+        {#if portReady && !onAndroid}
+          <!-- Start this game without the launcher's window: Steam's own entry, a desktop shortcut. -->
+          <div in:fly|global={arrive(100)}><GameShortcuts version={v.key} /></div>
         {/if}
         {#if portReady}
           <!-- What the port does otherwise than the PS2 game; the game fixes switch back. Folded on
                Android, under a line of what it holds. -->
           <DifferencesBlock version={v} foldable={onAndroid} />
-        {/if}
-        {#if setUp && onAndroid}
-          <div in:fly|global={arrive(120)}>
-            <ReportsBlock game={v.game} program={choice ? programOf(v.key) : null} foldable bind:unfolded={helpOpen} />
-          </div>
         {/if}
       </div>
     {/key}
@@ -407,6 +311,13 @@
 </GamesFrame>
 
 <style>
+  /* Mods and Textures side by side under Play. */
+  .switches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
   /* What is left to do, as one line: done steps are ticked, the rest are plain. */
   .steps {
     display: flex;
@@ -430,7 +341,7 @@
     width: 14px;
     height: 14px;
     border-radius: 50%;
-    border: 1.5px solid currentColor;
+    background: color-mix(in srgb, currentColor 14%, transparent);
     opacity: 0.7;
   }
 
@@ -439,7 +350,6 @@
   }
 
   .steps li.done::before {
-    border-color: var(--ok);
     background: var(--ok)
       url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3.5 7.3l2.2 2.2 4.8-5' fill='none' stroke='%2312121a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
       center / 14px no-repeat;
@@ -456,31 +366,36 @@
     gap: var(--page-gap, 20px);
   }
 
+  /* Up past the window's top, under a desktop's header (no bar there: its edge would show). */
   .page-ambient-bg {
     position: absolute;
-    top: -20px;
+    top: calc(-20px - var(--nav-top));
     left: 0;
     width: 100%;
-    height: 480px;
+    height: calc(480px + var(--nav-top));
     pointer-events: none;
     z-index: 0;
     overflow: hidden;
-    opacity: 0.18;
+    opacity: 0.2;
+    /* Screen: the picture only adds light, so the light under the bar (app.css body::after) still
+       shows through it. It fades out at its edges rather than under a coat of the page's colour,
+       which covered that light. */
+    mix-blend-mode: screen;
   }
 
-  .page-ambient-bg::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background:
-      radial-gradient(ellipse 70% 60% at 50% 20%, transparent 20%, var(--ink) 80%),
-      linear-gradient(to bottom, transparent 60%, var(--ink) 100%);
-  }
-
+  /* Gone before the sides: the game list beside it has no panel of its own, so an edge left here
+     shows as a cut line along the list. The mask is on the picture, not on the screened box:
+     WebKit (Safari, the Linux app) left a box with both its edge. */
   .page-ambient-bg img {
     width: 100%;
     height: 100%;
     object-fit: cover;
+    mask-image: radial-gradient(ellipse 50% 80% at 50% 20%, black 20%, transparent 98%);
+  }
+
+  /* Over the game's picture the menu's button is a dark shade, so it shows on any picture. */
+  .hero :global(.trigger) {
+    background: rgb(0 0 0 / 0.45);
   }
 
   .hero {
@@ -490,10 +405,13 @@
     align-items: center;
     gap: 16px;
     padding: 34px 28px 30px;
-    border-radius: 30px;
+    border-radius: var(--radius);
     background:
-      radial-gradient(90% 70% at 70% 0, var(--from), transparent 70%), linear-gradient(160deg, var(--from), var(--to));
-    box-shadow: var(--shadow);
+      radial-gradient(90% 70% at 70% 0, var(--from), transparent 70%),
+      linear-gradient(160deg, var(--from), var(--to));
+    /* Down more than out: the column beside the game list cuts what passes its edge, and the usual
+       shadow's sides showed there as a dark band along the list. This one ends inside the margin. */
+    box-shadow: 0 22px 36px -20px rgb(0 0 0 / 0.6);
     overflow: hidden;
   }
 
@@ -511,7 +429,9 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    opacity: 0.38;
+    /* Above the middle: the band is wider than the picture, and the faces are in its upper part. */
+    object-position: 50% 25%;
+    opacity: 0.6;
     /* The game's picture settles into the band as the page opens. */
     animation: settle 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
     will-change: transform, opacity;
@@ -545,8 +465,16 @@
     position: absolute;
     inset: 0;
     background:
-      radial-gradient(ellipse 90% 80% at 50% 20%, transparent 20%, rgba(14, 16, 22, 0.7) 100%),
-      linear-gradient(180deg, rgba(14, 16, 22, 0.3) 0%, rgba(14, 16, 22, 0.65) 100%);
+      radial-gradient(
+        ellipse 90% 80% at 50% 20%,
+        transparent 20%,
+        color-mix(in srgb, var(--ink) 70%, transparent) 100%
+      ),
+      linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--ink) 30%, transparent) 0%,
+        color-mix(in srgb, var(--ink) 65%, transparent) 100%
+      );
   }
 
   /* :global: a component's root (JobProgress) carries no class of this page's, and would stay
@@ -557,7 +485,6 @@
   }
 
   .box {
-    border: 7px solid var(--bd);
     background: var(--box);
     color: var(--tx);
     text-align: center;
@@ -570,6 +497,17 @@
     font-size: clamp(26px, 3.4vw, 40px);
     line-height: 1.15;
     padding: 18px 30px;
+  }
+
+  /* Each part stays whole: the game's own name moves to a line of its own instead of breaking.
+     A one-part name ("Secret Agent Clank") may still wrap, so it never runs under the buttons. */
+  .title .part {
+    display: inline-block;
+  }
+
+  .title .part:has(+ .part),
+  .title .part + .part {
+    white-space: nowrap;
   }
 
   .title small {
@@ -602,32 +540,6 @@
     height: 44px;
   }
 
-  /* Mods under Play: a quiet pill, its switch, then the count or "original game". */
-  .with-mods {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 12px;
-    padding: 6px 14px;
-    border-radius: 999px;
-    background: rgb(255 255 255 / 0.05);
-    font-size: 0.875rem;
-    color: var(--soft);
-  }
-
-  .with-mods label {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    cursor: pointer;
-  }
-
-  .with-mods .link {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-  }
-
   .big {
     /* Play, Rebuild and Stop are one width: the button keeps its place from one to the next. */
     min-width: 13.5rem;
@@ -636,7 +548,7 @@
     font-size: 1.375rem;
     font-weight: 700;
     padding: 16px 46px;
-    border-radius: 999px;
+    border-radius: var(--radius-sm);
     gap: 12px;
     transition:
       transform 0.15s ease,
@@ -646,19 +558,60 @@
 
   /* The main button lifts towards the pointer, and gives under it. */
   @media (hover: hover) {
-    .big.primary:hover:not(:disabled) {
+    :global(html:where(:not([data-input="pad"]))) .big.primary:hover:not(:disabled) {
       transform: translateY(-2px);
       box-shadow: 0 12px 28px color-mix(in srgb, var(--bar-top) 38%, transparent);
     }
   }
 
   .big:active:not(:disabled) {
-    transform: translateY(0) scale(0.98);
+    transform: none;
     box-shadow: none;
   }
 
-  .last {
-    color: var(--lav);
+  /* ---- Android: the band in the look of the Games tab ----
+     The picture and its shade as on the desktop's band; the name
+     written on it in two lines, no box. Play and its menu are beside the disc on Games; the band
+     only leads back there. */
+  :global(html[data-platform="android"]) .hero {
+    min-height: 168px;
+    /* The name at the band's foot, level with the Games button (the band is a grid: compact.css). */
+    align-content: end;
+    padding: 20px 28px;
+    border-radius: var(--radius);
+  }
+
+  :global(html[data-platform="android"]) .hero > .title.box {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    text-align: left;
+    font-size: 2rem;
+    line-height: 1.1;
+    color: var(--on-game);
+    text-shadow: 0 2px 18px rgb(0 0 0 / 0.45);
+  }
+
+  :global(html[data-platform="android"]) .hero > .title small {
+    order: -1;
+    margin: 0 0 6px;
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    color: var(--glow);
+    text-shadow: none;
+  }
+
+  /* Back to the shelf of discs: a plain button in the band's bottom right corner. */
+  .hero > .back {
+    position: absolute;
+    right: 24px;
+    bottom: 20px;
+    padding-left: 10px;
   }
 
   .notice {
@@ -667,28 +620,12 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    border-color: color-mix(in srgb, var(--amber) 45%, transparent);
     color: var(--amber);
   }
 
   .notice p {
     margin: 0;
     color: var(--text);
-  }
-
-  /* The last step that failed, under the main button: what stopped, and the way to its output. */
-  .stopped {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 8px;
-    margin: 0;
-    font-size: 0.8125rem;
-    color: var(--err);
-  }
-
-  .stopped .link {
-    font-size: 0.8125rem;
   }
 
   /* A game without a port yet: what is happening, how far it is, and where to follow it. */
@@ -722,8 +659,10 @@
 
   .link {
     padding: 0;
+    min-height: 0;
     border: 0;
     background: none;
+    box-shadow: none;
     color: var(--amber);
     font-weight: 600;
   }
@@ -741,8 +680,7 @@
   .chip {
     font-size: 0.75rem;
     color: var(--soft);
-    background: var(--panel-hi);
-    border: 1px solid var(--line-strong);
+    background: var(--control);
     border-radius: 7px;
     padding: 3px 9px;
     white-space: nowrap;
@@ -754,20 +692,14 @@
     color: var(--amber);
   }
 
-  /* The saves and Help: side by side where the window is wide enough, else one under the other. */
+  /* The saves (and on the desktop the tiles over them), one under the other. */
   .below {
     position: relative;
     z-index: 1;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+    gap: 12px;
     align-items: start;
-  }
-
-  @media (min-width: 1000px) {
-    .below.pair {
-      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-    }
   }
 
   .line {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "renderer/deko3d/presenter.h"
-#include "renderer/texture.h"
+#include "renderer/textures/texture.h"
 #include "renderer/deko3d/scene_renderer.h"
 #include <unordered_map>
 #include <algorithm>

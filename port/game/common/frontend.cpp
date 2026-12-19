@@ -30,33 +30,49 @@
 
 #include "platform/sdl.h"
 
+#include "common/breadcrumbs.h"
 #include "common/env.h"
 #include "common/log.h"
 #include "common/stats.h"
 #include "debug_menu.h"
 #include "debug_overlay.h"
 #include "enhanced/game/scripted_moby_colour.h"
+#include "exit_menu.h"
 #include "frame_pacing.h"
 #include "game/common/frontend/geometry.h"
 #include "game/common/frontend/pacing.h"
+#include "game/common/frontend/scene_frame_internal.h"
 #include "game/common/frontend/state.h"
+#include "game/common/frontend/ui_images.h"
+#include "game/common/key_labels.h"
 #include "game/common/particle_texture_cache.h"
 #include "game/common/profile.h"
+#include "mod_menu.h"
+#include "mod_overlay.h"
+#include "mod_ui.h"
+#include "mods.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "options_menu.h"
 #include "platform/gpu_driver.h"
 #include "platform/input.h"
+#include "platform/key_layout.h"
 #include "platform/performance_hint.h"
 #include "platform/pump.h"
 #include "platform/window.h"
-#include "renderer/direct.h"
-#include "renderer/effects.h"
-#include "renderer/framebuffer.h"
-#include "renderer/gl.h"
-#include "renderer/gl_stats.h"
+#include "renderer/direct/direct.h"
+#include "renderer/effects/effects.h"
+#include "renderer/effects/shadows.h"
+#include "renderer/frame/colour_transfer.h"
+#include "renderer/gl/framebuffer.h"
+#include "renderer/gl/gl.h"
+#include "renderer/gl/gl_stats.h"
+#include "renderer/gl/gl_warmup.h"
+#include "renderer/gl/precise_depth.h"
 #include "renderer/renderer.h"
-#include "renderer/shadows.h"
+#include "renderer/textures/pcsx2_pack.h"
+#include "renderer/textures/texture_pack.h"
+#include "renderer/textures/texture_pool.h"
 #include "renderer/ui/fps_counter.h"
 #include "renderer/ui/touch_overlay.h"
 #include "scene/hero_shadow.h"
@@ -66,6 +82,9 @@
 #include "scene/moby_shadow.h"
 #include "scene/screenshot.h"
 #include "settings.h"
+#if defined(OPENRAC_VULKAN)
+#include "renderer/vulkan/vkgl.h"
+#endif
 
 extern "C" int openrac_game_loaded_overlay(void);
 
@@ -144,6 +163,11 @@ bool skippable() {
 
 // The picture's shape now: the player's setting, for the window as it is.
 float picture_aspect(int window_width, int window_height) {
+    // A movie fills the window whatever the picture setting (set_movie_playing): the game sizes its
+    // picture to the window's shape (rac2/host/movie.c), as a television would.
+    if (g != nullptr && g->movie_playing && window_width > 0 && window_height > 0) {
+        return static_cast<float>(window_width) / static_cast<float>(window_height);
+    }
 #ifdef __SWITCH__
     const auto& s = settings::get();
     const int preset = platform::switch_video::profile_resolution(s.switch_resolution,
@@ -178,11 +202,43 @@ platform::DisplayMode window_mode(settings::DisplayMode mode) {
     switch (mode) {
         case settings::DisplayMode::Borderless:
             return platform::DisplayMode::Borderless;
-        case settings::DisplayMode::Fullscreen:
-            return platform::DisplayMode::Fullscreen;
         default:
             return platform::DisplayMode::Windowed;
     }
+}
+
+// OPENRAC_HDR_FRAME: every 60th frame, how much of the HDR frame (half floats) lies above white
+// and its brightest value, in the log. A frame that is not in half floats is not read.
+void log_hdr_frame(unsigned framebuffer, int width, int height) {
+    using namespace gl;
+    static int frames = 0;
+    if (!env::flag(env::Var::HdrFrame) || ++frames % 60 != 0 || width <= 0 || height <= 0) {
+        return;
+    }
+    std::vector<float> pixels(static_cast<std::size_t>(width) * height * 4, -1.0f);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_FLOAT, pixels.data());
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    std::size_t above = 0;
+    std::size_t below = 0;
+    float brightest = 0.0f;
+    for (std::size_t n = 0; n < pixels.size(); n += 4) {
+        const float m = std::max({pixels[n], pixels[n + 1], pixels[n + 2]});
+        above += m > 1.0f + 1.0f / 512.0f ? 1 : 0;
+        below += std::min({pixels[n], pixels[n + 1], pixels[n + 2]}) < -1.0f / 512.0f ? 1 : 0;
+        brightest = std::max(brightest, m);
+    }
+    if (pixels[0] < 0.0f && brightest == 0.0f) {
+        return;  // not read: an 8-bit frame
+    }
+    const double count = static_cast<double>(pixels.size() / 4);
+    log::info(
+        "hdr frame {}: {:.2f}% of pixels above white, brightest {:.3f}, {:.3f}% below black",
+        frames,
+        100.0 * static_cast<double>(above) / count,
+        brightest,
+        100.0 * static_cast<double>(below) / count
+    );
 }
 
 // Draws `framebuffer` (width x height) into the window's box, black around it; `flip`: its first
@@ -190,16 +246,23 @@ platform::DisplayMode window_mode(settings::DisplayMode mode) {
 void present(unsigned framebuffer, int width, int height, int window_width, int window_height, bool flip,
              float aspect = kTvAspect) {
     using namespace gl;
+    if (!flip) {
+        log_hdr_frame(framebuffer, width, height);
+    }
     const Box b = frame_box(window_width, window_height, aspect);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-    glDisable(GL_SCISSOR_TEST);
-    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
     const int y0 = flip ? b.y + b.height : b.y;
     const int y1 = flip ? b.y : b.y + b.height;
-    glBlitFramebuffer(0, 0, width, height, b.x, y0, b.x + b.width, y1, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    renderer::blit_colour(
+        "window picture",
+        framebuffer,
+        0,
+        {{0, 0},
+         {width, height},
+         {b.x, y0},
+         {b.x + b.width, y1},
+         true,
+         std::array{0.0f, 0.0f, 0.0f, 1.0f}}
+    );
 }
 
 // OpenRAC's icon on the window (the taskbar's, and the title bar's where there is one): the
@@ -318,10 +381,33 @@ static void ensure_linux_desktop_integration(const std::string& game_id) {
 }
 #endif
 
-bool open(const std::string& game_id, const std::filesystem::path& levels, std::string& error) {
+bool open(
+    const std::string& game_id,
+    const std::filesystem::path& levels,
+    bool vulkan_on_game_thread,
+    std::string& error
+) {
     g = std::make_unique<State>();
-    g->game = game_id;
-    g->profile = &host::game_profile(game_id);
+    // The recorder's game images (openrac_frame_ui_item, _picture_image) come from one cache,
+    // decoded once per content; a new tick lets the game's addresses hold something else.
+    recorder::set_image_resolver(
+        [cache = std::make_shared<UiImageCache>(), tick = std::uint64_t{0}](
+            std::span<const std::uint8_t> ram, const openrac_game_ui_image& image
+        ) mutable {
+            if (g && g->index != tick) {
+                tick = g->index;
+                cache->next_tick();
+                cache->set_keep_indexed(renderer::pcsx2_pack::enabled());
+            }
+            return cache->find(ram, image);
+        }
+    );
+    g->render.game = game_id;
+    g->render.profile = &host::game_profile(game_id);
+    scene::set_moby_anim_fields(g->render.profile->moby_anim_fields());
+    scene::set_moby_layer_records(g->render.profile->moby_layer_records());
+    const auto [inner, span] = g->render.profile->stick_dead_zone();
+    g->input.set_stick_dead_zone({inner, span});
     g->levels = levels;
     // Before SDL starts: on Wayland the app id names the program to the desktop, and a machine
     // with two graphics cards is asked for the fast one.
@@ -344,12 +430,28 @@ bool open(const std::string& game_id, const std::filesystem::path& levels, std::
     }
     platform::WindowConfig config;
     config.title = OPENRAC_GAME_TITLE;
+
+    if (openrac_game_map != nullptr) {
+        config.title += std::string(" - ") + openrac_game_map->name;
+    }
+
     config.width = 1280;
     config.height = 960;
     // The game ticks 60 times a second (main.cpp, every version) and the window draws at the
     // display's, the frames between ticks moving the scene on (between), each shown at a refresh
     // when the player's vsync is on (wanted_swap).
     config.vsync = false;  // set below, as asked
+    const char* video_driver = SDL_GetCurrentVideoDriver();
+    const std::string_view driver = video_driver ? video_driver : "unknown";
+    const bool offscreen = driver == "offscreen" || driver == "dummy";
+    config.hidden = env::flag(env::Var::Hidden);
+#if !defined(__ANDROID__)
+    // A first start covers the screen; checks and tools (a hidden window, no real display) keep
+    // their window.
+    if (settings::first_start_display(config.hidden || offscreen)) {
+        log::info("first start: the game covers the screen (display_mode = borderless)");
+    }
+#endif
     const settings::Settings& chosen = settings::get();
     if (chosen.window_width >= 320 && chosen.window_height >= 240) {
         // The window as the player left it.
@@ -361,27 +463,71 @@ bool open(const std::string& game_id, const std::filesystem::path& levels, std::
     }
     config.mode = window_mode(chosen.display_mode);
     config.display = chosen.monitor;
-    config.fullscreen_width = chosen.fullscreen_width;
-    config.fullscreen_height = chosen.fullscreen_height;
     // The game is drawn by a graphics card or not at all: a software rasteriser shows a level at a
     // few frames a second, which looks like a broken port (OPENRAC_SOFTWARE_GL=1: run it anyway).
     config.software = env::flag(env::Var::SoftwareGl) ? platform::SoftwareRenderer::Allow
                                                       : platform::SoftwareRenderer::Refuse;
-    // OPENRAC_HIDDEN=1: the window is made and drawn as always but never shown, for scripted runs
-    // that should not open windows on the player's screen (several can run at once).
-    config.hidden = env::flag(env::Var::Hidden);
+    // HDR output may be turned on later only when it was not off at start (common/hdr.h).
+    config.hdr = chosen.hdr != hdr::Mode::Off;
+#if defined(OPENRAC_VULKAN)
+    if (config.hdr && config.gl_api != platform::GlApi::Vulkan) {
+        log::info("HDR output is on: drawing with Vulkan, the renderer that has it");
+        config.gl_api = platform::GlApi::Vulkan;
+    }
+#endif
+    config.gpu_breadcrumbs = chosen.gpu_breadcrumbs;
+    g->hdr_at_start = config.hdr;
+    if (!vulkan_on_game_thread) {
+        config.vulkan_device_work = [](std::function<void()> job) {
+            run_vulkan_graphics(std::move(job));
+        };
+    }
     g->window = platform::Window::open(config, error);
     if (!g->window) {
         return false;
     }
+#if defined(__APPLE__)
+    g->hdr_at_start = g->window->gl_api() == platform::GlApi::Vulkan;
+#endif
     platform::install_app_menus(env::flag(env::Var::Developer));
     set_window_icon(*g->window);
+    // The keys' names as the player's keyboard layout prints them (key_labels.h).
+    platform::refresh_key_layout();
+    keys::set_layout(&platform::key_layout_char);
     g->swap_asked = wanted_swap();
     g->swap = g->window->set_swap_interval(g->swap_asked);
+    g->window->set_low_latency(settings::get().low_latency_frames);
+    apply_hdr();
+
+    // Read SDL's window state after applying startup settings. The preferences can differ from it.
+    SDL_Window* const window = g->window->sdl();
+    const auto flags = SDL_GetWindowFlags(window);
+    const bool fullscreen = (flags & SDL_WINDOW_FULLSCREEN) != 0;
+    const char* mode = offscreen                     ? "offscreen"
+                       : (flags & SDL_WINDOW_HIDDEN) ? "hidden"
+                       : fullscreen                  ? "borderless fullscreen"
+                                                     : "windowed";
+    const auto display = SDL_GetDisplayForWindow(window);
+    const char* const name = display ? SDL_GetDisplayName(display) : nullptr;
+    // SDL's Windows video driver never sets SDL_WINDOW_OCCLUDED.
+    const bool occluded = (flags & SDL_WINDOW_OCCLUDED) != 0;
+    const char* occlusion = driver == "windows" ? "unknown" : (occluded ? "yes" : "no");
+    int width = 0, height = 0;
+    g->window->drawable_size(width, height);
+    log::info(
+        "display startup: {} (SDL driver {}, display {}, {}x{} drawable, keyboard focus {}, "
+        "minimized {}, occlusion {})",
+        mode,
+        driver,
+        name ? name : "none",
+        width,
+        height,
+        g->window->focused() ? "yes" : "no",
+        (flags & SDL_WINDOW_MINIMIZED) ? "yes" : "no",
+        occlusion
+    );
     g->display_mode = chosen.display_mode;
     g->monitor = chosen.monitor;
-    g->fullscreen_width = chosen.fullscreen_width;
-    g->fullscreen_height = chosen.fullscreen_height;
     g->aspect = chosen.aspect;
     g->aspect_custom_x = chosen.aspect_custom_x;
     g->aspect_custom_y = chosen.aspect_custom_y;
@@ -390,14 +536,48 @@ bool open(const std::string& game_id, const std::filesystem::path& levels, std::
         error = "OpenGL functions missing: " + missing;
         return false;
     }
-    // [debug tools] The renderer's GL calls counted from here on (renderer/gl_stats.h).
+    // [debug tools] The renderer's GL calls counted from here on (renderer/gl/gl_stats.h).
     renderer::gl_stats::install(platform::Window::gl_loader());
+    // OpenGL's drawn states noted, to draw them again at each level's load (renderer/gl/gl_warmup.h).
+    renderer::gl_warmup::install(platform::Window::gl_loader());
+#if defined(OPENRAC_VULKAN)
+    // A level's load deletes and links the same shader programs: their pipelines are kept
+    // (vk-program-keep), so only a run's first level makes them.
+    if (gl::is_vulkan()) {
+        vkgl::keep_programs(true);
+    }
+#endif
+    // A texture pack's KTX2 pictures are transcoded, as they load, to the blocks this GPU reads.
+    const renderer::BlockFormat blocks = renderer::TexturePool::gpu_block_format();
+    renderer::texture_pack::set_block_format(blocks);
+    log::info(
+        "graphics: texture pack KTX2 pictures kept as {}",
+        blocks == renderer::BlockFormat::Bc7       ? "BC7"
+        : blocks == renderer::BlockFormat::Astc4x4 ? "ASTC 4x4"
+                                                   : "RGBA8"
+    );
+    // A PCSX2 pack's DDS pictures with mip levels stay in their own BC1 to BC3 blocks where the GPU
+    // reads them, as PCSX2 keeps them; else they are decoded to RGBA8.
+    const bool s3tc = renderer::TexturePool::takes_blocks(renderer::BlockFormat::Bc1);
+    renderer::pcsx2_pack::take_blocks(s3tc);
+    log::info("graphics: PCSX2 pack DDS pictures kept as {}", s3tc ? "BC1-BC3" : "RGBA8");
     log::info("graphics: up to {} samples a pixel, anisotropy up to {:.0f}; the swap {}", 
               renderer::FrameBuffer::max_samples(), renderer::TexturePool::max_anisotropy(),
               g->swap == platform::SwapInterval::Immediate ? "does not wait"
               : g->swap == platform::SwapInterval::Adaptive ? "waits for the display (adaptive)"
                                                             : "waits for the display");
+    log::info(
+        "graphics: world depth uses the {} path", renderer::precise_depth() ? "precise" : "normal"
+    );
+#if defined(OPENRAC_IOS)
+    platform::set_background_handler(drain_graphics_for_background);
+#endif
     return true;
+}
+
+std::uint32_t draw_buffer_block() {
+    return g != nullptr && g->render.profile != nullptr ? g->render.profile->draw_buffer_block()
+                                                        : 0;
 }
 
 void mobys_drawn(std::span<const std::uint8_t> ram, std::uint32_t first, int count) {
@@ -405,9 +585,15 @@ void mobys_drawn(std::span<const std::uint8_t> ram, std::uint32_t first, int cou
         return;
     }
     const int level = openrac_game_loaded_overlay();
-    const host::GameState camera = g->profile->read_state(ram, level);
+    const host::GameState camera = g->render.profile->read_state(ram, level);
     for (int i = 0; i < count; ++i) {
         g->moby_cameras.emplace_back(first + static_cast<std::uint32_t>(i) * 0x100u, camera);
+    }
+}
+
+void world_under_menu() {
+    if (g) {
+        g->world_under_menu = true;
     }
 }
 
@@ -416,11 +602,26 @@ void world_drawn(std::span<const std::uint8_t> ram) {
         return;
     }
     const int level = openrac_game_loaded_overlay();
-    g->world_camera = g->profile->read_state(ram, level);
+    g->world_camera = g->render.profile->read_state(ram, level);
+    g->world_shrubs.reset();
+    if (settings::get().original_draw_distance()) {
+        g->world_shrubs = g->render.profile->shrub_draws(ram, level);
+    }
+}
+
+void set_movie_playing(bool on) {
+    if (g) {
+        g->movie_playing = on;
+    }
+}
+
+void set_full_width_view() {
+    if (g) {
+        g->full_width_view = true;
+    }
 }
 
 bool show_picture(const std::uint8_t* rgba, int width, int height, float black) {
-    using namespace gl;
     // Movie frames also share the graphics context with pending world recording.
     if (!finish_render()) {
         return false;
@@ -440,6 +641,8 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black) 
     }
     apply_mouse_capture();
     g->input.update();
+    const crash::BreadcrumbScope breadcrumbs(static_cast<std::int64_t>(g->index));
+    crash::breadcrumb(black > 0.0f ? "picture fade frame" : "picture frame");
     stats::begin_frame(stats::FrameKind::Picture, g->index);  // [debug tools]
 
     // The fade, on the bytes as the chip's black quad blends them: C * (1 - coverage).
@@ -452,24 +655,33 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black) 
             }
         }
     }
-    std::string error;
-    if (g->picture.width() != width || g->picture.height() != height) {
-        g->picture.create(width, height, error);
-    }
-    glBindTexture(GL_TEXTURE_2D, g->picture.colour_texture());
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-
     int window_width = 0;
     int window_height = 0;
     g->window->drawable_size(window_width, window_height);
     const std::uint64_t index = g->index++;
+    const auto frame = static_cast<std::int64_t>(index);
+    run_graphics(
+        [&] {
+            std::string error;
+            if (g->picture.width() != width || g->picture.height() != height) {
+                g->picture.create(width, height, error);
+            }
+            renderer::upload_rgba8(g->picture.colour_texture(), width, height, pixels);
+            // Movie rows run from top to bottom, so presentation flips them.
+            present(g->picture.id(), width, height, window_width, window_height, true);
+        },
+        frame
+    );
     if (shots().due(index)) {
         const std::string path = shots().prefix + std::to_string(index) + ".png";
-        scene::write_png(path, width, height, pixels);
-        log::info("frame {} written to {}", index, path);
+        scene::write_png_later(
+            path,
+            width,
+            height,
+            std::move(pixels),
+            std::format("frame {} written to {}", index, path)
+        );
     }
-    // The picture fills the frame the game's own frames fill; its first row is the top.
-    present(g->picture.id(), width, height, window_width, window_height, true);
     draw_touch_pad(window_width, window_height);
     {
         // [debug tools] The overlay over a picture too (no renderer or camera then).
@@ -487,16 +699,29 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black) 
         shown.vsync = g->swap != platform::SwapInterval::Immediate;
         debug_overlay::draw(shown);
     }
-    g->window->swap();
+    swap_rendered_frame(frame);
 #ifdef __SWITCH__
-    if (g->window->last_swap_presented())
-        platform::overlay_stats::presented(width,height,window_width,window_height);
+    if (g->window->last_swap_presented()) {
+        platform::overlay_stats::presented(width, height, window_width, window_height);
+    }
 #endif
     return true;
 }
 
 std::uint32_t text(int id) {
-    return options_menu::text(id);
+    // The mods' pages' texts and a question in the memory card prompt's place (mod_ui.h), the
+    // port's Exit and its question (exit_menu.h), the port's own rows' texts, else the mods' menu
+    // entries' labels (mod_menu.h).
+    if (const std::uint32_t page = mod_ui::text(id); page != 0) {
+        return page;
+    }
+    if (const std::uint32_t page = exit_menu::text(id); page != 0) {
+        return page;
+    }
+    if (const std::uint32_t own = options_menu::text(id); own != 0) {
+        return own;
+    }
+    return mod_menu::text(id);
 }
 
 std::int64_t since_control() {
@@ -504,24 +729,50 @@ std::int64_t since_control() {
 }
 
 void close() {
+#if defined(OPENRAC_IOS)
+    platform::set_background_handler(nullptr);
+#endif
     if (g) {
-        // Stop the worker before releasing the scene, temporal history or graphics context.
-        // Cleanup still releases resources after a previously reported render error.
-        [[maybe_unused]] const bool finished = finish_render();
+        const bool finished = finish_render();
         dump_pacing_ring();  // OPENRAC_PACING_RING: written once, here, never while the game runs
-        g->render_worker.reset();
+        // Keep the mod's game-thread policy through teardown, after release_views clears it.
+        const bool release_on_worker =
+            finished && g->render_worker && !mods::vulkan_needs_game_thread();
+        const auto release_graphics = [release_on_worker](std::function<void()> job) {
+            if (release_on_worker) {
+                run_graphics(std::move(job));
+            } else {
+                job();
+            }
+        };
         debug_overlay::release();
         settings::save();  // the window's size, if it was changed
-        renderer::ui::fps_counter::release();
-        renderer::ui::touch_overlay::release();
-        debug_menu::release();
+        release_graphics([] {
+            renderer::ui::fps_counter::release();
+            renderer::ui::touch_overlay::release();
+            debug_menu::release();
+            mod_menu::release();
+            mod_overlay::release();
+        });
+        // A mod's views: it lets go of what it made with the context, while the context is there.
+        release_views(g->render);
         // Temporal histories reference the target and scene, so retire them before either owner.
-        g->temporal.reset();
-        g->frame.release();
-        g->picture.release();
-        g->last_world.release();
-        g->renderer.reset();
-        g->scene.release();
+        release_graphics([] {
+            g->render.temporal.reset();
+            g->render.bloom.release();
+            g->render.agx.release();
+            g->render.haze.release();
+            g->render.frame.release();
+            g->picture.release();
+            g->render.last_world.release();
+            release_split_views(g->render);
+            g->render.renderer.reset();
+            g->render.scene.release();
+            if (g->window) {
+                g->window->close_vulkan();
+            }
+        });
+        g->render_worker.reset();
         g.reset();
     }
 }

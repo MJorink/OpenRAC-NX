@@ -9,7 +9,8 @@
 //
 // Each run is a context of its own, opened and closed in turn, on one private pipeline cache file
 // and its manifest (OPENRAC_VULKAN_PIPELINE_CACHE, set before anything reads the environment). The
-// expected counts follow from what each run draws: kStates pipelines of one program.
+// expected counts follow from what each run draws: kStates pipelines of one program. The last
+// tests link them from parts (vk-pipeline-library) and compare the pictures with the whole ones'.
 
 #include <array>
 #include <cstdint>
@@ -19,13 +20,15 @@
 #include <fstream>
 #include <string>
 #include <system_error>
+#include <vector>
 
-#include "renderer/framebuffer.h"
-#include "renderer/gl.h"
-#include "renderer/render_opt.h"
-#include "renderer/shader.h"
+#include "renderer/gl/framebuffer.h"
+#include "renderer/gl/gl.h"
+#include "renderer/gl/shader.h"
+#include "renderer/settings/render_opt.h"
 #include "renderer/vulkan/vkgl.h"
 #include "tests/check.h"
+#include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 
 namespace {
@@ -45,13 +48,19 @@ constexpr int kSide = 4;
 // The fragment colours of the two programs: one the first runs build, one a run builds instead.
 constexpr std::string_view kFirstColour = "vec4(0.25, 0.5, 0.75, 1.0)";
 constexpr std::string_view kOtherColour = "vec4(0.75, 0.5, 0.25, 1.0)";
+// The colour of the program the pipeline-library tests build, which no other run builds.
+constexpr std::string_view kLinkedColour = "vec4(0.5, 0.25, 0.75, 0.5)";
+constexpr std::string_view kDeferredColour = "vec4(0.25, 0.75, 0.5, 0.5)";
 
 // What one run did: the pipelines the worker had made by the first draw, and those the drawing
 // thread made itself while drawing.
 struct RunCounts {
     std::uint64_t made_ahead = 0;     // wait_for_pipeline_prewarm's count once its jobs are done.
     std::uint64_t made_by_draws = 0;  // pipelines_created over the draws.
-    bool ran = false;                 // The context opened on Vulkan.
+    std::uint64_t linked = 0;         // pipelines_linked over the draws (vk-pipeline-library).
+    std::uint64_t made_during_draws = 0;
+    std::vector<std::uint8_t> pixels;  // The picture the draws left.
+    bool ran = false;                  // The context opened on Vulkan.
 };
 
 // Sets the environment variable `name` to `value` for this process, before anything reads it:
@@ -82,13 +91,13 @@ void draw_states(const openrac::renderer::FrameBuffer& target) {
             glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
         }
 
-        glDrawArrays(GL_TRIANGLES, 0, 3);
+        openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     }
 }
 
 // Runs one context: builds the program of colour `colour`, waits for the pre-warm, draws the
 // kStates states and closes. Not `ran` where Vulkan is not here.
-RunCounts run(std::string_view colour) {
+RunCounts run(std::string_view colour, bool finish_level_load = false, bool variant = false) {
     RunCounts counts;
     openrac::test::GlContext context;
     std::string error;
@@ -100,12 +109,22 @@ RunCounts run(std::string_view colour) {
     }
 
     openrac::renderer::Shader shader;
-    const std::string fragment = std::string(
-                                     "#version 410 core\n"
-                                     "layout(location = 0) out vec4 result;\n"
-                                     "void main() { result = "
-                                 )
-                                 + std::string(colour) + "; }\n";
+    std::string fragment = std::string(
+                               "#version 410 core\n"
+                               "layout(location = 0) out vec4 result;\n"
+                               "void main() { result = "
+                           )
+                           + std::string(colour) + "; }\n";
+    // Feature variants must keep observable conditional shader work.
+    if (variant) {
+        fragment
+            .insert(fragment.find('\n') + 1, "// openrac_mode: feature\nuniform int feature;\n");
+        fragment.replace(
+            fragment.find("result = ") + std::string_view("result = ").size(), 0, "feature != 0 ? "
+        );
+        fragment.replace(fragment.find("; }"), 0, " : vec4(0.0)");
+    }
+
     CHECK(shader.build(
         "pre-warm fixture",
         "#version 410 core\n"
@@ -122,11 +141,19 @@ RunCounts run(std::string_view colour) {
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
     shader.use();
+    glUniform1i(shader.uniform("feature"), 1);
     counts.made_ahead = vkgl::wait_for_pipeline_prewarm();
+    if (finish_level_load) {
+        vkgl::finish_pipelines();
+    }
     const std::uint64_t before = vkgl::submission_counters().pipelines_created;
+    const std::uint64_t linked_before = vkgl::submission_counters().pipelines_linked;
     draw_states(target);
     counts.made_by_draws = vkgl::submission_counters().pipelines_created - before;
-    CHECK(target.read_rgba().size() == static_cast<std::size_t>(kSide * kSide * 4));
+    counts.linked = vkgl::submission_counters().pipelines_linked - linked_before;
+    counts.pixels = target.read_rgba();
+    counts.made_during_draws = vkgl::wait_for_pipeline_prewarm() - counts.made_ahead;
+    CHECK(counts.pixels.size() == static_cast<std::size_t>(kSide * kSide * 4));
     CHECK(vkgl::submission_counters().validation_errors == 0);
     glDeleteVertexArrays(1, &vao);
     counts.ran = true;
@@ -149,6 +176,27 @@ bool test_a_run_s_pipelines_are_made_ahead_in_the_next() {
     CHECK(second.made_ahead >= static_cast<std::uint64_t>(kStates));
     CHECK(second.made_by_draws == 0);
     return true;
+}
+
+// Tests that mode shaders prewarm only observed variants, including with pipeline libraries enabled.
+void test_only_exact_variants_are_prewarmed() {
+    using openrac::renderer::render_opt::Opt;
+    openrac::renderer::render_opt::set(Opt::PipelinePrewarm, true);
+
+    // Each backend path gets a distinct program identity and an empty manifest for that program.
+    for (const bool libraries : {false, true}) {
+        openrac::renderer::render_opt::set(Opt::VkPipelineLibrary, libraries);
+        const auto colour = libraries ? kLinkedColour : kDeferredColour;
+        const RunCounts cold = run(colour, false, true);
+        const RunCounts warm = run(colour, false, true);
+        CHECK(cold.made_ahead == 0);
+        CHECK(warm.made_ahead >= static_cast<std::uint64_t>(kStates));
+        CHECK(warm.made_by_draws == 0);
+        CHECK(warm.pixels == cold.pixels);
+        CHECK(!cold.pixels.empty());
+    }
+
+    openrac::renderer::render_opt::reset();
 }
 
 // Tests that a run that builds another program finds nothing of it in the manifest.
@@ -184,6 +232,132 @@ void test_nothing_is_made_ahead_with_the_entry_off() {
     CHECK(off.made_by_draws >= static_cast<std::uint64_t>(kStates));
 }
 
+// Tests that with vk-pipeline-library on, a program's first draws in new states link their
+// pipelines instead of making them, and draw what the whole pipelines draw. Where the device
+// cannot link pipelines fast nothing is linked, and the draws make their own as before.
+void test_new_pipelines_are_linked_from_parts() {
+    // Nothing made ahead from the first run's manifest keys, nor in place of a linked one: the
+    // second run's draws link their pipelines, or make them where the device links none.
+    render_opt::set(render_opt::Opt::PipelinePrewarm, false);
+    render_opt::set(render_opt::Opt::VkPipelineLibrary, false);
+    const RunCounts whole = run(kLinkedColour);
+    render_opt::set(render_opt::Opt::VkPipelineLibrary, true);
+    const RunCounts linked = run(kLinkedColour);
+    render_opt::set(render_opt::Opt::VkPipelineLibrary, false);
+    render_opt::set(render_opt::Opt::PipelinePrewarm, true);
+    CHECK(whole.linked == 0);
+    CHECK(linked.pixels == whole.pixels);
+
+    // A device without fast linking: the draws made their pipelines.
+    if (linked.linked == 0) {
+        std::printf("note: the device links no pipelines from parts\n");
+        CHECK(linked.made_by_draws >= static_cast<std::uint64_t>(kStates));
+        return;
+    }
+
+    CHECK(linked.linked >= static_cast<std::uint64_t>(kStates));
+    CHECK(linked.made_by_draws == 0);
+}
+
+// The two vertex layouts of the shared-part test: a triangle of two floats a vertex, packed, and
+// a triangle that covers the picture, each vertex's two floats followed by two that are not read.
+// Read with the packed layout's stride, the second's vertices would be (-1, -1) twice and (3, -1):
+// a triangle of no area, which draws nothing.
+constexpr std::array<float, 6> kPacked = {-1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f};
+constexpr std::array<float, 12> kSpaced =
+    {-1.0f, -1.0f, -1.0f, -1.0f, 3.0f, -1.0f, -1.0f, -1.0f, -1.0f, 3.0f, -1.0f, -1.0f};
+
+// Draws the packed triangle, then the spaced one, each into a cleared picture, with one program;
+// returns the two pictures one after the other, and the pipelines the draws linked in `linked`.
+// Empty where Vulkan is not here.
+std::vector<std::uint8_t> draw_layouts(std::uint64_t& linked) {
+    openrac::test::GlContext context;
+    std::string error;
+
+    // No Vulkan here: nothing to draw.
+    if (!context.open(error) || !vkgl::active()) {
+        return {};
+    }
+
+    openrac::renderer::Shader shader;
+    CHECK(shader.build(
+        "vertex layout fixture",
+        "#version 410 core\n"
+        "layout(location = 0) in vec2 position;\n"
+        "void main() { gl_Position = vec4(position, 0, 1); }\n",
+        "#version 410 core\n"
+        "layout(location = 0) out vec4 result;\n"
+        "void main() { result = vec4(0.25, 0.75, 0.5, 1.0); }\n",
+        error
+    ));
+    openrac::renderer::FrameBuffer target;
+    CHECK(target.create(kSide, kSide, error));
+    std::array<unsigned, 2> vaos{};
+    std::array<unsigned, 2> buffers{};
+    glGenVertexArrays(2, vaos.data());
+    glGenBuffers(2, buffers.data());
+    glBindVertexArray(vaos[0]);
+    glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
+    glBufferData(GL_ARRAY_BUFFER, sizeof kPacked, kPacked.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
+    glBindVertexArray(vaos[1]);
+    glBindBuffer(GL_ARRAY_BUFFER, buffers[1]);
+    glBufferData(GL_ARRAY_BUFFER, sizeof kSpaced, kSpaced.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
+    shader.use();
+    const std::uint64_t linked_before = vkgl::submission_counters().pipelines_linked;
+    glBindFramebuffer(GL_FRAMEBUFFER, target.id());
+    glViewport(0, 0, kSide, kSide);
+    glDisable(GL_BLEND);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    std::vector<std::uint8_t> pixels;
+
+    // Each layout into a cleared picture, which is kept.
+    for (const unsigned vao : vaos) {
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glBindVertexArray(vao);
+        openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
+        const std::vector<std::uint8_t> picture = target.read_rgba();
+        pixels.insert(pixels.end(), picture.begin(), picture.end());
+    }
+
+    linked = vkgl::submission_counters().pipelines_linked - linked_before;
+    CHECK(vkgl::submission_counters().validation_errors == 0);
+    glDeleteBuffers(2, buffers.data());
+    glDeleteVertexArrays(2, vaos.data());
+    return pixels;
+}
+
+// Tests that pipelines linked from a part they share draw what their whole pipelines draw: two
+// draws of one program in one state but two vertex layouts share the output part, which must not
+// carry the first draw's vertex input into the second's pipeline (as NVIDIA's driver let it).
+void test_a_shared_part_keeps_only_its_own_state() {
+    std::uint64_t none = 0;
+    std::uint64_t linked = 0;
+    // Nothing made whole ahead or in place of a linked one: every pipeline of the second run is
+    // linked, as it is until a worker's whole one replaces it.
+    render_opt::set(render_opt::Opt::PipelinePrewarm, false);
+    render_opt::set(render_opt::Opt::VkPipelineLibrary, false);
+    const std::vector<std::uint8_t> whole = draw_layouts(none);
+    render_opt::set(render_opt::Opt::VkPipelineLibrary, true);
+    const std::vector<std::uint8_t> parts = draw_layouts(linked);
+    render_opt::set(render_opt::Opt::VkPipelineLibrary, false);
+    render_opt::set(render_opt::Opt::PipelinePrewarm, true);
+    CHECK(none == 0);
+    CHECK(whole.size() == static_cast<std::size_t>(2 * kSide * kSide * 4));
+    CHECK(parts == whole);
+
+    // A device without fast linking links nothing; where it does, both draws were linked.
+    if (linked == 0) {
+        std::printf("note: the device links no pipelines from parts\n");
+        return;
+    }
+
+    CHECK(linked == 2);
+}
+
 }  // namespace
 
 int main() {
@@ -198,6 +372,8 @@ int main() {
     // The entry under test is on, whatever OPENRAC_RENDER_OPT_OFF says (ctest runs the Vulkan set
     // with all entries off too); one test switches it off itself.
     render_opt::set(render_opt::Opt::PipelinePrewarm, true);
+    // The tests of R-10 count whole pipelines: none is linked from parts until the last test.
+    render_opt::set(render_opt::Opt::VkPipelineLibrary, false);
 
     // Without Vulkan nothing below can run.
     if (!test_a_run_s_pipelines_are_made_ahead_in_the_next()) {
@@ -208,6 +384,17 @@ int main() {
     test_nothing_is_made_ahead_with_the_entry_off();
     test_a_manifest_of_a_program_no_longer_built_is_ignored();
     test_a_damaged_manifest_is_ignored(fs::path(cache.string() + ".manifest"));
+    test_new_pipelines_are_linked_from_parts();
+    test_a_shared_part_keeps_only_its_own_state();
+    render_opt::set(render_opt::Opt::VkPipelineLibrary, true);
+    const RunCounts gameplay = run(kDeferredColour, true);
+    const RunCounts next_load = run(kDeferredColour, true);
+    CHECK(gameplay.made_during_draws == 0);
+    CHECK(next_load.made_ahead >= static_cast<std::uint64_t>(kStates));
+    CHECK(next_load.linked == 0);
+    CHECK(next_load.made_by_draws == 0);
+    CHECK(gameplay.pixels == next_load.pixels);
+    test_only_exact_variants_are_prewarmed();
     fs::remove_all(folder, ec);
     return openrac::test::result();
 }

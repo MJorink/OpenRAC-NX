@@ -5,12 +5,12 @@ system, a table of contents at a fixed sector, and one header per level that
 points at everything the level streams. The layouts are ReRAC's, written from
 Wrench's reader and checked by ReRAC on the NTSC-U disc (`SCUS_971.99`); the
 PAL column gives what OpenRAC measured on `SCES_509.16` where it has
-([ASSETS.md](../../../games/rac1/docs/ASSETS.md)).
+([ASSETS.md](../../../games/rac1/decomp/docs/ASSETS.md)).
 
 **Games.** Everything below is measured on RAC1. The comparison with the
 sequels in the last sections is Wrench's knowledge as ReRAC records it
 (**reference**); only the RAC2 points marked as such are measured in OpenRAC,
-on prerelease discs ([LEVEL-ARCHIVE-FORMAT.md](../../../games/rac2/ntsc/docs/LEVEL-ARCHIVE-FORMAT.md)).
+on prerelease discs (`LEVEL-ARCHIVE-FORMAT.md`).
 
 All integers are little-endian; sectors are 0x800 bytes; an LBA is a sector
 number from the start of a 2048-byte-per-sector image.
@@ -32,7 +32,7 @@ The file system exists for the console's boot ROM. Once the executable runs,
 the game reads everything else by absolute sector, so its content cannot be
 listed by walking directories.
 
-| File | NTSC-U | PAL ([ASSETS.md](../../../games/rac1/docs/ASSETS.md#the-disc)) |
+| File | NTSC-U | PAL ([ASSETS.md](../../../games/rac1/decomp/docs/ASSETS.md#the-disc)) |
 |---|---|---|
 | `SYSTEM.CNF` | root, LBA 289 | LBA 289, 58 bytes |
 | Boot executable | `SCUS_971.99` | `SCES_509.16`, LBA 290 |
@@ -120,14 +120,14 @@ The structure is one flat record of absolute sector ranges:
 | 0x12C8 | 4 | SectorRange | spaceships | |
 | 0x12E8 | 20 | SectorRange | (unknown, animation-like) | |
 | 0x1388 | 6 | SectorRange | space_plates | WAD-compressed texture lists |
-| 0x13B8 | 1 | SectorRange | transition | WAD-compressed; see [CUTSCENES.md](../systems/CUTSCENES.md) |
+| 0x13B8 | 1 | SectorRange | transition | WAD-compressed |
 | 0x13C0 | 36 | SectorRange | space_audio | VAG |
 | 0x14E0 | 1 | SectorRange | sound_bank | the global 989snd bank |
 | 0x14E8 | 1 | SectorRange | (unknown) | Wrench's comments put this and the next field at 0x14E0 by mistake |
 | 0x14F0 | 1 | SectorRange | music | VAG |
 | 0x14F8 | 1 | SectorRange | hud_header | |
 | 0x1500 | 5 | SectorRange | hud_banks | not compressed here, unlike in level data |
-| 0x1528 | 1 | SectorRange | all_text | the localised interface text; see [HUD_TEXT.md](../systems/HUD_TEXT.md) |
+| 0x1528 | 1 | SectorRange | all_text | the localised interface text |
 | 0x1530 | 28 | SectorRange | things | unknown |
 | 0x1610 | 1 | SectorRange | post-credits sequence | WAD-compressed |
 | 0x1618 | 18 | SectorRange | post_credits_audio | VAG |
@@ -142,7 +142,7 @@ The field sizes sum to exactly 0x2960, which confirms the offsets. The same
 bytes read as `SectorRange[479]`, `Sector32[240]`, `SectorRange[167]`,
 `SectorByteRange[88]`, `Sector32[900]`, `SectorRange[19]` after the two header
 words; a tool that moves sectors relocates them as one block. OpenRAC's PAL
-table of the groups in use is in [ASSETS.md](../../../games/rac1/docs/ASSETS.md#table-of-contents-groups).
+table of the groups in use is in [ASSETS.md](../../../games/rac1/decomp/docs/ASSETS.md#table-of-contents-groups).
 
 **Sizes of bare start sectors.** For a `Sector32`, read the data: a VAG
 header (`VAGp`, big-endian payload size at +0x0C) gives 0x30 + that size; a
@@ -182,8 +182,7 @@ header; the size field is not used (Wrench writes 1). On PAL, `func_0012F4A8`
   | 0x134 | 71 | PAL chunk sectors, the same (PAL chunks are 80 ticks long) |
 
   A chunk's size is the difference to the next entry; ReRAC checked that
-  this equals the padded WAD size for all 4,081 chunks. The chunks and their
-  playback are in [CUTSCENES.md](../systems/CUTSCENES.md).
+  this equals the padded WAD size for all 4,081 chunks.
 - **No stored group sizes.** A level's sectors fall in three groups: level
   (data, gameplay, occlusion), audio (bindata, music) and scene. Their
   extents are inferred from the union of what each references; either of the
@@ -199,7 +198,7 @@ header; the size field is not used (Wrench writes 1). On PAL, `func_0012F4A8`
 
 ## 6. Level sector ranges
 
-PAL figures are in [ASSETS.md](../../../games/rac1/docs/ASSETS.md#level-ranges).
+PAL figures are in [ASSETS.md](../../../games/rac1/decomp/docs/ASSETS.md#level-ranges).
 ReRAC's disc reader gives byte-identical level lumps to its earlier extractor
 on all 19 NTSC-U levels (an image of 2,057,664 sectors).
 
@@ -237,13 +236,13 @@ has what was found.
 | Global data | one table, the table of contents | 8 to 10 separate global WADs (mpeg, misc, hud, bonus, audio, space, scene, gadget, armor, online), each header starting `{size, sector}` |
 | Level table | one entry per level, one 0x2434 header with absolute sectors | three entries (level, audio, scene; RAC3 and Deadlocked order audio first), each header relative to its file |
 | Assets as named files | no | RAC2 only (`LEVELn.WAD`, `SCENEn.WAD`, measured on prerelease discs) |
-| Boot executable | plain ELF | RAC2 plain; RAC3 and Deadlocked an ELF stub with a WAD-compressed image inside (RAC4 measured: [RESEARCH.md](../../../games/rac4/ntsc/docs/RESEARCH.md)) |
+| Boot executable | plain ELF | RAC2 plain; RAC3 and Deadlocked an ELF stub with a WAD-compressed image inside (RAC4 measured: [RESEARCH.md](../../../games/rac4/decomp/docs/RESEARCH.md)) |
 | Level chunks | none | three streamed chunks, each `{tfrags, collision}` with its own sound bank |
 
 Wrench classifies the sequels' headers by their size alone (for example
 RAC2 level 0x60, audio 0x1018, scene 0x137C; Deadlocked level 0xC68). The
 table is in ReRAC's `disc_layout.md` section 4; it is ambiguous by
-construction. The editor ([wads.py](../../../editor/wads.py)) uses only the
+construction. The editor ([wads.py](../../../extractor/wads.py)) uses only the
 sizes the three NTSC-U discs have, and checks each against its game's
 level header size.
 
@@ -257,5 +256,5 @@ level header size.
 Sources: ReRAC (https://github.com/re-rac/rerac, ISC, Copyright (c) 2026
 ReRAC contributors), `docs/formats/disc_layout.md` and
 `docs/formats/wad_layouts_rac1.md` sections 0–1; PAL facts from
-[ASSETS.md](../../../games/rac1/docs/ASSETS.md) and
-`games/rac1/config/overlays/us_map.tsv`.
+[ASSETS.md](../../../games/rac1/decomp/docs/ASSETS.md) and
+`games/rac1/decomp/config/overlays/us_map.tsv`.

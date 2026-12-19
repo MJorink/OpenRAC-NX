@@ -1,37 +1,58 @@
 // The UI's shared state: settings, the library, navigation, toasts and the
 // job queue. Pages read `app` and call the functions below; nothing else
 // talks to the Rust side except through api.ts.
-import { hidePaths } from "./paths";
+
 import {
-  api,
-  pickIso,
-  onDiscCopy,
-  onAndroid,
-  errorText,
-  onJobEvent,
   type ActionView,
-  type DiscCopy,
+  api,
   type AppInfo,
+  ask,
   type Config,
   type DiscChoice,
+  type DiscCopy,
+  type EditorInstall,
+  errorText,
   type FoundDisc,
   type GameStatus,
+  inTauri,
   type Library,
+  onAndroid,
+  onDiscCopy,
+  onJobEvents,
+  pickFolder,
+  pickIso,
   type RunInputs,
   type Scope,
   type Started,
-  type VersionView,
-  updateChannelOf,
   updateBranchOf,
+  updateChannelOf,
   updateSourceOf,
+  type VersionView,
+  watchFirstDraw,
 } from "./api";
+import { type BakeFailure, bakeFailure } from "./bakeFailure";
+import { shortName, withShownTitles } from "./labels";
 import { stopSlides } from "./motion";
-import { Queue, type Job } from "./queue";
+import { hidePaths } from "./paths";
 import { backgroundStatus } from "./progress";
-import { lastLines, PLAY_ACTIONS, unseenRecent, type StopNotice } from "./reports";
-import { checkForUpdate, offerUpdate, readPutOff, type UpdateInfo } from "./updates";
+import { type Job, Queue } from "./queue";
+import { lastLines, PLAY_ACTIONS, type StopNotice, unseenRecent } from "./reports";
+import { toolFailure } from "./toolErrors";
+import {
+  checkForUpdate,
+  offerUpdate,
+  readPutOff,
+  switchingChannel,
+  type UpdateInfo,
+} from "./updates";
 
 export type Page = "library" | "game" | "mods" | "tasks" | "develop" | "settings";
+
+export interface BakeNotice {
+  failure: BakeFailure;
+  version: string;
+  jobKey: number;
+}
 
 interface AppState {
   info: AppInfo | null;
@@ -51,14 +72,27 @@ interface AppState {
   version: string | null;
   /** What Develop shows: "checkout", "console", or a version's key (`rac1/pal`). */
   develop: string;
-  toasts: { id: number; text: string; kind: "info" | "error" }[];
+  toasts: {
+    id: number;
+    text: string;
+    kind: "info" | "error";
+    /** How long it stays, in ms: the bar on its top runs down over this time. */
+    ms: number;
+    /** A toast with the same key replaces the one on show, so a repeat is one toast, not two. */
+    key: string;
+    /** Where it happened, small under the message (a game's name). */
+    where?: string;
+    bake?: BakeNotice;
+    /** Why a failed task stopped, in a player's words; its output is on the Activity page. */
+    reason?: string;
+  }[];
   update: UpdateInfo | null;
   showUpdateModal: boolean;
   /** The game stopped unexpectedly: the notice on its Play page, until dismissed. */
   stopped: StopNotice | null;
   /** Bumped when the logs may have changed (the game ended): the logs list reads them again. */
   reportsChanged: number;
-  /** Bumped when saves were brought onto a card from elsewhere (a PCSX2 import): the saves list reads them again. */
+  /** Bumped when a card may have changed (a PCSX2 import, the game ended): the saves list reads it again. */
   savesChanged: number;
   /** Each set-up game's crash reports: how many, and how many in the last three days (the tiles' mark). */
   crashes: Record<string, { total: number; recent: number }>;
@@ -74,6 +108,10 @@ interface AppState {
   runningAside: boolean;
   /** Android: the tools the launcher carries being unpacked, after an install or an update. */
   preparing: boolean;
+  /** OpenRAC Editor as downloaded (core editor_install.rs); null until read. */
+  editor: EditorInstall | null;
+  /** OpenRAC Editor being downloaded. */
+  editorDownloading: boolean;
 }
 
 export const app = $state<AppState>({
@@ -99,16 +137,33 @@ export const app = $state<AppState>({
   launching: null,
   runningAside: false,
   preparing: false,
+  editor: null,
+  editorDownloading: false,
 });
 
 /** Android: whether the game still runs beside the launcher, read when the launcher comes back
  *  in front and after a start. */
 export async function readGame() {
   if (!onAndroid) return;
+  const wasRunning = app.game?.running ?? false;
+  const ranLibrary = app.game?.library ?? null;
+
   try {
     app.game = await api.gameStatus();
   } catch {
     app.game = null;
+  }
+
+  // The game's activity ended since (its own process: no job ends with it): its log, any crash
+  // report and its saves are new, so the lists read them again.
+  if (wasRunning && !app.game?.running) {
+    app.reportsChanged++;
+    app.savesChanged++;
+    void countCrashes();
+    // "openrac-rac1-pal" -> "rac1/pal".
+    const ran = ranLibrary?.match(/^openrac-([a-z0-9]+)-([a-z0-9_]+)$/);
+
+    if (ran?.[1] && ran[2]) void checkPcsx2Pack(`${ran[1]}/${ran[2]}`);
   }
 }
 
@@ -131,6 +186,7 @@ export async function gameWindow(stop: boolean) {
  *  covers the launcher, or for kLaunchMs when it does not (a start that failed says why in a toast). */
 const kLaunchMs = 4000;
 let launchTimer: ReturnType<typeof setTimeout> | undefined;
+
 export function showLaunch(game: string, title: string) {
   if (!onAndroid) return;
   app.launching = { game, title };
@@ -145,6 +201,7 @@ export const clock = $state({ now: Date.now() });
 
 /** The jobs, oldest first; reactive. */
 export const jobs = $state<{ list: Job[]; selected: number | null }>({ list: [], selected: null });
+
 const queue = new Queue(jobs.list);
 
 // ---- Android: the set-up goes on in the background -----------------------------------------
@@ -160,13 +217,16 @@ function keepAliveInBackground() {
   let stopping: ReturnType<typeof setTimeout> | undefined;
   const send = (status: ReturnType<typeof backgroundStatus>) => {
     const text = JSON.stringify(status);
+
     if (text === sent) return;
     sent = text;
     void api.backgroundStatus(status).catch(() => undefined);
   };
+
   $effect.root(() => {
     $effect(() => {
       const status = backgroundStatus(runningJob(), pendingJobs(), app.discCopy);
+
       clearTimeout(stopping);
       if (status) send(status);
       else
@@ -180,37 +240,100 @@ function keepAliveInBackground() {
 // ---- toasts ---------------------------------------------------------------------------
 
 let toastId = 0;
-/** The time an information toast has left, paused while the pointer or the focus is on the toasts. */
+const INFO_MS = 4000;
+const ERROR_MS = 12000;
+/** The time a toast has left, paused while the pointer or the focus is on the toasts. */
 // Not state: nothing is drawn from it.
 // eslint-disable-next-line svelte/prefer-svelte-reactivity
-const toastTimers = new Map<number, { left: number; since: number; handle: ReturnType<typeof setTimeout> | null }>();
+const toastTimers = new Map<
+  number,
+  { left: number; since: number; handle: ReturnType<typeof setTimeout> | null }
+>();
 let toastsHeld = false;
 
 function expire(id: number) {
   const t = toastTimers.get(id);
+
   if (t?.handle) clearTimeout(t.handle);
   toastTimers.delete(id);
   app.toasts = app.toasts.filter((t) => t.id !== id);
 }
 
-/** Says something for a moment; an error stays until it is dismissed, as it may need reading twice. */
-export function toast(text: string, kind: "info" | "error" = "info") {
+/** Says something for a moment: a few seconds, an error a good while longer (it may need reading
+ *  twice, and its output stays on the Activity page). A bar on the toast shows the time left. */
+export function toast(
+  text: string,
+  kind: "info" | "error" = "info",
+  bake?: BakeNotice,
+  reason?: string,
+  opts: { key?: string; where?: string } = {},
+) {
   const id = ++toastId;
-  app.toasts.push({ id, text, kind });
+  const ms = kind === "error" ? ERROR_MS : INFO_MS;
+  const key = opts.key ?? `${kind}:${text}`;
+
+  // The same message again is not a second toast: it takes the first one's place, with its time run anew.
+  for (const old of app.toasts.filter((t) => t.key === key)) expire(old.id);
+  app.toasts.push({ id, text, kind, ms, key, where: opts.where, bake, reason });
   // No more than four errors at once: the oldest gives way.
   const errors = app.toasts.filter((t) => t.kind === "error");
+
   if (errors.length > 4 && errors[0]) expire(errors[0].id);
-  if (kind === "info") {
-    toastTimers.set(id, {
-      left: 4000,
-      since: Date.now(),
-      handle: toastsHeld
-        ? null
-        : setTimeout(() => {
-            expire(id);
-          }, 4000),
-    });
+
+  toastTimers.set(id, {
+    left: ms,
+    since: Date.now(),
+    handle: toastsHeld
+      ? null
+      : setTimeout(() => {
+          expire(id);
+        }, ms),
+  });
+}
+
+/** How long a progress toast stays without news: each update starts it again. */
+const PROGRESS_MS = 60000;
+
+/** A toast that says how far something is: the first call shows it, later ones with the same
+ *  `key` change its text in place (no new toast each time) and keep it up. */
+export function progressToast(text: string, key: string) {
+  const old = app.toasts.find((t) => t.key === key && t.kind === "info");
+
+  if (!old) {
+    toast(text, "info", undefined, undefined, { key });
+  } else {
+    old.text = text;
   }
+
+  const id = old?.id ?? toastId;
+  const timer = toastTimers.get(id);
+
+  if (!timer) return;
+  timer.left = PROGRESS_MS;
+  timer.since = Date.now();
+
+  if (timer.handle) {
+    clearTimeout(timer.handle);
+    timer.handle = setTimeout(() => {
+      expire(id);
+    }, PROGRESS_MS);
+  }
+}
+
+/** A task that failed: its step ("Check the levels") as the message, the game small under it. One
+ *  per step and game, so a step run again replaces its earlier failure (failedKey). */
+function failedToast(job: Job, version: string | null) {
+  const [step = job.title, ...game] = job.title.split(" - ");
+
+  toast(`${step} failed`, "error", undefined, `${toolFailure(job.lines).title}.`, {
+    key: failedKey(job.actionId, version),
+    where: game.join(" - ") || undefined,
+  });
+}
+
+/** The key of a step's failure toast. */
+export function failedKey(actionId: string, version: string | null): string {
+  return `failed:${actionId}:${version ?? ""}`;
 }
 
 /** Puts a toast away. */
@@ -221,6 +344,7 @@ export function dismissToast(id: number) {
 /** While the pointer or the focus is on the toasts, they wait to be read. */
 export function holdToasts(held: boolean) {
   toastsHeld = held;
+
   for (const [id, t] of toastTimers) {
     if (held && t.handle) {
       clearTimeout(t.handle);
@@ -244,6 +368,7 @@ export async function guard<T>(work: Promise<T>): Promise<T | undefined> {
     return await work;
   } catch (e) {
     toast(errorText(e), "error");
+
     return undefined;
   }
 }
@@ -255,6 +380,7 @@ export async function guardShown<T>(work: Promise<T>): Promise<T | undefined> {
     return await work;
   } catch (e) {
     toast(hidePaths(errorText(e)).text, "error");
+
     return undefined;
   }
 }
@@ -269,19 +395,20 @@ let clockTimer: ReturnType<typeof setInterval> | undefined;
 
 export async function start() {
   app.startError = null;
+
   try {
     if (!listening) {
-      await onJobEvent((event) => {
-        queue.apply(event);
+      await onJobEvents((events) => {
+        queue.applyAll(events);
         // A job that ended: the exit event, whether it came before the start call
         // returned (the queue kept it until the id was known) or after it.
-        const ended = queue.takeEnded();
-        if (ended) handleExit(ended);
+        for (let ended = queue.takeEnded(); ended; ended = queue.takeEnded()) handleExit(ended);
       });
       listening = true;
       // The time, once a second: what a running job's elapsed time is counted against.
       if (clockTimer) clearInterval(clockTimer);
       clockTimer = setInterval(() => (clock.now = Date.now()), 1000);
+
       if (onAndroid) {
         keepAliveInBackground();
         void readGame();
@@ -294,8 +421,15 @@ export async function start() {
         });
       }
     }
+
     app.info = await api.appInfo();
     if (app.info.noCompositing) stopSlides();
+    if (app.info.platform === "linux" && !app.info.noCompositing) watchFirstDraw();
+
+    if (app.info.safeRenderingAfterCrash) {
+      toast("The launcher crashed last time, so Safe rendering is now on (Settings, Advanced).");
+    }
+
     // Android: the config names the carried tools' Python only once they are unpacked.
     if (onAndroid) await prepareTools();
     app.config = await firstRun(await api.getConfig());
@@ -303,14 +437,17 @@ export async function start() {
     // The launcher could not read what it needs to start: it says so, and the player may
     // try again. Without this the window waits for a spinner that never goes away.
     app.startError = errorText(e);
+
     return;
   }
+
   // The version the launcher showed last; a version named in the address (the browser
   // preview's ?version=) is kept.
   if (!app.version && app.config.lastVersion) app.version = app.config.lastVersion;
   await refresh();
   void syncProgressWeb();
-  void adoptGodot();
+  void readEditor();
+
   // A new launcher is looked for at start unless the player turned that off (Settings). One
   // found opens its window, unless it was put off lately (updates.ts) or a game is running; a
   // failed look is told only when the player asks (Settings' "Check now").
@@ -318,6 +455,7 @@ export async function start() {
     lookForUpdate()
       .then((found) => {
         const up = app.update;
+
         if (!found || !up || !app.config?.setupComplete || app.game?.running) return;
         if (offerUpdate(up.version, readPutOff(), Date.now())) app.showUpdateModal = true;
       })
@@ -329,6 +467,7 @@ export async function start() {
  *  page; nothing reads them before they are there. A second's wait shows why. */
 async function prepareTools() {
   const shown = setTimeout(() => (app.preparing = true), 1000);
+
   try {
     await api.toolsReady();
   } catch (e) {
@@ -347,22 +486,41 @@ async function prepareTools() {
 function handleExit(job: Job) {
   const version = job.scope.kind === "version" ? job.scope.key : null;
   const played = version !== null && PLAY_ACTIONS.includes(job.actionId);
+
   if (played) {
     app.reportsChanged++;
+    // The game may have saved: the Saves list reads the card again, without leaving the page.
+    app.savesChanged++;
     void countCrashes();
+    void checkPcsx2Pack(version);
   }
+
   // The game stopping on its own is not a failed task: the Play page says what happened.
   if (job.state === "failed" && played) void gameStopped(job);
   // Setting a game up says why it stopped itself (installFromDisc).
-  else if (job.state === "failed" && !job.actionId.startsWith("install:")) toast(`${job.title} failed`, "error");
+  else if (job.state === "failed" && job.actionId === "probe-bake" && version !== null) {
+    const failure = bakeFailure(job);
+
+    toast(failure.title, "error", { failure, version, jobKey: job.key });
+  } else if (job.state === "failed" && !job.actionId.startsWith("install:"))
+    // Why it stopped, in a few words: without it the player only reads that it failed.
+    failedToast(job, version);
+
   // Played to the end since: the notice folds to a line (CrashNotice), the report still a click away.
-  if (job.state === "succeeded" && played && app.stopped && version.startsWith(`${app.stopped.game}/`)) {
+  if (
+    job.state === "succeeded" &&
+    played &&
+    app.stopped &&
+    version.startsWith(`${app.stopped.game}/`)
+  ) {
     app.stopped = { ...app.stopped, playedSince: true };
   }
+
   // The levels were read again and checked: Enhanced graphics' lighting is baked again for them.
   if (job.state === "succeeded" && version !== null && job.actionId === "port-levels-check") {
     void bakeAfterLevels(version);
   }
+
   settle(job.key, job.state === "succeeded");
   void refresh();
   updateDiscordPresence();
@@ -373,11 +531,15 @@ function handleExit(job: Job) {
  *  missing or older than their export: the probe-bake action, which keeps the ones still current. */
 async function bakeAfterLevels(key: string) {
   const [game, name] = key.split("/");
+
   if (!game || !name) return;
   const view = await api.enhancedView(game, name).catch(() => null);
   const bake = view?.bake;
+
   if (!view?.mod.enabled || !bake?.available || bake.ready >= bake.levels) return;
-  const version = app.library?.games.find((g) => g.id === game)?.versions.find((v) => v.key === key);
+  const version = app.library?.games
+    .find((g) => g.id === game)
+    ?.versions.find((v) => v.key === key);
   const action = version?.actions.find((a) => a.id === "probe-bake" && a.thisPlatform);
   const busy = jobs.list.some(
     (j) =>
@@ -386,6 +548,7 @@ async function bakeAfterLevels(key: string) {
       j.scope.key === key &&
       (j.state === "queued" || j.state === "running"),
   );
+
   if (action && !busy) void run({ kind: "version", key }, action);
 }
 
@@ -397,7 +560,16 @@ async function gameStopped(job: Job) {
   const since = Math.floor((job.startedAt ?? job.queuedAt) / 1000) - 2;
   // No install folder: the notice still says it stopped.
   const crash = await api.latestCrash(game, since).catch(() => null);
-  app.stopped = { game, versionKey, code: job.code, at: job.endedAt ?? Date.now(), crash, lines: lastLines(job.lines) };
+
+  app.stopped = {
+    game,
+    versionKey,
+    code: job.code,
+    at: job.endedAt ?? Date.now(),
+    crash,
+    lines: lastLines(job.lines),
+  };
+
   // On another page, the player is told where to look. A crash is worth a message to us; a game
   // that was closed is not.
   if (app.page !== "game" || currentVersion()?.game !== game) {
@@ -415,20 +587,39 @@ let discsSeq = 0;
 let crashesSeq = 0;
 
 /** How many crash reports each set-up game has, for the tiles and the Play page's badge. */
+/** After a Play: a PCSX2 pack that changed nothing says why (its game's log), once per Play. */
+export async function checkPcsx2Pack(version: string) {
+  const [game, name] = version.split("/");
+
+  if (!game || !name) return;
+
+  try {
+    const problem = await api.texturePacksPcsx2Problem(game, name);
+
+    if (problem) toast(problem, "error", undefined, undefined, { key: `pcsx2-pack:${version}` });
+  } catch {
+    // no install folder or log: nothing to tell
+  }
+}
+
 export async function countCrashes() {
   const seq = ++crashesSeq;
   const counts: AppState["crashes"] = {};
   const recent = Date.now() / 1000 - 3 * 86400;
+
   for (const g of app.library?.games ?? []) {
     if (!g.install?.extracted) continue;
+
     try {
       const crashes = (await api.reportsList(g.id)).filter((e) => e.kind === "crash");
       const seen = app.config?.crashesSeen[g.id] ?? 0;
+
       counts[g.id] = { total: crashes.length, recent: unseenRecent(crashes, seen, recent).length };
     } catch {
       // no install folder: nothing to count
     }
   }
+
   // A count that is not the newest one is not put in: it would undo a newer one.
   if (seq === crashesSeq) app.crashes = counts;
 }
@@ -440,14 +631,18 @@ export async function countCrashes() {
 export async function dismissCrashes(game: string) {
   if (!app.config) return;
   let newest = app.config.crashesSeen[game] ?? 0;
+
   try {
-    for (const e of await api.reportsList(game)) if (e.kind === "crash") newest = Math.max(newest, e.time);
+    for (const e of await api.reportsList(game))
+      if (e.kind === "crash") newest = Math.max(newest, e.time);
   } catch {
     // no install folder: nothing to mark
   }
+
   const saved = await guard(
     api.saveConfig({ ...app.config, crashesSeen: { ...app.config.crashesSeen, [game]: newest } }),
   );
+
   if (saved) app.config = saved;
   await countCrashes();
 }
@@ -455,6 +650,7 @@ export async function dismissCrashes(game: string) {
 /** Puts the notice away; its crash counts as seen. */
 export function dismissStopped() {
   const game = app.stopped?.game;
+
   app.stopped = null;
   if (game) void dismissCrashes(game);
 }
@@ -465,8 +661,18 @@ export function dismissStopped() {
 export async function lookForUpdate(config: Config | null = app.config): Promise<boolean> {
   if (!app.info?.version) return false;
   const channel = updateChannelOf(app.info, config);
-  const up = await checkForUpdate(app.info.version, updateSourceOf(app.info, config), channel, updateBranchOf(config));
+  const source = updateSourceOf(app.info, config);
+  const switching = switchingChannel(app.info.updates, source);
+  const up = await checkForUpdate(
+    app.info.version,
+    source,
+    channel,
+    updateBranchOf(config),
+    switching,
+  );
+
   app.update = up;
+
   return !!up;
 }
 
@@ -478,24 +684,30 @@ const seen = { library: "", discs: "" };
 
 function same(key: keyof typeof seen, value: unknown): boolean {
   const json = JSON.stringify(value);
+
   if (json === seen[key]) return true;
   seen[key] = json;
+
   return false;
 }
 
 function setLibrary(library: Library | null) {
-  if (!same("library", library)) app.library = library;
+  if (!same("library", library)) app.library = library && withShownTitles(library);
 }
 
 export async function refresh() {
   if (!app.config?.root) {
     setLibrary(null);
     app.libraryError = "Choose your OpenRAC folder in Settings.";
+
     return;
   }
+
   const library = ++librarySeq;
+
   try {
     const read = await api.library();
+
     if (library === librarySeq) {
       setLibrary(read);
       app.libraryError = null;
@@ -503,14 +715,18 @@ export async function refresh() {
   } catch (e) {
     if (library === librarySeq) app.libraryError = errorText(e);
   }
+
   void countCrashes();
   const discs = ++discsSeq;
   let scan: { found: FoundDisc[]; choices: DiscChoice[] } = { found: [], choices: [] };
+
   try {
-    if (app.config.discsDir) scan = await api.scanDiscs();
+    // A developer's disc switch also draws on the discs set up without a games folder.
+    if (app.config.discsDir || app.config.developer) scan = await api.scanDiscs();
   } catch {
     // A folder that went away: the game pages ask for an image as before.
   }
+
   if (discs === discsSeq && !same("discs", scan)) {
     app.discs = scan.found;
     app.discChoices = scan.choices;
@@ -523,47 +739,144 @@ export async function refresh() {
 async function syncProgressWeb() {
   if (!app.config?.root) return;
   const library = ++librarySeq;
+
   try {
     const read = await api.syncProgressFromWeb();
+
     if (library === librarySeq) setLibrary(read);
   } catch {
     // Offline: keep what was read at start (the kept copy)
   }
 }
 
-/** Godot installed after the first run, or moved: the Rust side looks for it again (detect.rs). */
-async function adoptGodot() {
+/** What is downloaded of OpenRAC Editor, the level editor (core editor_install.rs). */
+export async function readEditor() {
+  if (onAndroid) return;
+
   try {
-    const config = await api.adoptGodot();
-    if (config.godot && config.godot !== app.config?.godot) {
-      app.config = config;
-      await refresh();
-    }
+    app.editor = await api.editorInstall();
   } catch {
-    // Not found is not an error: the Mods page offers Get Godot and Choose Godot
+    app.editor = null;
   }
+}
+
+/** Downloads OpenRAC Editor (or a newer one) from its releases; the library is read again, as the
+ *  level editor's steps come with it. Whether it worked. */
+export async function installEditor(): Promise<boolean> {
+  if (app.editorDownloading) return false;
+  app.editorDownloading = true;
+
+  try {
+    const got = await guard(api.installEditor());
+
+    if (!got) return false;
+    app.editor = got;
+    toast(`OpenRAC Editor ${got.version ?? ""} is ready.`);
+    await refresh();
+
+    return true;
+  } finally {
+    app.editorDownloading = false;
+  }
+}
+
+/** Removes the downloaded OpenRAC Editor; the level projects stay. */
+export async function removeEditor() {
+  const left = await guard(api.removeEditor());
+
+  if (left) app.editor = left;
+  await refresh();
+}
+
+/** Asks the player for the folder of an OpenRAC Editor they have (on a Mac, the folder holding the
+ *  app) and uses it; the library is read again, as the level editor's steps come with it. Whether
+ *  one is used now. */
+export async function chooseEditor(): Promise<boolean> {
+  const path = inTauri ? await pickFolder("OpenRAC Editor's folder") : "/home/you/OpenRAC Editor";
+
+  if (!path) return false;
+  const got = await guard(api.chooseEditor(path));
+
+  if (!got) return false;
+  app.editor = got;
+  toast(`OpenRAC Editor ${got.version ?? ""} is ready.`);
+  await refresh();
+
+  return true;
+}
+
+/** Stops using the picked folder (it stays as it is). */
+export async function forgetEditor() {
+  const left = await guard(api.forgetEditor());
+
+  if (left) app.editor = left;
+  await refresh();
 }
 
 /** Saves the settings. False when the write failed: the page then keeps what was typed
  *  and says so, instead of going back to the settings that were saved. */
 export async function saveConfig(config: Config): Promise<boolean> {
   const saved = await guard(api.saveConfig(config));
+
   if (!saved) return false;
   app.config = saved;
   await refresh();
+
   return true;
 }
 
 // ---- navigation ---------------------------------------------------------------------------
 
+/** Settings, Files: the one place every folder of the player's files opens from (FilesBlock.svelte);
+ *  other pages point here rather than open a folder. */
+export function openFilesSettings() {
+  settingsView.tab = "files";
+  app.page = "settings";
+}
+
+/** Settings' tabs (Settings.svelte), the same on desktop and Android. */
+export type SettingsTab = "general" | "games" | "controls" | "files" | "updates" | "advanced";
+
+/** The Settings tab open; kept while the player visits other pages. */
+export const settingsView = $state<{ tab: SettingsTab }>({ tab: "general" });
+
 export function openVersion(key: string) {
   app.version = key;
   app.page = "game";
-  if (app.config && app.config.lastVersion !== key) {
-    void guard(api.saveConfig({ ...app.config, lastVersion: key })).then((saved) => {
+  keepLastVersion(0);
+}
+
+/** How long the last game picked waits before it is written to the settings: the controller's
+ *  focus picks a game at each step along Games' shelf, and only where it stops is kept. */
+const KEEP_PICK_MS = 500;
+let keepTimer: ReturnType<typeof setTimeout> | undefined;
+/** The writes of lastVersion, one at a time, so that an older pick never lands after a newer one. */
+let keeping: Promise<unknown> = Promise.resolve();
+
+/** Makes `key` the version picked, the one Games shows and Mods works on, without leaving the page;
+ *  the settings keep it once the picking stops. */
+export function pickVersion(key: string) {
+  app.version = key;
+  keepLastVersion(KEEP_PICK_MS);
+}
+
+/** Writes the version picked (app.version) to the settings as lastVersion, after `delay` ms. */
+function keepLastVersion(delay: number) {
+  clearTimeout(keepTimer);
+
+  const write = () => {
+    keeping = keeping.then(async () => {
+      const key = app.version;
+
+      if (!key || !app.config || app.config.lastVersion === key) return;
+      const saved = await guard(api.saveConfig({ ...app.config, lastVersion: key }));
+
       if (saved) app.config = saved;
     });
-  }
+  };
+
+  if (delay === 0) write();
+  else keepTimer = setTimeout(write, delay);
 }
 
 /** Opens Develop on TARGET: "checkout", "console" or a version's key; by default the version
@@ -575,6 +888,7 @@ export function openDevelop(target?: string) {
 
 export function currentVersion(): VersionView | null {
   const versions = app.library?.games.flatMap((g) => g.versions) ?? [];
+
   return versions.find((v) => v.key === app.version) ?? null;
 }
 
@@ -582,18 +896,31 @@ export function currentVersion(): VersionView | null {
 function taskOf(actionId: string): string | null {
   if (actionId.startsWith("install:")) return "Setting up from the disc";
   if (actionId === "port-build" || actionId === "build") return "Building the game";
-  if (actionId === "editor-extract" || actionId === "editor-import") return "Preparing the level editor";
+  if (actionId === "editor-extract" || actionId === "editor-import")
+    return "Preparing the level editor";
+
   return null;
+}
+
+/** Whether a game runs now: mods load at its start, so changing them waits for it to close. */
+export function gameRunning(): boolean {
+  if (onAndroid) return !!app.game?.running;
+
+  return jobs.list.some((j) => PLAY_ACTIONS.includes(j.actionId) && j.state === "running");
 }
 
 export function updateDiscordPresence(page: Page = app.page, version: string | null = app.version) {
   // While the game (the native port) runs, the status stays PlayingGame. The game with
   // the player's mods is the same program, so it counts too.
-  const playingJob = jobs.list.find((j) => PLAY_ACTIONS.includes(j.actionId) && j.state === "running");
+  const playingJob = jobs.list.find(
+    (j) => PLAY_ACTIONS.includes(j.actionId) && j.state === "running",
+  );
+
   if (playingJob?.scope.kind === "version") {
     const scope = playingJob.scope;
     const versions = app.library?.games.flatMap((g) => g.versions) ?? [];
     const v = versions.find((ver) => ver.key === scope.key);
+
     if (v) {
       void api.setDiscordStatus({
         kind: "playingGame",
@@ -602,18 +929,25 @@ export function updateDiscordPresence(page: Page = app.page, version: string | n
         gameId: v.game,
         startTime: playingJob.startedAt ? Math.floor(playingJob.startedAt / 1000) : null,
       });
+
       return;
     }
   }
 
   // A long job for a game: what it does, while it runs.
   const working = jobs.list.find((j) => j.state === "running" && taskOf(j.actionId) !== null);
+
   if (working) {
     const games = app.library?.games ?? [];
     const game =
       working.scope.kind === "version"
-        ? games.find((g) => g.versions.some((ver) => working.scope.kind === "version" && ver.key === working.scope.key))
+        ? games.find((g) =>
+            g.versions.some(
+              (ver) => working.scope.kind === "version" && ver.key === working.scope.key,
+            ),
+          )
         : games.find((g) => working.actionId === `install:${g.id}`);
+
     if (game) {
       void api.setDiscordStatus({
         kind: "working",
@@ -622,12 +956,14 @@ export function updateDiscordPresence(page: Page = app.page, version: string | n
         gameId: game.id,
         startTime: working.startedAt ? Math.floor(working.startedAt / 1000) : null,
       });
+
       return;
     }
   }
 
   if (page === "game" && version) {
     const v = currentVersion();
+
     if (v) {
       void api.setDiscordStatus({
         kind: "viewingGame",
@@ -636,9 +972,11 @@ export function updateDiscordPresence(page: Page = app.page, version: string | n
         progressPct: v.progress?.percent ?? null,
         gameId: v.game,
       });
+
       return;
     }
   }
+
   void api.setDiscordStatus({ kind: "idle" });
 }
 
@@ -660,6 +998,7 @@ const asking = new Set<string>();
 /** A request's key in `asking`: an action of a group is known by its group, whatever its inputs. */
 function requestKey(scope: Scope, id: string, inputs = ""): string {
   const group = ACTION_GROUPS.find((g) => g.includes(id));
+
   return `${scope.kind === "version" ? scope.key : "repository"}\n${group?.[0] ?? id}\n${group ? "" : inputs}`;
 }
 
@@ -669,9 +1008,11 @@ function requestKey(scope: Scope, id: string, inputs = ""): string {
 function alreadyAsked(scope: Scope, id: string, inputs = ""): boolean {
   if (asking.has(requestKey(scope, id, inputs))) return true;
   const job = queue.live(scope, id, inputs, ACTION_GROUPS);
+
   if (!job) return false;
   jobs.selected = job.key;
   toast(job.state === "running" ? `Already running: ${job.title}` : `Already queued: ${job.title}`);
+
   return true;
 }
 
@@ -679,6 +1020,7 @@ function alreadyAsked(scope: Scope, id: string, inputs = ""): boolean {
  *  starts nothing (see alreadyAsked). */
 async function asked<T>(key: string, fn: () => Promise<T>): Promise<T> {
   asking.add(key);
+
   try {
     return await fn();
   } finally {
@@ -686,21 +1028,66 @@ async function asked<T>(key: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Runs an action: a detached one (the game, Godot) at once, anything else through the queue. A
+/** The actions whose warning was just accepted (acceptWarning), by scope and id: the start that
+ *  follows asks no second time. Not shown, so not reactive. */
+// eslint-disable-next-line svelte/prefer-svelte-reactivity
+const accepted = new Set<string>();
+
+const warningKey = (scope: Scope, id: string) =>
+  `${scope.kind === "version" ? scope.key : "repository"}\n${id}`;
+
+/** An action with a `warning` (actions.json: a game far from finished) starts only once the
+ *  player has read it and said go ahead, in the system's dialog. True when it may start. With
+ *  KEEP the answer is kept for the start that follows (a build first, then the game): that start
+ *  then asks nothing; forgetWarning drops it when it never came. */
+export async function acceptWarning(
+  scope: Scope,
+  action: ActionView,
+  keep = false,
+): Promise<boolean> {
+  if (!action.warning) return true;
+  const key = warningKey(scope, action.id);
+
+  if (accepted.has(key)) {
+    if (!keep) accepted.delete(key);
+
+    return true;
+  }
+
+  if (!(await ask(action.warning, action.kind === "play" ? "Play anyway" : "Run anyway")))
+    return false;
+  if (keep) accepted.add(key);
+
+  return true;
+}
+
+/** Drops an answer acceptWarning kept for a start that did not come. */
+export function forgetWarning(scope: Scope, id: string) {
+  accepted.delete(warningKey(scope, id));
+}
+
+/** Runs an action: a detached one (the game, the editor) at once, anything else through the queue. A
  *  second request for the same action while the first is queued, running or starting does nothing. */
 export async function run(scope: Scope, action: ActionView, given?: number | RunInputs) {
   const inputs = typeof given === "number" ? { level: given } : given;
   const key = inputs === undefined ? "" : JSON.stringify(inputs);
+
   if (alreadyAsked(scope, action.id, key)) return;
+  if (!(await asked(requestKey(scope, action.id, key), () => acceptWarning(scope, action)))) return;
+
   if (action.detached) {
     const started = await asked(requestKey(scope, action.id, key), () =>
       guard(api.runAction(scope, action.id, inputs)),
     );
+
     if (started) toast(`Started: ${started.title}`);
     updateDiscordPresence();
+
     return;
   }
+
   const job = queue.add(scope, action.id, action.label, Date.now(), key);
+
   if (inputs !== undefined) starters[job.key] = () => api.runAction(scope, action.id, inputs);
   jobs.selected = job.key;
   toast(queue.running() ? `Queued: ${action.label}` : `Started: ${action.label}`);
@@ -721,15 +1108,25 @@ function settle(key: number, succeeded: boolean) {
  * action (the editor) is started and not waited for. Resolves to whether
  * every step ran.
  */
-export async function runChain(scope: Scope, actions: ActionView[], given?: number | RunInputs): Promise<boolean> {
+export async function runChain(
+  scope: Scope,
+  actions: ActionView[],
+  given?: number | RunInputs,
+): Promise<boolean> {
   const inputs = typeof given === "number" ? { level: given } : given;
   const key = inputs === undefined ? "" : JSON.stringify(inputs);
   // The chain is one request, known by its last step (what the button is for: the game, the
   // editor): a second click while any step is queued, running or between steps does nothing.
   const last = actions.at(-1);
+
   if (!last) return true;
   if (actions.some((a) => alreadyAsked(scope, a.id, key))) return false;
-  return asked(requestKey(scope, last.id, key), () => chainSteps(scope, actions, inputs, key));
+
+  return asked(requestKey(scope, last.id, key), async () => {
+    for (const action of actions) if (!(await acceptWarning(scope, action))) return false;
+
+    return chainSteps(scope, actions, inputs, key);
+  });
 }
 
 async function chainSteps(
@@ -741,18 +1138,23 @@ async function chainSteps(
   for (const action of actions) {
     if (action.detached) {
       const started = await guard(api.runAction(scope, action.id, inputs));
+
       if (!started) return false;
       continue;
     }
+
     const job = queue.add(scope, action.id, action.label, Date.now(), key);
+
     if (inputs !== undefined) starters[job.key] = () => api.runAction(scope, action.id, inputs);
     jobs.selected = job.key;
     const ended = new Promise<boolean>((resolve) => {
       waiting[job.key] = resolve;
     });
+
     pump();
     if (!(await ended)) return false;
   }
+
   return true;
 }
 
@@ -763,8 +1165,10 @@ async function chainSteps(
  */
 export async function installGame(game: string, title: string, found?: string): Promise<boolean> {
   const scope: Scope = { kind: "repository" };
+
   // A second click while the disc is being picked, copied or set up does nothing.
   if (alreadyAsked(scope, `install:${game}`)) return false;
+
   return asked(requestKey(scope, `install:${game}`), () => installFromDisc(game, title, found));
 }
 
@@ -775,54 +1179,72 @@ async function installFromDisc(game: string, title: string, found?: string): Pro
     (await copyingDisc((progress) =>
       guard(pickIso(`Select your legitimately obtained disc image of ${title}`, progress)),
     ));
+
   if (!picked) return false;
   // A .chd is unpacked into a plain image first (on Android the picker already did).
   let image = picked;
+
   if (/\.chd$/i.test(picked)) {
     const plain = await copyingDisc(async (progress) => {
       const off = await onDiscCopy(progress);
+
       try {
         return await guard(api.prepareDisc(picked));
       } finally {
         off();
       }
     });
+
     if (!plain) return false;
     image = plain;
   }
-  const job = queue.add({ kind: "repository" }, `install:${game}`, `Set up ${title} from your disc`);
+
+  const short = shortName(app.library, game);
+  const job = queue.add({ kind: "repository" }, `install:${game}`, `Setup ${short} from your disc`);
+
   starters[job.key] = () => api.installGame(game, image);
   jobs.selected = job.key;
   const ended = new Promise<boolean>((resolve) => {
     waiting[job.key] = resolve;
   });
+
   pump();
   const ok = await ended;
-  const why = ok ? undefined : extractorError(jobs.list.find((j) => j.key === job.key)?.lines ?? []);
+  const why = ok
+    ? undefined
+    : extractorError(jobs.list.find((j) => j.key === job.key)?.lines ?? []);
+
   toast(
     ok
-      ? `${title} is set up from your disc.`
-      : `Setting ${title} up stopped: ${why ?? "Activity has what it printed."}`,
+      ? `${short} setup done.`
+      : `${short} setup stopped: ${why ?? "see Activity for its output."}`,
     ok ? "info" : "error",
   );
+
   return ok;
 }
 
 /** The extractor's reason for refusing a disc: its last "error NNNN: ..." line (tools/extractor.py). */
 export function extractorError(lines: { line: string }[]): string | undefined {
   const line = lines.findLast((l) => /^error \d{4}: /.test(l.line))?.line;
+
   return line?.replace(/^error \d{4}: /, "").replace(/^./, (c) => c.toUpperCase());
 }
 
 /** Runs a disc image's copy into the Android app's storage, or a .chd's unpacking, with its
  *  progress in a toast at each quarter and in `app.discCopy` (Android's notification). */
-export async function copyingDisc<T>(run: (progress: (progress: DiscCopy) => void) => Promise<T>): Promise<T> {
+export async function copyingDisc<T>(
+  run: (progress: (progress: DiscCopy) => void) => Promise<T>,
+): Promise<T> {
   let shown = -1;
+
   try {
     return await run((progress) => {
       const { name, copied, total } = progress;
+
       app.discCopy = progress;
       const quarter = total > 0 ? Math.floor((copied / total) * 4) : 0;
+
       if (quarter === shown) return;
       shown = quarter;
       toast(quarter >= 4 ? `${name} is ready.` : `Preparing ${name}: ${quarter * 25}%`);
@@ -836,6 +1258,7 @@ export async function copyingDisc<T>(run: (progress: (progress: DiscCopy) => voi
 /** Developers only: plays VERSION's disc of its game from now on (the switch on the game's page). */
 export async function chooseDisc(version: string) {
   const saved = await guard(api.chooseDisc(version));
+
   if (saved) {
     app.config = saved;
     await refresh();
@@ -849,7 +1272,7 @@ export async function uninstallGame(game: string) {
 
 /**
  * A first start with nothing to ask: when the OpenRAC folder and a Python
- * were found, they are taken, with Godot and Docker when present, and the
+ * were found, they are taken, with Docker when present, and the
  * welcome screen is skipped. A player then sees their games at once.
  */
 async function firstRun(config: Config): Promise<Config> {
@@ -857,42 +1280,49 @@ async function firstRun(config: Config): Promise<Config> {
   const found = await guard(api.detect());
   const root = config.root ?? found?.roots[0]?.path ?? null;
   const python = config.python ?? found?.pythons[0]?.path ?? null;
+
   if (!root || !python) return config;
   const saved = await guard(
     api.saveConfig({
       ...config,
       root,
       python,
-      godot: config.godot ?? found?.godots[0]?.path ?? null,
       docker: config.docker ?? found?.dockers[0]?.path ?? null,
       setupComplete: true,
     }),
   );
+
   return saved ?? config;
 }
 
 /** Starts the next queued job, if nothing is running. */
 function pump() {
   const job = queue.next();
+
   if (!job) return;
   job.state = "running";
   const start = starters[job.key] ?? (() => api.runAction(job.scope, job.actionId));
+
   starters[job.key] = undefined;
   start().then(
     (started) => {
       job.title = started.title;
+
       if (started.detached) {
         queue.launched(job, started.command);
         settle(job.key, true);
         if (PLAY_ACTIONS.includes(job.actionId)) void readGameSoon();
         updateDiscordPresence();
         pump();
+
         return;
       }
+
       queue.started(job, started.id, started.command);
       // The job may have ended before the start call returned: its exit event was kept
       // until the id was known, and the end is acted on now.
       const ended = queue.takeEnded();
+
       if (ended) handleExit(ended);
       else updateDiscordPresence();
     },
@@ -910,8 +1340,10 @@ export async function cancel(job: Job) {
   if (job.state === "queued") {
     queue.dequeue(job);
     settle(job.key, false);
+
     return;
   }
+
   if (job.state === "running" && job.id !== null) await guard(api.cancelJob(job.id));
 }
 

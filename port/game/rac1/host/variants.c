@@ -122,9 +122,9 @@ void func_L00_002E9A88(float a, float b) {
 #endif
 
 #if !RAC1_OMIT(func_L05_0031AAA8)
-/* func_L05_0031AAA8 (levels 5 and 16; no C in the decompilation): the moby of the class list
- * D_L05_001AC040[moby +0x21] (moby indices, the last with its top bit set) whose variables
- * (+0x78) hold ID at +0xB4, or 0. Level 16's copy compares +0xAC. */
+/* func_L16_002E6048, level 16's copy of FindMobyByDataId (func_L05_0031AAA8, whose matched C the
+ * levels it is placed in run): the moby of the class list D_L05_001AC040[moby +0x21] (moby indices,
+ * the last with its top bit set) whose variables (+0x78) hold ID at +0xAC, not +0xB4, or 0. */
 static gaddr moby_with_id(gaddr moby, int id, uint32_t field) {
     const gaddr list = GREF(gaddr, OPENRAC_LDATA(5, RAC1_LADDR(05, 0x001AC040u)) + 4u * GREF(uint8_t, moby + 0x21));
     if (list == 0) {
@@ -143,14 +143,17 @@ static gaddr moby_with_id(gaddr moby, int id, uint32_t field) {
     }
 }
 
-gaddr func_L05_0031AAA8(gaddr moby, int id) { return moby_with_id(moby, id, 0xB4); }
 gaddr func_L16_002E6048(gaddr moby, int id) { return moby_with_id(moby, id, 0xAC); }
 #endif
 
 #if !RAC1_OMIT(func_L12_002C08A0)
-/* func_L11_0030FB58's level 12 copy: the record index at +0xC of the variables, not +0x4. */
+/* func_L11_0030FB58's level 12 copy: the record index at +0xC of the variables, not +0x4.
+ * Hoven has its own ripple table: relocating Pokitaru's table leaves the drawn water at its
+ * initial height while the Hydrodisplacer raises the mobys and the swimming surface. */
 void func_L12_002C08A0(gaddr moby) {
-    gaddr p = GREF(gaddr, OPENRAC_LDATA(11, RAC1_LADDR(11, 0x001AC540u)) + 4u * GREF(uint8_t, moby + 0x21));
+    gaddr p = GREF(
+        gaddr, OPENRAC_LDATA(11, RAC1_LADDR(11, 0x001AC540u)) + 4u * GREF(uint8_t, moby + 0x21)
+    );
     const gaddr base = GREF(gaddr, OPENRAC_LDATA(11, RAC1_LADDR(11, 0x00160058u)));
     int16_t w;
     do {
@@ -158,7 +161,8 @@ void func_L12_002C08A0(gaddr moby) {
         p += 2;
         const gaddr e = base + (gaddr)(w & 0x7FFF) * 256u;
         GREF(float, e + 0x18) = GREF(float, moby + 0x18);
-        const gaddr s = OPENRAC_LDATA(11, RAC1_LADDR(11, 0x001DAB40u)) + (gaddr)(GREF(int, GREF(gaddr, e + 0x78) + 0xC) * 0x1190);
+        const gaddr s = OPENRAC_LDATA(12, RAC1_LADDR(12, 0x001CC1C0u))
+                        + (gaddr)(GREF(int, GREF(gaddr, e + 0x78) + 0xC) * 0x1190);
         GREF(float, s + 8) = GREF(float, moby + 0x18);
     } while (w >= 0);
 }
@@ -225,14 +229,14 @@ void func_L13_0030AD88(gaddr moby) {
 }
 #endif
 
-/* func_L00_0025D390's two neighbours. All three give the block a moby with mode bit 0x20 keeps a
- * pointer to in its variables, or 0 for no moby or one without the bit; func_L00_0025D390 reads the
- * pointer at +0 (the block a hit is resolved in), these two the ones at +0x10 and +8. The one at +8
- * is the platform block: the turn and the move a moby made this tick, which it carries whatever
- * stands on it with (func_L00_002617B0 writes it, the hero's func_L00_00234800 reads it). Called
- * as func_L00_0025D390, the carry read a crate's hit block instead, whose first words are its
- * health 1.0 and a 0.5: a turn of one radian and a move of half a unit a tick, which threw the hero
- * off any crate he landed on. */
+/* func_L00_0025D390's neighbour. Both give the block a moby with mode bit 0x20 keeps a pointer to
+ * in its variables, or 0 for no moby or one without the bit; func_L00_0025D390 reads the pointer at
+ * +0 (the block a hit is resolved in), this one the one at +0x10. The one at +8 (func_L00_00261448,
+ * matched C in the decompilation now, moby_get_ride_transform) is the platform block: the turn and
+ * the move a moby made this tick, which it carries whatever stands on it with (func_L00_002617B0
+ * writes it, the hero's func_L00_00234800 reads it). Called as func_L00_0025D390, the carry read a
+ * crate's hit block instead, whose first words are its health 1.0 and a 0.5: a turn of one radian
+ * and a move of half a unit a tick, which threw the hero off any crate he landed on. */
 static int moby_block(gaddr moby, gaddr at) {
     if (moby == 0 || (GREF(uint16_t, moby + 0x34) & 0x20) == 0) {
         return 0;
@@ -241,9 +245,6 @@ static int moby_block(gaddr moby, gaddr at) {
 }
 
 int func_L00_0025D3C0(gaddr moby) { return moby_block(moby, 0x10); }
-#if !RAC1_OMIT(func_L00_00261448)
-int func_L00_00261448(gaddr moby) { return moby_block(moby, 8); }
-#endif
 
 /* func_00216270's level places (32 bytes: a0 = an address, then one call) whose call is not
  * func_0012F068(func_002177F0). The checkpoint restore (func_L00_002862E0) ends with the first:

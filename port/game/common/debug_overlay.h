@@ -20,19 +20,61 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "platform/sdl.h"
 
+#include "game/common/debug_camera.h"
+#include "game/common/menu_catalog.h"
 #include "game/common/profile.h"
+#include "game/common/review_camera.h"
 #include "renderer/math.h"
 #include "renderer/renderer.h"
+#include "scene/object_picker.h"
 
 namespace openrac::frontend::debug_overlay {
+
+// Samples window-thread controls into an owned render job; tools remain active while paused.
+CameraDebugFrame camera_debug_frame();
+// Run requested review travel at the same game-loop boundary as developer and mod travel.
+void meat_proxy_review_update();
+// The pending review view is waiting for its destination's ship landing.
+bool meat_proxy_review_skips_landing();
+// The review started a trip and the ship is in its interplanetary flight.
+bool meat_proxy_review_skips_flight();
+// Observes pointer input after UI routing, including releases and focus loss.
+void camera_debug_event(const SDL_Event& event);
+// Freecam takes gameplay input but leaves developer shortcuts available.
+bool free_camera_enabled();
+// The picture comes from freecam: it is on, or the view is still gliding back from it.
+bool free_camera_drawn();
+// A gamepad's L3+R3 toggles freecam, held back from the game's pad (no map on its R3).
+void camera_pad_chord();
+// Start+Select opens the menu, taken from the game's pad (no pause, no map). Before the game's read.
+void menu_pad_chord();
+// Alt or right-click requests hidden-cursor freecam look while the window is focused.
+bool camera_debug_capturing();
 
 // Shown from the start (--debug-overlay), as OPENRAC_OVERLAY does.
 void request();
 
+// Capturing picker geometry is opt-in; pose capture reads this on the render worker.
+bool picker_enabled();
+// The isolated studio may still need displayed poses after click picking is turned off.
+bool picker_snapshot_needed();
+void set_picker_enabled(bool enabled);
+// Where the click picker writes moby-picker.json: the game's data folder (its logs' folder),
+// never the working directory, which can be a source checkout.
+void set_picker_report_folder(const std::string& folder);
+
+// Any desktop overlay window holding the mouse, including Enhanced Settings.
 bool visible();
+
+// Whether the mouse's pointer is shown: only while one of the overlay's windows or menus that
+// a pointer uses is out (the menu, the debug panel, Enhanced Settings, the object viewer, the
+// picker, the on-screen buttons' editor). Hidden over the game otherwise.
+bool wants_cursor();
 
 // A window event: true if the overlay took it (its keys, or the mouse and keyboard while they are
 // over one of its windows), so the game does not see it.
@@ -42,10 +84,10 @@ bool event(const SDL_Event& event);
 struct Tick {
     const char* game = "";
     std::span<const std::uint8_t> ram;
-    int level = -1;                              // the level program loaded; -1 the boot program
-    const host::GameState* state = nullptr;      // the camera the tick is drawn from, the mobys
-    std::uint32_t draws = 0;                     // the layers the game drew (bit n: renderer::Bucket n)
-    std::uint64_t tick = 0;                      // the window's frame counter
+    int level = -1;                          // the level program loaded; -1 the boot program
+    const host::GameState* state = nullptr;  // the camera the tick is drawn from, the mobys
+    std::uint32_t draws = 0;                 // the layers the game drew (bit n: renderer::Bucket n)
+    std::uint64_t tick = 0;                  // the window's frame counter
     std::size_t packet_bytes = 0, ui_quads = 0, effect_quads = 0, strips = 0, mobys_drawn = 0;
 };
 
@@ -56,21 +98,32 @@ void tick(const Tick& tick);
 void begin(bool first, bool held, float alpha, std::uint64_t tick);
 
 // Before the renderer draws: the passes hidden in the overlay are turned off, wireframe is set.
-void before_render(renderer::Renderer* renderer);
+void before_render(renderer::Renderer* renderer, std::uint64_t frame);
 
 // After the frame was put in the window and before the swap: draws the overlay, if shown.
 struct Shown {
     SDL_Window* window = nullptr;
-    int window_width = 0, window_height = 0;     // the drawable, in pixels
+    int window_width = 0, window_height = 0;                  // the drawable, in pixels
     int box_x = 0, box_y = 0, box_width = 0, box_height = 0;  // the game's picture in it
     const renderer::Renderer* renderer = nullptr;
-    const renderer::Camera* camera = nullptr;    // the picture's view and projection
-    int frame_width = 0, frame_height = 0;       // the frame buffer the game is drawn in
+    const renderer::Camera* camera = nullptr;  // the picture's view and projection
+    int frame_width = 0, frame_height = 0;     // the frame buffer the game is drawn in
     int last_world_width = 0, last_world_height = 0;
     bool vsync = false, interpolating = false;
-    double refresh_interval = 0.0;               // seconds; 0 unknown
-    double cost = 0.0;                           // seconds: what a frame costs before its swap
-    double tick_period = 0.0;                    // seconds
+    double refresh_interval = 0.0;  // seconds; 0 unknown
+    double cost = 0.0;              // seconds: what a frame costs before its swap
+    double tick_period = 0.0;       // seconds
+    scene::ObjectPicker* picker = nullptr;
+    const scene::LevelData* picker_level = nullptr;
+    std::span<const scene::Instance> picker_live;
+    std::span<const renderer::Mat4> picker_palette;
+    int picker_level_number = -1;
+    std::uint64_t picker_tick = 0;
+    unsigned picker_layers = 0;
+    bool freecam = false;   // The picture's camera came from freecam.
+    int camera_level = -1;  // Level that supplied the rendered camera.
+    bool enhanced_graphics = false;
+    std::array<std::optional<renderer::Vec3>, 2> default_light_directions;
 };
 
 void draw(const Shown& shown);
@@ -89,7 +142,7 @@ double tick_stretch();
 
 // ---- The drawer: the window's options on a touch screen ----
 //
-// On Android the menus along the window's top (View, Graphics, Sound, Developer), which want a
+// On Android/iOS the menus along the window's top (View, Graphics, Sound, Developer), which want a
 // mouse and Alt to bring them back, are a drawer instead, as an emulator's: it slides in from the
 // left over the paused game, its rows large enough for a thumb and moved through by a gamepad.
 // The on-screen pad's options button opens it, as do Back and a gamepad's Guide button; Back,
@@ -108,15 +161,65 @@ bool take_touch_reset();
 // The lines a dragged group of the pad has snapped to (TouchPad::guide_x, guide_y), drawn across
 // the screen while editing: 0..1 of the width and of the height, below 0 for none.
 void set_touch_guides(float x, float y);
+// The size of the control the player last took hold of (TouchPad::selected_size), for the bar to
+// show and change, below 0 when none is.
+void set_touch_selected(float size);
+// The steps the bar's - and + asked that control's size to change by since the last call.
+int take_touch_size_steps();
 // True once after the drawer or the menus changed one of the port's settings (saved already): the
-// window applies it (frontend.cpp, apply_settings).
+// window applies it (frontend/window.cpp, apply_settings).
 bool take_settings_changed();
 
-// A line kept in the picture until it is cleared (an empty text): something the player has to
-// know and can do something about, such as a level whose scenery could not be read.
-void notice(const std::string& text);
+// ---- Notifications ----
+
+// A card's icon and colour.
+enum class Tone : std::uint8_t {
+    Info,     // the accent: a hint, a mod's line
+    Done,     // green: a file written, a report ready
+    Warning,  // amber: something the player can do something about
+    Error,    // red: what failed
+    Live,     // a red dot that beats: a recording running
+};
+
+// A card at the top of the screen (debug/notifications.cpp). Every message the port shows over
+// the game is one. Cards stack, newest at the bottom, and wait while the menu is open.
+struct Notification {
+    std::string id{};     // a later notify with the same id updates this card; empty: never
+    std::string title{};  // first line
+    std::string text{};   // second line, quieter; may hold several lines
+    // Keys shown as caps before the text, "or" between entries; "+" joins keys pressed together.
+    std::vector<std::string> keys{};
+    // A quieter line under the rest: where a saved file can be found ("In Menu > Files").
+    std::string where{};
+    Tone tone = Tone::Info;
+    double seconds = 5.0;  // time on screen (paused while hidden); 0: until dismiss()
+};
+
+// Shows `n`, or updates the card with its id.
+void notify(Notification n);
+
+// Hides the card with this id, if there is one.
+void dismiss(std::string_view id);
 
 // GL objects and the ImGui context, before the window's context goes.
 void release();
+
+// ---- The game's own Video pages (options_menu.h, page_rows) ----
+//
+// The in-game menu's entries marked for the game's pages (menu::kGamePage), in the catalog's
+// order, that this screen offers (the drawer's touch entries or the desktop's) and that do something
+// now (an entry's `shown`). Their names and values in English, as the game's font can draw them,
+// and a step that is saved and applied at once, as in the menus. Defined in debug/menu_items.cpp.
+std::vector<menu::Id> game_page_entries();
+std::string game_page_label(menu::Id id);
+std::string game_page_value(menu::Id id);
+void game_page_step(menu::Id id, int by);
+
+// Whether a mod greyed out entry `id` (openrac_api.menu_option_set): its keys leave it alone too.
+bool option_off(menu::Id id);
+
+// Shows or hides the texture pack's pictures, with a note on screen. The Developer tab's switch
+// does the same without it. Defined in debug/menu_bar.cpp.
+void toggle_texture_pack();
 
 }  // namespace openrac::frontend::debug_overlay

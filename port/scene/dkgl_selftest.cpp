@@ -9,9 +9,9 @@
 #include <string_view>
 #include <vector>
 #include "common/log.h"
-#include "renderer/gl.h"
-#include "renderer/shader.h"
-#include "renderer/framebuffer.h"
+#include "renderer/gl/gl.h"
+#include "renderer/gl/shader.h"
+#include "renderer/gl/framebuffer.h"
 #include "scene/level.h"
 namespace openrac::scene {
 using namespace openrac::gl;

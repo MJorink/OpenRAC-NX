@@ -1,8 +1,12 @@
 # Save states
 
-**The port has no save states today.** This document says what exists, what a
-real one would have to capture, and why it is more feasible here than it
-sounds — and where the hard parts are.
+The port exposes generic snapshot primitives for an **optional RAC1 PAL/NTSC
+savestate mod**. Project Save Clank owns save/load policy, controls, slot files
+and labels. With that mod absent or disabled, the game follows its normal code
+path. The snapshot API supports warm restores and cross-launch restores made
+with the same exact OpenRAC build and matching disc. Cold restore means loading
+a state into a new process; it does not mean changing OpenRAC builds or game
+revisions.
 
 ## 1. What exists, and what it is not
 
@@ -13,13 +17,14 @@ easy to confuse.
 |---|---|---|
 | **The memory card** | The game's own save data: bolts, inventory, per-level flags, in the retail `save%d.bin` chunk format with a CRC-16. On the port a card is **a folder of ordinary files** on disk. | `port/game/common/lib/mc.c`; the format in `port/assets/disc/save_game.h` |
 | **The game's checkpoint** | The level's own checkpoint block, copied in and out within game memory. Entirely inside the guest RAM. | `port/game/rac1-pal/hand/level_checkpoint_restore.c` |
-| **A RAM dump** | The game's 32 MB of main memory written to a file. `OPENRAC_DUMP_RAM=FRAME` writes `ram_<frame>.bin`. The viewer can **read one back**. | `port/game/common/frontend.cpp:2320-2329`; `port/viewer/game_state.cpp` |
-| **A save state** | A snapshot of the whole running machine that can be restored into a live game. | **Does not exist.** |
+| **A RAM dump** | The game's 32 MB of main memory written to a file. `OPENRAC_DUMP_RAM=FRAME` writes `ram_<frame>.bin`. The viewer can **read one back**. | `port/game/common/frontend.cpp:2320-2329`; `port/game/rac1/game_state.cpp` |
+| **Mod savestate** | A private snapshot restored at a post-vblank tick boundary. Project Save Clank persists opaque port bytes in slot files. | Separate `project-save-clank` project; generic primitives in `sdk/include/openrac/openrac_mod.h`, `port/runtime/` |
 
-The RAM dump is the interesting one: **half of a save-state system already
-works.** The port can write the game's memory to a file, and it can read such
-a file back. What is missing is the other half — writing memory *into* a
-running game.
+The RAM dump remains a debugging aid, not the mod's state format. The snapshot
+API captures backed guest regions, allocation maps, essential game/runtime
+fields, and the emulated IOP/interrupt state. The separate mod persists these
+opaque bytes. OpenRAC validates game, disc, and exact build identity before
+accepting them.
 
 ## 2. Why a save state is unusually feasible here
 
@@ -117,16 +122,20 @@ The translated game code caches them too: hostgen emits a per-call-site
 `static gaddr` (`port/tools/hostgen/lower.py:704-708`), and `GSTR` caches in
 `guest.h:140-147`.
 
-- **A warm restore** (same process, load the state you saved here) works: the
-  cached addresses stay valid and the restored region contents are correct.
+- **A warm restore** must keep newer guest static/string allocations at their
+  existing addresses. Translated call sites cache those addresses in process
+  memory, outside guest RAM. The warm snapshot records each allocator's end;
+  restore copies the post-snapshot tails aside, restores guest memory, then
+  puts those tails back without rewinding either allocator.
 - **A cold restore** (a fresh process loads the state) does **not**: the
   first-use order differs, so the new process hands out *different* addresses,
   while the restored memory contains *pointers* to the snapshot's addresses.
 
-**Fix:** carry the allocator state in the snapshot and re-seed it on load —
-the strings map, `g_strings_next`, and the statics high-water mark. These are
-file-local statics inside `guest.cpp` with no accessor today, so this needs a
-small new API.
+The snapshot records stable generated static-site IDs and addresses, and a
+string-to-address map. A cold load restores these maps and bumps a cache
+generation so each generated call site and `GSTR` refreshes its process-local
+address before use. Warm loads keep post-snapshot allocations and cached
+addresses intact.
 
 ### 3.3 The renderer
 
@@ -136,17 +145,18 @@ correct world. But four pieces of renderer state are not re-derivable:
 
 - the **texture pool** — the port's model of the GS's memory: uploads by base
   pointer, loaded CLUTs, placements, converted textures
-  (`port/renderer/texture_pool.h:182-194`);
+  (`port/renderer/textures/texture_pool.h:182-194`);
 - the **GIF/2D drawing registers**, which carry across frames
-  (`port/renderer/direct.h:314-341`);
+  (`port/renderer/direct/direct.h:314-341`);
 - the **frame snapshot** the game reads back (the pause menu's picture over
   the frozen frame) (`direct.h:146-150`, `frontend.cpp:1326-1398`);
 - the frontend's **interpolation cache** and which level's geometry is
   uploaded (`frontend.cpp:74-109`, `:127-131`).
 
-**Pragmatic fix:** on restore, rebuild the renderer from the level
-(`frontend.cpp:641-750`) and replay the current frame's display list once to
-re-seed the pool and the registers. Accept a one-frame visual discontinuity.
+**Restore:** the frontend drops the current renderer, scene, interpolation
+and frame caches, then rebuilds from restored guest memory and the next frame's
+display list. This accepts a one-frame visual discontinuity. The port also
+drops remembered out-of-list uploads so future texture contents are not reused.
 
 **Rigorous fix:** a serialiser for the pool and the interpreter. More work,
 and not needed for practice.
@@ -156,34 +166,36 @@ serialised and must not be: they are rebuildable from the pool and the level.
 
 ### 3.4 The audio
 
-`SoundPlayer` (banks, grain scripts, voices, master volumes) and the VAG
-streams (music and speech) are entirely host-side and have no serialisation
-accessors today:
+`SoundPlayer` banks and master volume groups, and VAG streams (music and
+speech), are host-side. The snapshot records loaded bank files, their game
+handles, and group volumes so a restored level does not use another planet's
+banks. It does not record active grain scripts, voices, or stream positions:
 
 - `port/audio/sound_player.h:131-143` — the voice and bank state;
 - `port/game/common/lib/sound_engine.cpp:84-100` — `Stream::position` is a
   **sample offset** into the decoded track, which is the only faithful way to
   resume music mid-track.
 
-**Pragmatic fix:** stop all sounds and restart the streams. The game's own
+**Restore:** the port rebuilds the saved banks under their original handles,
+restores group volumes, and stops transient voices and streams. The game's own
 idea of "what is playing" is asked of the engine
-(`openrac_sound_playing`, `port/game/common/include/openrac/sound_engine.h:35`), so the
-game stays consistent; the music restarts from the top, which is audible but
-not state-breaking.
+(`openrac_sound_playing`, `port/game/common/include/openrac/sound_engine.h:35`),
+so effects and music can restart from game logic. A song does not resume at its
+saved sample position.
 
-**Exact fix:** serialise `SoundPlayer` and `Stream`, and take the engine's
-lock (`sound_engine.cpp:31`) while restoring so the audio thread cannot render
-mid-restore.
+The engine lock (`sound_engine.cpp:31`) excludes the audio thread while the
+bank set is replaced. Exact mid-sound restoration would also need to serialize
+grain scripts, voice envelopes, and each stream's decoded position.
 
 ### 3.5 Also worth knowing
 
 | | |
 |---|---|
 | **The memory card's open handles** | Up to 8 `FILE*`s and the per-port current directory (`port/game/common/lib/mc.c:136`, `:79`). The *files* survive on disk; the handles do not. Restoring the handle table is easy but needs new accessors. |
-| **The IOP "stash"** | A 2 MB host array *outside* the 4 GB reservation holding what the game parked there via `sceSifSetDma` (`port/game/common/lib/kernel.c:242-243`). Small in practice; lost on restore. |
-| **The wall clock** | `g_next_frame` and the frontend's `Pacing` must be rebased to "now", or the first tick after a load is due in the past. |
+| **The IOP "stash"** | The 2 MB host array, RPC bindings and EE interrupt handler tables are included in the opaque snapshot by `kernel.c`. |
+| **The wall clock** | `g_next_frame` is reset to "now" when the game runtime is restored; frontend frame pacing continues from the restored tick. |
 | **Determinism** | The port is not bit-deterministic by default, because the audio device pulls at the real clock's rate. `OPENRAC_AUDIO_TICKED=1` makes the sounds advance one tick's samples per tick, so every answer the game gets lands on the same tick (`port/game/common/main.cpp:477-490`). **A deterministic save-state system wants that flag on.** |
-| **The floating-point environment** | Thread state, set at start (`port/runtime/ee.cpp:31-46`, `main.cpp:1392`). A warm restore keeps it; a cold one must set it again. |
+| **The floating-point environment** | Thread state is process configuration set at start (`port/runtime/ee.cpp:31-46`, `main.cpp:1392`); a new process sets it before game execution. |
 
 ## 4. Where to save and restore
 
@@ -191,8 +203,9 @@ The natural boundary is **the tick**.
 
 `openrac_game_vsync()` is where the game's `sceGsSyncV` lands
 (`port/game/common/lib/graph.c:66-71` → `port/game/common/main.cpp:651-809`).
-At that instant the game's logic for the tick is finished and the frame has
-been drawn from the guest RAM. It is the natural save point.
+The new `openrac_game_tick_boundary()` callback runs after the vertical-blank
+handlers. It is the natural save point; the fallback DMA path calls the same
+boundary after its manufactured blank.
 
 There is a second path: a game that never waits for vsync still ends its frame
 by sending the display list, and the port manufactures the vertical blank
@@ -200,30 +213,27 @@ there (`main.cpp:811-824`). A save point must cover both.
 
 **One subtlety worth getting right.** `sceGsSyncV` calls
 `openrac_game_vsync()` and **then** `openrac_game_run_vsync_handlers()`
-(`graph.c:68-70` → `kernel.c:54-63`). A snapshot taken *inside*
-`openrac_game_vsync` is therefore "after the tick's game logic, **before** the
-vertical-blank interrupt handlers". Restoring it and letting the game continue
-re-runs those handlers against the restored state — consistent, but the frame
-that was drawn at that moment was drawn from the pre-vblank state. For a
-strictly post-vblank snapshot, the hook belongs at the end of
-`openrac_game_run_vsync_handlers`, or as a new call right after
-`graph.c:69-70`.
+(`graph.c:68-70` → `kernel.c:54-63`). The callback follows the handler call,
+so restoring does not re-run the restored tick's handlers.
 
-The alternative is the debug overlay's pause: `debug_overlay::holding()` and
-`frontend::hold()` (`port/game/common/debug_overlay.h:85`,
-`port/game/common/frontend.cpp:2959-2988`) stop the game inside the tick loop
-and keep the window live. That is the natural **UI** place for the save-state
-keys, next to F5 (pause) and F6 (step).
+Hotkeys live in the separate mod (Shift + Numpad 0–9 saves, Ctrl + Numpad
+0–9 loads), and do not change F5 pause or F6 step.
 
 ## 5. A design
 
-### The file
+### The persistent state file (Project Save Clank)
 
 ```
 openrac-savestate-<game>-<version>.state
 ```
 
-A header followed by the regions. Roughly:
+A small mod-owned header (disc, planet label, payload length and checksum)
+followed by OpenRAC's opaque snapshot payload. Slot naming and UI remain in the
+mod. The port header validates game, disc and exact OpenRAC build before any
+snapshot is applied. Allocation metadata records guest strings and stable
+hostgen static-local site IDs/addresses; these rebind process-local caches on
+the first call in the new process. The payload also carries the selected
+overlay's guest program bytes and host-side state kept by the port.
 
 ```c
 struct SaveStateHeader {
@@ -240,40 +250,32 @@ struct SaveStateHeader {
 };
 ```
 
-The allocator state — the strings map, `g_strings_next`, the statics
-high-water mark — is what makes a **cold** restore possible. It is small (a
-few hundred entries at most) and it is the difference between a save state
-that only works in the process that made it and one that works anywhere.
+This format is intentionally private and build-specific. A state is rejected
+after changing the executable build, selected disc, or game identity. The
+snapshot restores game memory, tick/display state, allocator records, overlay
+program bytes, IOP/RPC/interrupt state, loaded sound banks and group volumes,
+and resets renderer/audio playback state for reconstruction. GPU resources,
+audio voices/stream positions, open memory-card handles, host file descriptors,
+window/device state, and external mod-owned state are not serialized. Therefore
+restored music may restart and memory-card operations already in flight are
+outside the supported save boundary.
 
-### The keybindings
+### The mod's keybindings
 
-The convention in the emulator world is F1/F2/F3 (PCSX2: save, cycle slot,
-load). For the port, F5/F6 are already pause and step, so the natural choice
-is:
-
-| Key | |
-|---|---|
-| **F10** | Save state (to the current slot) |
-| **F11** | Cycle the slot — but F11 is full screen today |
-| **F12** | Screenshot — taken |
-
-So either a new pair (F9/F10 are volume) or a modifier. **Shift+F5** to save,
-**Shift+F6** to load, **Shift+F7** to cycle the slot, keeps every existing
-binding intact and is easy to remember next to pause and step.
-
-Whatever is chosen, the port should show the state in the overlay's Game
-section, the way a PCSX2 run shows the slot.
+The separate `project-save-clank` mod uses **Shift + Numpad 0–9** to save and
+**Ctrl + Numpad 0–9** to load. It keeps ten persistent slots per disc, labels
+occupied slots with the saved planet, adds its Savestates developer menu, and
+leaves the existing F5 pause and F6 step keys alone.
 
 ### Where it should live in the code
 
 | Piece | Where |
 |---|---|
-| The dump/restore of the regions | `port/runtime/`, next to `Memory::clear()` — it knows the region list |
-| The allocator state | `port/runtime/guest.cpp` — it owns the strings map and the statics counter |
-| The hook into the tick | `port/game/common/main.cpp`, in `openrac_game_vsync()` |
-| The keys and the slot list | `port/game/common/debug_overlay.cpp`, next to the pause and step handling |
-| The overlay display | the overlay's Game section |
-| The tests | `port/tests/runtime_test.cpp` — dump, clear, restore, compare |
+| The guest-region copy | `port/runtime/`, next to `Memory::clear()` |
+| The post-vblank boundary | `port/game/common/lib/graph.c` and the fallback DMA path in `game_host.cpp` |
+| The API and runtime state | `port/game/common/mods.cpp`, exposed through SDK API 1.6 |
+| The renderer invalidation | `port/game/common/frontend/world.cpp` |
+| The controls and file | the separate `project-save-clank` mod project |
 
 ### A note on the "no save states during a run" rule
 
@@ -296,21 +298,20 @@ the regression harness runs with `OPENRAC_UNCAPPED=1` and
 
 ## 6. Verdict
 
-**A save state is very feasible, and the port is unusually well placed for
-one** — the game state is one 32 MB array the port already dumps and already
-knows how to read back.
+Warm and cross-launch save/load are implemented as optional mod-facing
+infrastructure for RAC1 PAL and NTSC. The blob is private to an exact port
+build and disc, not a portable format across builds.
 
 | | |
 |---|---|
-| **Trivial** | Dumping and restoring the regions; the stack pointer; the tick counters; the overlay mirror (one line). |
-| **Easy** | A warm restore (same process). Rebasing the wall clock. Taking the memory-card handles. |
-| **Medium** | The renderer's fidelity (the pool and the interpreter); the audio's fidelity (the voices and the streams). Both degrade rather than break. |
-| **Hard** | A cold restore, which needs the string and static allocator state carried in the snapshot. |
+| **Implemented** | Backed guest regions, stack pointer, tick/display state, allocation maps, selected overlay program bytes, IOP stash/RPC/interrupt state, overlay mirror and pacing rebase; renderer caches are invalidated and audio is stopped. |
+| **Mod-owned** | Persistent slot files, checksums, planet labels, Shift/Ctrl+Numpad 0–9 controls and the Savestates developer menu in `project-save-clank`. |
+| **Known limits** | States require the exact same OpenRAC build and disc. Audio resumes from the game's subsequent requests; exact stream position/voices, open memory-card handles and other mod-owned host state are not restored. |
+| **Out of scope** | Cross-build or cross-disc blobs, portable interchange formats, and exact host audio/device serialization. |
 
-The pieces that make it cheap are already in place: the 4 GB reservation with
-game addresses, the region map in `guest.h`, `Memory::clear()` as the model
-of what to restore, the RAM dump as the format, and the viewer's reader for
-it.
+The implementation uses the 4 GB reservation and the region map in `guest.h`;
+the runtime copies those regions and its associated allocation/service metadata
+while the mod stores the opaque build-specific blob.
 
 ## 7. Related reading
 

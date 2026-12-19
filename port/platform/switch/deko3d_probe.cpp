@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Independent native test: no game, ISO, settings, saves, SDL or Mesa.
 #include "renderer/deko3d/presenter.h"
-#include "renderer/texture.h"
+#include "renderer/textures/texture.h"
 #include "renderer/deko3d/level_scene.h"
 #include <cstdio>
 #include <exception>

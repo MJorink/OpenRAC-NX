@@ -6,7 +6,7 @@
 #include "enhanced/tests/gpu_probe_fixture.h"
 #include "enhanced/tests/probe_fixture.h"
 #include "enhanced/viewer/scene_lighting.h"
-#include "renderer/gl.h"
+#include "renderer/gl/gl.h"
 #include "scene/hero_shadow.h"
 #include "scene/level_renderer.h"
 #include "tests/check.h"
@@ -79,6 +79,12 @@ void cpu() {
     ram[0x100 + 0x30e] = 0;
     CHECK(scene::hero_airborne(ram, 0x100) == false);  // landing
     CHECK(!scene::hero_airborne(std::span(ram).first(0x40f), 0x100));
+    // Going Commando's counter is at +0x34E of its record.
+    ram[0x100 + 0x34e] = 3;
+    CHECK(scene::hero_airborne(ram, 0x100, 0x34e) == true);
+    CHECK(scene::hero_airborne(ram, 0x100) == false);
+    ram[0x100 + 0x34e] = 0;
+    CHECK(scene::hero_airborne(ram, 0x100, 0x34e) == false);
     const auto ground = scene::hero_shadow_projection({0, 0, 2}, {1, 0, -1}, false);
     const auto air = scene::hero_shadow_projection({0, 0, 2}, {1, 0, -1}, true);
     CHECK(ground.direction[0] > 0.7f && ground.direction[2] < -0.7f);
@@ -90,6 +96,14 @@ void cpu() {
     CHECK(caster[2] > projected[2]);
     const auto vertical = renderer::transform_point(air.matrix, {0, 0, 0});
     CHECK(std::abs(vertical[0]) < 1e-5f && std::abs(vertical[1]) < 1e-5f);
+
+    const renderer::Vec3 ship{100, 200, 300};
+    const auto ship_fill = scene::ship_shadow_projection(ship, 12, {0, 0, 1});
+    const auto hull = renderer::transform_point(ship_fill, {112, 200, 300});
+    const auto front = renderer::transform_point(ship_fill, {100, 200, 288});
+    const auto behind = renderer::transform_point(ship_fill, {100, 200, 312});
+    CHECK(std::abs(hull[0]) < 1.f && std::abs(hull[1]) < 1.f);
+    CHECK(front[2] < 1.f && behind[2] > -1.f && front[2] > behind[2]);
 }
 
 void gpu(bool perspective = false) {
@@ -115,6 +129,8 @@ void gpu(bool perspective = false) {
     level.indices = {0, 1, 2, 0, 2, 3, 4, 5, 6};
     level.materials.push_back({});
     scene::Model plane, hero_model;
+    plane.name = "terrain.glb";
+    hero_model.name = "moby_7.glb";
     plane.primitives.push_back({0, 6, 0});
     hero_model.primitives.push_back({6, 3, 0});
     hero_model.joints = 1;

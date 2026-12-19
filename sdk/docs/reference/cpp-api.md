@@ -76,6 +76,30 @@ The keyboard and mouse for the tick about to run (interface 1.2, openrac_input):
 | `float pointer_y() const` |  |
 | `bool pointer_inside() const` |  |
 
+## `openrac::MenuFrame`
+
+What a menu page's callback is given each frame (openrac_menu_frame): pad 0's buttons, by the OPENRAC_PAD_* bits. A view of the port's state, valid during the call. Since 1.5.
+
+| Member | |
+|---|---|
+| `explicit MenuFrame(const openrac_menu_frame& frame)` | Wraps the port's state `frame`. |
+| `bool held(std::uint32_t buttons) const` | Return whether any of `buttons` is down now, or went down since the last frame. |
+| `bool pressed(std::uint32_t buttons) const` |  |
+| `bool opened() const` | Returns whether this is the first frame since the page opened. |
+| `const openrac_menu_frame& raw() const` | Returns the port's state as it is. |
+
+## `openrac::MenuPage`
+
+Draws a mod's menu page during its callback: rectangles and text on a page of OPENRAC_MENU_WIDTH by OPENRAC_MENU_HEIGHT pixels, which starts each frame black. Since 1.5.
+
+| Member | |
+|---|---|
+| `MenuPage(const openrac_api* api, openrac_mod* handle)` | Draws through `api` for the mod `handle`. |
+| `void rect(int x, int y, int w, int h, std::uint32_t rgba) const` | Fills `w` by `h` pixels from (x, y), the top left, with `rgba` (OPENRAC_RGBA), blended. |
+| `void text(int x, int y, int size, std::uint32_t rgba, const std::string& text) const` | Writes `text` (ASCII) from (x, y), its top left, at `size` (1 to 8) in `rgba`. |
+| `void text_centred(int y, int size, std::uint32_t rgba, const std::string& text) const` | Writes `text` centred across the page, its top at y. |
+| `static int text_width(std::string_view text, int size)` | Returns how wide `text` is at `size`, in pixels: its longest line's characters, without the last one's spacing column. |
+
 ## `openrac::Original`
 
 `template <class R, class... A>`
@@ -86,6 +110,60 @@ The keyboard and mouse for the tick about to run (interface 1.2, openrac_input):
 | `explicit Original(fn f)` | Wraps the function `f` that the replacement goes on to. |
 | `R operator()(A... args) const` | Calls the original with `args`, as the game would have called the hook point. |
 | `fn get() const` | Returns the original as a plain function pointer. |
+
+## `openrac::ModEntry`
+
+One loaded mod (Mod::mods, since 1.14): its index for the calls that take one, its manifest's id, name and version, what it is to a party (OPENRAC_PARTY_MOD_*) and how many settings it has.
+
+## `openrac::ModSetting`
+
+One setting of a loaded mod (Mod::mod_settings, since 1.14).
+
+## `openrac::UiItem`
+
+---------------------------------------------------------------------------------------------- Pages of the game's own menus (since 1.7) ---------------------------------------------------------------------------------------------- One item of a page (openrac_ui_item), as the mod puts it in a UiContent. Since 1.7.
+
+| Member | |
+|---|---|
+| `static UiItem button(std::string label, bool enabled = true)` | Return a button Cross chooses (dim and refused when not `enabled`), a line of text the cursor passes over, and a choice of `choices` showing `choice`, which Left and Right step. |
+| `static UiItem text(std::string label)` |  |
+| `static UiItem choice_of(std::string label, std::vector<std::string> choices, std::uint32_t choice)` |  |
+
+## `openrac::UiContent`
+
+What a page shows (openrac_ui_content): its title, its list, and its footer's lines (none: the game's own hints). Since 1.7.
+
+## `openrac::UiEvent`
+
+An event of a page (openrac_ui_event). A view of the port's, valid during the call. Since 1.7.
+
+| Member | |
+|---|---|
+| `explicit UiEvent(const openrac_ui_event& event)` |  |
+| `std::uint32_t kind() const` | Returns what happened: OPENRAC_UI_SHOW ... OPENRAC_UI_HIDE. |
+| `bool is(std::uint32_t kind) const` | Returns whether it is `kind`. |
+| `int item() const` | Return the item it is about (-1 for none), the new choice or the answer (1 yes), the question's tag, and the item under the cursor. |
+| `int value() const` |  |
+| `std::uint32_t tag() const` |  |
+| `int cursor() const` |  |
+| `const openrac_ui_event& raw() const` | Returns the port's event as it is. |
+
+## `openrac::UiPage`
+
+One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows, open it, ask a question on it. Copyable; the page lives as long as the program. Since 1.7.
+
+| Member | |
+|---|---|
+| `UiPage() = default` | No page (id -1): every call is refused. |
+| `UiPage(const openrac_api* api, openrac_mod* handle, int id)` | The page `id` of the mod `handle`, through `api`. |
+| `int id() const` | Returns the page's id. |
+| `void set(const UiContent& content) const` | Puts `content` on the page. Throws openrac::Error when refused (no such page). |
+| `bool open() const` | Return whether the port took it: shows this page (from another of the mod's on the screen, or since 1.9 a main-menu item's page from the title's main menu), goes back a level, asks `question` on this page (answered by an OPENRAC_UI_ANSWER with `tag`), plays a menu sound (OPENRAC_UI_SOUND_*). |
+| `bool back() const` |  |
+| `bool confirm(const std::string& question, std::uint32_t tag = 0) const` |  |
+| `bool sound(int sound) const` |  |
+| `int cursor() const` | Return the item under the cursor, after moving it to `item` (an item the cursor takes). |
+| `int set_cursor(int item) const` |  |
 
 ## `openrac::Mod`
 
@@ -109,9 +187,72 @@ The keyboard and mouse for the tick about to run (interface 1.2, openrac_input):
 | `void error(const std::string& text) const` |  |
 | `void fail(const std::string& reason) const` | Says why the mod refuses to load, for status.json and the launcher. Only during load; throwing an openrac::Error from load does the same. |
 | `template <class T> T setting(const char* key) const` | Returns a setting of the manifest's, as T: bool for "bool"; an integer type for "int"; float or double for "float"; std::string for "choice" and "string". A key the manifest does not declare, or of another type, gives 0, 0.0, false or "". |
+| `bool has_settings_set() const` | Since 1.15: whether the port lets the mod set its own settings (set_setting) and tells it of the launcher's changes (on_settings). |
+| `template <class T> bool set_setting(const char *key, const T &value) const` | Since 1.15: sets the manifest's setting `key` to `value` for this run and in the launcher's list of mods: bool for "bool"; an integer type for "int"; float or double for "float"; a string for "choice", "string" and "keybind". Returns false when the port refuses it (a key the manifest does not declare, a setting of another type, a value out of its limits) or has no such call. |
 | `template <class HookPoint, class F> void hook(F&& callable)` | Takes the hook point (a type of openrac/games/<game>.hpp) for `callable`, called as callable(original, args...). Throws openrac::Error when the port has no such hook point, a different signature, or the mod already took it. Only during load. |
 | `template <class HookPoint> typename HookPoint::fn original() const` | Returns what a hook point this mod took goes on to (as the callable's `original`), for calling it from elsewhere in the mod (another hook, a callback); nullptr before the hook is taken. |
 | `template <class F> void on_frame(F&& callable)` | Calls `callable()` after each game tick, in load order. Throws openrac::Error when refused. Only during load. |
+| `template <class F> void on_settings(F &&callable)` | Since 1.15: calls `callable()` after the tick in which the launcher changed the mod's settings while the game runs; setting<T>() answers the new values then. Throws openrac::Error when refused or the port has no such call. Only during load. |
+| `bool has_save_data() const` | Since 1.16: whether the port keeps a mod's data with the game's saves (save_data_set, save_data, on_save_data). |
+| `bool save_data_set(const void* bytes, std::size_t size) const` | Since 1.16: the mod's data for the game in progress, kept with each save the game writes from now on (at most OPENRAC_SAVE_DATA_MAX bytes; none forgets it). Call it whenever the data changes. Returns false when the port refuses it (too many bytes) or has no such call. |
+| `bool save_data_set(const std::vector<std::uint8_t>& bytes) const` |  |
+| `std::vector<std::uint8_t> save_data() const` | Since 1.16: the mod's data for the game in progress (what its save held, or what the mod set since); empty for none, or a port without it. |
+| `template <class F> void on_save_data(F&& callable)` | Since 1.16: calls `callable()` after the tick in which the game in progress changed (a save loaded, a new game started): save_data() answers its data then. Throws openrac::Error when refused or the port has no such call. Only during load. |
+| `bool has_collision_line() const` | Since 1.17: whether the port asks the game's own collision query for the mod. |
+| `bool collision_line(const float from[3], const float to[3], openrac_line_hit &out, std::uint32_t flags = OPENRAC_LINE_LEVEL \| OPENRAC_LINE_MOBYS, int ignore = -1) const` | Since 1.17: the game's own segment query from `from` to `to` (the game's units), as its shots ask it: `flags` OPENRAC_LINE_LEVEL and/or OPENRAC_LINE_MOBYS, the moby in slot `ignore` passed over (-1 none). Fills `out` (out.hit: something on the line, its point, normal, surface and moby's slot). Returns false outside a level or on a port without it. |
+| `bool has_prop_attach() const` | Since 1.18: whether the port fixes props to a moby's joint (prop_attach). |
+| `bool prop_attach(int id, int slot, int joint, std::uint32_t flags = 0, const float *offset = nullptr) const` | Since 1.18: fixes the mod's prop `id` to joint `joint` of the moby in slot `slot` (with OPENRAC_ATTACH_HELD in `flags`, one of the hero's attach points as hero_held names them), drawn each frame at the joint's frame times `offset` (column-major, in the joint's frame; null for none). Returns false when refused or the port has no such call. |
+| `bool prop_frame(int id, float out[16]) const` | Since 1.18: where the mod's prop `id` was drawn last, into `out` (column-major, its mesh's coordinates to the world's; for a prop fixed to a joint, the joint's frame then times its offset). Returns false for a prop not posed or not drawn on its joint yet, or a port without it. |
+| `bool has_menu_switches() const` | Since 1.19: whether the port has switches and choices in a mod's developer menu (developer_menu_switch, developer_menu_choice). |
+| `bool menu_switch(std::uint32_t action, bool on) const` | Since 1.19: makes the developer menu item `action` a switch, or sets it, on or off. The menu turns it over at once and queues `action`; read the state with menu_value() at the tick boundary. Only during load (after developer_menu) or from the tick boundary. Returns false when refused or the port has no such call. |
+| `bool menu_choice(std::uint32_t action, const char *const *values, std::uint32_t count, std::uint32_t index) const` | Since 1.19: makes the developer menu item `action` a choice among `count` values (copied), or sets them, `index` the one shown. The menu moves it with its arrows at once and queues `action`. The same times and results as menu_switch(). |
+| `int menu_value(std::uint32_t action) const` | Since 1.19: a switch's 0 or 1, a choice's index; -1 for a plain item, an action the mod has not registered, or a port without switches. |
+| `bool has_hook_entry() const` | Since 1.21: whether the port has hook_entry(). |
+| `template <class HookPoint> typename HookPoint::fn hook_entry() const` | Since 1.21: the entry of a hook point (a type of openrac/games/<game>.hpp), to call as the game calls it: the mods' replacements, this mod's too when it took the point, then the game's own function. Asked by the type's permanent id, the same on every disc. At any time. nullptr when the port has no such hook point, another signature, or no hook_entry. |
+| `bool has_moby_material() const` | Since 1.23: whether the port has moby_material(). |
+| `bool has_obsidian() const` | Since 1.24: whether the port draws OPENRAC_MOBY_MATERIAL_OBSIDIAN. |
+| `bool has_energy() const` | Since 1.25: whether the port draws OPENRAC_MOBY_MATERIAL_ENERGY (and its levels). |
+| `bool moby_material(openrac_gaddr moby, std::uint32_t material, std::uint32_t rgb = 0xFFFFFF) const` | Since 1.23: draws the live moby at `moby` with `material` (OPENRAC_MOBY_MATERIAL_TINT, _PLATINUM, _OBSIDIAN since 1.24, _ENERGY_AT(level) since 1.25, or _NONE to clear it) and `rgb` (0xRRGGBB, 0xFFFFFF no tint; obsidian's glow colour, 0xFFFFFF its default; energy's colour) until the game removes the moby, the level changes or the mod clears it. Render-only: no game memory is written. At any time. Returns false when refused or the port has no such call. |
+| `bool has_moby_copy() const` | Since 1.25: whether the port has moby_copy_check() and moby_copy(). |
+| `bool has_squad_copies() const` | Since 1.26: whether moby_copy()'s copies wake and fight with their squad (a 1.25 port's copies of a squad's enemies never woke). |
+| `int moby_copy_check(int slot) const` | Since 1.25: whether moby_copy() may copy the moby in `slot`: OPENRAC_COPY_OK, or why not (OPENRAC_COPY_*); OPENRAC_HOOK_UNKNOWN for no moby there, outside a level, once the level's own data is gone, or a port or game without copies. Ask at the level's load (Going Commando: rac2.level.load). |
+| `int moby_copy(int slot, int index) const` | Since 1.25: makes copy `index` (0 the first) of the moby in `slot` at a clear spot beside it, running on its own and dropping what its original drops. Returns the copy's slot, or -1 (not allowed, no spot, no room, or no such call). |
+| `bool has_moby_pool() const` | Since 1.27: whether the port has moby_pool_raise() and moby_pool_status(). |
+| `int moby_pool_raise(int extra) const` | Since 1.27: asks for `extra` more spare moby slots in every level loaded from now on (at most OPENRAC_MOBY_POOL_EXTRA_MAX). Ask in load(). Returns the slots granted, 0 for none (or a port or game without the call). |
+| `bool moby_pool_status(openrac_moby_pool& out) const` | Since 1.27: fills `out` with the level's pool of spawned mobys as it is now. False outside a level or with no such call. |
+| `bool has_menu_look() const` | Since 1.28: whether the port has menu_look() (developer_menu_look). |
+| `bool menu_look(std::uint32_t action, std::uint32_t flags, const char* value = nullptr, float progress = -1.0f, const char* icon = nullptr) const` | Since 1.28: how the mod's tab row `action` looks besides its label: `flags` (OPENRAC_DEVELOPER_MENU_INFO, _LOCKED), text at its right (`value`, null or "" for none), a progress bar (0 to 1, negative for none) and an icon added with touch_icon (null or "" for none). Strings are copied. Only during load (after developer_menu) or from the tick boundary. Returns false when refused or the port has no such call. |
+| `bool menu_look_clear(std::uint32_t action) const` | Since 1.28: the row `action` a plain row again. The same times and results as menu_look(). |
+| `bool has_developer_menu() const` | Since 1.10: whether the port has a tab of the mod's own in OpenRAC's menu (developer_menu, take_developer_menu_action, developer_menu_set_label). |
+| `bool developer_menu( const char* title, const openrac_developer_menu_item* items, std::uint32_t count ) const` | Since 1.10: adds the tab `title` to OpenRAC's menu with `count` rows (copied). Only during load. Returns false when refused (a title or an action taken, a bad row) or the port has none. |
+| `std::uint32_t take_developer_menu_action() const` | Since 1.10: the next row the player chose in the mod's tab, 0 when none is queued. Call it from the tick boundary until it gives 0. |
+| `bool developer_menu_set_label(std::uint32_t action, const char* label) const` | Since 1.10: the row `action`'s label, copied. False when refused or the port has none. |
+| `bool has_presentation() const` | Since 1.22: whether the port has moby_visuals(), guest_text(), sprite_tint() and pickup_animation(). |
+| `bool moby_visuals(const openrac_moby_visual* visuals, int count) const` | Since 1.22: the mod's render-only moby looks for this level load (`count` 0 clears them). False for bad input or a port without it. |
+| `gaddr guest_text(const char* text) const` | Since 1.22: a lasting copy of `text` (UTF-8) in game memory, for a text hook to return; 0 at the limit or on a port without it. |
+| `std::uint32_t sprite_tint(std::uint32_t rgb) const` | Since 1.22: tints the game's UI sprites `rgb` (0 to 128 a channel; UINT32_MAX: off) and returns the tint before, to set back before the draw hook returns. UINT32_MAX on a port without it. |
+| `int pickup_animation(int kind, int item) const` | Since 1.22: plays a pickup's presentation (openrac_mod.h says each `kind`); 1 while it plays, 0 for none or done, -1 busy. 0 on a port without it. |
+| `bool has_weapon_shots() const` | Since 1.29: whether the port has the weapon calls (on_weapon_fire(), weapon_refire(), on_shot_end(), moby_spawn_live(), weapon_look(), moby_status(), weapon_record()). |
+| `bool on_weapon_fire(openrac_weapon_fire_fn fn, void *user = nullptr) const` | Since 1.29: `fn(user, shot)` for each shot the hero's weapon fires, after the tick that made it. A plain function (the port keeps no state for a lambda's capture). Only during load; false when refused or the port or game has no such call. |
+| `int weapon_refire(std::uint32_t serial, float yaw, float pitch = 0.0f) const` | Since 1.29: from within on_weapon_fire's call for `serial`, fires that shot again through the game's own spawn, turned `yaw` radians about the up axis and `pitch` up, at no ammo. Returns the copy's slot, or -1 (refused, the tick's cap, the pool, or no such call). |
+| `bool on_shot_end(openrac_shot_end_fn fn, void *user = nullptr) const` | Since 1.29: `fn(user, end)` for each shot of the hero's weapons that ended. Only during load; false when refused or there is no such call. |
+| `int moby_spawn_live(int oclass, const float position[3], const float velocity[3], int owner = -1, int target = -1, int item = -1, std::uint32_t flags = 0) const` | Since 1.29: a shot of class `oclass` the game runs itself, made by its own spawn for the class at `position` with `velocity` (units a tick), fired by `owner` (a slot, -1 the hero's gun) at `target` (a slot, -1 none), counting as weapon `item` (-1 the hero's in hand), with OPENRAC_SPAWN_LIVE_* `flags`. Returns its slot, or -1. |
+| `bool weapon_look(int item, std::uint32_t material, std::uint32_t rgb = 0xFFFFFF) const` | Since 1.29: every shot of weapon `item` (and what it makes) drawn with `material` (OPENRAC_MOBY_MATERIAL_*) in `rgb`; OPENRAC_MOBY_MATERIAL_NONE clears it. False when refused. |
+| `bool moby_status(int slot, std::uint32_t status, int ticks) const` | Since 1.29: the moby in `slot` frozen or slowed (OPENRAC_MOBY_STATUS_*) for `ticks` game ticks; OPENRAC_MOBY_STATUS_NONE ends it. False when refused. |
+| `openrac_gaddr weapon_record(int item) const` | Since 1.29: the game address of weapon `item`'s record in the level's weapon table, 0 for none. The level's load writes it again. |
+| `bool has_weapon_culling() const` | Since 1.30: whether the port has weapon_ignore_culling(). |
+| `bool weapon_ignore_culling(int item, bool enabled = true) const` | Since 1.30: weapon `item`'s target picks take every enemy in range and in sight, on screen or not (true), or the game's drawn ones again (false). False when refused (a weapon the port does not know, or no such call). |
+| `bool has_overlay_phases() const` | Since 1.31: whether the port draws a mod's overlay over the game's menus and scenes too (on_overlay_phases()). |
+| `bool on_overlay_phases(openrac_overlay_fn fn, void* user, std::uint32_t phases) const` | Since 1.31: `fn(user, overlay)` once a frame to draw over the game in the phases of `phases` (OPENRAC_OVERLAY_PLAYING, _MENU, _SCENE; overlay->phase says which). It replaces the mod's on_overlay(). Only during load; false when refused or the port has no such call. |
+| `bool has_button_label() const` | Since 1.31: whether the port gives the pad's buttons' labels (button_label()). |
+| `std::string button_label(std::uint32_t button, int* kind = nullptr) const` | Since 1.31: the label of the pad's button `button` (one OPENRAC_PAD_* bit) for the player's device now: the game's token (OPENRAC_UI_SQUARE ...) or name on a PlayStation pad, the letter on a lettered pad, the bound key on the keyboard and mouse; its kind (OPENRAC_BUTTONS_*) into `kind`. Empty, `kind` OPENRAC_HOOK_UNKNOWN, when the port has no such call or `button` is not one button. Any time. |
+| `bool has_play_queries() const` | Synchronous gameplay decisions. Since 1.40; register only during load. |
+| `void on_play_query(uint32_t kinds, openrac_play_query_fn fn, void* user)` |  |
+| `template <class F> void on_tick_boundary(F&& callable)` | Calls `callable(tick)` after vertical-blank handlers. Snapshot calls are valid only here. Since 1.6; only during load. |
+| `bool has_savestates() const` | Since 1.6: returns whether the port offers tick-boundary and warm-snapshot calls. |
+| `std::size_t savestate_size() const` | The exact size of this build's warm, same-process snapshot. Since 1.6. |
+| `void savestate_save(void* out, std::size_t size) const` | Save/load only inside on_tick_boundary. Loading may be refused if the runtime allocated new guest statics or strings after capture, since translated call sites cache their addresses. Throws when called outside that boundary or when the port refuses the supplied blob. Since 1.6. |
+| `void savestate_load(const void* data, std::size_t size) const` |  |
 | `template <class F> void on_pad(F&& callable)` | Calls `callable(port, report, size)` for each pad report, before the game reads it: the callable may change the report's bytes. Throws openrac::Error when refused. Only during load. |
 | `template <class Fn> Fn function(const char* name) const` | Returns a game function by its name in this disc's build, as Fn (a function pointer type); nullptr when there is none. required_function throws openrac::Error instead. |
 | `template <class Fn> Fn required_function(const char* name) const` |  |
@@ -120,6 +261,220 @@ The keyboard and mouse for the tick about to run (interface 1.2, openrac_input):
 | `Input input() const` | Since 1.2: returns the keyboard and mouse for the tick about to run. |
 | `void take_input(std::uint32_t devices)` | Since 1.2: takes the keyboard (OPENRAC_INPUT_KEYBOARD) and or the mouse from the port's own use of them in play: the mod presses pad 0's buttons through on_pad. Throws openrac::Error when refused. Only during load. |
 | `void capture_mouse(bool capture) const` | Since 1.2: asks for the cursor captured (hidden, motion relative) or let go. The port may let it go anyway (window not focused, overlay open). Any time. |
+| `bool has_views() const` | Since 1.4: returns whether the port offers the graphics context, views and the Vulkan device (graphics(), on_views(), setup_vulkan()): a mod that wants to run on 1.3 checks this first. |
+| `const openrac_graphics &graphics() const` | Since 1.4: returns what the port draws with (openrac_graphics); its backend is OPENRAC_GRAPHICS_NONE before the window opens. |
+| `void on_views(const openrac_view_source &source)` | Since 1.4: has the port draw the views `source` asks for each frame (openrac_view_source, sdk/docs/views.md). Throws openrac::Error when refused. Only during load. |
+| `void setup_vulkan(const openrac_vulkan_setup &setup)` | Since 1.4: has the port make its Vulkan device through `setup` (openrac_vulkan_setup); the manifest says "vulkan_device": true. Throws openrac::Error when refused. Only during load. |
+| `bool has_menu() const` | Since 1.5: returns whether the port offers menu entries and pages (menu_entry()): a mod that wants to run on 1.4 checks this first. |
+| `template <class F> void menu_entry(const char* label, F&& callable)` | Since 1.5: adds an entry named `label` to the game's front-end menu that opens a page drawn by `callable(page, frame)` each frame, which returns true to close it (MenuCallable). Throws openrac::Error when refused. Only during load. |
+| `bool has_ui() const` | Since 1.7: returns whether the port offers pages of the game's own menus (ui_page(), ui_main_item()): a mod that wants to run on 1.6 checks this first. |
+| `template <class F> UiPage ui_page(F&& callable, std::uint32_t flags = 0)` | Since 1.7: makes a page of the game's own menus whose events go to `callable(page, event)` (UiCallable), with `flags` (OPENRAC_UI_OWN_BACK). Throws openrac::Error when refused. Only during load. |
+| `void ui_main_item(const char* after, const char* label, const UiPage& page)` | Since 1.7: adds an item named `label` to the title's main menu after its own `after` (OPENRAC_UI_NEW_GAME, _LOAD_GAME, _OPTIONS), opening `page`. Throws openrac::Error when refused. Only during load. |
+| `bool has_play() const` | Since 1.8: returns whether the port offers play (play_status() ... save_read()), multiplayer's calls, for this game: a mod that wants to run on 1.7, or on a game without them, checks this first. Without it the play calls below answer nothing (a status of OPENRAC_PLAY_NONE, no pose, no figure, no save). |
+| `openrac_play_status play_status() const` | Since 1.8: what the game is doing now (openrac_play_status: its phase, level, loads). |
+| `std::string level_name(int level) const` | Since 1.8: the name of the game's level `level`, empty for none. |
+| `bool hero_pose(openrac_pose& out) const` | Since 1.8: the hero's pose into `out`; false when there is no hero now. |
+| `int figure_create() const` | Since 1.8: a figure that looks like the hero, in the level (figure_create): its id, or -1 when there is none to have (no level, no room). |
+| `bool figure_pose(int id, const openrac_pose& pose) const` | Since 1.8: puts figure `id` in `pose` (its size set here); false for a figure gone with its level (make another). |
+| `bool figure_remove(int id) const` | Since 1.8: takes figure `id` out of the level; false for one gone already. |
+| `int play_start(int level, const std::vector<std::uint8_t>& save =` | Since 1.8: from the front end, a new game in `level` (no save), or `save` continued (in its own level, or `level` when 0 or more), after this frame. Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_TAKEN (one is pending) or OPENRAC_HOOK_UNKNOWN (refused). |
+| `int play_travel(int level) const` | Since 1.8: in a level, leaves it for `level` after this frame; as play_start's results. |
+| `std::vector<std::uint8_t> save_capture() const` | Since 1.8: the game's progress now as a save, empty for none. |
+| `int save_slot(int slot, openrac_save_info& out) const` | Since 1.8: what the memory card's save `slot` holds, into `out`: 1 a save, 0 an empty slot, -1 past the last. |
+| `std::vector<std::uint8_t> save_read(int slot) const` | Since 1.8: the bytes of the memory card's save `slot`, for play_start; empty for none. |
+| `bool has_api_11() const` | Whether the port has interface 1.11's calls (data_dir, save_slot_current). |
+| `std::string data_dir() const` | Since 1.11: the mod's own folder for the files it keeps (beside the memory cards, made by the port), empty for none. |
+| `int save_slot_current() const` | Since 1.11: the memory card slot the game in progress saves into (the one it was loaded from or last saved to), -1 for none. |
+| `bool has_api_12() const` | Whether the port has interface 1.12's calls: the hero moved by the mod (hero_set_pose), the collision triangles, props, sounds, the camera, heat haze and HUD text. has_hero_drive(), has_collision(), has_props(), has_sounds() and has_camera() say the same for each part. |
+| `bool has_hero_drive() const` |  |
+| `bool has_collision() const` |  |
+| `bool has_props() const` |  |
+| `bool has_sounds() const` |  |
+| `bool hero_set_pose(const openrac_pose& pose) const` | Since 1.12: puts the hero in `pose` (its size set here), from the mod's replacement of the hero's update (rac1.player.update), which then does not call the original: his place, rotation, velocity and animation, and what the update does after his movement to show him. False outside a level, or for a mod that has not taken that hook point. |
+| `std::vector<openrac_collision_triangle> collision_triangles( const float lo[3], const float hi[3], int max = 4096 ) const` | Since 1.12: the collision triangles inside the box [lo, hi] (the level's, then the mobys' with collision, in a stable order), up to `max` of them. |
+| `int prop_create(const std::string& mesh_path) const` | Since 1.12: a prop of the mesh `mesh_path` (a .glb in the mod's folder) in the level: its id, or -1 (no level, no such file, no room). |
+| `bool prop_pose(int id, const float position[3], const float rotation[4], float scale = 1.0f) const` | Since 1.12: places prop `id` at `position`, turned by the unit quaternion `rotation` (x, y, z, w) and scaled by `scale`; false for a prop gone with its level (make another). |
+| `bool prop_pose(int id, const float matrix[16]) const` | Since 1.12: places prop `id` by a 4 by 4 matrix, column-major. |
+| `bool prop_pose(int id, const float matrix[16], const float tint[4], uint32_t blend) const` | Since 1.12: places prop `id` by a matrix, its colour times `tint` (RGBA) and drawn as `blend` says (OPENRAC_PROP_OPAQUE, _ALPHA or _ADD): a glow or a spark. |
+| `bool prop_hide(int id, bool hidden = true) const` | Since 1.12: hides prop `id` or shows it again; takes it out of the level. |
+| `bool prop_remove(int id) const` |  |
+| `bool has_prop_skin() const` | Since 1.33: whether the port skins props (prop_set_skin). |
+| `bool prop_set_skin(int id, const float* joint_matrices, std::size_t joint_count) const` | Since 1.33: skins prop `id` with `joint_count` joint matrices of 16 floats each, column-major (see openrac_api.prop_set_skin for the one convention: joint j's matrix takes the mesh's bind-pose vertex to where the joint puts it, in the mesh's own coordinates, so the identity is the bind pose; prop_pose's matrix is applied after). Held until the next call. False for a prop that is not the mod's or went with its level, a count past OPENRAC_PROP_JOINTS_MAX, a value that is not a number, or a port without it. `joint_matrices` must hold 16 * joint_count floats: the port reads that many, and cannot check it. |
+| `bool prop_set_skin(int id, const std::vector<float>& joint_matrices) const` | Since 1.33: the same, with the matrices in one vector. Its size must be a whole number of joints (16 floats each); any other size is refused here, and nothing is changed. |
+| `bool prop_clear_skin(int id) const` | Since 1.33: takes prop `id`'s skin off: drawn in its bind pose again. |
+| `bool has_moby_models() const` | Since 1.33: whether the port draws a moby with a mesh of the mod's (model_create, moby_model_slot). |
+| `int model_create(const std::string& mesh_path) const` | Since 1.33: makes a model of the .glb `mesh_path` (in the mod's folder) for moby_model_slot: its handle, or -1 outside a level, for a path the port refuses, past OPENRAC_MODELS_MAX, or on a port without it. It goes with its level. |
+| `int moby_model_slot(int slot, int model, const float* matrix = nullptr) const` | Since 1.33: draws the moby in array `slot` with `model` instead of its class's model (see openrac_api.moby_model_slot). `matrix` takes the mesh into the moby's model space (null: the identity). Returns OPENRAC_HOOK_OK, _UNKNOWN or _TAKEN (another mod's moby). |
+| `bool moby_model_clear(int slot) const` | Since 1.33: gives the moby in array `slot` its own model back. |
+| `bool has_moby_model_class() const` | Since 1.33: whether the port draws every moby of a class with a mesh of the mod's (moby_model_class). |
+| `int moby_model_class(int oclass, uint32_t scope, int model, const float* matrix = nullptr) const` | Since 1.33: draws every moby of class `oclass` in `scope` (OPENRAC_MODEL_WORLD, _MENU or both) with `model`: the game's own pictures of the item too, in the menu scope (see openrac_api.moby_model_class). Returns OPENRAC_HOOK_OK, _UNKNOWN or _TAKEN (another mod's). |
+| `bool moby_model_class_clear(int oclass, uint32_t scope) const` | Since 1.33: gives the class its own model back in `scope`. |
+| `bool has_paint() const` | Since 1.34: whether the port draws OPENRAC_MOBY_MATERIAL_PAINT (and its glow levels). |
+| `bool has_paint_accent() const` | Since 1.38: whether the port draws OPENRAC_MOBY_MATERIAL_PAINT_ACCENT_AT: paint whose strongly saturated texels (a visor, lamps) take a second colour. |
+| `bool has_paint_effects() const` | Since 1.39: whether the port takes OPENRAC_MOBY_MATERIAL_PAINT_EFFECTS (paint that draws the moby's effects in its colour too) and paint in weapon_look. |
+| `bool has_moby_material_class() const` | Since 1.34: whether the port draws every moby of a class with a material (moby_material_class). |
+| `bool moby_material_class(int oclass, uint32_t scope, std::uint32_t material, std::uint32_t rgb = 0xFFFFFF) const` | Since 1.34: draws every moby of class `oclass` in `scope` (OPENRAC_MODEL_WORLD, _MENU or both) with `material` (OPENRAC_MOBY_MATERIAL_*, _NONE to take the mod's off) and `rgb`, the menus' own pictures of the class too in the menu scope; a moby's own moby_material wins (see openrac_api.moby_material_class). Returns false when refused or the port has no such call. |
+| `bool has_particle_spawn_ex() const` | Since 1.33: whether the port takes the effect's options (particle_spawn_ex). |
+| `int particle_spawn_ex(openrac_particle_spawn spawn) const` | Since 1.33: starts the game's own particle effect with the options in `spawn` (see openrac_particle_spawn). The size is set here. Returns OPENRAC_HOOK_OK, _FULL or _UNKNOWN. |
+| `bool has_particle_texture_register() const` | Since 1.33: whether the port registers particle textures (particle_texture_register). |
+| `int particle_texture_register(const std::vector<std::uint8_t>& indices, const std::vector<std::uint8_t>& clut) const` | Since 1.33: registers a particle texture in the game's format: `indices` is the 32 x 32 texture's 1024 8-bit indices, `clut` its 1024-byte palette (openrac_particle_texture). Returns the id the texture byte takes (128 to 255), OPENRAC_HOOK_FULL when all are taken, or OPENRAC_HOOK_UNKNOWN. |
+| `bool has_moby_model_at() const` | Since 1.33: whether the port draws a moby at an address with a mesh of the mod's (moby_model_at). |
+| `int moby_model_at(std::uint32_t address, int model, const float* matrix = nullptr) const` | Since 1.33: draws the moby at `address` with `model` (see openrac_api.moby_model_at); the matrix as moby_model_slot's. Returns OPENRAC_HOOK_OK, _TAKEN or _UNKNOWN. |
+| `bool moby_model_at_clear(std::uint32_t address) const` | Since 1.33: gives the moby at `address` its own model back. |
+| `int moby_model_at_hide(std::uint32_t address) const` | Since 1.33: hides this moby's native mesh for a mod-owned replacement or an empty-handed pose. |
+| `int rac1_reserve_item_ids(const std::uint32_t* ids, std::uint32_t count) const` | Since 1.33, RAC1 only: reserves unused native item IDs during load; refused if another mod holds one. |
+| `int rac1_ammo_panel_offset(std::int32_t handle, std::int32_t x, std::int32_t y) const` | Since 1.33, RAC1 only: moves a queued native ammo panel by (x, y) HUD reference units. |
+| `int rac1_weapon_register(const openrac_rac1_weapon& weapon) const` | Since 1.33, RAC1 only: registers a native-backed weapon during load. |
+| `int rac1_weapon_grant(std::uint32_t item) const` | Since 1.33, RAC1 only: gives a registered weapon and its initial ammunition during play. |
+| `bool has_game_data() const` | Since 1.33: whether the port has the installed games' data folders (game_data_dir). |
+| `int game_data_dir(const std::string& game, std::string& path) const` | Since 1.33: the data folder of the installed game `game` ("rac2") into `path`. Returns the folder's length (> 0, path set) when it is installed, 0 when it is not installed or extracted, OPENRAC_HOOK_UNKNOWN when the port cannot say, or OPENRAC_HOOK_REFUSED when the manifest does not declare the game in "reads_games". |
+| `bool has_camera_visibility_bypass() const` | Since 1.33: whether the port has the gameplay camera's visibility bypass (camera_visibility_bypass). |
+| `bool camera_visibility_bypass(bool enabled) const` | Since 1.33: draws the level's gameplay view with frustum culling alone, without the level's baked camera visibility, until cleared (`enabled` false) or the level goes (see openrac_api.camera_visibility_bypass). False outside a level in play, and on a port without it. |
+| `int sound_load(const std::string& path) const` | Since 1.12: a sound of the mod's (a .wav or .ogg in its folder): its id, or -1. |
+| `std::uint32_t sound_play(int sound, float volume = 1.0f, float pitch = 1.0f, bool loop = false) const` | Since 1.12: plays sound `sound` at the game's sound volume: its voice, 0 for none. |
+| `bool sound_set(std::uint32_t voice, float volume, float pitch) const` | Since 1.12: a voice's volume and pitch (false once it has ended); stops a voice. |
+| `void sound_stop(std::uint32_t voice) const` |  |
+| `bool hero_set_joints(const std::vector<openrac_joint_offset>& joints) const` | Since 1.12: turns and moves the hero's joints on top of his animation (openrac_joint_offset) until the next call, composed with other mods' offsets; an empty list takes them off. False outside a level, on a port without the call, or (ports to SDK 1.14.0) for a mod without the hero's update hook. |
+| `bool has_camera() const` | Since 1.12: whether the port offers camera_view(), camera_set() and haze_set(). |
+| `bool camera_view(openrac_camera& out) const` | Since 1.12: the camera the game made itself for its last view in the level. False outside a level or on a port without the call. |
+| `bool camera_set(const openrac_camera& camera) const` | Since 1.12: the game's camera put where `camera` says until camera_release() or the level goes. False outside a level, while another mod holds the camera, or on a port without it. |
+| `void camera_release() const` |  |
+| `bool haze_set(const std::vector<openrac_haze>& patches) const` | Since 1.12: heat haze patches over the picture (openrac_haze) until the next call; an empty list takes them off. |
+| `bool hud_text_set(const std::vector<openrac_hud_text>& lines) const` | Since 1.12: lines of text in the game's HUD (openrac_hud_text) until the next call; an empty list takes them off. |
+| `int hero_sound_play(int sound, bool loop = false) const` | Since 1.12: one of the hero's own sounds, the game's (openrac_api.hero_sound_play): its voice, or -1. |
+| `void hero_sound_stop(int voice) const` | Since 1.12: stops a voice hero_sound_play gave, while it still plays on the hero. |
+| `int hero_hurt(int damage) const` | Since 1.12: `damage` hit points taken from the hero as a hit of the game's does (his death is his own update's): his health after, or -1. |
+| `bool has_api_13() const` | Whether the port has interface 1.13's calls: the touch pad's action buttons. |
+| `bool touch_define(const char* json) const` | Since 1.13: adds a set of touch buttons (the JSON of a manifest's "touch" file). False for bad JSON or an older port. |
+| `bool touch_icon(const char* name, const char* svg) const` | Since 1.13: adds the SVG icon `name`. #ff8000 is drawn in the game's accent. |
+| `void touch_push(const char* context) const` | Since 1.13: shows the buttons of `context` instead of the game's. Null or "" ends it. |
+| `void touch_hint(const char* hint, bool on) const` | Since 1.13: turns a hint on or off. Buttons with that "when" show while it is on. |
+| `bool has_world() const` | Since 1.9: whether the port offers the world calls (moby_list() ... bolts()). |
+| `std::vector<openrac_moby> moby_list() const` | Since 1.9: the level's live mobys (each's size set), all of them. |
+| `int moby_slot(int key) const` | Since 1.9: the slot of placed moby `key`, -1 for none. |
+| `bool moby_drive(int slot, bool on = true) const` | Since 1.9: drives the moby in `slot` (or lets it go); false when refused. |
+| `bool moby_pose(int slot, const openrac_moby& pose) const` | Since 1.9: poses, kills or makes (driven; its slot, -1 for none) a moby. |
+| `bool moby_kill(int slot) const` |  |
+| `int moby_spawn(int oclass, const openrac_moby& pose) const` |  |
+| `int figure_slot(int id) const` | Since 1.9: the slot of figure `id` (-1: the hero's), -1 for none. |
+| `void on_moby_update(openrac_moby_update_fn fn, void* user = nullptr)` | Since 1.9: the gate around each moby's update, `fn(slot, phase)` returning true to skip it (before), and the watcher of the game's hits, `fn(hit)` returning true to take it back. A plain function each (the port keeps no state for a lambda's capture): `user` is passed on. Only during load; throws openrac::Error when refused. |
+| `void on_moby_hit(openrac_hit_fn fn, void* user = nullptr)` |  |
+| `bool hero_stand_in(const float position[3], int figure) const` | Since 1.9: in the gate's call before an update, the hero stands in at `position` with figure `figure` as his moby (-1: his own); false outside it. |
+| `bool moby_hit(const openrac_hit& hit) const` | Since 1.9: posts `hit` (its size set here); false for no victim. |
+| `void play_eyes(const std::vector<float>& xyz) const` | Since 1.9: the eyes besides the camera (x, y, z each), and the bolts after adding `add`. |
+| `int bolts(int add = 0) const` |  |
+| `bool play_skip() const` | Since 1.9: skips the scene playing as the game's own skip does; false for a game without. |
+| `bool has_held() const` | Since 1.9: whether the port offers the held pieces and the shots (hero_held() ... figure_shot()). |
+| `bool hero_held(openrac_held& out) const` | Since 1.9: what the hero wears and holds into `out`; false when there is no hero now. |
+| `bool figure_held(int id, const openrac_held& held) const` | Since 1.9: has figure `id` wear and hold `held` (its size set here), each tick it is posed; false for a figure gone with its level. |
+| `std::vector<openrac_shot> hero_shots() const` | Since 1.9: the shots the hero fired since the last call, oldest first. |
+| `bool figure_shot(int id, const openrac_shot& shot) const` | Since 1.9: has figure `id` fire `shot` (its size set here), hitting nothing in this game; false for a figure gone or a weapon the port cannot fire for one. |
+| `bool has_notice() const` | Since 1.9: whether the port offers play_notice(). |
+| `bool play_notice(const std::string& text) const` | Since 1.9: a line at the top of the game's picture until replaced or cleared (""); false for a port without it. |
+| `bool has_pause_items() const` | Since 1.9: whether the port offers items of the pause menu's Options page (ui_pause_item()). |
+| `void ui_pause_item(const char* label, const UiPage& page)` | Since 1.9: adds an item named `label` to the Options page of the pause menu in a level, opening `page`. Throws openrac::Error when refused. Only during load. |
+| `bool has_scenes() const` | Since 1.9: whether the port offers the level's scenes (scene_playing(), play_scene()). |
+| `int scene_playing(int* frame = nullptr) const` | Since 1.9: the in-level scene playing (its number in the level), -1 for none; `frame` (when not null) gets how many of its frames have played. |
+| `bool play_scene(int scene) const` | Since 1.9: starts the level's scene `scene` from its start as the game's own trigger does, once the player is in control (-1 drops a request still waiting); false outside a level or for a port without scenes. |
+| `bool has_moby_detail() const` | Since 1.9: whether the port offers moby_hide(), moby_deletion() and camera_position(). |
+| `bool moby_hide(int slot, bool hidden) const` | Since 1.9: hides the moby in `slot` from drawing (`hidden`) or shows it again; false for no moby there or a port without it. |
+| `bool moby_deletion(int slot, openrac_moby_deletion& out) const` | Since 1.9: the last deletion the game made of the moby in `slot` in this level load into `out`; false for none seen or a port without it. |
+| `bool camera_position(float (&out)[3]) const` | Since 1.9: where the game's camera is into `out` (x, y, z); false outside a level or for a port without it. |
+| `bool has_moby_run() const` | Since 1.9: whether the port offers moby_run(). |
+| `bool has_party_rules() const` | Since 1.14: whether this port lists the loaded mods and carries party rules. |
+| `std::vector<ModEntry> mods() const` | Since 1.14: the mods loaded this run, in load order; none for a port without them. |
+| `std::optional<ModEntry> find(std::string_view id) const` | Since 1.14 (in the layer since SDK 1.42): the loaded mod `id` as mods() lists it, none when it is not loaded (not installed, switched off, refused or failed) or the port cannot list mods. During load only the mods loaded before this one are there: ask in on_mods_loaded() (1.42) or later. |
+| `bool loaded(std::string_view id) const` | Since 1.14: whether the mod `id` is loaded, as find() says. |
+| `std::vector<ModSetting> mod_settings(int index) const` | Since 1.14: the settings of the mod `index` as it reads them this run. |
+| `bool party_rules_publish(const std::vector<std::uint8_t>& data, const std::string& text) const` | Since 1.14: this game's rules, for a party it hosts (openrac_api.party_rules_publish): false for a port without them, or too many bytes. |
+| `bool party_rules_read(int index, std::vector<std::uint8_t>& out, std::uint32_t& version) const` | Since 1.14: the rules mod `index` published, false when it published none; `version` grows with each publish. |
+| `std::string party_rules_text(int index) const` | Since 1.14: the words mod `index` published with its rules. |
+| `bool on_party_rules(openrac_party_rules_fn fn, void* user = nullptr) const` | Since 1.14: `fn(user, data, size)` when the host's rules for this mod reach this game (null and 0: there are none any more). During load; false for a port without it. |
+| `bool party_rules_deliver(int index, const std::vector<std::uint8_t>& data) const` | Since 1.14: hands mod `index` the host's rules; empty: there are none any more. |
+| `void party_replay(bool on) const` | Since 1.14: what mods make the game do is another player's doing passed on, while on. |
+| `bool party_replaying() const` |  |
+| `bool has_slot14(std::size_t slot_offset) const` | ---- Since 1.14. Each call below does nothing, and answers false, empty or -1, in a port that has not got it (the has_*() tests say), and in one that has the slot but not yet the work. Since 1.14: whether the port's table reaches `slot` (a member of openrac_api). |
+| `bool has_save_filter() const` | Since 1.14: whether this port filters the card's writes and reads the party's own saves. |
+| `bool card_filter(int mode, const std::string& folder = "") const` | Since 1.14: what the game's card writes do (OPENRAC_CARD_*); `folder` is mode redirect's. |
+| `bool card_slot_hint(int slot) const` | Since 1.14: the slot of the redirect folder the game's next card write goes to; -1: the game's. |
+| `bool coop_save_write(int slot, const std::vector<std::uint8_t>& bytes) const` | Since 1.14: writes a save (as save_capture gives it) as slot `slot` of the redirect folder. |
+| `int save_slot2(const std::string& folder, int slot, openrac_save_info& out) const` | Since 1.14: save_slot for the card folder `folder`; -1 for a port without it. |
+| `std::vector<std::uint8_t> save_read2(const std::string& folder, int slot) const` | Since 1.14: save_read for the card folder `folder`; empty for none. |
+| `bool has_card_notes() const` | Since 1.14: whether this port says when the game saved, and keeps a note beside a slot. |
+| `std::uint32_t card_saves() const` | Since 1.14: how many of the game's own saves reached the redirect folder this run. |
+| `bool card_note_write(int slot, const std::string& text) const` | Since 1.14: a short text kept beside slot `slot` of the redirect folder. |
+| `std::string card_note_read(const std::string& folder, int slot) const` | Since 1.14: the text beside slot `slot` of the card folder `folder`; empty for none. |
+| `bool has_shared_progress() const` | Since 1.14: whether this port reads and merges the progress players share. |
+| `bool shared_read(int tag, std::vector<std::uint8_t>& out, std::uint32_t max = 4096) const` | Since 1.14: shared progress section `tag` into `out`; false for none or a port without it. |
+| `bool shared_give(int tag, const std::vector<std::uint8_t>& data) const` | Since 1.14: merges other players' section `tag` into this game's, upward only. |
+| `bool mission_state_read(int level, std::uint8_t (&out)[OPENRAC_MISSION_STATE_SIZE]) const` | Since 1.14: the mission state of level `level` into `out`; false for a port without it. |
+| `bool mission_state_write(int level, const std::uint8_t (&in)[OPENRAC_MISSION_STATE_SIZE]) const` | Since 1.14: writes the mission state of level `level`. |
+| `bool mission_state_clear(int level, const std::uint8_t (&flags)[OPENRAC_MISSION_STATE_SIZE]) const` | Since 1.14: clears the flags of the mission state of level `level` that `flags` names. |
+| `bool has_hero_place() const` | Since 1.14: whether this port places, holds and revives the hero. |
+| `bool hero_place(const float (&position)[3], float yaw, std::uint32_t flags = 0) const` | Since 1.14: puts the hero at `position` facing `yaw` (OPENRAC_PLACE_* `flags`). |
+| `bool hero_grab(int animation, std::uint32_t flags = 0) const` | Since 1.14: holds the hero as a grab does, playing `animation`; hero_release lets go. |
+| `bool hero_release() const` |  |
+| `bool has_hero_hold() const` | Since 1.14: whether this port shows a moby's update another player and holds the hero. |
+| `bool hero_hold_at(const float (&position)[3], float yaw) const` | Since 1.14: while held, the hero goes on towards `position`, facing `yaw`. |
+| `bool hero_stand_in_as(const openrac_stand_in& as, int figure) const` | Since 1.14: hero_stand_in, and the update also sees the player's state, health and flags. |
+| `bool hero_stand_in_read(openrac_stand_in& out) const` | Since 1.14: in the gate's call after an update, what it did to the hero who stood in. |
+| `bool hero_revive(const float (*position)[3] = nullptr, std::uint32_t flags = 0) const` | Since 1.14: brings a dead hero back where it fell, or at `position`. |
+| `bool has_overlay() const` | Since 1.14: whether this port draws what a mod asks over the game. |
+| `bool on_overlay(openrac_overlay_fn fn, void* user = nullptr) const` | Since 1.14: `fn(user, overlay)` once a frame to draw over the game while a level is in play. During load. on_overlay_phases draws over menus too. |
+| `bool has_camera_shake() const` | Since 1.33: whether the port has the game's camera shake (camera_shake). |
+| `bool camera_shake(int channel, float amplitude, int frames) const` | Since 1.33: starts the game's own camera shake on the level camera, channel 0 or 1 (see openrac_api.camera_shake). The countdown runs only in play, not in a cutscene or movie. False outside a level, for a bad channel, amplitude or count, or on a port without it. `frames` 0 stops the channel. |
+| `bool has_shots2() const` | Since 1.14: whether this port has the shots with more to say. |
+| `std::vector<openrac_shot2> hero_shots2(int max = OPENRAC_SHOTS_MAX) const` | Since 1.14: the hero's shots since the last call, as openrac_shot2. |
+| `bool figure_shot2(int id, const openrac_shot2& shot) const` | Since 1.14: has the mod's figure `id` fire `shot`. |
+| `bool has_moby_list2() const` | Since 1.14: whether this port lists the level's mobys with their mission. |
+| `std::vector<openrac_moby2> moby_list2(int max = 4096) const` | Since 1.14: the level's mobys with their mission; empty outside a level. |
+| `bool level_line(const float from[3], const float to[3], bool& blocked) const` | Since 1.14: whether the level's walls and ground stand between two points, into `blocked`; false outside a level or for a port without it. Mobys do not count. |
+| `bool has_camera_scripts() const` | Since 1.14: whether this port sees camera scripts and starts them. |
+| `bool on_camera_script(openrac_camera_script_fn fn, void* user = nullptr) const` | Since 1.14: `fn(user, id, started)` when a camera script starts or ends. During load. |
+| `bool camera_script_play(int id) const` | Since 1.14: shows another game's camera script here (only the camera moves), or ends it (OPENRAC_CAMERA_SCRIPT_END, OPENRAC_CAMERA_SCRIPT_CUT). |
+| `bool camera_script_view( float eye[3], float rotation[3], float where[3], bool* stand_in = nullptr ) const` | Since 1.14: the view of the camera script running in this game, where its moby is, and whether it runs for a player standing in. |
+| `bool camera_script_show(const float eye[3], const float rotation[3]) const` | Since 1.14: the view of the script shown here; false once it is not up. |
+| `bool play_scene_from(int scene, int start_frame) const` | Since 1.14: reserved for play_scene from frame `start_frame` of the scene. No port does this: a scene is read from the disc as it plays and cannot start part way, so it answers false. |
+| `bool play_live_picture(bool on) const` | Since 1.14: the picture behind the pause menus is the world still running, while `on`. |
+| `bool has_metal_detect() const` | Since 1.14: whether this port tells a mod of the metal detector's finds. |
+| `bool on_metal_detect(openrac_metal_detect_fn fn, void* user = nullptr) const` | Since 1.14: `fn(user, slot, key)` when the metal detector finds a buried moby. During load. |
+| `bool packs_info(openrac_packs_info& out) const` | Since 1.14: the data packs that change the game this run; false for a port without them. |
+| `bool packs_entry(int index, std::string& id, std::string& version, std::uint32_t& digest) const` | Since 1.14: pack `index` (0 up) as id, version and digest; false past the last. |
+| `bool packs_entry(int index, std::string& id, std::string& name, std::string& version, std::uint32_t& digest) const` | Since 1.14: as above, with the name a player knows it by (the id, when the port gives none). |
+| `bool clipboard_set(const std::string& text) const` | Since 1.14: puts `text` on the system clipboard. |
+| `bool open_link(const std::string& url) const` | Since 1.14: offers an openrac:// link to the system once the player agrees. |
+| `std::string world_family() const` | Since 1.14: the world this game's disc belongs to; "" when the port does not say (then the mod falls back to version()). |
+| `std::uint32_t sim_digest(int level) const` | Since 1.14: what must agree for two games to share `level`; 0 when it is not loaded or the port does not say. |
+| `std::string plugins_folder() const` | Since 1.14: the folder the mods are in, <data>/plugins; "" when the port does not say. |
+| `std::string identity_key() const` | Since 1.14: a key that stays the same for this installation; "" when the port has none. |
+| `bool camera_fov(float degrees) const` | Since 1.35: what a cutscene needs. The picture's vertical field of view in degrees while the mod holds the camera (0: the game's); false without the camera or the call. |
+| `bool hud_hide(bool hidden) const` | Since 1.35: hides the game's own HUD (the mods' lines stay) or shows it again. |
+| `bool music_volume(float gain) const` | Since 1.35: the game's music at `gain` (0 to 1), eased; 1 gives it back. |
+| `bool moby_set_joints(int slot, const std::vector<openrac_joint_offset>& joints) const` | Since 1.35: hero_set_joints for the moby in `slot`; an empty list takes them off. |
+| `bool moby_joint_position(int slot, int joint, float out[3]) const` | Since 1.35: where joint `joint` of the moby in `slot` is, as last drawn. |
+| `int moby_sound_play(int slot, int sound, bool loop) const` | Since 1.35: one of the moby's class's sounds on it; its voice, or -1. |
+| `void moby_sound_stop(int voice) const` | Since 1.35: stops a voice moby_sound_play gave. |
+| `bool scene_air(const openrac_air* air) const` | Since 1.35: the fog and background the picture is drawn with (nullptr: the game's again); false outside a level, for a value out of range or a port without it. |
+| `bool time_stretch(float stretch) const` | Since 1.35: slow motion, each tick `stretch` (1 to 8) times as long; false for a value out of range or a port without it. |
+| `bool tie_hide(int tie, bool hidden) const` | Since 1.35: hides the level's tie `tie` from the picture, or shows it again; false outside a level, for a number below 0 or past 65535 or a port without it. |
+| `bool prop_animate(int prop, int animation, float seconds, bool loop) const` | Since 1.35: plays animation `animation` of a skinned prop's .glb at `seconds` (-1: the mesh as stored); false for a prop not the mod's or a port without it. |
+| `bool moby_joint_frame(int slot, int joint, float (&out)[12]) const` | Since 1.35: a moby's joint's axes and place in the level, as last drawn, into `out` (x, y, z axes, then the place); false for no such joint or a port without it. |
+| `int moby_uid(int slot) const` | Since 1.35: the spawn id of the placed moby in `slot` (its record's uid, which stays when the level is edited; a key is the record's place), -1 for none or a port without it. |
+| `bool has_overlay_images() const` | Since 1.41: whether the port keeps pictures of the mod's for its overlay (overlay_image_create, overlay_image_destroy; drawn with overlay_image()). |
+| `int overlay_image_create( int width, int height, const std::uint8_t* rgba, bool smooth = true ) const` | Since 1.41: keeps a copy of a `width` x `height` RGBA picture (top row first, straight alpha), smooth or by the nearest pixel, for the mod's overlay. Its id (1 or more), or 0 when refused (see openrac_api.overlay_image_create) or the port has no such call. |
+| `bool overlay_image_destroy(int image) const` | Since 1.41: lets go of the mod's picture `image`. False for one that is not the mod's or a port without the call. |
+| `bool has_sharp_cells() const` | Since 1.36: whether the port draws sharper pictures of cells the mod paints in a 2D-layer texture (sharp_cells). |
+| `bool sharp_cells(const openrac_sharp_page* pages, int count) const` | Since 1.36: replaces the mod's pages of sharper cells with `count` (0 clears them; the port copies them), set before the mod paints the texels (see openrac_api.sharp_cells); each page's and cell's `size` is the mod's to set. False when refused or the port has no such call. |
+| `bool has_set_motors() const` | Since 1.37: whether the port lets the mod drive the pads' motors (set_motors). |
+| `bool set_motors(int port, int small_motor, int large_motor) const` | Since 1.37: drives pad `port`'s motors (0 or 1, as on_pad numbers it) as the game's own vibration does: `small_motor` 0 or 1, `large_motor` 0 to 255, each motor the stronger of the game's and the mods'. A command lasts a fifth of a second, so send it every tick while it rumbles; 0, 0 stops. Send 0, 0 at load to have the menu show the player's vibration settings in a game without rumble of its own. On the game's thread only (load, on_frame, a hook), never from a thread of the mod's. False when refused or the port has no such call. |
+| `bool menu_option_set(const char* option, int state) const` | Since 1.37: turns an option of the port's menu on or off, by its name (sdk/docs/menu-options.md): OPENRAC_MENU_OPTION_ON, _OFF, or _DEFAULT for the port's choice. A name the port does not know is taken and changes nothing. False for a port without the call, an empty name or another state. |
+| `bool has_services() const` | Since 1.42: whether the port carries services between mods (provide(), service()) and calls on_mods_loaded(). |
+| `template <class F> void on_mods_loaded(F&& callable)` | Since 1.42: calls `callable()` once, after every mod's load and before the game's first tick: where find() and service() see every mod that loaded. Nothing is taken there (hooks, callbacks, services). Throws openrac::Error when refused or the port has no such call: check has_services() first to run on older ports. Only during load. |
+| `template <class T> bool provide(const char* name, std::uint32_t version, const T& table) const` | Since 1.42: offers `table` to other mods as the service `name` ("<this mod's id>/<name>"), `version` 1 up. `table` is a plain C struct whose first member is its uint32_t size, kept unchanged where it is until the program ends (a static). Only during load. False when refused (another form of name, a version of 0, a name offered already, after load) or the port has no services. |
+| `template <class T> const T* service( const char* name, std::uint32_t min_version = 1, std::uint32_t* version = nullptr ) const` | Since 1.42: the service `name` of `min_version` or above, as its provider's table `T`; null for none, an older one or a port without services. `version`, when given, gets the version offered (0 for none), an older one's too. A provider's older table is shorter than a newer `T`: check its size before using a member it may not have. Ask in on_mods_loaded() or later, and keep the pointer: it stays valid until the program ends. |
+| `bool moby_run(int slot, openrac_moby_run& out) const` | Since 1.9: how the game ran the level's mobys in the last tick, and the moby in `slot` (-1: none) in it, into `out`; false outside a level or for a port without it. |
+| `int moby_slot_of(gaddr moby) const` | Since 1.9: the slot of the moby at game address `moby` (a hook point's argument), -1 none. |
+| `bool play_overlay_pause(bool on) const` | Since 1.9: the world keeps running under the game's menus while `on`; false for a game without it. |
 | `Memory memory() const` | Returns a view of game memory. |
 | `gaddr relocate(gaddr address) const` | Return a global's address for the code loaded now: the executable's (`relocate`) or level `level`'s program's (`relocate_level`). Ask each time, because a level moves its globals. |
 | `gaddr relocate_level(int level, gaddr address) const` |  |

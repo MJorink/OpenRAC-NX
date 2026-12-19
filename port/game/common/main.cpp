@@ -40,6 +40,8 @@
 #include <ctime>
 #include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -49,10 +51,13 @@
 #include <unistd.h>  // environ
 #endif
 
+#include "assets/disc/sector_map.h"
 #include "common/build_info.h"
+#include "common/cache_folder.h"
 #include "common/crash.h"
 #include "common/env.h"
 #include "common/log.h"
+#include "common/profiler.h"
 #include "common/stats.h"
 #include "common/system_info.h"
 #include "test_logs.h"
@@ -63,6 +68,7 @@
 #include "openrac/guest.h"
 #include "openrac/memory.h"
 #include "openrac/sound_engine.h"
+#include "program/interface_runs.h"
 #include "program/program.h"
 #ifdef __SWITCH__
 #include "platform/switch/launcher.h"
@@ -72,48 +78,248 @@
 #endif
 
 #ifdef OPENRAC_FRONTEND
+#include <SDL3/SDL_misc.h>
+
+#include "built_in_mods.h"
 #include "debug_overlay.h"
+#include "enhanced/renderer/fur.h"
 #include "enhanced/viewer/probe_lighting.h"
 #include "frontend.h"
+#include "frontend/mod_media.h"
+#include "game/common/profile.h"
+#include "mod_menu.h"
+#include "options_menu.h"
+#include "platform/bindings.h"
 #include "platform/input.h"
 #include "platform/pump.h"
-#include "renderer/gl.h"
+#include "platform/window.h"
+#include "renderer/gl/gl.h"
+#include "renderer/textures/pack_pictures.h"
+#include "renderer/textures/pcsx2_pack.h"
+#include "renderer/textures/texture_pack.h"
+#include "scene/moby_pose.h"
 #include "settings.h"
 #endif
-#if defined(OPENRAC_ANDROID_ACTIVITY)
+#if defined(OPENRAC_IOS)
+#include "platform/ios.h"
+#endif
+#if defined(OPENRAC_ANDROID_ACTIVITY) || defined(OPENRAC_IOS)
 // The game as Android's activity loads it (libopenrac-<id>.so): main is SDL_main, which SDL's
 // activity calls with the arguments the launcher gave it. The executable beside it
 // (libopenrac-<id>-cli.so) keeps its main.
 #include <SDL3/SDL_main.h>
 #endif
 
+#ifdef OPENRAC_FRONTEND
+#include <stb_image.h>
+#include <stb_image_write.h>
+
+namespace {
+// A texture pack's PNGs (renderer/textures/texture_pack.h), read and written with stb.
+template <bool GsAlpha>
+std::optional<openrac::renderer::Rgba8Image> texture_pack_load(const std::filesystem::path& file) {
+    int w = 0;
+    int h = 0;
+    int channels = 0;
+#if defined(_WIN32)
+    std::FILE* input = nullptr;
+    _wfopen_s(&input, file.c_str(), L"rb");
+#else
+    std::FILE* input = std::fopen(file.c_str(), "rb");
+#endif
+    if (input == nullptr) {
+        return std::nullopt;
+    }
+    unsigned char* pixels = stbi_load_from_file(input, &w, &h, &channels, 4);
+    std::fclose(input);
+    if (pixels == nullptr) {
+        return std::nullopt;
+    }
+    openrac::renderer::Rgba8Image image(w, h);
+    std::copy(pixels, pixels + static_cast<std::ptrdiff_t>(w) * h * 4, image.pixels.begin());
+    stbi_image_free(pixels);
+    if constexpr (GsAlpha) {
+        if (channels == 1 || channels == 3) {
+            for (std::size_t a = 3; a < image.pixels.size(); a += 4) {
+                image.pixels[a] = 0x80;
+            }
+        }
+    }
+    return image;
+}
+
+bool texture_pack_save(const std::filesystem::path& file, const openrac::renderer::Rgba8Image& image) {
+    return stbi_write_png(file.string().c_str(), image.width, image.height, 4, image.pixels.data(),
+                          image.width * 4)
+           != 0;
+}
+
+// A level's planet name for the dump's folders (renderer/textures/texture_pack.h): the game's own table, and
+// the port's own worlds (frontend/world.cpp): the title screen's (99) and the flights between
+// planets (98, and Going Commando's 95 to 97).
+std::string texture_pack_level_name(int level) {
+    constexpr int kTitleWorld = 99;
+    constexpr int kFirstFlightWorld = 95;
+    if (level == kTitleWorld) {
+        return "Title screen";
+    }
+    const char* name = openrac_game_has_level(level) ? openrac_game_level_name(level) : nullptr;
+    if (name == nullptr && level >= kFirstFlightWorld && level < kTitleWorld) {
+        return "Flights";
+    }
+    return name != nullptr ? name : "";
+}
+
+// A texture pack's animated GIF (renderer/textures/texture_pack.h): its frames and their delays, looped.
+std::optional<openrac::renderer::texture_pack::Animation> texture_pack_load_gif(
+    const std::filesystem::path& file
+) {
+    std::ifstream in(file, std::ios::binary);
+    const std::vector<char> bytes{
+        std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()
+    };
+    int* delays = nullptr;
+    int w = 0;
+    int h = 0;
+    int frames = 0;
+    int channels = 0;
+    unsigned char* pixels = stbi_load_gif_from_memory(
+        reinterpret_cast<const stbi_uc*>(bytes.data()),
+        static_cast<int>(bytes.size()),
+        &delays,
+        &w,
+        &h,
+        &frames,
+        &channels,
+        4
+    );
+    // Not a GIF stb can read.
+    if (pixels == nullptr) {
+        return std::nullopt;
+    }
+    openrac::renderer::texture_pack::Animation animation;
+    const auto frame_bytes = static_cast<std::ptrdiff_t>(w) * h * 4;
+    // A delay this short or none is drawn at 10 a second, as browsers do.
+    constexpr int kShortestDelayMs = 20;
+    constexpr int kUsualDelayMs = 100;
+    constexpr std::uint32_t kMicrosecondsPerMs = 1000;
+    for (int i = 0; i < frames; ++i) {
+        openrac::renderer::Rgba8Image image(w, h);
+        std::copy(pixels + i * frame_bytes, pixels + (i + 1) * frame_bytes, image.pixels.begin());
+        animation.frames.push_back(std::move(image));
+        const int delay = delays != nullptr ? delays[i] : 0;
+        animation.durations_us.push_back(
+            static_cast<std::uint32_t>(delay < kShortestDelayMs ? kUsualDelayMs : delay)
+            * kMicrosecondsPerMs
+        );
+    }
+    stbi_image_free(pixels);
+    stbi_image_free(delays);
+    return animation;
+}
+}  // namespace
+
+extern "C" unsigned char* openrac_game_load_png(const char* path, int* width, int* height) {
+#if defined(_WIN32)
+    std::FILE* input = nullptr;
+    _wfopen_s(&input, std::filesystem::path(reinterpret_cast<const char8_t*>(path)).c_str(), L"rb");
+#else
+    std::FILE* input = std::fopen(path, "rb");
+#endif
+    if (input == nullptr) {
+        return nullptr;
+    }
+    int channels = 0;
+    unsigned char* pixels = stbi_load_from_file(input, width, height, &channels, 4);
+    std::fclose(input);
+    return pixels;
+}
+
+extern "C" void openrac_game_free_png(unsigned char* pixels) {
+    stbi_image_free(pixels);
+}
+#else
+extern "C" unsigned char* openrac_game_load_png(const char*, int*, int*) {
+    return nullptr;
+}
+
+extern "C" void openrac_game_free_png(unsigned char*) {}
+#endif
+
+namespace {
+// Mount strings live for the session; C callbacks never retain a temporary filesystem string.
+std::vector<std::string> destination_mounts;
+std::string campaign_mount;
+}  // namespace
+
 extern "C" {
 #ifdef OPENRAC_SWITCH_LOCK_STRAFE
 int openrac_switch_strafe_load(const openrac_api*, openrac_mod*);
 #endif
-const char* openrac_game_disc_image = nullptr;
+const char* openrac_game_disc_files = nullptr;
 const char* openrac_game_card_dir = nullptr;
 const char* openrac_game_mods_dir = nullptr;
+const struct openrac_map_config* openrac_game_map = nullptr;
+const struct openrac_map_config* openrac_game_destinations = nullptr;
+unsigned openrac_game_destination_count = 0;
+int openrac_game_active_destination = -1;
+unsigned openrac_game_mods_generation = 0;
+
+void openrac_game_select_destination(int index) {
+    if (index < -1 || index >= static_cast<int>(openrac_game_destination_count)) {
+        openrac_game_crash("An invalid destination index reached the resource selector");
+    }
+    openrac_game_active_destination = index;
+    openrac_game_map = index >= 0 ? &openrac_game_destinations[index] : nullptr;
+    openrac_game_mods_dir = index >= 0               ? destination_mounts[index].c_str()
+                            : campaign_mount.empty() ? nullptr
+                                                     : campaign_mount.c_str();
+    ++openrac_game_mods_generation;
+}
+
+const char* openrac_game_destination_dir(int index) {
+    return index >= 0 && static_cast<std::size_t>(index) < destination_mounts.size()
+               ? destination_mounts[index].c_str()
+               : nullptr;
+}
+
 int openrac_game_language = 1;
 int openrac_game_no_card = 0;
 int openrac_game_start_level = -1;
+int openrac_game_direct_start = 0;
 void (*openrac_game_on_frame)(unsigned frame) = nullptr;
 int (*openrac_game_bolts)(void) = nullptr;
 int (*openrac_game_skip_buttons)(void) = nullptr;
 void (*openrac_game_skip)(void) = nullptr;
+int (*openrac_game_flight)(void) = nullptr;
+int (*openrac_game_loading_draws_world)(void) = nullptr;
 int (*openrac_game_mode)(uint32_t* mode) = nullptr;
+int (*openrac_game_touch)(const char** context, const char* hints[OPENRAC_TOUCH_HINTS_MAX]) =
+    nullptr;
 int (*openrac_game_tick_rate)(float* seconds_per_tick) = nullptr;
 int (*openrac_game_hero_position)(float xyz[3]) = nullptr;
 int (*openrac_game_camera_position)(float xyz[3]) = nullptr;
 int (*openrac_game_updating_moby)(openrac_game_moby* out) = nullptr;
 int (*openrac_game_hero)(float position[3], float rotation[3], int32_t* state) = nullptr;
+int (*openrac_game_camera_turn)(uint8_t, float, float*, float[3], unsigned*) = nullptr;
+float openrac_game_camera_speed = 1.0f;
+float openrac_game_tick_stretch = 1.0f;
 const openrac_front_end* openrac_game_front_end = nullptr;
+const openrac_game_play* openrac_game_play_host = nullptr;
+const openrac_game_tools* openrac_game_tools_host = nullptr;
 
 // The hook points of this disc's build, for mods (hostgen's hooks.c; mods.h's HookPoint is its
 // layout).
 extern const openrac::mods::HookPoint openrac_game_hook_points[];
 extern const int openrac_game_hook_point_count;
 }
+
+// The menu's typefaces (cmake/Games.cmake, openrac_menu_fonts), also used for texture packs' SVG
+// text.
+extern const unsigned char openrac_font_inter[];
+extern const unsigned int openrac_font_inter_size;
+extern const unsigned char openrac_font_orbitron[];
+extern const unsigned int openrac_font_orbitron_size;
 
 namespace {
 
@@ -129,6 +335,8 @@ Options g_options;
 long g_frame = 0;
 gaddr g_chain = 0;
 bool g_vsync_since_kick = true;
+PictureLists g_picture_lists;
+bool g_send_within_picture = false;
 bool g_window = false;
 std::chrono::steady_clock::time_point g_next_frame;
 unsigned g_draws = 0;
@@ -182,12 +390,14 @@ void open_session(int argc, char** argv) {
         log::warn("the log cannot be written in {}", log_dir.string());
     }
     crash::configure(g_options.data / "crashes", program_name(), started);
+#ifdef OPENRAC_FRONTEND
+    frontend::debug_overlay::set_picker_report_folder(g_options.data.string());
+#endif
     crash::set_moby_source(updating_moby);
     const char* level = log::level() <= log::Level::Debug     ? "debug"
                         : log::level() <= log::Level::Verbose ? "verbose"
                                                               : "info (OPENRAC_LOG=verbose, or verbose_log = 1 in the settings, for more)";
     log::header("==== OpenRAC session ====");
-    log::header(std::format("log file  {}", (log_dir / (std::string(program_name()) + ".log")).string()));
     // As a C string: libc++ formats a whole char array, past its NUL.
     log::header(std::format("session   {}", static_cast<const char*>(started)));
     log::header(std::format("openrac   {}, commit {}", build_info::version(), build_info::commit()));
@@ -246,6 +456,22 @@ const openrac_input* mod_input() {
     return nullptr;
 }
 
+#ifdef OPENRAC_FRONTEND
+// What mods loaded before the window asked of its keyboard and cursor (load_mods).
+bool g_early_keyboard = false;
+std::optional<bool> g_early_capture;
+
+// Gives the window what the mods loaded before it asked for.
+void apply_early_mod_input() {
+    if (g_early_keyboard) {
+        frontend::take_keyboard();
+    }
+    if (g_early_capture) {
+        frontend::capture_mouse(*g_early_capture);
+    }
+}
+#endif
+
 // The native mods the launcher's list has on (mods.h, docs/port/MODS.md), bound to this disc's hook
 // points (hostgen's hooks.c), once the game's functions are registered and before it runs; the
 // session header says which loaded.
@@ -257,21 +483,209 @@ void load_mods() {
     host.hooks = openrac_game_hook_points;
     host.hook_count = openrac_game_hook_point_count;
     host.list = g_options.plugins;
+    host.stack = g_options.mods.empty() ? std::filesystem::path() : g_options.mods / "stack.json";
     host.purist = g_options.no_mods;
     host.loaded_level = openrac_game_loaded_overlay;
     host.pad_hook = &openrac_game_pad_report_hook;
     host.scripts = openrac_game_script_binding();  // generated (sdk/tools/gen_binding.py), or none
     host.input = mod_input;
+    host.play = openrac_game_play_host;
+    host.cards = openrac_game_card_dir != nullptr ? openrac_game_card_dir : "memcard";
+    host.mod_data = g_options.mod_data;
+    host.data = g_options.data;
+    host.games_root = g_options.games_root;
+    host.pack_folder = [] {
+        return openrac_game_mods_dir;
+    };
 #ifdef OPENRAC_FRONTEND
+    // The mods' own sounds (interface 1.12), on the window's sound output.
+    host.sound_load = frontend::mod_sound_load;
+    host.sound_play = frontend::mod_sound_play;
+    host.sound_set = frontend::mod_sound_set;
+    host.sound_stop = frontend::mod_sound_stop;
+    // The mods' motor values (interface 1.37), played with the game's by the window's input.
+    host.motors = [](const void* mod, int port, bool small_motor, std::uint8_t large_motor) {
+        if (g_window) {
+            frontend::set_mod_motors(mod, port, small_motor, large_motor);
+        }
+    };
+    host.drop_motors = [](const void* mod) {
+        if (g_window) {
+            frontend::drop_mod_motors(mod);
+        }
+    };
+    host.language = frontend::options_menu::language;
+    host.joint_offsets = [](std::uint32_t moby, const openrac_joint_offset* joints, int count) {
+        std::vector<assets::rac1::JointModifier> mods;
+        mods.reserve(static_cast<std::size_t>(count));
+        for (int i = 0; i < count; ++i) {
+            assets::rac1::JointModifier m;
+            const bool set = (joints[i].joint & mods::kJointPoseSet) != 0;
+            m.joint = static_cast<std::uint8_t>(
+                std::min<std::uint32_t>(joints[i].joint & ~mods::kJointPoseSet, 0xFF)
+            );
+            // Composed with the pose (q * rotation, translation added), or the pose set: the game's
+            // blend toward the modifier, at weight 1.
+            m.mode = set ? 1 : 0;
+            m.weight = set ? 1.0f : 0.0f;
+            for (int k = 0; k < 4; ++k) {
+                m.quat[k] = joints[i].rotation[k];
+            }
+            // The model's units to the skeleton's packed ones (1/1024).
+            for (int k = 0; k < 3; ++k) {
+                m.trans[k] = joints[i].translation[k] * 1024.0f;
+            }
+            mods.push_back(m);
+        }
+        scene::set_extra_joint_modifiers(moby, std::move(mods));
+    };
+    // Ratchet & Clank's moby: its place at +0x10, its scale at +0x2C and its turn's rows at +0xC0;
+    // the pose's translations are in 1/1024 of the model's units.
+    if (std::string_view(openrac_game.game) == "rac1") {
+        host.joint_frame = [](std::uint32_t moby, int joint, float* out) -> int {
+            const auto& memory = runtime::Memory::get();
+            const std::span<const std::uint8_t> ram(memory.base(), memory.ram_size());
+            if (moby == 0 || joint < 0 || moby > ram.size() || ram.size() - moby < 0x100) {
+                return 0;
+            }
+            const auto pose = scene::moby_pose_matrices(ram, moby);
+            if (static_cast<std::size_t>(joint) >= pose.size()) {
+                return 0;
+            }
+            const auto f32 = [&](std::uint32_t at) {
+                float v = 0.0f;
+                std::memcpy(&v, ram.data() + moby + at, 4);
+                return v;
+            };
+            const float scale = f32(0x2C);
+            const auto& f = pose[static_cast<std::size_t>(joint)];
+            // The axes (no place, no 1/1024), then the place; each a sum of the moby's turn's rows.
+            for (int a = 0; a < 4; ++a) {
+                const float unit = a < 3 ? scale : scale / 1024.0f;
+                for (int k = 0; k < 3; ++k) {
+                    float v = a < 3 ? 0.0f : f32(0x10 + 4u * static_cast<std::uint32_t>(k));
+                    for (int r = 0; r < 3; ++r) {
+                        v += f[static_cast<std::size_t>(a)][r] * unit
+                             * f32(
+                                 0xC0 + 0x10u * static_cast<std::uint32_t>(r)
+                                 + 4u * static_cast<std::uint32_t>(k)
+                             );
+                    }
+                    if (!std::isfinite(v)) {
+                        return 0;
+                    }
+                    out[3 * a + k] = v;
+                }
+            }
+            return 1;
+        };
+    }
+#endif
+    host.music_gain = [](int group, float gain) {
+        openrac_sound_set_stream_gain(group, gain);
+    };
+    host.capture_savestate_runtime = [](mods::SavestateRuntime* state) {
+        if (state == nullptr) {
+            return false;
+        }
+        state->frame = static_cast<std::uint64_t>(program::g_frame);
+        state->display_chain = program::g_chain;
+        state->draws = program::g_draws;
+        state->reports_draws = program::g_reports_draws;
+        state->vsync_since_kick = program::g_vsync_since_kick;
+        state->overlay = openrac_game_loaded_overlay();
+        return true;
+    };
+    host.restore_savestate_runtime = [](const mods::SavestateRuntime* state) {
+        if (state == nullptr) {
+            return;
+        }
+        program::g_frame = static_cast<long>(state->frame);
+        program::g_chain = state->display_chain;
+        program::g_draws = state->draws;
+        program::g_reports_draws = state->reports_draws;
+        program::g_vsync_since_kick = state->vsync_since_kick;
+        program::g_next_frame = {};
+        openrac_guest_set_overlay(state->overlay);
+        openrac_game_restore_overlay(state->overlay);
+        openrac_sound_stop_all();
+        openrac_stream_stop(0);
+#ifdef OPENRAC_FRONTEND
+        frontend::savestate_restored(state->frame);
+#endif
+    };
+    host.savestate_extra_size = openrac_game_snapshot_extra_size;
+    host.savestate_extra_save = openrac_game_snapshot_extra_save;
+    host.savestate_extra_load = openrac_game_snapshot_extra_load;
+    host.prepare_cold_savestate = [](int overlay) {
+        openrac_game_clear_level_programs();
+        if (overlay >= 0) {
+            openrac_guest_prepare_level_program(overlay);
+            openrac_guest_restore_level_program(overlay);
+        }
+    };
+#ifdef OPENRAC_FRONTEND
+    // The mods built into the program (built_in_mods.h): Ratchet & Clank's keyboard and mouse,
+    // with its settings from the settings file.
+    host.built_ins = mods::built_in_mods();
+    host.built_in_settings["keyboard-mouse"] = settings::get().keyboard_mouse;
+    host.built_in_write =
+        [](const std::string& id, const std::string& key, const std::string& text) {
+            if (id == "keyboard-mouse") {
+                settings::get().keyboard_mouse[key] = text;
+                settings::save();
+            }
+        };
+    host.built_in_reread = [](std::map<std::string, std::map<std::string, std::string>>& out) {
+        if (!settings::reread_keyboard_mouse()) {
+            return false;
+        }
+        out["keyboard-mouse"] = settings::get().keyboard_mouse;
+        return true;
+    };
+    // Mods loaded before the window opens (a mod that makes the Vulkan device): what they ask of
+    // the keyboard and the cursor is kept for the window (apply_early_mod_input).
     host.take_input = [](std::uint32_t devices) {
-        if ((devices & OPENRAC_INPUT_KEYBOARD) != 0 && g_window) {
-            frontend::take_keyboard();
+        if ((devices & OPENRAC_INPUT_KEYBOARD) != 0) {
+            if (g_window) {
+                frontend::take_keyboard();
+            } else {
+                g_early_keyboard = true;
+            }
         }
     };
     host.capture_mouse = [](bool capture) {
         if (g_window) {
             frontend::capture_mouse(capture);
+        } else {
+            g_early_capture = capture;
         }
+    };
+    host.graphics = frontend::mod_graphics;
+    host.menu_rect = frontend::mod_menu::rect;
+    host.menu_text = frontend::mod_menu::text_at;
+    // SDL2 (the Switch) answers 0 for success, SDL3 true.
+    host.open_url = [](const char* url) -> bool {
+#if defined(__SWITCH__)
+        return SDL_OpenURL(url) == 0;
+#else
+        return SDL_OpenURL(url);
+#endif
+    };
+    host.set_clipboard = [](const char* text) -> bool {
+#if defined(__SWITCH__)
+        return SDL_SetClipboardText(text) == 0;
+#else
+        return SDL_SetClipboardText(text);
+#endif
+    };
+    host.set_views = frontend::set_view_source;
+    host.set_vulkan_setup = [](const openrac_vulkan_setup* setup) {
+        platform::VulkanSetup s;
+        if (setup != nullptr) {
+            s = {setup->user, setup->create_instance, setup->physical_device, setup->create_device};
+        }
+        platform::set_vulkan_setup(s);
     };
 #endif
     // "2026-10-21 14:02:11 +0200" as "2026-10-21T14:02:11+02:00".
@@ -313,10 +727,38 @@ int run_game_as_the_ee() {
     return openrac_game_run();
 }
 
+// Keep arena selection in step with lib/cdvd.c's virtual.tsv reader: only a usable row
+// actually routes reads outside the disc and needs the expanded guest RAM path.
+bool has_virtual_sector_mappings(const fs::path& mount) {
+    std::ifstream input(mount / "virtual.tsv");
+    std::string line;
+    while (std::getline(input, line)) {
+        unsigned first = 0;
+        unsigned count = 0;
+        char name[2048] = {};
+        if (std::sscanf(line.c_str(), "%u\t%u\t%2047[^\t\r\n]", &first, &count, name) == 3
+            && count != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 
 int main(int argc, char** argv) {
+#if defined(OPENRAC_IOS)
+    auto ios_arguments = openrac::platform::ios_arguments();
+    std::vector<char*> ios_argv;
+    for (auto& argument : ios_arguments) {
+        ios_argv.push_back(argument.data());
+    }
+    argc = static_cast<int>(ios_argv.size());
+    ios_argv.push_back(nullptr);
+    argv = ios_argv.data();
+#endif
+    profiling::thread_name("Game");
 #ifdef __SWITCH__
     openrac::env::load_switch_file();  // env.txt, if a static constructor has not loaded it yet
     openrac::test_logs::prepare(); // keep this run's overlay/launcher startup messages
@@ -354,23 +796,96 @@ int main(int argc, char** argv) {
     timeBeginPeriod(1);
 #endif
     g_options = parse(argc, argv);
+    static struct openrac_map_config map_config{};
+
+    if (g_options.custom_map) {
+        const CustomMap& map = *g_options.custom_map;
+        map_config.name = map.name.c_str();
+        map_config.level = map.level;
+        std::copy(map.spawn.begin(), map.spawn.end(), map_config.spawn);
+        map_config.heading = map.heading;
+        map_config.skip_movies = map.skip_movies;
+        map_config.skip_cutscenes = map.skip_cutscenes;
+        openrac_game_map = &map_config;
+        openrac_game_start_level = map.level;
+        openrac_game_no_card = 1;
+        if (g_options.ship_map) {
+            g_options.destinations.push_back(map);
+            openrac_game_map = nullptr;
+        }
+    }
+
+    static std::vector<openrac_map_config> destination_configs;
+    for (const auto& map : g_options.destinations) {
+        openrac_map_config config{};
+        config.name = map.name.c_str();
+        config.level = map.level;
+        std::copy(map.spawn.begin(), map.spawn.end(), config.spawn);
+        config.heading = map.heading;
+        config.skip_movies = map.skip_movies;
+        config.skip_cutscenes = map.skip_cutscenes;
+        destination_configs.push_back(config);
+        destination_mounts.push_back((g_options.ship_map ? g_options.mods
+                                                         : g_options.mods / "destinations" / map.id)
+                                         .string());
+    }
+    if (!destination_configs.empty()) {
+        openrac_game_destinations = destination_configs.data();
+        openrac_game_destination_count = static_cast<unsigned>(destination_configs.size());
+        // A ship map test starts on its planet without a save; mods' planets leave the game as it
+        // is: the title, the campaign and its saves, the planets in the ship's menu.
+        if (g_options.ship_map) {
+            if (openrac_game_start_level < 0) {
+                openrac_game_start_level = destination_configs.front().level;
+            }
+            openrac_game_no_card = 1;
+        }
+    }
+
     if (g_options.check_levels) {
 #ifdef OPENRAC_FRONTEND
-        return check_levels(g_options.levels.empty() ? default_levels(g_options.data) : levels_or_flat(g_options.levels));
+        return check_levels(
+            g_options.levels.empty() ? default_levels(g_options.data)
+                                     : levels_or_flat(g_options.levels),
+            g_options.mods
+        );
 #else
         log::fatalf("--check-levels needs a build with the window (it reads the levels as the window does)");
 #endif
     }
+    if (!g_options.interface_export.empty()) {
+        // An export reads the run files and the disc's files and ends: no game is played.
+        return export_interface(
+            g_options.data / "iso_data" / openrac_game.game,
+            openrac_game.id,
+            g_options.interface_export,
+            g_options.interface_runs,
+            g_options.interface_only,
+            [](const std::string& line) {
+                std::fputs((line + "\n").c_str(), stdout);
+                std::fflush(stdout);
+            }
+        );
+    }
     // The session's log first, so that a game that cannot start says why in it (on Android the
     // only place the player can read it, through the launcher).
     open_session(argc, argv);
+    // The part of the game built from the disc, before any of its code runs, and after the log is
+    // open so that one that does not load says why there.
+    load_asm_part(g_options);
+    // The disc's files and their sector map (tools/openrac_common/disc_files.py): the game reads
+    // its sectors from them, never from the image. A set-up made before the map was written
+    // (or with --boot-only) has to be made again.
     const fs::path iso = g_options.data / "iso_data" / openrac_game.game;
     const fs::path exe = iso / openrac_game.serial;
-    const fs::path disc = installed_disc(g_options.data);
-    if (!fs::exists(exe) || !fs::exists(disc)) {
+#if defined(__SWITCH__)
+    // An on-device install keeps the ISO in place: its map is one run over that image.
+    program::ensure_switch_sector_map(g_options.data);
+#endif
+    if (!fs::exists(exe) || !assets::disc::SectorMap::present(iso)) {
         log::fatalf(
-            "{} has no {} and disc.iso: set the game up from your disc first "
-            "(python3 tools/extractor.py <image> --game {} --proj-path {})",
+            "{} has no {} and sectors.tsv (the disc's files): set the game up from your disc "
+            "again (python3 tools/extractor.py <image> --game {} --extract --proj-path {})",
             iso.string(),
             openrac_game.serial,
             openrac_game.game,
@@ -378,8 +893,39 @@ int main(int argc, char** argv) {
         );
     }
     log::info("{}: {}", program_name(), openrac_game.title);
+    if (!g_options.interface_run.empty()) {
+        static fs::path run_disc;
+        run_disc = iso;
+        start_interface_run(g_options.interface_run);
+        std::atexit([] { finish_interface_run(run_disc); });
+    }
 
-    runtime::Memory::create();
+    if (g_options.custom_map) {
+        const CustomMap& map = *g_options.custom_map;
+        log::info(
+            "map {} ({}), template level {}; campaign saving disabled", map.name, map.id, map.level
+        );
+    }
+
+    std::uint32_t ram_size = GUEST_RAM_SIZE;
+    const bool expanded_streams =
+        (!g_options.ship_map && !g_options.mods.empty()
+         && has_virtual_sector_mappings(g_options.mods))
+        || std::any_of(destination_mounts.begin(), destination_mounts.end(), [](const auto& mount) {
+               return has_virtual_sector_mappings(mount);
+           });
+    if (expanded_streams) {
+#if defined(__SWITCH__)
+        // The Switch's compact game memory holds the console's 32 MiB only.
+        log::warn("expanded level streams are not supported on Switch; mods that need them may fail");
+#else
+        ram_size = GUEST_RAM_EXPANDED_SIZE;
+#endif
+    }
+    if (ram_size > GUEST_RAM_SIZE) {
+        log::info("expanded level streams enabled: guest RAM is {} MiB", ram_size >> 20);
+    }
+    runtime::Memory::create(ram_size);
     runtime::install_crash_handler();
     // The threads reading a track are stopped before the program exits, whichever way it ends
     // (a window closed, a run of so many frames, an error): a reader that is still working
@@ -400,7 +946,7 @@ int main(int argc, char** argv) {
         image.entry
     );
 
-    static std::string disc_path = disc.string();
+    static std::string disc_path = iso.string();
     std::error_code made;
     fs::create_directories(g_options.cards, made);
     if (made) {
@@ -408,21 +954,40 @@ int main(int argc, char** argv) {
     }
     log::info("Memory card 1: {}", g_options.cards.string());
     static std::string cards_path = g_options.cards.string();
-    openrac_game_disc_image = disc_path.c_str();
+    openrac_game_disc_files = disc_path.c_str();
     openrac_game_card_dir = cards_path.c_str();
     static std::string mods_path = g_options.mods.string();
-    if (!mods_path.empty()) {
+    campaign_mount = g_options.ship_map ? std::string{} : mods_path;
+    if (!mods_path.empty() && !g_options.ship_map) {
         openrac_game_mods_dir = mods_path.c_str();
         log::info("edited levels from {}", mods_path);
     }
+    // The mods load before the window only for a mod that makes the Vulkan device.
+    bool mods_loaded = false;
 
 #ifdef OPENRAC_FRONTEND
+    // The joint poses the game reads (openrac_game_moby_chain) need its moby layout with or without
+    // a window: a run without one read rac2's poses at rac1's offsets, and Notak's chain spawned
+    // until the moby pool was full.
+    scene::set_moby_anim_fields(host::game_profile(openrac_game.id).moby_anim_fields());
+    scene::set_moby_layer_records(host::game_profile(openrac_game.id).moby_layer_records());
+    // The port's own region, which a mod's enemy copies keep their larger pvars in: their joint
+    // modifiers and pose layers are read there, not at the RAM address its bits would mask to.
+    scene::set_port_memory(GUEST_PORT, runtime::Memory::get().bytes(GUEST_PORT, GUEST_PORT_SIZE));
     if (g_options.window) {
         std::string why;
 #ifdef __SWITCH__
         settings::start_game(g_options.settings, from_switch_launcher);
 #else
         settings::load(g_options.settings);
+        // The launcher's HDR (Settings > HDR) for this run, over the file's.
+        if (const std::string_view hdr = env::value(env::Var::Hdr).value_or(""); !hdr.empty()) {
+            if (settings::set_hdr_mode(hdr)) {
+                log::info("HDR output {} (OPENRAC_HDR)", hdr);
+            } else {
+                log::warn("OPENRAC_HDR={}: not off or on, ignored", hdr);
+            }
+        }
 #endif
         log::header("settings  " + settings::summary(), false);
         // The console's languages game_host.h names (openrac_game_language): 1 English to 5 Italian.
@@ -437,20 +1002,89 @@ int main(int argc, char** argv) {
             log::info("the settings ask for the detailed log (verbose_log = 1)");
         }
         // Enhanced rendering is chosen now, before the window makes its first shader: the
-        // setting (the launcher's Mods entry), else OPENRAC_ENHANCED. Off, none of it is made.
-        if (settings::get().enhanced_rendering) {
+        // setting (the launcher's Mods entry, so --no-mods leaves it off), else OPENRAC_ENHANCED.
+        // Off, none of it is made.
+        if (settings::get().enhanced_rendering && !g_options.no_mods) {
             gl::set_enhanced_rendering(true);
+        } else if (settings::get().enhanced_rendering) {
+            log::info("enhanced rendering off: no mods are loaded (--no-mods)");
         }
         if (gl::enhanced_rendering_enabled()) {
+            // A fur diagnostic from the start, for hidden runs (the drawer's Diagnostics otherwise).
+            enhanced::set_fur_debug_view(
+                static_cast<enhanced::FurDebug>(env::integer(env::Var::FurView, 0))
+            );
             lighting::set_probe_root(g_options.probes);
+            // A level's bake is read while the level is already drawn (original lighting until then),
+            // so that its first picture waits for none of it.
+            lighting::set_probe_background_load(true);
             log::info("enhanced rendering on (Vulkan only); probe bakes from {}",
                       g_options.probes.empty() ? std::string("nowhere") : g_options.probes.string());
         }
+        // A texture pack (docs/port/TEXTURE_PACKS.md): <data>/texture_packs/<game id>/ and a PCSX2
+        // pack. They follow the texture_pack setting (the launcher's Textures switch), not
+        // --no-mods: pictures never change game logic. OPENRAC_DUMP_TEXTURES=DIR writes every
+        // texture under the names a pack uses.
+        {
+            const auto dump = env::value(env::Var::DumpTextures);
+            const bool use_packs = settings::get().texture_pack;
+            // SVG text is drawn in the menu's typefaces: Inter, or Orbitron when an SVG names it.
+            renderer::pack_pictures::add_svg_font(
+                "Inter", {openrac_font_inter, openrac_font_inter_size}
+            );
+            renderer::pack_pictures::add_svg_font(
+                "Orbitron", {openrac_font_orbitron, openrac_font_orbitron_size}
+            );
+            if (use_packs && settings::get().own_texture_pack) {
+                renderer::pack_pictures::add_svg_fonts(
+                    g_options.data / "texture_packs" / openrac_game.id / "fonts"
+                );
+            }
+            const auto pcsx2 = env::path(env::Var::Pcsx2TexturePack);
+            renderer::pcsx2_pack::set_loading(
+                settings::get().pcsx2_pack_background, settings::get().pcsx2_pack_precache
+            );
+            renderer::pcsx2_pack::configure(
+                use_packs && pcsx2 ? *pcsx2 : fs::path{}, texture_pack_load<true>
+            );
+            renderer::texture_pack::configure(
+                use_packs && settings::get().own_texture_pack
+                    ? g_options.data / "texture_packs" / openrac_game.id
+                    : fs::path{},
+                dump ? fs::path(std::string(*dump)) : fs::path{},
+                {texture_pack_load<false>,
+                 texture_pack_save,
+                 texture_pack_load_gif,
+                 renderer::pack_pictures::load_ktx2,
+                 renderer::pack_pictures::load_svg},
+                texture_pack_level_name
+            );
+            // The HUD's and effects' pictures, read in the background from the start (those the
+            // last runs showed, once it knows them).
+            if (use_packs) {
+                renderer::texture_pack::set_play_list(
+                    cache_folder() / "texture_packs" / (std::string(openrac_game.id) + ".txt")
+                );
+            }
+            renderer::texture_pack::preload();
+        }
         fs::path levels = g_options.levels.empty() ? default_levels(g_options.data) : levels_or_flat(g_options.levels);
-        if (!frontend::open(openrac_game.id, levels, why)) {
+        const auto vulkan = mods::vulkan_startup(g_options.plugins, g_options.no_mods);
+        // A mod that creates the device must register its callbacks before the window opens.
+        if (vulkan.creates_device) {
+            openrac_game_register_functions();
+            load_mods();
+            mods_loaded = true;
+        }
+        if (!frontend::open(openrac_game.id, levels, vulkan.uses_queue, why)) {
             log::fatalf("no window: {}", why);
         }
         g_window = true;
+        // The player's controls (controls_store.h): the global file, then the game's own over it.
+        frontend::open_controls(g_options.controls, openrac_game.game);
+        if (mods_loaded) {
+            apply_early_mod_input();
+        }
         if (g_options.debug_overlay) {
             frontend::debug_overlay::request();
         }
@@ -465,6 +1099,10 @@ int main(int argc, char** argv) {
         }
     }
 #endif
+
+    if (!g_window) {
+        log::info("display startup: headless (no SDL window)");
+    }
 
     // [debug tools] --debug-dump FILE (or OPENRAC_DEBUG_DUMP=FILE): each frame's measurements, with
     // or without a window.
@@ -482,8 +1120,10 @@ int main(int argc, char** argv) {
         }
     }
 
-    openrac_game_register_functions();
-    load_mods();
+    if (!mods_loaded) {
+        openrac_game_register_functions();
+        load_mods();
+    }
     openrac_guest_set_overlay_source(openrac_game_loaded_overlay);
     openrac_guest_set_level_programs(load_level_program);
     openrac_guest_stop_on_missing(g_options.keep_going ? 0 : 1);

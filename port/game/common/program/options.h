@@ -9,7 +9,11 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <vector>
+
+#include "custom_map.h"
 
 namespace openrac::program {
 
@@ -23,19 +27,44 @@ struct Options {
     bool keep_going = true;
     bool window = false;
     bool skip_movies = false;  // development probes; not movie-playback validation
+    bool unlock_all_weapons = false;
+    bool unlock_all_gadgets = false;
     fs::path levels;           // the extracted levels the window draws (level_00, ...)
     fs::path
-        mods;  // levels edited in Godot and packed (editor/pack.py), read in place of the disc's
+        mods;  // levels edited in OpenRAC Editor and packed (OpenRAC Editor's openrac/tools/pack.py), read in place of the disc's
     fs::path settings;  // the player's settings (settings.h); in OpenRAC's data folder unless given
+    fs::path controls;  // the player's controls files (controls_store.h); likewise
+    fs::path mod_data;  // the native mods' own folders (openrac_api.data_dir); likewise
+    fs::path games_root;  // the installed games' folders (openrac_api.game_data_dir); games_root_of
     fs::path plugins;   // the native mods' list (mods.h): <data>/plugins/plugins.json unless given
     fs::path probes;    // the player's probe bakes, a level_NN folder each (enhanced rendering)
     bool no_mods = false;  // purist mode: no native mod is loaded (docs/port/MODS.md)
+    bool expect_map = false;  // --map: the launcher requires map support, including on older builds
+    bool ship_map = false;    // opt-in PAL/NTSC ship destination, with campaign cards disabled
+    bool expect_destinations = false;     // requires the new registry on older launchers/builds
+    std::vector<CustomMap> destinations;  // installed worlds, each with its own private mount
+    std::optional<CustomMap> custom_map;  // map.json of the stacked packs, only with mods on
     fs::path
         debug_dump;  // each frame's measurements, a JSON object a line (docs/port/DEBUGGING.md)
     bool debug_overlay = false;  // the debug overlay shown from the start (F3 shows and hides it)
     bool check_levels =
         false;  // read every extracted level as the window would, say what is wrong, and stop
+    fs::path
+        interface_run;  // --interface-run: note the interface textures, write a run file at exit
+    fs::path interface_export;  // --interface-export: rebuild the run files' textures here, and end
+    std::vector<fs::path> interface_runs;  // --interface-runs (repeatable): the run files to export
+    std::string interface_only;  // --only: the categories to export ("font,interface,effects")
+    fs::path asm_part;  // the part of the game built from the disc (program/asm_part.cpp), if not
+                        // in its place in the data folder
 };
+
+// OpenRAC's folder in the player's data home, where the launcher keeps cards and settings:
+// %LOCALAPPDATA%\openrac on Windows (launcher/core/src/saves.rs, data_home).
+fs::path data_home();
+
+// The folder the installed games sit in (interface 1.33): the launcher's <install>/active, beside this
+// game's data folder (<install>/active/<game>/data). Empty when `data` is not laid out so.
+fs::path games_root_of(const fs::path& data);
 
 // Returns this program's name, openrac-<id> (openrac-rac1-pal).
 std::string program_name();
@@ -53,6 +82,10 @@ fs::path levels_or_flat(const fs::path& own);
 fs::path default_levels(const fs::path& data);
 // On-device installs keep the original ISO in place, with a small path record.
 fs::path installed_disc(const fs::path& data);
+// Switch: the disc's sector map (assets/disc/sector_map.h) as one run over the installed ISO,
+// written when iso_data/<game>/ has none, so an on-device install reads its sectors from the
+// ISO it keeps in place instead of from extracted files. False when there is no ISO to map.
+bool ensure_switch_sector_map(const fs::path& data);
 
 // Reads the command line into Options, with the defaults where an option is not given. Prints the
 // usage and ends the program (exit code 64) on an unknown option, a missing value, or no data

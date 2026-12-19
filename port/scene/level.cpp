@@ -5,22 +5,87 @@
 #include "scene/disc_cache.h"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <bit>
 #include <cgltf.h>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <format>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <stb_image.h>
 #include <stdexcept>
+#include <thread>
+#include <vector>
 
+#include "common/joining_thread.h"
 #include "common/json.h"
 #include "common/log.h"
+#include "common/profiler.h"
+#include "materials/catalog.h"
+#include "renderer/settings/atmosphere_settings.h"
+#include "renderer/settings/shadow_settings.h"
+#include "renderer/textures/pcsx2_pack.h"
+#include "renderer/textures/texture_pack.h"
+#include "scene/joint_name.h"
+#include "scene/material_overrides.h"
 
 namespace openrac::scene {
 
 namespace fs = std::filesystem;
+
+namespace {
+// The importer maps exported joint_NNN names to the game's stable joint numbers (joint_name.h). The
+// palette has 256 slots: a number past 255 is 255, so that joint shares slot 255. Clamped, not
+// refused, because every model loads through here (levels, mobys, props); logged.
+int skin_joint(const cgltf_node* node, int fallback) {
+    const int number =
+        node != nullptr && node->name != nullptr ? joint_number(node->name, fallback) : fallback;
+    if (number > 255) {
+        log::warn(
+            "joint {} is past 255: it shares palette slot 255",
+            node && node->name ? node->name : "(unnamed)"
+        );
+        return 255;
+    }
+    return number;
+}
+
+// Retain bind frames so P*S skinning palettes can recover the attachment frame P.
+void retain_bones(Model& model, const cgltf_skin& skin) {
+    for (cgltf_size j = 0; j < skin.joints_count; ++j) {
+        const auto* joint = skin.joints[j];
+        const int number = skin_joint(joint, int(j));
+        model.bones.resize(std::max(model.bones.size(), std::size_t(number + 1)));
+        auto& bone = model.bones[std::size_t(number)];
+        bone.name = joint && joint->name ? joint->name : "joint_" + std::to_string(number);
+        Mat4 inverse{};
+        // A glTF without inverse binds defines identity, not a guessed vertex-space pivot.
+        if (skin.inverse_bind_matrices) {
+            if (!cgltf_accessor_read_float(skin.inverse_bind_matrices, j, inverse.data(), 16)) {
+                bone.name.clear();
+                continue;
+            }
+            const auto bind = renderer::inverse_affine(inverse);
+            if (bind) {
+                bone.bind = *bind;
+            } else {
+                bone.name.clear();
+            }
+        }
+        for (cgltf_size p = 0; p < skin.joints_count; ++p) {
+            if (joint && joint->parent == skin.joints[p]) {
+                bone.parent = skin_joint(skin.joints[p], int(p));
+                break;
+            }
+        }
+    }
+}
+}  // namespace
 
 const char* layer_name(Layer layer) {
     switch (layer) {
@@ -32,6 +97,8 @@ const char* layer_name(Layer layer) {
             return "ties";
         case Layer::Shrubs:
             return "shrubs";
+        case Layer::Animated:
+            return "animated props";
         case Layer::Mobys:
             return "mobys";
         case Layer::Count:
@@ -42,34 +109,213 @@ const char* layer_name(Layer layer) {
 
 namespace {
 
-// A level file's path, or the mod's file in its place: the same path under LevelData::overrides
-// when the level has a mod folder and the file is there. `overridden` counts the files taken.
+// A level file's path, or a mod's file in its place: the same path under one of
+// LevelData::mod_roots, then under LevelData::overrides, when the file is there. `overridden`
+// counts the files taken.
 fs::path override_of(const fs::path& path, const LevelData& level, int* overridden) {
-    if (level.overrides.empty()) {
+    if (level.overrides.empty() && level.mod_roots.empty()) {
         return path;
     }
+    std::vector<fs::path> mods = level.mod_roots;
+    if (!level.overrides.empty()) {
+        mods.push_back(level.overrides);
+    }
+    // The path within the level: from the level's folder, or from a mod's (a mod's model names
+    // the textures beside it, and the level's it does not replace, by the same relative path).
     const fs::path normal = path.lexically_normal();
-    for (const fs::path& root : {level.dir.lexically_normal(), level.overrides.lexically_normal()}) {
-        const fs::path rel = normal.lexically_relative(root);
-        if (rel.empty() || *rel.begin() == "..") {
-            continue;
-        }
+    const auto inside = [](const fs::path& rel) { return !rel.empty() && *rel.begin() != ".."; };
+    fs::path rel = normal.lexically_relative(level.dir.lexically_normal());
+    for (std::size_t i = 0; i < mods.size() && !inside(rel); ++i) {
+        rel = normal.lexically_relative(mods[i].lexically_normal());
+    }
+    if (!inside(rel)) {
+        return path;
+    }
+    for (const fs::path& root : mods) {
         std::error_code ignored;
-        if (fs::is_regular_file(level.overrides / rel, ignored)) {
+        if (fs::is_regular_file(root / rel, ignored)) {
             if (overridden != nullptr) {
                 ++*overridden;
             }
-            return (level.overrides / rel).lexically_normal();
+            return (root / rel).lexically_normal();
         }
-        // A mod's model names the level's textures it does not replace by the same relative path.
-        return (level.dir / rel).lexically_normal();
     }
-    return path;
+    return (level.dir / rel).lexically_normal();
+}
+
+// A PNG's big-endian 32-bit word at `bytes`.
+std::uint32_t png_word(const char* bytes) {
+    const auto* b = reinterpret_cast<const unsigned char*>(bytes);
+    return (std::uint32_t{b[0]} << 24) | (std::uint32_t{b[1]} << 16) | (std::uint32_t{b[2]} << 8)
+           | b[3];
+}
+
+// Editor exports retain the texture's indexed raster and its palette in the PNG. The picture is
+// the pack's cached one, not a copy: a level holds hundreds of them, each many times the original.
+// `hold` keeps it in the pack's cache while the level loads (read_pack_pictures_ahead).
+renderer::pcsx2_pack::Picture pcsx2_picture(
+    const fs::path& path, renderer::pcsx2_pack::Hold hold = renderer::pcsx2_pack::Hold::No
+) {
+    if (!renderer::pcsx2_pack::enabled()) {
+        return {};
+    }
+    std::ifstream file(path, std::ios::binary);
+    std::array<char, 8> header{};
+    if (!file.read(header.data(), header.size())
+        || std::string_view(header.data(), header.size()) != "\x89PNG\r\n\x1a\n") {
+        return {};
+    }
+    std::array<std::uint8_t, 768> rgb{};
+    std::array<std::uint8_t, 256> alpha{}, raw_alpha{};
+    bool has_palette = false, has_alpha = false, has_raw_alpha = false;
+    std::vector<char> compressed;
+    unsigned width = 0;
+    unsigned height = 0;
+    std::size_t row_bytes = 0;
+    while (file.read(header.data(), header.size())) {
+        const std::uint32_t size = png_word(header.data());
+        const std::string_view type(header.data() + 4, 4);
+        if (type == "IHDR") {
+            // IHDR: width and height, then bit depth 8, colour type 3 (indexed), no interlace.
+            std::array<char, 13> info{};
+            if (size != info.size() || !file.read(info.data(), info.size()) || info[8] != 8
+                || info[9] != 3 || info[12] != 0) {
+                return {};
+            }
+            width = png_word(info.data());
+            height = png_word(info.data() + 4);
+            // PCSX2 names only power-of-two textures up to the GS's largest side.
+            if (width > renderer::kMaxTextureSide || height > renderer::kMaxTextureSide
+                || !std::has_single_bit(width) || !std::has_single_bit(height)) {
+                return {};
+            }
+            row_bytes = (std::size_t{width} + 1) * height;
+        } else if (type == "PLTE" && size == rgb.size()) {
+            has_palette = static_cast<bool>(file.read(reinterpret_cast<char*>(rgb.data()), size));
+        } else if (type == "tRNS" && size == alpha.size()) {
+            has_alpha = static_cast<bool>(file.read(reinterpret_cast<char*>(alpha.data()), size));
+        } else if (type == "orAC" && size == raw_alpha.size()) {
+            has_raw_alpha =
+                static_cast<bool>(file.read(reinterpret_cast<char*>(raw_alpha.data()), size));
+        } else if (type == "IDAT") {
+            const auto offset = compressed.size();
+            // Rows before IHDR, or far more data than the rows need: not the editor's export.
+            if (row_bytes == 0 || offset + size > row_bytes + 65536) {
+                return {};
+            }
+            compressed.resize(offset + size);
+            file.read(compressed.data() + offset, size);
+        } else if (type == "IEND") {
+            break;
+        } else {
+            file.seekg(size, std::ios::cur);
+        }
+        file.seekg(4, std::ios::cur);  // CRC
+    }
+    if (!has_palette || !has_alpha || compressed.empty()) {
+        return {};
+    }
+    const std::size_t stride = std::size_t{width} + 1;
+    std::vector<char> rows(row_bytes);
+    if (stbi_zlib_decode_buffer(
+            rows.data(),
+            static_cast<int>(rows.size()),
+            compressed.data(),
+            static_cast<int>(compressed.size())
+        )
+        != static_cast<int>(rows.size())) {
+        return {};
+    }
+    std::vector<std::uint8_t> raster;
+    raster.reserve(row_bytes);
+    for (std::size_t y = 0; y < rows.size(); y += stride) {
+        if (rows[y] != 0) {
+            return {};  // The editor writes unfiltered rows.
+        }
+        raster.insert(raster.end(), rows.data() + y + 1, rows.data() + y + stride);
+    }
+    std::array<std::uint32_t, 256> palette{};
+    for (std::size_t i = 0; i < palette.size(); ++i) {
+        const auto a = has_raw_alpha ? raw_alpha[i] : (alpha[i] + 1u) / 2;
+        palette[i] = renderer::rgba(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], a);
+    }
+    return renderer::pcsx2_pack::find_indexed8(
+        static_cast<int>(width),
+        static_cast<int>(height),
+        raster,
+        palette,
+        renderer::AlphaScale::Full,
+        hold
+    );
+}
+
+// A level texture's name in the own texture pack, read as image_index() reads it so that the hash
+// is the same; a hash of 0 when the file cannot be read.
+renderer::texture_pack::TextureId own_pack_id(const fs::path& path) {
+    int w = 0;
+    int h = 0;
+    int channels = 0;
+    unsigned char* pixels = stbi_load(path.string().c_str(), &w, &h, &channels, 4);
+    if (pixels == nullptr) {
+        return {};
+    }
+    renderer::Rgba8Image image(w, h);
+    std::copy(pixels, pixels + static_cast<std::ptrdiff_t>(w) * h * 4, image.pixels.begin());
+    stbi_image_free(pixels);
+    return {renderer::texture_pack::image_hash(image), w, h};
+}
+
+// With a texture pack: the level's textures looked up in it all at once, on several threads, so
+// that its big pictures are decoded side by side, not one after another while the level loads.
+// A PCSX2 pack's pictures stay in its cache until release_held() (load_level), however full.
+void read_pack_pictures_ahead(const fs::path& dir) {
+    const bool own = renderer::texture_pack::has_pictures();
+    const bool pcsx2 = renderer::pcsx2_pack::enabled();
+    if (!own && !pcsx2) {
+        return;
+    }
+    std::vector<fs::path> files;
+    std::error_code e;
+    for (auto it = fs::recursive_directory_iterator(dir, e);
+         it != fs::recursive_directory_iterator();
+         it.increment(e)) {
+        if (it->is_regular_file(e) && it->path().extension() == ".png") {
+            files.push_back(it->path());
+        }
+    }
+    std::vector<renderer::texture_pack::TextureId> ids(files.size());
+    std::atomic<std::size_t> next{0};
+    {
+        constexpr unsigned kMostThreads = 8;
+        const unsigned count = std::clamp(std::thread::hardware_concurrency(), 1u, kMostThreads);
+        std::vector<JoiningThread> workers;
+        for (unsigned i = 0; i < count; ++i) {
+            workers.emplace_back([&] {
+                for (std::size_t at = next++; at < files.size(); at = next++) {
+                    // The own pack's name first: image_index() asks it before the PCSX2 pack.
+                    if (own) {
+                        ids[at] = own_pack_id(files[at]);
+                    }
+                    if (pcsx2) {
+                        pcsx2_picture(files[at], renderer::pcsx2_pack::Hold::UntilReleased);
+                    }
+                }
+            });
+        }
+    }
+    // The own pack reads its pictures from the names found (a PCSX2 pack's are read already).
+    if (own) {
+        std::erase_if(ids, [](const renderer::texture_pack::TextureId& id) {
+            return id.hash == 0;
+        });
+        renderer::texture_pack::read_level_pictures(ids);
+    }
 }
 
 int image_index(const fs::path& requested, LevelData& level) {
     int overridden = 0;
-    const std::string key = override_of(requested, level, &overridden).lexically_normal().generic_string();
+    const std::string key =
+        override_of(requested, level, &overridden).lexically_normal().generic_string();
     auto it = std::find(level.image_paths.begin(), level.image_paths.end(), key);
     if (it != level.image_paths.end()) {
         const auto index = static_cast<int>(it - level.image_paths.begin());
@@ -90,28 +336,78 @@ int image_index(const fs::path& requested, LevelData& level) {
         log::warn("texture {}: {}", key, stbi_failure_reason());
         ++level.missing_images;
     }
+    // A texture pack's picture of it (docs/port/TEXTURE_PACKS.md), at any size, and its frames
+    // when it is animated.
+    renderer::texture_pack::Replacement replaced;
+    // The original's texels, while a pack may replace them: its material identity is the original's.
+    renderer::Rgba8Image original;
+    if (renderer::texture_pack::has_pictures()) {
+        original = image;
+    }
+    std::string identity;
+    // A PCSX2 pack's picture: the level keeps the original texels, the GPU draws the picture.
+    renderer::pcsx2_pack::Picture picture;
+    if (renderer::texture_pack::replace(image, {.level = level.level}, &replaced)) {
+        identity = materials::texture_identity(original.width, original.height, original.pixels);
+    } else if (pixels != nullptr) {
+        picture = pcsx2_picture(key);
+    }
+    level.image_identities.resize(level.images.size());
+    level.image_identities.push_back(std::move(identity));
+    level.image_animations.resize(level.images.size());
+    level.image_animations.push_back(std::move(replaced.animation));
+    level.image_blocks.resize(level.images.size());
+    level.image_blocks.push_back(std::move(replaced.blocks));
+    // Translucency is the drawn picture's, as when the picture replaced the texels.
+    constexpr std::uint8_t kOpaqueAlpha = 250;
+    const renderer::Rgba8Image& drawn = picture.image != nullptr ? *picture.image : image;
     bool translucent = false;
-    for (std::size_t i = 3; i < image.pixels.size(); i += 4) {
-        if (image.pixels[i] < 250) {
-            translucent = true;
-            break;
+    // Blocks are read as the GPU reads them; texels one by one.
+    if (picture.blocks != nullptr) {
+        translucent = renderer::pcsx2_pack::has_alpha_below(*picture.blocks, kOpaqueAlpha);
+    } else {
+        for (std::size_t i = 3; i < drawn.pixels.size(); i += 4) {
+            if (drawn.pixels[i] < kOpaqueAlpha) {
+                translucent = true;
+                break;
+            }
         }
     }
+    level.image_pictures.resize(level.images.size());
+    level.image_pictures.push_back(std::move(picture));
     level.images.push_back(std::move(image));
     level.translucent_images.push_back(translucent);
     return pixels != nullptr ? static_cast<int>(level.images.size() - 1) : -1;
 }
 
-int material_index(const cgltf_material* source, const fs::path& base, LevelData& level) {
+// Shares equivalent decoded materials only when their exported slot identities agree.
+int material_index(
+    const cgltf_primitive& primitive, const cgltf_data& data, const fs::path& base, LevelData& level
+) {
+    const auto* source = primitive.material;
     Material m;
+    // The export's extras "opaque": a material the game blends opaque whatever its texels' alpha
+    // (Up Your Arsenal's ties with ALPHA_1 0x20, extractor/ties.py), drawn solid below.
+    bool opaque = false;
+    // A missing glTF material is the model's implicit slot.
+    m.source_slot = source ? static_cast<int>(source - data.materials) : -1;
     if (source != nullptr) {
+        m.name = source->name ? source->name : "";
         m.cutout = source->alpha_mode == cgltf_alpha_mode_mask;
         m.metal = source->name != nullptr && std::strncmp(source->name, "metal_", 6) == 0;
         m.blend = source->alpha_mode == cgltf_alpha_mode_blend;
+        if (source->extras.data != nullptr) {
+            json::Value extras;
+            std::string ignored;
+            opaque = json::parse(source->extras.data, extras, ignored)
+                     && extras["opaque"].boolean();
+        }
         const float strength =
             source->has_emissive_strength ? source->emissive_strength.emissive_strength : 1.0f;
         for (unsigned c = 0; c < 3; ++c) {
             m.emission[c] = source->emissive_factor[c] * strength;
+            // Audits retain explicit material intent even when visible strength is zero.
+            m.authored_emission = m.authored_emission || source->emissive_factor[c] > 0;
         }
         const auto* emission = source->emissive_texture.texture;
         if (emission && emission->image && emission->image->uri) {
@@ -137,21 +433,26 @@ int material_index(const cgltf_material* source, const fs::path& base, LevelData
     // static layers' and mobys' alpha test, GEQUAL 0x80 for the static layers and TEST 0x5360b for
     // mobys: texels at 0x80 written with depth, the others blended, colour only), whatever the
     // export's alpha mode says: the export marks a texture MASK only when it has fully clear texels
-    // (editor/formats.py, Texture.cutout), so a sheet of glass, part-clear all over, came out
+    // (extractor/formats.py, Texture.cutout), so a sheet of glass, part-clear all over, came out
     // opaque. Kalebo III's glass sheets (moby class 800, alpha 0x32..0x53) were solid teal walls,
     // Novalis's windows by the plumber (a tie, glass at alpha 0x1F in an opaque frame) solid
     // blue-grey panes; part-clear terrain, tie and shrub textures of other levels (Veldin's,
     // alpha 0x3A all over) drew solid as well. The sky and the collision overlay are BLEND
-    // materials and keep their own passes.
-    if (!m.cutout && !m.metal && !m.blend && m.image >= 0
+    // materials and keep their own passes. A material the game blends opaque (extras "opaque")
+    // stays solid: the Galactic Rangers' dropship's hull (Veldin's ties 6759, 6760 and 6762, ALPHA_1
+    // 0x20 on pictures at alpha 0x0B to 0x1E) was drawn see-through.
+    if (!opaque && !m.cutout && !m.metal && !m.blend && m.image >= 0
         && static_cast<std::size_t>(m.image) < level.translucent_images.size()) {
         m.cutout = level.translucent_images[static_cast<std::size_t>(m.image)];
     }
     for (std::size_t i = 0; i < level.materials.size(); ++i) {
         const Material& o = level.materials[i];
+        // Shared materials must also agree on the emission intent retained for offline auditing.
         if (o.image == m.image && o.cutout == m.cutout && o.blend == m.blend && o.metal == m.metal
             && o.clamp_s == m.clamp_s && o.clamp_t == m.clamp_t && o.colour == m.colour
-            && o.emission == m.emission && o.emission_image == m.emission_image) {
+            && o.emission == m.emission && o.emission_image == m.emission_image
+            && o.authored_emission == m.authored_emission && o.name == m.name
+            && o.source_slot == m.source_slot) {
             return static_cast<int>(i);
         }
     }
@@ -179,7 +480,7 @@ bool read_matrix(const json::Value& value, Mat4& out) {
 }
 
 // A colour per class number, for boxes: the golden-ratio hue walk the
-// editor's Godot export uses for its markers.
+// OpenRAC Editor's level export uses for its markers.
 std::array<float, 4> class_colour(int class_id) {
     const double hue = std::fmod(class_id * 0.618034, 1.0) * 6.0;
     const double s = 0.65;
@@ -234,6 +535,19 @@ float game_draw_distance(Layer layer, const json::Value& stored, int fade) {
 
 }  // namespace
 
+Result<int> load_material_image(LevelData& level, const std::string& path) {
+    try {
+        const int image =
+            image_index(level.dir / fs::path(std::u8string(path.begin(), path.end())), level);
+        if (image < 0) {
+            return unexpected(Error{"cannot load material emission texture: " + path});
+        }
+        return image;
+    } catch (const std::exception& error) {
+        return unexpected(Error{error.what()});
+    }
+}
+
 std::optional<std::uint32_t> load_model(
     const fs::path& path, LevelData& level, std::string& error
 ) {
@@ -247,6 +561,12 @@ std::optional<std::uint32_t> load_model(
     if (cgltf_load_buffers(&options, data, name.c_str()) != cgltf_result_success) {
         cgltf_free(data);
         error = std::format("cannot read the buffers of {}", name);
+        return std::nullopt;
+    }
+    // Accessors past their buffers, joints with no matrix: read nothing of a broken file.
+    if (cgltf_validate(data) != cgltf_result_success) {
+        cgltf_free(data);
+        error = std::format("{} is not valid glTF", name);
         return std::nullopt;
     }
     const fs::path base = path.parent_path();
@@ -269,14 +589,10 @@ std::optional<std::uint32_t> load_model(
         // The skin's joints as the game numbers them (the exporter names them joint_NNN).
         std::vector<std::uint8_t> skin_joints;
         if (node.skin != nullptr) {
+            retain_bones(model, *node.skin);
             for (cgltf_size j = 0; j < node.skin->joints_count; ++j) {
                 const cgltf_node* joint = node.skin->joints[j];
-                int number = static_cast<int>(j);
-                if (joint != nullptr && joint->name != nullptr
-                    && std::strncmp(joint->name, "joint_", 6) == 0) {
-                    number = std::atoi(joint->name + 6);
-                }
-                skin_joints.push_back(static_cast<std::uint8_t>(std::clamp(number, 0, 255)));
+                skin_joints.push_back(static_cast<std::uint8_t>(skin_joint(joint, int(j))));
             }
         }
         for (cgltf_size p = 0; p < node.mesh->primitives_count; ++p) {
@@ -362,7 +678,7 @@ std::optional<std::uint32_t> load_model(
             }
             out.index_count = static_cast<std::uint32_t>(level.indices.size()) - out.first_index;
             try {
-                out.material = material_index(prim.material, base, level);
+                out.material = material_index(prim, *data, base, level);
             } catch (const std::runtime_error& failure) {
                 error = std::format("{}: {}", name, failure.what());
                 cgltf_free(data);
@@ -372,10 +688,21 @@ std::optional<std::uint32_t> load_model(
                 out.shell = std::atoi(node.name + 4);
             }
             if (node.name != nullptr && std::strncmp(node.name, "Terrain_", 8) == 0) {
+                // Terrain_MMM, or Terrain_cN_MMM for a streamed chunk's (OpenRAC Editor's openrac/tools/godot.py
+                // chunk_terrain).
+                const char* at = node.name + 8;
+                long chunk = 0;
+                if (*at == 'c') {
+                    char* after = nullptr;
+                    chunk = std::strtol(at + 1, &after, 10);
+                    at = after != at + 1 && *after == '_' ? after + 1 : node.name;
+                }
                 char* end = nullptr;
-                const long fragment = std::strtol(node.name + 8, &end, 10);
-                if (end != node.name + 8 && *end == 0 && fragment >= 0 && fragment < 1000000) {
+                const long fragment = std::strtol(at, &end, 10);
+                if (at != node.name && end != at && *end == 0 && fragment >= 0 && fragment < 1000000
+                    && chunk >= 0 && chunk < 16) {
                     out.terrain_fragment = static_cast<int>(fragment);
+                    out.terrain_chunk = static_cast<int>(chunk);
                 }
             }
             model.primitives.push_back(out);
@@ -387,6 +714,166 @@ std::optional<std::uint32_t> load_model(
     }
     level.models.push_back(std::move(model));
     return static_cast<std::uint32_t>(level.models.size() - 1);
+}
+
+bool load_preview_animation(
+    const fs::path& path, Model& model, const char* clip, const LevelData* geometry
+) {
+    cgltf_options options{};
+    cgltf_data* raw = nullptr;
+    const auto name = path.string();
+    if (cgltf_parse_file(&options, name.c_str(), &raw) != cgltf_result_success) {
+        return false;
+    }
+    const std::unique_ptr<cgltf_data, decltype(&cgltf_free)> data(raw, cgltf_free);
+    if (cgltf_load_buffers(&options, raw, name.c_str()) != cgltf_result_success
+        || raw->skins_count != 1 || model.bones.empty()) {
+        return false;
+    }
+    const cgltf_animation* animation = nullptr;
+    for (cgltf_size i = 0; i < raw->animations_count; ++i) {
+        if (raw->animations[i].name && std::strcmp(raw->animations[i].name, clip) == 0) {
+            animation = &raw->animations[i];
+        }
+    }
+    if (!animation) {
+        return false;
+    }
+    float duration = 0;
+    for (cgltf_size i = 0; i < animation->samplers_count; ++i) {
+        const auto& sampler = animation->samplers[i];
+        if (!sampler.input || !sampler.output || sampler.input->count == 0
+            || sampler.output->count != sampler.input->count
+            || sampler.interpolation == cgltf_interpolation_type_cubic_spline) {
+            return false;
+        }
+        float last = 0;
+        if (!cgltf_accessor_read_float(sampler.input, sampler.input->count - 1, &last, 1)
+            || !std::isfinite(last)) {
+            return false;
+        }
+        duration = std::max(duration, last);
+    }
+    // Retail weapon display sequences can be a single authored pose at time zero.
+    if (duration < 0 || duration > 30) {
+        return false;
+    }
+    const auto& skin = raw->skins[0];
+    std::vector<std::vector<Mat4>> poses;
+    const int frames = std::max(1, int(std::ceil(duration * 60)));
+    for (int frame = 0; frame < frames; ++frame) {
+        const float time = float(frame) / 60;
+        for (cgltf_size i = 0; i < animation->channels_count; ++i) {
+            const auto& channel = animation->channels[i];
+            auto* node = channel.target_node;
+            if (!node || !channel.sampler) {
+                return false;
+            }
+            const auto& sampler = *channel.sampler;
+            cgltf_size a = 0;
+            float ta = 0, tb = 0;
+            cgltf_accessor_read_float(sampler.input, 0, &ta, 1);
+            while (a + 1 < sampler.input->count) {
+                cgltf_accessor_read_float(sampler.input, a + 1, &tb, 1);
+                if (tb > time) {
+                    break;
+                }
+                ta = tb;
+                ++a;
+            }
+            const auto b = std::min(a + 1, sampler.input->count - 1);
+            cgltf_accessor_read_float(sampler.input, b, &tb, 1);
+            const bool rotation = channel.target_path == cgltf_animation_path_type_rotation;
+            const int count = rotation ? 4 : 3;
+            float from[4]{}, to[4]{}, value[4]{};
+            if (!cgltf_accessor_read_float(sampler.output, a, from, count)
+                || !cgltf_accessor_read_float(sampler.output, b, to, count)) {
+                return false;
+            }
+            const float weight = sampler.interpolation == cgltf_interpolation_type_step || tb <= ta
+                                     ? 0
+                                     : std::clamp((time - ta) / (tb - ta), 0.0f, 1.0f);
+            float dot = 0;
+            for (int j = 0; j < count; ++j) {
+                dot += from[j] * to[j];
+            }
+            float norm = 0;
+            for (int j = 0; j < count; ++j) {
+                value[j] = from[j] * (1 - weight) + to[j] * weight * (rotation && dot < 0 ? -1 : 1);
+                norm += value[j] * value[j];
+            }
+            node->has_matrix = false;
+            if (rotation) {
+                if (norm <= 0) {
+                    return false;
+                }
+                for (int j = 0; j < 4; ++j) {
+                    node->rotation[j] = value[j] / std::sqrt(norm);
+                }
+                node->has_rotation = true;
+            } else if (channel.target_path == cgltf_animation_path_type_translation) {
+                std::copy_n(value, 3, node->translation);
+                node->has_translation = true;
+            } else if (channel.target_path == cgltf_animation_path_type_scale) {
+                std::copy_n(value, 3, node->scale);
+                node->has_scale = true;
+            } else {
+                return false;
+            }
+        }
+        std::vector<Mat4> pose(model.bones.size(), renderer::identity());
+        for (cgltf_size j = 0; j < skin.joints_count; ++j) {
+            const auto number = std::size_t(skin_joint(skin.joints[j], int(j)));
+            if (!skin.joints[j] || number >= pose.size()) {
+                return false;
+            }
+            Mat4 world{}, inverse = renderer::identity();
+            cgltf_node_transform_world(skin.joints[j], world.data());
+            if (skin.inverse_bind_matrices
+                && !cgltf_accessor_read_float(skin.inverse_bind_matrices, j, inverse.data(), 16)) {
+                return false;
+            }
+            pose[number] = renderer::multiply(world, inverse);
+        }
+        poses.push_back(std::move(pose));
+    }
+    if (geometry) {
+        std::vector<std::uint32_t> vertices;
+        for (const auto& primitive : model.primitives) {
+            for (std::uint32_t i = 0; i < primitive.index_count; ++i) {
+                vertices.push_back(geometry->indices[primitive.first_index + i]);
+            }
+        }
+        std::sort(vertices.begin(), vertices.end());
+        vertices.erase(std::unique(vertices.begin(), vertices.end()), vertices.end());
+        Vec3 low{3.0e38f, 3.0e38f, 3.0e38f}, high{-3.0e38f, -3.0e38f, -3.0e38f};
+        for (const auto& pose : poses) {
+            for (const auto index : vertices) {
+                const auto& vertex = geometry->vertices[index];
+                const Vec3 position{vertex.position[0], vertex.position[1], vertex.position[2]};
+                Vec3 skinned{};
+                float weight = 0;
+                for (int j = 0; j < 4; ++j) {
+                    if (vertex.weights[j] <= 0 || vertex.joints[j] >= pose.size()) {
+                        continue;
+                    }
+                    const auto point = renderer::transform_point(pose[vertex.joints[j]], position);
+                    for (int axis = 0; axis < 3; ++axis) {
+                        skinned[axis] += point[axis] * vertex.weights[j];
+                    }
+                    weight += vertex.weights[j];
+                }
+                grow(low, high, weight > 0 ? skinned : position);
+            }
+        }
+        if (!vertices.empty()) {
+            model.preview_min = low;
+            model.preview_max = high;
+            model.preview_bounds = true;
+        }
+    }
+    model.preview_poses = std::move(poses);
+    return true;
 }
 
 std::uint32_t add_box_model(LevelData& level) {
@@ -433,7 +920,9 @@ std::uint32_t add_box_model(LevelData& level) {
     return static_cast<std::uint32_t>(level.models.size() - 1);
 }
 
-std::vector<renderer::Rgba8Image> load_sky_textures(const fs::path& dir, const fs::path& overrides) {
+std::vector<renderer::Rgba8Image> load_sky_textures(
+    const fs::path& dir, const fs::path& overrides
+) {
     std::vector<renderer::Rgba8Image> out;
     LevelData level;
     level.dir = dir;
@@ -451,7 +940,9 @@ std::vector<renderer::Rgba8Image> load_sky_textures(const fs::path& dir, const f
         renderer::Rgba8Image image;
         if (unsigned char* pixels = stbi_load(path.string().c_str(), &w, &h, &channels, 4)) {
             image = renderer::Rgba8Image(w, h);
-            std::copy(pixels, pixels + static_cast<std::ptrdiff_t>(w) * h * 4, image.pixels.begin());
+            std::copy(
+                pixels, pixels + static_cast<std::ptrdiff_t>(w) * h * 4, image.pixels.begin()
+            );
             stbi_image_free(pixels);
         }
         out.push_back(std::move(image));
@@ -468,13 +959,169 @@ Vec3 bounds_centre(const Model& model, const Mat4& matrix) {
     );
 }
 
-bool load_level(const fs::path& dir, LevelData& out, std::string& error, const fs::path& edited) {
-    std::error_code cached;
-    if (edited.empty() && fs::is_regular_file(dir / "scene.orcache", cached)) {
-        return read_disc_cache(dir / "scene.orcache", out, error);
+static std::optional<DirectionalLightDefaults> read_directional_light(const json::Value& light) {
+    DirectionalLightDefaults result;
+    if (light.is_null()) {
+        return result;
     }
+    if (!light.is_object()) {
+        return std::nullopt;
+    }
+    const auto read_vector = [](const json::Value& value, std::optional<Vec3>& output, double min) {
+        if (value.is_null()) {
+            return true;
+        }
+        if (!value.is_array() || value.items().size() != 3) {
+            return false;
+        }
+        Vec3 vector{};
+        for (unsigned i = 0; i < vector.size(); ++i) {
+            const auto component = value[i].number(-2);
+            if (!(component >= min && component <= 1)) {
+                return false;
+            }
+            vector[i] = static_cast<float>(component);
+        }
+        output = vector;
+        return true;
+    };
+    const auto& intensity = light["intensity"];
+    const double gain = intensity.is_null() ? 1. : intensity.number(-1);
+    if (!(gain >= 0 && gain <= DirectionalLightDefaults::kMaxIntensity)
+        || !read_vector(light["colour"], result.colour, 0)
+        || !read_vector(light["direction"], result.direction, -1)) {
+        return std::nullopt;
+    }
+    if (result.direction) {
+        const float norm = std::sqrt(renderer::dot(*result.direction, *result.direction));
+        if (norm < 1e-4f) {
+            return std::nullopt;
+        }
+        for (float& component : *result.direction) {
+            component /= norm;
+        }
+    }
+    result.intensity = static_cast<float>(gain);
+    if (const auto& shadow = light["shadow_distance"]; !shadow.is_null()) {
+        const auto distance = shadow.number();
+        if (!(distance >= renderer::kMinDirectionalShadowDistance
+              && distance <= renderer::kMaxDirectionalShadowDistance)) {
+            return std::nullopt;
+        }
+        result.shadow_distance = static_cast<float>(distance);
+    }
+    return result;
+}
+
+static std::shared_ptr<const renderer::AtmosphereSettings> read_atmosphere(const fs::path& path) {
+    std::error_code ignored;
+    if (!fs::is_regular_file(path, ignored)) {
+        return {};
+    }
+    json::Value doc;
+    std::string error;
+    if (!json::parse_file(path.string(), doc, error)) {
+        log::warn("{}: {}", path.string(), error);
+        return {};
+    }
+    if (doc["version"].number() != 1) {
+        log::warn("{}: expected atmosphere profile version 1", path.string());
+        return {};
+    }
+
+    renderer::AtmosphereSettings result;
+    if (const auto& quality = doc["quality"]; !quality.is_null()) {
+        const auto& keys = renderer::kVolumetricQualityKeys;
+        const auto match = std::ranges::find_if(keys, [&](std::string_view key) {
+            return key == quality.string();
+        });
+        if (match == std::end(keys)) {
+            log::warn("{}: invalid atmosphere quality", path.string());
+            return {};
+        }
+        result.quality = static_cast<renderer::VolumetricQuality>(match - std::begin(keys));
+    }
+    if (const auto& colour = doc["skybox_colour"]; !colour.is_null()) {
+        if (colour.type() != json::Value::Type::Bool) {
+            log::warn("{}: skybox_colour must be a boolean", path.string());
+            return {};
+        }
+        result.skybox_colour = colour.boolean();
+    }
+
+    const struct {
+        const char* key;
+        float& output;
+        float min, max;
+    } fields[] = {
+        {"haze", result.haze, 0, 4},
+        {"distance", result.distance, 10, 2000},
+        {"depth_falloff", result.depth_falloff, 0, 8},
+        {"height_density", result.height_density, 0, 1},
+        {"base_height", result.base_height, -100000, 100000},
+        {"height_falloff", result.height_falloff, 0, 4},
+        {"sun_strength", result.sun_strength, 0, 1},
+        {"jitter_size", result.jitter_size, 0, 1},
+        {"anisotropy", result.anisotropy, -.8f, .8f},
+    };
+
+    for (const auto& field : fields) {
+        const auto& entry = doc[field.key];
+        if (entry.is_null()) {
+            continue;
+        }
+        const double number = entry.number(std::numeric_limits<double>::quiet_NaN());
+        if (!(number >= field.min && number <= field.max)) {
+            log::warn("{}: invalid atmosphere {}", path.string(), field.key);
+            return {};
+        }
+        field.output = static_cast<float>(number);
+    }
+    log::info("Loaded atmosphere profile {}", path.string());
+    return std::make_shared<const renderer::AtmosphereSettings>(result);
+}
+
+bool load_level(
+    const fs::path& dir,
+    LevelData& out,
+    std::string& error,
+    const fs::path& edited,
+    const std::vector<fs::path>& mod_roots,
+    void (*prepare_geometry)(LevelData&)
+) {
+    const profiling::Zone trace("Load level assets");
+
+    // An on-device install (Switch, scene/iso_setup.cpp) keeps each level as one native cache.
+    if (std::error_code cached; edited.empty() && fs::is_regular_file(dir / "scene.orcache", cached)) {
+        if (!read_disc_cache(dir / "scene.orcache", out, error)) {
+            return false;
+        }
+        if (prepare_geometry) {
+            prepare_geometry(out);
+        }
+        prepare_chrome_geometry(out);
+        prepare_material_overrides(out);
+        return true;
+    }
+
+    // The pack's pictures read ahead for this level and not used are freed, whatever the outcome.
+    struct DropPictures {
+        ~DropPictures() {
+            renderer::texture_pack::drop_level_pictures();
+            renderer::pcsx2_pack::release_held();
+        }
+    } drop_pictures;
+
+    read_pack_pictures_ahead(dir);
+
     out = LevelData{};
     out.dir = dir;
+    for (const fs::path& root : mod_roots) {
+        std::error_code ignored;
+        if (fs::is_directory(root, ignored)) {
+            out.mod_roots.push_back(fs::absolute(root, ignored));
+        }
+    }
     if (!edited.empty()) {
         std::error_code ignored;
         if (fs::is_directory(edited.parent_path(), ignored)) {
@@ -485,15 +1132,48 @@ bool load_level(const fs::path& dir, LevelData& out, std::string& error, const f
     if (!json::parse_file((dir / "manifest.json").string(), manifest, error)) {
         return false;
     }
+    out.game = manifest["game"].string();
+    out.atmosphere = read_atmosphere(override_of(dir / "atmosphere.json", out, nullptr));
+    const auto lighting_path = override_of(dir / "directional-lighting.json", out, nullptr);
+    std::error_code lighting_error;
+    if (fs::is_regular_file(lighting_path, lighting_error)) {
+        json::Value lighting;
+        std::string parse_error;
+        if (!json::parse_file(lighting_path.string(), lighting, parse_error)) {
+            log::warn("{}: {}", lighting_path.string(), parse_error);
+        } else if (lighting["version"].number() != 1
+                   || lighting["fill_light"].type() != json::Value::Type::Bool) {
+            log::warn("{}: expected version 1 and a boolean fill_light", lighting_path.string());
+        } else {
+            out.fill_light = lighting["fill_light"].boolean();
+            constexpr std::array names{"main", "fill"};
+            for (unsigned i = 0; i < names.size(); ++i) {
+                if (auto light = read_directional_light(lighting[names[i]])) {
+                    out.directional_lights[i] = *light;
+                } else {
+                    log::warn("{}: invalid {} light defaults", lighting_path.string(), names[i]);
+                }
+            }
+        }
+    }
     const int format = static_cast<int>(manifest["format"].number(-1));
-    if (format != kManifestFormat) {
+    if (format < kManifestFormat || format > kManifestFormatNewest) {
         // Newer levels than the game: the game is the old part, and reading the levels again
         // would not help.
-        error = format > kManifestFormat
-                    ? std::format("{}: manifest format {}, newer than this game reads ({}): build the game again",
-                                  dir.string(), format, kManifestFormat)
-                    : std::format("{}: manifest format {} (this viewer reads {})", dir.string(), format,
-                                  kManifestFormat);
+        error = format > kManifestFormatNewest
+                    ? std::format(
+                          "{}: manifest format {}, newer than this game "
+                          "reads ({}): build the game again",
+                          dir.string(),
+                          format,
+                          kManifestFormatNewest
+                      )
+                    : std::format(
+                          "{}: manifest format {} (this viewer reads {})",
+                          dir.string(),
+                          format,
+                          kManifestFormatNewest
+                      );
         return false;
     }
     out.level = static_cast<int>(manifest["level"].number(-1));
@@ -520,7 +1200,9 @@ bool load_level(const fs::path& dir, LevelData& out, std::string& error, const f
         if (!file.is_string()) {
             return std::nullopt;
         }
-        return load_model(override_of(dir / file.string(), out, &out.overridden_models), out, error);
+        return load_model(
+            override_of(dir / file.string(), out, &out.overridden_models), out, error
+        );
     };
 
     for (const json::Value& set : manifest["lights"].items()) {
@@ -590,13 +1272,20 @@ bool load_level(const fs::path& dir, LevelData& out, std::string& error, const f
     };
 
     std::map<int, ClassModel> ties;
+    // The tie classes' relighting data (format 16), by class: their entry in tie_relight_classes;
+    // the shrub classes' normals (format 17): their entry in shrub_relight_classes.
+    std::map<int, int> tie_relight_class;
+    std::map<int, int> shrub_relight_class;
     std::map<int, ClassModel> shrubs;
     std::map<int, ClassModel> mobys;
     // The shrub classes' billboard fade distances ("billboard_fade", -1 none), when every class
     // has one; and the game's caps, known for Ratchet & Clank's (renderer/world/draw_data.h).
     std::map<int, int> billboard_fades;
+    // The shrub classes' billboard sprites (a "billboard" with a "mesh"), by class.
+    std::map<int, std::uint32_t> billboard_models;
     bool fades_known = true;
     const bool known_caps = manifest["game"].string() == "rac1";
+    const bool vertex_tie_colours = manifest["tie_vertex_colours"].boolean(false);
     std::optional<std::uint32_t> box;
     const json::Value& classes = manifest["classes"];
     const std::pair<const char*, std::map<int, ClassModel>*> families[] =
@@ -608,6 +1297,41 @@ bool load_level(const fs::path& dir, LevelData& out, std::string& error, const f
             if (table == &shrubs) {
                 fades_known = fades_known && cls["billboard_fade"].is_number();
                 billboard_fades[id] = static_cast<int>(cls["billboard_fade"].number(-1));
+                if (cls["billboard"]["mesh"].is_string()) {
+                    auto model = model_at(cls["billboard"]["mesh"]);
+                    if (!model) {
+                        return false;
+                    }
+                    billboard_models[id] = *model;
+                }
+            }
+            if (table == &shrubs && cls["relight"]["normals"].items().size() == 96) {
+                std::array<std::array<std::int16_t, 4>, 24> normals{};
+                const auto& n = cls["relight"]["normals"].items();
+                for (std::size_t j = 0; j < 96; ++j) {
+                    normals[j / 4][j % 4] = static_cast<std::int16_t>(n[j].number(0));
+                }
+                shrub_relight_class[id] = static_cast<int>(out.shrub_relight_classes.size());
+                out.shrub_relight_classes.push_back(normals);
+            }
+            if (table == &ties && cls["relight"].is_object()) {
+                const json::Value& r = cls["relight"];
+                TieRelightClass relight;
+                for (const json::Value& n : r["slot_normals"].items()) {
+                    relight.normals.push_back(static_cast<std::uint16_t>(n.number(0)));
+                }
+                for (const json::Value& n : r["vertex_slots"].items()) {
+                    relight.vertices.push_back(static_cast<std::uint16_t>(n.number(0)));
+                }
+                if (r["flat_colour"].is_number()) {
+                    relight.flat = static_cast<std::uint32_t>(r["flat_colour"].number(0));
+                }
+                for (const json::Value& n : r["slot_positions"].items()) {
+                    relight.positions.push_back(static_cast<std::int16_t>(n.number(0)));
+                }
+                relight.scale = static_cast<float>(r["scale"].number(1.0));
+                tie_relight_class[id] = static_cast<int>(out.tie_relight_classes.size());
+                out.tie_relight_classes.push_back(std::move(relight));
             }
             if (cls["mesh"].is_string()) {
                 auto model = model_at(cls["mesh"]);
@@ -624,8 +1348,116 @@ bool load_level(const fs::path& dir, LevelData& out, std::string& error, const f
         }
     }
 
+    // A mod's classes.json (its assets' level_NN, MODS.md section 3) adds classes, or replaces the
+    // level's of the same id, in the manifest's "classes" form; its meshes are read from the mod's
+    // folder by the same path. The last mod in the list first, so the first wins.
+    for (auto root = out.mod_roots.rbegin(); root != out.mod_roots.rend(); ++root) {
+        std::error_code ignored;
+        const fs::path file = *root / "classes.json";
+        if (!fs::is_regular_file(file, ignored)) {
+            continue;
+        }
+        json::Value added;
+        if (!json::parse_file(file.string(), added, error)) {
+            error = std::format("{}: {}", file.string(), error);
+            return false;
+        }
+        for (const auto& [family, table] : families) {
+            for (const auto& [key, cls] : added[family].members()) {
+                if (!cls["mesh"].is_string()) {
+                    error = std::format("{}: {} class {} has no mesh", file.string(), family, key);
+                    return false;
+                }
+                auto model = model_at(cls["mesh"]);
+                if (!model) {
+                    return false;
+                }
+                (*table)[std::atoi(key.c_str())] = {
+                    *model, static_cast<float>(cls["scale"].number(1.0)), false
+                };
+                if (table == &shrubs) {
+                    billboard_fades[std::atoi(key.c_str())] =
+                        static_cast<int>(cls["billboard_fade"].number(-1));
+                    fades_known = fades_known && cls["billboard_fade"].is_number();
+                }
+            }
+        }
+    }
+
+    // Moby classes the level imports from other levels (the editor's classes.tsv beside the
+    // edited placements, "class<TAB>level" lines; rac1/host/foreign_class.c runs them): each
+    // class's model as its own level's manifest has it.
+    if (!out.overrides.empty()) {
+        std::ifstream imported(out.overrides / "classes.tsv");
+        std::string line;
+        while (std::getline(imported, line)) {
+            int id = -1, from = -1;
+            if (line.empty() || line[0] == '#'
+                || std::sscanf(line.c_str(), "%d\t%d", &id, &from) != 2 || id < 0 || from < 0
+                || mobys.contains(id)) {
+                continue;
+            }
+            const fs::path other = dir.parent_path() / std::format("level_{:02}", from);
+            if (other.filename() == dir.filename()) {
+                continue;  // its own level's: the runtime leaves it out too (foreign_class.c)
+            }
+            json::Value other_manifest;
+            std::string other_error;
+            if (!json::parse_file(
+                    (other / "manifest.json").string(), other_manifest, other_error
+                )) {
+                log::warn("imported moby class {}: {}", id, other_error);
+                continue;
+            }
+            const json::Value& cls = other_manifest["classes"]["moby"][std::to_string(id)];
+            if (!cls["mesh"].is_string()) {
+                // A class with no data (a controller or trigger) has no model, and says so by its
+                // empty blob; any other is worth a warning.
+                std::error_code e;
+                const auto blob = out.overrides / "classes" / std::format("{}.bin", id);
+                if (fs::file_size(blob, e) != 0 || e) {
+                    log::warn("imported moby class {}: level {} has no model of it", id, from);
+                }
+                continue;
+            }
+            std::string model_error;
+            auto model = load_model(other / cls["mesh"].string(), out, model_error);
+            if (!model) {
+                log::warn("imported moby class {}: {}", id, model_error);
+                continue;
+            }
+            mobys[id] = {*model, static_cast<float>(cls["scale"].number(1.0)), false};
+        }
+    }
+
     for (const auto& [id, cls] : mobys) {
         out.moby_classes[id] = {cls.model, cls.box};
+    }
+
+    json::Value emission_edits;
+    const auto emission_file = override_of(dir / "probe-emission.json", out, nullptr);
+    if (fs::exists(emission_file)
+        && !json::parse_file(emission_file.string(), emission_edits, error)) {
+        return false;
+    }
+    std::vector<int> emission_statics;
+    const auto& static_classes = emission_edits["static_mobys"];
+    // Source profiles may opt reviewed scenery into the bake, but cannot invent missing classes.
+    if (!static_classes.is_null() && !static_classes.is_array()) {
+        error = "static_mobys must be an array of loaded class IDs";
+        return false;
+    }
+    // Only reviewed classes present in this export can opt their scenery into transport.
+    for (const auto& item : static_classes.items()) {
+        const double number = item.number(-1);
+        // Reject malformed IDs before converting to the instance class type.
+        if (!item.is_number() || !std::isfinite(number) || number < 0
+            || number > std::numeric_limits<int>::max() || std::floor(number) != number
+            || !mobys.contains(static_cast<int>(number))) {
+            error = "invalid loaded class ID in static_mobys";
+            return false;
+        }
+        emission_statics.push_back(static_cast<int>(number));
     }
 
     const std::string placements_file =
@@ -638,6 +1470,167 @@ bool load_level(const fs::path& dir, LevelData& out, std::string& error, const f
     json::Value edits;
     if (!edited.empty() && fs::exists(edited) && !json::parse_file(edited.string(), edits, error)) {
         return false;
+    }
+    // Creator-authored spinning scenery lives in the mod folder. The retail manifests and
+    // placements do not know about this optional, mod-only stream.
+    if (!out.overrides.empty()) {
+        const fs::path animation_file = out.overrides / "animated.json";
+        std::error_code file_error;
+        if (fs::is_regular_file(animation_file, file_error)) {
+            json::Value animation;
+            if (!json::parse_file(animation_file.string(), animation, error)) {
+                return false;
+            }
+            if (animation["format"].number(-1) != 1 || !animation["objects"].is_array()) {
+                error = "animated.json must use format 1 and contain an objects array";
+                return false;
+            }
+            if (animation["objects"].items().size()
+                > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+                error = "animated.json exceeds the renderer's signed instance-count limit";
+                return false;
+            }
+            std::map<std::string, std::uint32_t> model_cache;
+            const fs::path mod_root = fs::canonical(out.overrides, file_error);
+            if (file_error) {
+                error = "cannot resolve the mod folder for animated.json";
+                return false;
+            }
+            for (const json::Value& object : animation["objects"].items()) {
+                if (!object.is_object()) {
+                    error = "animated.json objects must be objects";
+                    return false;
+                }
+                const std::string& model_uri = object["model"].string();
+                const fs::path relative(model_uri);
+                if (model_uri.empty() || relative.is_absolute() || relative.has_root_name()
+                    || std::any_of(relative.begin(), relative.end(), [](const fs::path& part) {
+                           return part == "..";
+                       })) {
+                    error = "animated object model must be a relative path inside the mod folder";
+                    return false;
+                }
+                const fs::path model_path = fs::canonical(mod_root / relative, file_error);
+                if (file_error || !fs::is_regular_file(model_path, file_error)) {
+                    error = std::format("animated object model {} is missing", model_uri);
+                    return false;
+                }
+                const fs::path contained = model_path.lexically_relative(mod_root);
+                if (contained.empty() || contained.is_absolute()
+                    || std::any_of(contained.begin(), contained.end(), [](const fs::path& part) {
+                           return part == "..";
+                       })) {
+                    error = "animated object model resolves outside the mod folder";
+                    return false;
+                }
+                std::uint32_t model_index = 0;
+                const std::string cache_key = model_path.string();
+                if (const auto found = model_cache.find(cache_key); found != model_cache.end()) {
+                    model_index = found->second;
+                } else {
+                    const auto loaded = load_model(model_path, out, error);
+                    if (!loaded) {
+                        return false;
+                    }
+                    model_index = *loaded;
+                    model_cache.emplace(cache_key, model_index);
+                }
+                const json::Value& matrix = object["matrix"];
+                if (!matrix.is_array() || matrix.items().size() != 16) {
+                    error = "animated object matrix must contain 16 numbers";
+                    return false;
+                }
+                Instance instance;
+                instance.model = model_index;
+                for (std::size_t i = 0; i < instance.matrix.size(); ++i) {
+                    const json::Value& value = matrix[i];
+                    const double number = value.number(std::numeric_limits<double>::quiet_NaN());
+                    if (!value.is_number() || !std::isfinite(number) || std::abs(number) > 1.0e6) {
+                        error = "animated object matrix contains an invalid value";
+                        return false;
+                    }
+                    instance.matrix[i] = static_cast<float>(number);
+                }
+                const json::Value& axis = object["spin_axis"];
+                if (!axis.is_array() || axis.items().size() != 3
+                    || !object["spin_speed"].is_number()) {
+                    error = "animated object needs a three-number spin_axis and spin_speed";
+                    return false;
+                }
+                Vec3 spin_axis{};
+                for (std::size_t i = 0; i < spin_axis.size(); ++i) {
+                    spin_axis[i] = static_cast<float>(
+                        axis[i].number(std::numeric_limits<double>::quiet_NaN())
+                    );
+                    if (!std::isfinite(spin_axis[i])) {
+                        error = "animated object spin_axis contains an invalid value";
+                        return false;
+                    }
+                }
+                const float axis_length = renderer::dot(spin_axis, spin_axis);
+                if (!std::isfinite(axis_length) || axis_length < 1.0e-8f) {
+                    error = "animated object spin_axis must have non-zero length";
+                    return false;
+                }
+                spin_axis = renderer::normalize(spin_axis);
+                Vec3 move_axis{};
+                const json::Value& move_axis_json = object["move_axis"];
+                if (!move_axis_json.is_null()
+                    && (!move_axis_json.is_array() || move_axis_json.items().size() != 3)) {
+                    error = "animated object move_axis must contain three numbers";
+                    return false;
+                }
+                for (std::size_t i = 0; i < move_axis.size(); ++i) {
+                    move_axis[i] =
+                        move_axis_json.is_array()
+                            ? static_cast<float>(
+                                  move_axis_json[i].number(std::numeric_limits<double>::quiet_NaN())
+                              )
+                            : 0.0f;
+                    if (!std::isfinite(move_axis[i])) {
+                        error = "animated object move_axis contains an invalid value";
+                        return false;
+                    }
+                }
+                const float move_axis_length = renderer::dot(move_axis, move_axis);
+                if (!std::isfinite(move_axis_length)) {
+                    error = "animated object move_axis contains an invalid value";
+                    return false;
+                }
+                const double move_distance = object["move_distance"].number(0.0);
+                const double move_speed = object["move_speed"].number(1.0);
+                const double move_phase = object["move_phase"].number(0.0);
+                if (!std::isfinite(move_distance) || std::abs(move_distance) > 1000000.0
+                    || !std::isfinite(move_speed) || std::abs(move_speed) > 100.0
+                    || !std::isfinite(move_phase) || std::abs(move_phase) > 1000000.0
+                    || (move_axis_length < 1.0e-8f && move_distance != 0.0)) {
+                    error = "animated object movement values are outside their supported range";
+                    return false;
+                }
+                if (move_axis_length >= 1.0e-8f) {
+                    move_axis = renderer::normalize(move_axis);
+                }
+                const double speed = object["spin_speed"].number();
+                const double phase = object["phase"].number(0.0);
+                if (!std::isfinite(speed) || std::abs(speed) > 100.0 || !std::isfinite(phase)
+                    || std::abs(phase) > 1000000.0) {
+                    error = "animated object spin_speed or phase is outside its supported range";
+                    return false;
+                }
+                auto& instances = out.instances[static_cast<std::size_t>(Layer::Animated)];
+                out.spins.push_back(
+                    {instances.size(),
+                     spin_axis,
+                     static_cast<float>(speed),
+                     static_cast<float>(phase),
+                     move_axis,
+                     static_cast<float>(move_distance),
+                     static_cast<float>(move_speed),
+                     static_cast<float>(move_phase)}
+                );
+                instances.push_back(instance);
+            }
+        }
     }
     const std::tuple<const char*, Layer, std::map<int, ClassModel>*> groups[] =
         {{"ties", Layer::Ties, &ties},
@@ -686,16 +1679,19 @@ bool load_level(const fs::path& dir, LevelData& out, std::string& error, const f
             if (layer == Layer::Mobys) {
                 // Reviewed initial-state scenery. Both classes can break; no
                 // characters, crates, traffic, rotating signs or platforms.
+                // Classes and level numbers are the same on the PAL and NTSC-U discs.
                 const bool metropolis_scenery = manifest["game"].string() == "rac1"
-                                                && manifest["version"].string() == "ntsc"
                                                 && out.level == 3 && (id == 817 || id == 1827);
-                const bool orxon_lamp = manifest["game"].string() == "rac1"
-                                        && manifest["version"].string() == "ntsc" && out.level == 10
-                                        && id == 1855;
+                const bool orxon_lamp =
+                    manifest["game"].string() == "rac1" && out.level == 10 && id == 1855;
                 const auto& selection =
                     manifest["classes"]["moby"][std::to_string(id)]["bake_static"];
-                instance.bake_static =
-                    p["bake_static"].boolean(selection.boolean(metropolis_scenery || orxon_lamp));
+                const bool emission_static =
+                    std::find(emission_statics.begin(), emission_statics.end(), id)
+                    != emission_statics.end();
+                instance.bake_static = p["bake_static"].boolean(
+                    selection.boolean(metropolis_scenery || orxon_lamp || emission_static)
+                );
             }
             if (!read_matrix(p["matrix"], instance.matrix)) {
                 error = std::format(
@@ -714,13 +1710,56 @@ bool load_level(const fs::path& dir, LevelData& out, std::string& error, const f
                 instance.tint = class_colour(id);
             }
             const std::size_t lit = p["colours"].items().size();
-            if ((layer == Layer::Ties && lit == 64) || (layer == Layer::Shrubs && lit == 24)) {
+            // Going Commando's ties carry one colour per vertex of their class (the manifest's
+            // tie_vertex_colours); Ratchet & Clank's one per light slot, 64.
+            const bool tie_lit = vertex_tie_colours ? lit > 0 : lit == 64;
+            if ((layer == Layer::Ties && tie_lit) || (layer == Layer::Shrubs && lit == 24)) {
                 instance.lights = static_cast<int>(out.light_colours.size());
                 for (const json::Value& c : p["colours"].items()) {
                     out.light_colours.push_back(static_cast<std::uint32_t>(c.number(0)));
                 }
             }
+            // What the tie is lit again from when the game moves it (its own placements only).
+            if (layer == Layer::Ties && !tie_relight_class.empty()) {
+                TieRelight relight;
+                const auto relit = tie_relight_class.find(id);
+                const auto& slots = p["slots"].items();
+                if (relit != tie_relight_class.end() && !slots.empty() && !edits[key].is_array()) {
+                    relight.cls = relit->second;
+                    relight.first = static_cast<std::uint32_t>(out.tie_slots.size());
+                    relight.count = static_cast<std::uint16_t>(slots.size());
+                    relight.light_set = static_cast<std::uint8_t>(
+                        static_cast<int>(p["directional_lights"].number(0)) & 0xF
+                    );
+                    for (const json::Value& c : slots) {
+                        out.tie_slots.push_back(static_cast<std::uint32_t>(c.number(0)));
+                    }
+                }
+                out.tie_relight.push_back(relight);
+            }
+            // What the shrub is lit again from (its own placements only).
+            if (layer == Layer::Shrubs && !shrub_relight_class.empty()) {
+                LevelData::ShrubRelight relight;
+                const auto relit = shrub_relight_class.find(id);
+                if (relit != shrub_relight_class.end() && !edits[key].is_array()
+                    && p["colour"].items().size() == 3) {
+                    relight.cls = relit->second;
+                    for (std::size_t c = 0; c < 3; ++c) {
+                        relight.colour[c] =
+                            static_cast<std::int32_t>(p["colour"].items()[c].number(0));
+                    }
+                    relight.select = static_cast<std::int32_t>(p["directional_lights"].number(0));
+                }
+                out.shrub_relight.push_back(relight);
+            }
             out.instances[static_cast<std::size_t>(layer)].push_back(instance);
+            // In the game's order only when they are the level's own shrubs.
+            if (layer == Layer::Shrubs && !edits[key].is_array()) {
+                const auto billboard = billboard_models.find(id);
+                out.shrub_billboards.push_back(
+                    billboard != billboard_models.end() ? static_cast<int>(billboard->second) : -1
+                );
+            }
             if (known_caps && (layer == Layer::Ties || (layer == Layer::Shrubs && fades_known))) {
                 out.draw_distances[static_cast<std::size_t>(layer)].push_back(
                     game_draw_distance(layer, p["draw_distance"], billboard_fades[id])
@@ -731,12 +1770,6 @@ bool load_level(const fs::path& dir, LevelData& out, std::string& error, const f
 
     // Explicit bake radiance overrides keyed by the base texture's relative path.
     // This is kept outside generated GLBs so an artistic intensity can be tuned.
-    json::Value emission_edits;
-    const auto emission_file = override_of(dir / "probe-emission.json", out, nullptr);
-    if (fs::exists(emission_file)
-        && !json::parse_file(emission_file.string(), emission_edits, error)) {
-        return false;
-    }
     for (const auto& surface : emission_edits["surfaces"].items()) {
         const fs::path mesh = fs::path(surface["mesh"].string()).lexically_normal();
         if (mesh.empty() || mesh.has_root_path() || *mesh.begin() == "..") {
@@ -766,49 +1799,50 @@ bool load_level(const fs::path& dir, LevelData& out, std::string& error, const f
                               : fs::absolute(dir).lexically_normal();
         const auto relative = image_path.lexically_relative(root).generic_string();
         const auto& edit = emission_edits[relative];
-        if (manifest["game"].string() == "rac1" && manifest["version"].string() == "ntsc") {
-            for (const auto& profile : kAuthoredEmissions) {
-                if (profile.level == static_cast<unsigned>(out.level)
-                    && profile.texture == relative) {
-                    material.emission.fill(profile.intensity);
-                    material.emission_image = material.image;
-                    material.emission_mask = profile.mask;
-                    material.emission_vertex_colour = profile.vertex_colour;
-                    material.diffuse_scale = profile.diffuse_scale;
-                    // Metropolis already used this definition; invalidate changed built-in profiles only.
-                    if (out.level == 10) {
-                        out.emission_profile_revision = 2;
-                    }
-                    if (out.level == 9) {
-                        out.emission_profile_revision = 1;
-                    }
-                    break;
-                }
-            }
-        }
         if (!edit.is_object()) {
             continue;
         }
-        // The old whole-material brightness bypass is retired. A legacy flag by
-        // itself must not silently turn an ordinary surface into an emitter.
+        // A preserve_authored_lighting flag by itself is ignored: it must not turn an ordinary
+        // surface into an emitter.
         const bool legacy_only =
             edit.members().size() == 1 && !edit["preserve_authored_lighting"].is_null();
         if (legacy_only) {
             continue;
         }
-        const bool radiance_edit = !edit["colour"].is_null() || !edit["intensity"].is_null();
-        if (radiance_edit) {
-            const float intensity = static_cast<float>(edit["intensity"].number(1));
-            for (unsigned c = 0; c < 3; ++c) {
-                const float colour = static_cast<float>(edit["colour"][c].number(1));
-                material.emission[c] = colour * intensity;
-                if (!std::isfinite(material.emission[c]) || colour < 0 || intensity < 0) {
-                    error = "invalid linear radiance in probe-emission.json";
-                    return false;
-                }
+        // Reject the retired ambiguous key rather than silently losing an authored light.
+        if (!edit["intensity"].is_null()) {
+            error = "rename emission intensity to runtime_intensity in probe-emission.json";
+            return false;
+        }
+        // Runtime intensity scales the texture's colour and supplies the default bake radiance.
+        if (!edit["runtime_intensity"].is_null()) {
+            const float runtime_intensity =
+                static_cast<float>(edit["runtime_intensity"].number(-1));
+
+            // Invalid intensities cannot define emission in either runtime or the bake.
+            if (!std::isfinite(runtime_intensity) || runtime_intensity < 0) {
+                error = "invalid runtime_intensity in probe-emission.json";
+                return false;
             }
+
+            material.emission.fill(runtime_intensity);
             material.emission_image = edit["use_base_texture"].boolean(true) ? material.image : -1;
         }
+
+        // A bake override controls transport independently of the visible material's glow.
+        if (!edit["bake_intensity"].is_null()) {
+            const float intensity = static_cast<float>(edit["bake_intensity"].number(-1));
+
+            // Reject invalid overrides instead of producing negative or non-finite radiance.
+            if (!std::isfinite(intensity) || intensity < 0) {
+                error = "invalid bake_intensity in probe-emission.json";
+                return false;
+            }
+
+            material.bake_intensity = intensity;
+            material.emission_image = edit["use_base_texture"].boolean(true) ? material.image : -1;
+        }
+
         if (!edit["use_base_texture"].is_null()) {
             material.emission_image = edit["use_base_texture"].boolean() ? material.image : -1;
         }
@@ -824,16 +1858,22 @@ bool load_level(const fs::path& dir, LevelData& out, std::string& error, const f
                 return false;
             }
         }
-        if (!edit["mask"].is_null()) {
-            const auto name = edit["mask"].string();
-            if (name != "none" && name != "green") {
-                error = "unknown emission mask in probe-emission.json";
-                return false;
-            }
-            material.emission_mask = name == "green" ? EmissionMask::Green : EmissionMask::None;
+        material.emission_contrast =
+            edit["contrast"].is_null() ? 1.f : static_cast<float>(edit["contrast"].number(-1));
+        if (!std::isfinite(material.emission_contrast) || material.emission_contrast < 1
+            || material.emission_contrast > 4) {
+            error = "emission contrast must be between one and four";
+            return false;
         }
         material.emission_vertex_colour =
             edit["vertex_colour"].boolean(material.emission_vertex_colour);
+        if (const auto& average = edit["average_for_bake"]; !average.is_null()) {
+            if (average.type() != json::Value::Type::Bool) {
+                error = "average_for_bake requires a boolean in probe-emission.json";
+                return false;
+            }
+            material.average_emission_for_bake = average.boolean();
+        }
         material.diffuse_scale =
             static_cast<float>(edit["diffuse_scale"].number(material.diffuse_scale));
         if (!std::isfinite(material.diffuse_scale) || material.diffuse_scale < 0
@@ -867,6 +1907,23 @@ bool load_level(const fs::path& dir, LevelData& out, std::string& error, const f
     if (out.bounds_min[0] > out.bounds_max[0]) {
         out.bounds_min = out.bounds_max = Vec3{};
     }
+    // A texture the game swaps in place (Going Commando's ship paint jobs): the image its faces
+    // use and every one it can be, which the window binds in its place (LevelScene::set_variant).
+    const json::Value& paints = manifest["ship_paints"];
+    if (paints.is_object() && paints["texture"].is_string()) {
+        const auto& images = out.image_paths;
+        const std::string used = override_of(dir / paints["texture"].string(), out, nullptr)
+                                     .lexically_normal()
+                                     .generic_string();
+        if (std::find(images.begin(), images.end(), used) != images.end()) {
+            out.variant_image = image_index(dir / paints["texture"].string(), out);
+            for (const json::Value& paint : paints["paints"].items()) {
+                out.variant_images.push_back(
+                    paint.is_string() ? image_index(dir / paint.string(), out) : -1
+                );
+            }
+        }
+    }
     if (out.overridden_models > 0 || out.overridden_images > 0) {
         log::info(
             "level {}: {} meshes and {} textures from {}",
@@ -877,7 +1934,8 @@ bool load_level(const fs::path& dir, LevelData& out, std::string& error, const f
         );
     }
     // Authored visibility is not valid after arbitrary geometry/placement edits.
-    if (out.overridden_models || edits["ties"].is_array() || edits["mobys"].is_array()) {
+    if (out.overridden_models || edits["ties"].is_array() || edits["mobys"].is_array()
+        || !out.spins.empty()) {
         out.pvs.grid.clear();
     }
     log::info(
@@ -886,6 +1944,13 @@ bool load_level(const fs::path& dir, LevelData& out, std::string& error, const f
         out.pvs.grid.empty() ? "unavailable" : "loaded",
         out.pvs.grid.size()
     );
+    if (prepare_geometry) {
+        prepare_geometry(out);
+    }
+    prepare_chrome_geometry(out);
+    prepare_material_overrides(out);
+    // The pack's HUD and effect pictures, read now behind the loading screen, not while playing.
+    renderer::texture_pack::preload();
     return true;
 }
 

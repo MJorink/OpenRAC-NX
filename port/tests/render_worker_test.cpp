@@ -11,37 +11,52 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "common/breadcrumbs.h"
 #include "game/common/frontend/render_worker.h"
+#include "renderer/direct/direct.h"
 #include "tests/check.h"
 
 namespace {
 using openrac::frontend::RenderWorker;
 
-// Producer mutations cannot change the owned snapshot a running job observes.
+// Producer mutations cannot change an in-flight snapshot or its thread-local draw diagnostics.
 void test_owned_snapshot_and_completion() {
     RenderWorker worker;
     std::vector<int> source{7, 11};
     std::vector<int> observed;
+    bool observed_dump = false;
+    openrac::renderer::g_dump_draws = true;
     std::latch entered(1);
     std::latch release(1);
     std::string error;
     CHECK(worker.submit(
-        [owned = source, &observed, &entered, &release] {
+        [owned = source,
+         dump = openrac::renderer::g_dump_draws,
+         &observed,
+         &observed_dump,
+         &entered,
+         &release] {
+            openrac::renderer::g_dump_draws = dump;
             entered.count_down();
             release.wait();
             observed = owned;
+            observed_dump = openrac::renderer::g_dump_draws;
         },
         error
     ));
     entered.wait();
     source.assign(2, 99);
+    openrac::renderer::g_dump_draws = false;
     // The expired deadline is a nonblocking readiness check while the job is held by a latch.
     CHECK(!worker.ready_until(std::chrono::steady_clock::time_point::min()));
     release.count_down();
     CHECK(worker.finish(error));
     CHECK((observed == std::vector<int>{7, 11}));
+    CHECK(observed_dump);
+    CHECK(!openrac::renderer::g_dump_draws);
     CHECK(worker.ready_until(std::chrono::steady_clock::time_point::min()));
 }
 
@@ -77,11 +92,39 @@ void test_completion_releases_owned_storage() {
 void test_worker_failure_stops_submission() {
     RenderWorker worker;
     std::string error;
-    CHECK(worker.submit([] { throw std::runtime_error("test render failure"); }, error));
+    CHECK(worker.submit([] { throw std::runtime_error("test render failure"); }, error, 42));
     CHECK(!worker.finish(error));
-    CHECK(error == "test render failure");
+    CHECK(error.find("frame 42") != std::string::npos);
+    CHECK(error.find("render_worker_test.cpp") != std::string::npos);
+    CHECK(error.find("runtime_error") != std::string::npos);
+    CHECK(error.find("test render failure") != std::string::npos);
+    const auto original = error;
     CHECK(!worker.submit([] {}, error));
+    CHECK(error == original);
     CHECK(!worker.submit({}, error));
+}
+
+void test_worker_failure_without_a_message() {
+    for (const bool standard_exception : {true, false}) {
+        RenderWorker worker;
+        std::string error;
+        CHECK(worker.submit(
+            [standard_exception] {
+                if (standard_exception) {
+                    throw std::runtime_error("");
+                }
+                throw 42;
+            },
+            error
+        ));
+        CHECK(!worker.finish(error));
+        CHECK(error.find("frame unspecified") != std::string::npos);
+        CHECK(
+            error.find(standard_exception ? "provided no message" : "non-standard exception")
+            != std::string::npos
+        );
+        CHECK(!worker.submit([] {}, error));
+    }
 }
 
 // Destruction joins the last accepted job before its referenced owners leave scope.
@@ -110,6 +153,49 @@ void test_inherits_rounding_mode() {
     CHECK(observed == FE_TOWARDZERO);
 }
 
+// Handoff markers keep the same submitted frame on separate main and render trails.
+void test_breadcrumb_handoff() {
+    using namespace openrac::crash;
+    RenderWorker worker;
+    std::string error;
+    CHECK(worker.submit([] { breadcrumb("test worker pass"); }, error, 777));
+    CHECK(worker.finish(error));
+    Breadcrumbs::Snapshot entries{};
+    const auto count = breadcrumbs().snapshot(entries);
+    int queued = -1, started = -1, finished = -1;
+    bool worker_pass = false;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& entry = entries[i];
+        // Earlier tests leave their own history; only this submission uses frame 777.
+        if (entry.value != 777) {
+            continue;
+        }
+        const std::string_view message(entry.message);
+        worker_pass |= message == "test worker pass" && entry.thread == BreadcrumbThread::Render;
+        if (message == "render job queued") {
+            queued = static_cast<int>(i);
+            CHECK(entry.thread == BreadcrumbThread::Main);
+        } else if (message == "render job started") {
+            started = static_cast<int>(i);
+            CHECK(entry.thread == BreadcrumbThread::Render);
+        } else if (message == "render job finished") {
+            finished = static_cast<int>(i);
+            CHECK(entry.thread == BreadcrumbThread::Render);
+        }
+    }
+    CHECK(queued >= 0 && started > queued && finished > started);
+    CHECK(worker_pass);
+    CHECK(worker.submit([] { throw std::runtime_error("breadcrumb failure"); }, error, 778));
+    CHECK(!worker.finish(error));
+    const auto failed_count = breadcrumbs().snapshot(entries);
+    bool failed = false;
+    for (std::size_t i = 0; i < failed_count; ++i) {
+        failed |= entries[i].value == 778 && entries[i].thread == BreadcrumbThread::Render
+                  && std::string_view(entries[i].message) == "render job failed";
+    }
+    CHECK(failed);
+}
+
 // Runs every worker contract check; unexpected startup exceptions fail the test program.
 // A worker asked to move off the creating thread's core still runs and finishes its jobs; only the
 // Switch acts on the placement (elsewhere it is the default worker).
@@ -135,8 +221,10 @@ bool run_tests() {
         test_repeated_jobs_release_their_owners();
         test_completion_releases_owned_storage();
         test_worker_failure_stops_submission();
+        test_worker_failure_without_a_message();
         test_shutdown_finishes_the_last_job();
         test_inherits_rounding_mode();
+        test_breadcrumb_handoff();
         test_placement_runs_jobs();
         return true;
     } catch (const std::exception& failure) {

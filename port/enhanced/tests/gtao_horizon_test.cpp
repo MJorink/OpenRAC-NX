@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// GTAO horizon arithmetic against historical shader and CPU references.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -10,11 +12,14 @@
 
 #include "gtao_horizon_reference.h"
 #include "gtao_reference_shaders.h"
-#include "renderer/framebuffer.h"
-#include "renderer/shader.h"
+#include "renderer/gl/framebuffer.h"
+#include "renderer/gl/shader.h"
+#include "renderer/settings/render_opt.h"
 #include "renderer/world/gl_world.h"
 #include "renderer_shaders.h"
 #include "tests/check.h"
+#include "tests/graph_fixture.h"
+#include "tests/render_test_timing.h"
 #include "tests/renderer_gl_context.h"
 
 namespace {
@@ -165,8 +170,13 @@ void cpu_predicates() {
 }
 }  // namespace
 
+// Checks every horizon configuration against the historical shader and CPU references.
 int main(int argc, char** argv) {
+    test::RenderTestTiming timing("gtao horizons");
+    // This fixture isolates algebraic horizon optimisations against FP32 CPU and shader references.
+    openrac::renderer::render_opt::set(openrac::renderer::render_opt::Opt::ShaderFloat16, false);
     cpu_predicates();
+    timing.lap("CPU predicates");
     if (test::failures() || (argc > 1 && std::string_view(argv[1]) == "--cpu")) {
         return test::result();
     }
@@ -223,6 +233,7 @@ void main() {
     if (test::failures()) {
         return test::result();
     }
+    timing.lap("shader setup");
     unsigned vao = 0, depth = 0, buffer = 0, texture = 0;
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
@@ -325,7 +336,7 @@ void main() {
                             glBindFramebuffer(GL_FRAMEBUFFER, target.id());
                             glViewport(0, 0, w, h);
                             uniforms(original);
-                            glDrawArrays(GL_TRIANGLES, 0, 3);
+                            openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
                             const auto fragment = target.read_rgba();
                             std::vector<std::uint8_t> compute, profiled_open;
                             std::array<std::vector<std::uint8_t>, 5> cpu;
@@ -335,7 +346,12 @@ void main() {
                                 uniforms(shader);
                                 glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 11, buffer);
                                 glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
-                                glDispatchCompute(unsigned((w + 7) / 8), unsigned((h + 7) / 8), 1);
+                                openrac::test::graph_dispatch(
+                                    glDispatchCompute,
+                                    unsigned((w + 7) / 8),
+                                    unsigned((h + 7) / 8),
+                                    1
+                                );
                                 glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
                                 glBindFramebuffer(GL_FRAMEBUFFER, target.id());
                                 glViewport(0, 0, w, h);
@@ -343,7 +359,7 @@ void main() {
                                 glUniform1i(copy.uniform("ao_width"), w);
                                 glActiveTexture(GL_TEXTURE0 + 1);
                                 glBindTexture(renderer::world::gl::GL_TEXTURE_BUFFER, texture);
-                                glDrawArrays(GL_TRIANGLES, 0, 3);
+                                openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
                                 return target.read_rgba();
                             };
                             if (cpu_case) {
@@ -402,6 +418,7 @@ void main() {
         "stress)\n",
         cases
     );
+    timing.lap("matrix draw/readback");
     performance_reference_difference.print("GPU/three-step reference", "performance");
     performance_quality_difference.print("GPU/seven-step quality", "performance");
     CHECK(performance_reference_difference.changed == 0);

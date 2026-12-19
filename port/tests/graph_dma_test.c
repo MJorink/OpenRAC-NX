@@ -67,6 +67,11 @@ void openrac_game_run_dmac_handlers(int channel) {
 /* Other graphics entry points share the source file but are not exercised. */
 int openrac_game_vsync(void) { CHECK(0); return 0; }
 void openrac_game_run_vsync_handlers(void) { CHECK(0); }
+
+void openrac_game_tick_boundary(void) {
+    CHECK(0);
+}
+
 void openrac_game_set_video_mode(int a, int b, int c) {
     (void)a; (void)b; (void)c; CHECK(0);
 }
@@ -106,6 +111,32 @@ int main(void) {
                 CHECK(memcmp(registers, expected, sizeof registers) == 0);
             }
         }
+    }
+
+    /* The IMAGE tag after sceGsSetDefLoadImage's registers takes the rectangle's size in
+     * quadwords at the format's own bits a pixel (8 for T8H, 4 for T4HL and T4HH). */
+    static const struct {
+        short psm;
+        uint64_t qwords;
+    } sizes[] = {
+        {0x00, 4096},
+        {0x01, 3072},
+        {0x02, 2048},
+        {0x13, 1024},
+        {0x1B, 1024},
+        {0x14, 512},
+        {0x24, 512},
+        {0x2C, 512},
+        {0x31, 3072},
+        {0x3A, 2048},
+    };
+
+    for (unsigned i = 0; i < sizeof sizes / sizeof sizes[0]; ++i) {
+        const gaddr transfer = FIRST_CHANNEL + 0x1000u;
+        openrac_lib_sceGsSetDefLoadImage(transfer, 100, 2, sizes[i].psm, 0, 0, 128, 128);
+        uint64_t image_tag;
+        memcpy(&image_tag, registers + 0x1000u + 80u, sizeof image_tag);
+        CHECK((image_tag & 0x7FFFu) == sizes[i].qwords);
     }
     puts("Native DMA submission and idle completion contracts passed");
     return 0;

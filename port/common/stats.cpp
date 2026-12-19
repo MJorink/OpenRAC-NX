@@ -4,6 +4,7 @@
 #include "common/stats.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -31,6 +32,11 @@ void set_pass_hooks(const PassHooks& hooks) {
 
 namespace {
 
+std::atomic<int> g_pass_sampling = 0;  // set_pass_sampling
+#ifdef OPENRAC_TRACY
+thread_local std::optional<profiling::Zone> simulation_zone;
+#endif
+
 using Clock = std::chrono::steady_clock;
 
 double ms_between(Clock::time_point from, Clock::time_point to) {
@@ -47,13 +53,25 @@ struct OpenSection {
 constexpr std::uint64_t kDumpWait = 16;
 
 struct State {
+    State() {
+        frames.reserve(kHistory);
+        for (std::size_t index = 0; index < kHistory; ++index) {
+            frames.emplace_back(&frame_storage);
+        }
+    }
+
     std::mutex probes_mutex;  // Guards lazy probe registration across game and render threads.
     // Each consumer can stop without disabling the others' measurements.
     std::array<bool, static_cast<std::size_t>(Client::Count)> clients{};
     // The frames, a ring by serial; frames[serial % kHistory]. `open`: the one being filled.
-    std::vector<Frame> frames = std::vector<Frame>(kHistory);
+    // The history has one measurement owner at a time. Pool its small buffers and labels
+    // so filling a new ring slot does not allocate each section and gauge from the heap.
+    std::pmr::unsynchronized_pool_resource frame_storage;
+    std::vector<Frame> frames;
     std::uint64_t next_serial = 0;  // the serial the next frame gets
     Frame* open = nullptr;
+    std::size_t section_count = 0;
+    std::size_t gauge_count = 0;
     Clock::time_point origin{};
     Clock::time_point open_started{};
     Clock::time_point top_ended{};  // where the last top-level section of the open frame ended
@@ -84,6 +102,27 @@ Frame* frame_of(std::uint64_t serial) {
     return f.serial == serial ? &f : nullptr;
 }
 
+// The open slot may still hold unused entries from its previous frame.
+std::size_t section_count(const Frame& frame) {
+    return frame.closed ? frame.sections.size() : state().section_count;
+}
+
+Section& append_section(State& s, std::string_view name) {
+    auto& sections = s.open->sections;
+    if (s.section_count == sections.size()) {
+        sections.push_back({std::pmr::string{sections.get_allocator().resource()}});
+    }
+    Section& section = sections[s.section_count];
+    section.name.assign(name);
+    section.depth = 0;
+    section.cpu_ms = 0.0;
+    section.gpu_ms = -1.0;
+    section.draw_calls = 0;
+    section.triangles = 0;
+    ++s.section_count;
+    return section;
+}
+
 void write_json_string(std::string& out, std::string_view text) {
     out += '"';
     for (const char c : text) {
@@ -102,8 +141,8 @@ void write_json_string(std::string& out, std::string_view text) {
 // One frame as a line of JSON, made in memory and written at once: hundreds of small writes, each
 // taking the file's lock, cost a phone's window thread more than the frame's own counting.
 void write_frame(std::FILE* out, const Frame& f) {
-    thread_local std::string line;
-    line.clear();
+    // Not thread_local: close_dump runs at exit, after the main thread's thread_locals are gone.
+    std::string line;
     const auto add = std::back_inserter(line);
     std::format_to(
         add,
@@ -120,6 +159,9 @@ void write_frame(std::FILE* out, const Frame& f) {
         std::format_to(add, ",\"game_ms\":{:.3f}", f.game_ms);
     }
     const double gpu = f.gpu_ms();
+    if (f.passes_split) {
+        std::format_to(add, ",\"passes_split\":true");  // its GPU time is the slower, split one
+    }
     if (gpu >= 0.0) {
         std::format_to(add, ",\"gpu_ms\":{:.3f}", gpu);
     } else {
@@ -199,6 +241,8 @@ void close_open(Clock::time_point now) {
     }
     s.open->interval_ms = ms_between(s.open_started, now);
     s.open->counters = g_counters;
+    s.open->sections.resize(s.section_count);
+    s.open->gauges.resize(s.gauge_count);
     s.open->closed = true;
     s.open = nullptr;
 }
@@ -253,7 +297,7 @@ void set_enabled(Client client, bool on) {
     g_enabled = enabled;
 }
 
-std::string open_section() {
+std::string_view open_section() {
     const State& s = state();
     if (!g_enabled || s.open == nullptr || s.stack.empty()) {
         return {};
@@ -266,10 +310,9 @@ void Scope::begin(std::string_view name, unsigned flags) {
     if (s.open == nullptr) {
         return;
     }
-    m_index = static_cast<int>(s.open->sections.size());
+    m_index = static_cast<int>(s.section_count);
     m_serial = s.open->serial;
-    Section& section = s.open->sections.emplace_back();
-    section.name.assign(name);
+    Section& section = append_section(s, name);
     section.depth = static_cast<int>(s.stack.size());
     s.stack.push_back({m_index, Clock::now(), g_counters[static_cast<std::size_t>(Counter::DrawCalls)],
                        g_counters[static_cast<std::size_t>(Counter::Triangles)]});
@@ -306,8 +349,7 @@ void lap(std::string_view name) {
         return;
     }
     const auto now = Clock::now();
-    Section& section = s.open->sections.emplace_back();
-    section.name.assign(name);
+    Section& section = append_section(s, name);
     section.cpu_ms = ms_between(s.top_ended, now);
     s.top_ended = now;
 }
@@ -317,13 +359,21 @@ void gauge(std::string_view name, double value) {
     if (!g_enabled || s.open == nullptr) {
         return;
     }
-    for (auto& [key, held] : s.open->gauges) {
+    auto& gauges = s.open->gauges;
+    for (std::size_t index = 0; index < s.gauge_count; ++index) {
+        auto& [key, held] = gauges[index];
         if (key == name) {
             held = value;
             return;
         }
     }
-    s.open->gauges.emplace_back(std::string(name), value);
+    if (s.gauge_count == gauges.size()) {
+        gauges.emplace_back();
+    }
+    auto& [key, held] = gauges[s.gauge_count];
+    key.assign(name);
+    held = value;
+    ++s.gauge_count;
 }
 
 double Frame::cpu_ms(std::string_view section) const {
@@ -381,9 +431,11 @@ void begin_frame(FrameKind kind, std::uint64_t tick, float alpha) {
     f.closed = false;
     f.pending_gpu = 0;
     f.gpu_frame_ms = -1.0;
+    f.passes_sampled = g_pass_sampling.load(std::memory_order_relaxed) > 0;
+    f.passes_split = false;
     f.counters.fill(0);
-    f.sections.clear();
-    f.gauges.clear();
+    s.section_count = 0;
+    s.gauge_count = 0;
     if (kind == FrameKind::Tick) {
         f.game_ms = s.game_ms;
         s.game_ms = 0.0;
@@ -401,6 +453,10 @@ void set_frame(std::uint64_t tick, float alpha) {
 }
 
 void game_yielded() {
+#ifdef OPENRAC_TRACY
+    simulation_zone.reset();
+    profiling::frame("Simulation ticks");
+#endif
     State& s = state();
     if (s.game_running) {
         s.game_ms += ms_between(s.game_since, Clock::now());
@@ -409,6 +465,9 @@ void game_yielded() {
 }
 
 void game_resumed() {
+#ifdef OPENRAC_TRACY
+    simulation_zone.emplace("Game simulation", false, std::source_location::current());
+#endif
     State& s = state();
     s.game_since = Clock::now();
     s.game_running = true;
@@ -442,14 +501,29 @@ bool gpu_timers() {
 #if defined(OPENRAC_GPU_MARKERS)
 std::string gpu_section_name(std::uint64_t serial, int section) {
     const auto* f = frame_of(serial);
-    return f && section >= 0 && std::size_t(section) < f->sections.size()
-        ? f->sections[std::size_t(section)].name : std::string{};
+    return f && section >= 0 && std::size_t(section) < section_count(*f)
+               ? std::string(f->sections[std::size_t(section)].name)
+               : std::string{};
 }
 #endif
 
+void set_pass_sampling(int every) {
+    g_pass_sampling.store(std::max(every, 0), std::memory_order_relaxed);
+}
+
+int pass_sampling() {
+    return g_pass_sampling.load(std::memory_order_relaxed);
+}
+
+void gpu_passes_split(std::uint64_t serial) {
+    if (Frame* f = frame_of(serial)) {
+        f->passes_split = true;
+    }
+}
+
 void gpu_result(std::uint64_t serial, int section, double ms) {
     Frame* f = frame_of(serial);
-    if (f == nullptr || section < 0 || static_cast<std::size_t>(section) >= f->sections.size()) {
+    if (f == nullptr || section < 0 || static_cast<std::size_t>(section) >= section_count(*f)) {
         return;
     }
     f->sections[static_cast<std::size_t>(section)].gpu_ms = ms;

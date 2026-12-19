@@ -9,9 +9,9 @@
 #include <string>
 #include <unordered_map>
 
-#include "renderer/shader.h"
-#include "renderer/texture_filter.h"
-#include "renderer/texture_pool.h"
+#include "renderer/gl/shader.h"
+#include "renderer/textures/texture_filter.h"
+#include "renderer/textures/texture_pool.h"
 
 namespace openrac::enhanced {
 // Installs the optional colour provider once, after a supported graphics context is current.
@@ -24,6 +24,7 @@ public:
         unsigned source, int width, int height, unsigned wrap, std::uint64_t frame
     ) override;
     void forget(unsigned source) override;
+    void clear_cache() override;
     void release() override;
 
     std::size_t cache_bytes() const { return m_cache_bytes; }
@@ -47,8 +48,9 @@ private:
         return static_cast<std::size_t>(width) * height * 16;  // 2x width/height, RGBA8
     }
 
-    renderer::Shader m_shader;
+    std::array<renderer::Shader, 4> m_shaders;  // Four wrap combinations.
     unsigned m_buffer = 0;
+    std::size_t m_buffer_capacity = 0;
     std::unordered_map<unsigned, Entry> m_cache;
     std::size_t m_cache_bytes = 0;
     std::uint64_t m_cache_builds = 0;

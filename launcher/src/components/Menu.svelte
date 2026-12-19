@@ -17,21 +17,44 @@
   // Tab goes back to the button.
   import Icon, { type IconName } from "./Icon.svelte";
 
-  let { items, label = "More actions" }: { items: MenuItem[]; label?: string } = $props();
+  let {
+    items,
+    label = "More actions",
+    text,
+    icon,
+    compact = false,
+  }: {
+    items: MenuItem[];
+    label?: string;
+    /** A button with words (and an icon) in place of the three dots: Import, say. */
+    text?: string;
+    icon?: IconName;
+    /** The words button as tall as the small buttons beside it (the Saves panel's), not the dots. */
+    compact?: boolean;
+  } = $props();
 
   let open = $state(false);
   let root = $state<HTMLElement | null>(null);
   let list = $state<HTMLElement | null>(null);
   let trigger = $state<HTMLElement | null>(null);
+  let anchorLeft = 0;
+  let anchorTop = 0;
 
   /** Puts the list by the button, inside the window. */
   function place() {
     if (!root || !list) return;
     const at = root.getBoundingClientRect();
+
+    anchorLeft = at.left;
+    anchorTop = at.top;
     const gap = 8;
     const below = at.bottom + gap + list.offsetHeight <= window.innerHeight - gap;
     const top = below ? at.bottom + gap : Math.max(gap, at.top - gap - list.offsetHeight);
-    const left = Math.min(Math.max(gap, at.right - list.offsetWidth), window.innerWidth - list.offsetWidth - gap);
+    const left = Math.min(
+      Math.max(gap, at.right - list.offsetWidth),
+      window.innerWidth - list.offsetWidth - gap,
+    );
+
     list.style.top = `${top}px`;
     list.style.left = `${left}px`;
   }
@@ -40,13 +63,15 @@
     if (!list) return;
     list.showPopover();
     place();
-    list.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    // Focusing the popover must not scroll the page and trigger moved() below.
+    list.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
   });
   const plain = $derived(items.filter((i) => !i.danger));
   const danger = $derived(items.filter((i) => i.danger));
 
   $effect(() => {
     if (!open) return;
+
     const outside = (e: MouseEvent) => {
       if (root && !root.contains(e.target as Node)) open = false;
     };
@@ -57,16 +82,25 @@
         trigger?.focus();
       }
     };
-    const moved = () => (open = false);
+    const resized = () => (open = false);
+    const moved = () => {
+      // A scroll queued before opening can arrive after this listener is attached.
+      // Dismiss only if the trigger actually moved since the menu was placed.
+      const at = root?.getBoundingClientRect();
+
+      if (at?.left !== anchorLeft || at.top !== anchorTop) open = false;
+    };
+
     window.addEventListener("mousedown", outside);
     window.addEventListener("keydown", key);
-    window.addEventListener("resize", moved);
-    // Capturing: the page scrolls inside <main>, and scroll does not bubble.
+    window.addEventListener("resize", resized);
+    // Capturing: the page scrolls inside <main> or SideFrame's column, and scroll does not bubble.
     window.addEventListener("scroll", moved, true);
+
     return () => {
       window.removeEventListener("mousedown", outside);
       window.removeEventListener("keydown", key);
-      window.removeEventListener("resize", moved);
+      window.removeEventListener("resize", resized);
       window.removeEventListener("scroll", moved, true);
     };
   });
@@ -85,6 +119,7 @@
             : e.key === "End"
               ? all.length - 1
               : null;
+
     if (to === null) return;
     e.preventDefault();
     all[to]?.focus();
@@ -99,15 +134,27 @@
 </script>
 
 <div class="menu" bind:this={root}>
-  <button
-    class="trigger"
-    bind:this={trigger}
-    aria-label={label}
-    title={label}
-    aria-haspopup="menu"
-    aria-expanded={open}
-    onclick={() => (open = !open)}><Icon name="more" size={20} /></button
-  >
+  {#if text}
+    <button
+      class="small words"
+      class:compact
+      bind:this={trigger}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      onclick={() => (open = !open)}
+      >{#if icon}<Icon name={icon} size={14} />{/if}<span class="label">{text}</span></button
+    >
+  {:else}
+    <button
+      class="trigger"
+      bind:this={trigger}
+      aria-label={label}
+      title={label}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      onclick={() => (open = !open)}><Icon name="more" size={20} /></button
+    >
+  {/if}
   {#if open}
     <div class="list" role="menu" popover="manual" tabindex="-1" bind:this={list} onkeydown={move}>
       {#each plain as item (item.label)}
@@ -140,13 +187,32 @@
     display: inline-flex;
   }
 
+  /* As tall as every other button (40 px; 44 on Android, app.css). */
   .trigger {
-    width: 44px;
-    height: 44px;
+    width: 40px;
+    height: 40px;
     padding: 0;
     justify-content: center;
-    background: rgb(0 0 0 / 0.45);
-    border-color: rgb(255 255 255 / 0.22);
+    background: var(--control);
+  }
+
+  /* As tall as the three dots beside it, the words centred on the icon. */
+  .words {
+    height: 40px;
+    line-height: 1;
+  }
+
+  :global(html[data-platform="android"]) .trigger {
+    width: 44px;
+    height: 44px;
+  }
+
+  :global(html[data-platform="android"]) .words {
+    height: 44px;
+  }
+
+  .words.compact {
+    height: auto;
   }
 
   .list {
@@ -157,8 +223,11 @@
     color: inherit;
     flex-direction: column;
     padding: 6px;
-    background: var(--panel-hi);
-    border: 1px solid var(--line-strong);
+    /* No frame (STYLE.md): the browser draws a popover with a border of the text's colour. */
+    border: 0;
+    background: var(--card-hi);
+    --control: var(--control-card);
+    --control-hi: var(--control-card-hi);
     border-radius: var(--radius-sm);
     box-shadow: var(--shadow-sm);
   }
@@ -173,18 +242,19 @@
     border: 0;
     border-radius: 7px;
     background: none;
+    box-shadow: none;
     padding: 9px 12px;
     font-weight: 500;
     white-space: nowrap;
   }
 
   .list button:focus-visible {
-    background: rgb(255 255 255 / 0.08);
+    background: var(--control);
   }
 
   @media (hover: hover) {
-    .list button:hover {
-      background: rgb(255 255 255 / 0.08);
+    :global(html:where(:not([data-input="pad"]))) .list button:hover {
+      background: var(--control);
     }
   }
 

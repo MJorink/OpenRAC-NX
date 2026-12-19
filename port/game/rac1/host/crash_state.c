@@ -17,16 +17,21 @@
  * from game memory then (oclass at +0xA6, the position at +0x10, the placement id at +0xB2: moby.h)
  * and only once the address is known to lie in main memory, which is always there.
  *
+ * The mods' gate around each update (world.c, interface 1.9) sits in the same loop: a moby a mod
+ * drives from another game is not updated (its animation and matrix steps still run), and one a
+ * mod updates with the hero standing in elsewhere gets the hero back after its update.
+ *
  * The camera: the camera block's position (D_00187040 + 0x140, gCamera; the level's copy while a
  * level is loaded: OPENRAC_DATA), sampled once a frame with the hero.
  */
-#include "rac1.h"
-
 #include <stdint.h>
+
+#include "rac1.h"
+#include "water_bomb.h"
 
 /* The moby list's head as the loop keeps it (D_00160024). */
 #define MOBY_HEAD RAC1_ADDR(0x00160024u)
-/* The camera block (camera.h, CameraSystem; viewer/game_state.cpp: +0x140 its position). */
+/* The camera block (camera.h, CameraSystem; game/rac1/game_state.cpp: +0x140 its position). */
 #define CAMERA RAC1_ADDR(0x00187040u)
 #define CAMERA_POSITION 0x140u
 
@@ -48,6 +53,9 @@ static volatile gaddr g_updating;
  * flag 0x40), its own update when it has one, its post-update step (unless flag 0x4). */
 void func_00213C78(void) {
     const gaddr outer = g_updating; /* an update that ran the loop itself (none known) */
+    if (outer == 0) {
+        rac1_scenes_loop_begin();
+    }
     gaddr m = func_0020E6B8();
     GREF(gaddr, OPENRAC_DATA(MOBY_HEAD)) = m;
     while (m != 0) {
@@ -57,8 +65,17 @@ void func_00213C78(void) {
                 func_0020E3D0(m);
             }
             const gaddr update = GREF(gaddr, m + MOBY_UPDATE);
-            if (update != 0) {
+            /* The mods' gate (world.c, interface 1.9): an update a mod skips (a moby it drives
+             * from another game), or runs with the hero standing in elsewhere, undone after. */
+            if (update != 0 && !rac1_moby_gate(m, 0)) {
+                const int water_bomb = rac1_water_bomb_pending(m);
+                /* A moby an imported one brought along: its own level's tables (foreign_class.c). */
+                const int world = rac1_foreign_host_world_enter(m);
                 GFN(void (*)(gaddr), update)(m);
+                rac1_foreign_host_world_leave(world);
+                rac1_water_bomb_after(m, water_bomb);
+                rac1_moby_gate(m, 1);
+                rac1_stand_in_end(m);
             }
             if (!(GREF(unsigned short, m + MOBY_FLAGS) & 0x4)) {
                 func_0020ED48(m);
@@ -67,11 +84,29 @@ void func_00213C78(void) {
         }
         m = GREF(gaddr, m + MOBY_NEXT);
     }
+    /* The figures' pieces on their joints, now that the figures are posed (figure_items.c); a
+     * scene the loop's mobys started noted, and one a mod asked for started where a trigger's
+     * update would start it (scenes.c); the hero put where a mod asked (hero_place.c), and
+     * brought back or sent to his checkpoint (hero_down.c), and held (hero_grab.c); a camera script
+     * over or shown (camera_script.c). */
+    if (outer == 0) {
+        rac1_figure_items_tick();
+        rac1_scenes_tick();
+        rac1_hero_place_tick();
+        rac1_hero_down_tick();
+        rac1_camera_script_tick();
+        rac1_hero_grab_tick();
+        rac1_pickup_tick();
+    }
+}
+
+gaddr rac1_updating_moby(void) {
+    return g_updating;
 }
 
 static int updating_moby(openrac_game_moby *out) {
     const gaddr m = g_updating;
-    if (m == 0 || m > GUEST_RAM + GUEST_RAM_SIZE - MOBY_SIZE) {
+    if (m == 0 || m > GUEST_RAM + openrac_guest_ram_size - MOBY_SIZE) {
         return 0;
     }
     out->address = m;

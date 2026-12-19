@@ -1,7 +1,7 @@
 # conventions
 
 `check_conventions.py` checks the port's C and C++ against the rules of
-[CODING_CONVENTIONS.md](../../docs/CODING_CONVENTIONS.md) that a program can
+[CODING_CONVENTIONS.md](../../../docs/CODING_CONVENTIONS.md) that a program can
 count. CI runs it on every push and pull request (the "Port conventions" step
 of [checks.yml](../../../.github/workflows/checks.yml)); run it yourself before
 you commit.
@@ -21,9 +21,9 @@ that gates fails. An advisory is printed with `(advisory)` and does not fail.
 
 | Files | Rule | Gates |
 |---|---|---|
-| every C and C++ file in scope | line 1 is an SPDX licence line; no tab; no em or en dash | yes |
+| every C and C++ file in scope | line 1 is an SPDX licence line; no tab; no em or en dash; no issue or pull request number (`issue #12`, `(#386)`); no `std::jthread` or `std::stop_token` in code | yes |
 | every C and C++ file in scope | no `getenv`, `std::getenv` or `SDL_getenv` of an `OPENRAC_` name, or of a name that is not a literal, outside `common/env.cpp` and `runtime/host_env.cpp` (see [the getenv rule](#the-getenv-rule)) | yes; a stale exception is advisory |
-| C++ files added since `--since` | lines 1 and 2 are the `//` licence and copyright lines; clang-format reports nothing; no `static` at namespace scope; no raw `new`, `delete`, `malloc`, `free`; no `using namespace` in a header; `extern "C"` only in a file named for a C contract, in `game/common/lib/` or in a test; no `printf` family or `std::cout`/`std::cerr` outside tests and `main` files | yes |
+| C++ files added since `--since` | lines 1 and 2 are the `//` licence and copyright lines; clang-format reports nothing (Objective-C excepted: the port's `.clang-format` is for C++ alone); no `static` at namespace scope; no raw `new`, `delete`, `malloc`, `free`; no `using namespace` in a header; `extern "C"` only in a file named for a C contract, in `game/common/lib/` or in a test; no `printf` family or `std::cout`/`std::cerr` outside tests and `main` files | yes |
 | C files added since `--since` | line 2 is the copyright line; clang-format reports nothing | advisory |
 | lines changed since `--since` (`--touched`) | clang-format would not change them (through `git-clang-format`) | advisory; `--strict-touched` makes it gate |
 
@@ -53,9 +53,9 @@ through `env::system_variable`. Vendored code (a path part named
 `third_party`) is not checked, nor is anything outside the scope above.
 
 `GETENV_EXCEPTIONS`, at the top of `check_conventions.py`, names the files
-that still read `OPENRAC_` variables with `getenv` and what moves each: rac1's
-host C until P2-38, and `tests/vulkan_uniform_test.cpp`, which reads its
-switch to know what to expect. The package that moves a file's reads removes
+that still read `OPENRAC_` variables with `getenv` and what moves each: today
+only `tests/vulkan_uniform_test.cpp`, which reads its switch to know what to
+expect. The package that moves a file's reads removes
 its entry in the same commit series. An entry whose file reads none any more,
 or is gone, is printed as a stale advisory rather than a failure, since other
 work removes reads meanwhile. Never add an entry for new code.

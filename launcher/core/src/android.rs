@@ -25,6 +25,23 @@ pub fn iso_file_name(name: &str) -> String {
     }
 }
 
+/// The name a picked mod is kept under: the picker's name without any folder, with `.zip` added
+/// when it came without (plugins::install knows a mod's file by that extension); `mod.zip` when
+/// the picker gave none.
+pub fn zip_file_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("").trim();
+    if base.is_empty() || base == "." || base == ".." {
+        return "mod.zip".to_string();
+    }
+    let zip =
+        base.len().checked_sub(4).is_some_and(|n| base.is_char_boundary(n) && base[n..].eq_ignore_ascii_case(".zip"));
+    if zip {
+        base.to_string()
+    } else {
+        format!("{base}.zip")
+    }
+}
+
 /// Copies `from` into `dest` through a file beside it, reporting every 64 MB; an image already
 /// there with the same size, and the same first and last MB, is kept as it is (another dump of the
 /// same name and size is copied). File to file, so that the kernel copies (copy_file_range or
@@ -37,7 +54,7 @@ pub fn copy_disc(
 ) -> std::io::Result<()> {
     use std::io::{Read, Seek, SeekFrom};
     if total > 0 && dest.metadata().is_ok_and(|m| m.len() == total) && (&from).seek(SeekFrom::Start(0)).is_ok() {
-        let same = same_ends(&from, dest, total).unwrap_or(false);
+        let same = std::fs::File::open(dest).and_then(|kept| same_samples(&from, &kept, total, 2)).unwrap_or(false);
         (&from).seek(SeekFrom::Start(0))?;
         if same {
             progress(total);
@@ -117,21 +134,25 @@ pub fn unpack_chd(
     result
 }
 
-/// Whether two images of `total` bytes begin and end with the same MB.
-fn same_ends(from: &std::fs::File, dest: &std::path::Path, total: u64) -> std::io::Result<bool> {
+/// Whether two images of `total` bytes are the same at `places` MB spread evenly over them, the
+/// first and the last among them (2: the ends only). Not the whole image: reading gigabytes twice
+/// on a phone takes minutes, and another dump of the same size differs at its ends or in between.
+pub fn same_samples(a: &std::fs::File, b: &std::fs::File, total: u64, places: u64) -> std::io::Result<bool> {
     use std::io::{Read, Seek, SeekFrom};
     const SAMPLE: u64 = 1 << 20;
-    let mut kept = std::fs::File::open(dest)?;
-    let mut from = from;
-    let ends = [0, total.saturating_sub(SAMPLE)];
-    for at in ends {
-        let len = SAMPLE.min(total) as usize;
-        let (mut a, mut b) = (vec![0; len], vec![0; len]);
-        from.seek(SeekFrom::Start(at))?;
-        from.read_exact(&mut a)?;
-        kept.seek(SeekFrom::Start(at))?;
-        kept.read_exact(&mut b)?;
-        if a != b {
+    let places = places.max(2);
+    let size = SAMPLE.min(total);
+    let last = total - size;
+    let (mut a, mut b) = (a, b);
+    let (mut x, mut y) = (vec![0; size as usize], vec![0; size as usize]);
+    for i in 0..places {
+        let at = last / (places - 1) * i;
+        let at = if i == places - 1 { last } else { at };
+        a.seek(SeekFrom::Start(at))?;
+        b.seek(SeekFrom::Start(at))?;
+        a.read_exact(&mut x)?;
+        b.read_exact(&mut y)?;
+        if x != y {
             return Ok(false);
         }
     }
@@ -230,6 +251,16 @@ mod tests {
         assert_eq!(iso_file_name("Ratchet & Clank.ISO"), "Ratchet & Clank.ISO");
         assert_eq!(iso_file_name("Ratchet & Clank"), "Ratchet & Clank.iso");
         assert_eq!(iso_file_name("disc.bin"), "disc.bin.iso");
+    }
+
+    #[test]
+    fn a_picked_mod_is_kept_as_a_zip() {
+        assert_eq!(zip_file_name("lock-strafe.ZIP"), "lock-strafe.ZIP");
+        assert_eq!(zip_file_name("lock-strafe"), "lock-strafe.zip");
+        assert_eq!(zip_file_name("ł.7z"), "ł.7z.zip");
+        assert_eq!(zip_file_name("Download/lock-strafe.zip"), "lock-strafe.zip");
+        assert_eq!(zip_file_name(" "), "mod.zip");
+        assert_eq!(zip_file_name(".."), "mod.zip");
     }
 
     #[test]

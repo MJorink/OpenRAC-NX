@@ -26,7 +26,7 @@ def rules(findings):
 
 class ScopeTest(unittest.TestCase):
     def test_port_sources_are_in_scope(self):
-        self.assertTrue(cc.in_scope("port/renderer/gl.cpp"))
+        self.assertTrue(cc.in_scope("port/renderer/gl/gl.cpp"))
         self.assertTrue(cc.in_scope("port/game/rac1/host/hand.c"))
         self.assertTrue(cc.in_scope("port/runtime/include/openrac/guest.h"))
 
@@ -34,7 +34,7 @@ class ScopeTest(unittest.TestCase):
         self.assertFalse(cc.in_scope("port/game/rac1-pal/hand/functional/x.c"))
         self.assertFalse(cc.in_scope("port/build/release/gen/a.c"))
         self.assertFalse(cc.in_scope("port/README.md"))
-        self.assertFalse(cc.in_scope("games/rac1/src/main.c"))
+        self.assertFalse(cc.in_scope("games/rac1/decomp/src/main.c"))
 
     def test_generated_files_say_so_in_their_first_lines(self):
         self.assertTrue(cc.is_generated("/* Generated from x by y. Do not edit. */\n"))
@@ -84,6 +84,21 @@ class EveryFileTest(unittest.TestCase):
         found = cc.check_every_file("port/a.cpp", text)
         self.assertEqual(rules(found), ["licence", "tab", "dash"])
         self.assertEqual([finding.line for finding in found], [1, 2, 3])
+
+    def test_jthread_in_code_is_reported_but_not_in_a_comment(self):
+        text = LICENCE + "// std::jthread\nstd::jthread t;\nvoid f(std::stop_token s);\n"
+        found = cc.check_every_file("port/a.cpp", text)
+        self.assertEqual(rules(found), ["jthread", "jthread"])
+        self.assertEqual([finding.line for finding in found], [4, 5])
+
+    def test_an_issue_or_pull_request_number_is_reported(self):
+        text = LICENCE + (
+            "// Fixed in issue #39.\n/* After the menu rework (#386). */\n"
+            "// See PR #12 and upstream #148.\n// Slot #3 and 0x10 #define stay.\n"
+        )
+        found = cc.check_every_file("port/a.c", text)
+        self.assertEqual(rules(found), ["history", "history", "history"])
+        self.assertEqual([finding.line for finding in found], [3, 4, 5])
 
 
 class NewCppTest(unittest.TestCase):
@@ -310,6 +325,50 @@ class RunTest(unittest.TestCase):
         failed = [finding for finding in found if finding.gating]
         self.assertEqual([(f.path, f.rule) for f in failed if f.rule != "format"], [("port/new.cpp", "static")])
         self.assertNotIn("port/old.cpp", {finding.path for finding in found})
+
+    def test_changed_line_ranges_collects_modified_and_added_hunks(self):
+        self.write("port/old.cpp", LICENCE + "static int old_count;\nint extra = 1;\nint more = 2;\n")
+        self.assertEqual(
+            cc.changed_line_ranges(self.root, "HEAD", ["port/old.cpp"]),
+            {"port/old.cpp": [(4, 5)]},
+        )
+
+    def test_changed_line_ranges_skips_pure_deletion_hunks(self):
+        self.write("port/old.cpp", LICENCE)
+        self.assertEqual(cc.changed_line_ranges(self.root, "HEAD", ["port/old.cpp"]), {})
+
+    def test_touched_line_findings_falls_back_to_clang_format_lines(self):
+        from unittest import mock
+
+        self.write("port/old.cpp", LICENCE + "static int old_count;\nint  bad=1;\n")
+        seen_commands = []
+        real_run = subprocess.run
+
+        def fake_run(cmd, *args, **kwargs):
+            if cmd and cmd[0] == "/fake/clang-format":
+                seen_commands.append(cmd)
+                return subprocess.CompletedProcess(
+                    cmd,
+                    1,
+                    stdout="",
+                    stderr="port/old.cpp:4:5: error: code should be clang-formatted [-Wclang-format-violations]\n",
+                )
+            return real_run(cmd, *args, **kwargs)
+
+        with mock.patch.object(cc.shutil, "which", return_value=None):
+            with mock.patch.object(cc.subprocess, "run", side_effect=fake_run):
+                found = cc.touched_line_findings(
+                    self.root, ["/fake/clang-format"], "HEAD", ["port/old.cpp"], gating=True
+                )
+
+        self.assertEqual(
+            seen_commands,
+            [["/fake/clang-format", "--dry-run", "-Werror", "--lines=4:4", "port/old.cpp"]],
+        )
+        self.assertEqual(
+            [(f.path, f.line, f.rule, f.gating) for f in found],
+            [("port/old.cpp", 4, "format", True)],
+        )
 
 
 if __name__ == "__main__":

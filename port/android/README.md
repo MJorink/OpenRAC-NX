@@ -63,6 +63,30 @@ The game writes its log in its data folder
 (`files/games/active/<game>/data/`), and the launcher shows it with the crash
 reports on the game's page.
 
+## Driving a debug build over adb
+
+A debug build (CI's APK, or `tools/build_android.py` without `--release`) can be started and
+measured from a computer, over USB or wireless debugging. Play the game once from the launcher
+first: the game's activity writes that start to `files/debug/last_launch`.
+
+```sh
+python tools/android_device.py status                 # the device, the app, the GPU's clock
+python tools/android_device.py sweep --level 1        # the Graphics sweep by script, report copied here
+python tools/android_device.py record 20 --level 1    # a 20 second recording
+python tools/android_device.py start --env OPENRAC_RENDER_OPT_OFF=pipeline-prewarm
+python tools/android_device.py gpu --seconds 30       # Adreno's clock, load and temperature
+python tools/android_device.py screen                 # what the device shows, as a PNG
+python tools/android_device.py press a                # a pad button (start, back, up...), or `tap X Y`
+python tools/android_device.py reset                  # the launcher starts the game as usual again
+```
+
+- `start` repeats the launcher's last start through the debug build's exported alias
+  (`dev.openrac.game.DebugStart`, off in a release), with `files/debug/extra` added: environment
+  variables, arguments, and with `--lib FILE` a library loaded in place of the APK's.
+- `--lib` takes `libopenrac-<id>.so` from `port/build/android-arm64`, so a change to the port
+  needs no new APK: build the one target and start it.
+- `GameActivity.debugLaunch` reads both files, on a debuggable build only.
+
 ## Testing on a device
 
 CI has no phone and no disc, so these steps are done by hand. When you report,
@@ -122,11 +146,11 @@ game's log.
     Games: Gameplay mods with Enhanced graphics first, Add a mod (a link or a
     .zip), then the packs.
     - Switch Enhanced graphics on: "Prepare the enhanced lighting" runs for a
-      few minutes (the log names `libopenrac-probe-bake.so`).
+      few minutes (the log names `libopenrac-enhanced-baker.so`).
     - Play: the drawer's footer says Vulkan, its Enhanced graphics card has
       its switches, and the log says the probe bake loaded.
-    - Add lock-strafe from its link (OpenRAC/rac1-mods): it installs and loads.
-    - Settings has no Discord, Compact layout or Godot, and saves a switch
+    - Add lock-strafe from its link (OpenRAC/openrac-mods): it installs and loads.
+    - Settings has no Discord, Compact layout or editor, and saves a switch
       without a Save bar.
 13. **The launcher with a controller.** Without touching the screen: the d-pad
     and left stick move an amber focus ring over every control, A presses, B
@@ -144,3 +168,17 @@ game's log.
     data, reinstall the same build: games, saves and settings are back with no
     set-up. A build that kept its games in shared storage's OpenRAC folder has
     them moved into the app at the first start.
+16. **The game covers the screen, in landscape.** With auto-rotate on, on a
+    phone with a camera notch and one without: start a play from the launcher,
+    from Recents and after pulling the notification shade down. No status bar
+    or black band stays at the top (the drawer's frame counter shows in full),
+    a swipe from the edge shows the bars only briefly, and the touch pad stays
+    clear of the notch. Turning the phone upright keeps landscape; turning it
+    over flips to the other landscape.
+17. **The performance hint (Android 13 and later).** Start a level: the log
+    says `performance hints: a session for 1 thread(s), ...` and, once the
+    render thread draws the world (Vulkan), `the session covers 2 threads`. A
+    diagnostics recording's header has `performance hint: active, 2 thread(s),
+    target 14.17 ms` (85% of a 16.67 ms frame, to keep time in hand). Record the same scene with `OPENRAC_ADPF_OFF` set (the
+    game's `dev.openrac.game.ENVIRONMENT` extra): the header says `off`. Compare
+    the two recordings' frame times, CPU clocks and thermal lines.

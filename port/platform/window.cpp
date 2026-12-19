@@ -20,6 +20,7 @@
 
 #include "common/env.h"
 #include "common/log.h"
+#include "platform/display_hdr.h"
 #include "platform/gpu_driver.h"
 #if defined(OPENRAC_VULKAN)
 #include <SDL3/SDL_vulkan.h>
@@ -32,6 +33,9 @@
 
 namespace openrac::platform {
 namespace {
+
+// set_vulkan_setup's: who makes the next Vulkan context's instance and device.
+VulkanSetup g_vulkan_setup;
 
 constexpr int kGlMajor = 4;
 constexpr int kGlMinor = 1;
@@ -232,28 +236,7 @@ std::vector<DisplayInfo> displays() {
     return list;
 }
 
-std::vector<DisplaySize> fullscreen_sizes(int display) {
-    std::vector<DisplaySize> sizes;
-    SDL_DisplayID id = display_id(display);
-    if (id == 0) {
-        id = SDL_GetPrimaryDisplay();
-    }
-    int count = 0;
-    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(id, &count);
-    for (int i = 0; modes != nullptr && i < count; ++i) {
-        const DisplaySize size{modes[i]->w, modes[i]->h};
-        if (std::find(sizes.begin(), sizes.end(), size) == sizes.end()) {
-            sizes.push_back(size);
-        }
-    }
-    SDL_free(modes);
-    std::sort(sizes.begin(), sizes.end(), [](const DisplaySize& a, const DisplaySize& b) {
-        return a.width != b.width ? a.width > b.width : a.height > b.height;
-    });
-    return sizes;
-}
-
-#if defined(__APPLE__)
+#if defined(__APPLE__) && !defined(OPENRAC_IOS)
 void macos_set_app_name(const char* name);  // macos_app.mm
 #else
 void install_app_menus(bool) {}
@@ -267,7 +250,7 @@ void set_app_metadata(const char* name, const char* id) {
     if (name != nullptr) {
         SDL_SetHint(SDL_HINT_APP_NAME, name);
     }
-#if defined(__APPLE__)
+#if defined(__APPLE__) && !defined(OPENRAC_IOS)
     // Outside its bundle the menu bar would show the program file's name (openrac-rac1-pal).
     macos_set_app_name("OpenRAC");
 #endif
@@ -277,6 +260,9 @@ Platform::Platform(unsigned subsystems) {
     SDL_InitFlags flags = 0;
     if ((subsystems & kVideo) != 0) {
         flags |= SDL_INIT_VIDEO;
+#if defined(OPENRAC_IOS)
+        SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+#endif
 #if defined(__linux__) || defined(__FreeBSD__)
         // On Wayland, allow tearing / immediate presentation when vsync is disabled.
         SDL_SetHint("SDL_VIDEO_WAYLAND_ALLOW_TEARING", "1");
@@ -291,10 +277,24 @@ Platform::Platform(unsigned subsystems) {
         // ...and the controller still plays it. The keyboard counts only while the window has the
         // focus (Input::update), so typing elsewhere never moves Ratchet.
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+#if defined(OPENRAC_IOS)
+        // UIKit's GameController backend handles paired controllers without scanning Bluetooth.
+        SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "0");
+#elif !defined(__ANDROID__)
+        // A Steam Controller (2015 or 2026) is read by SDL's own driver, so it plays a game started
+        // outside Steam as a gamepad. An SDL_JOYSTICK_HIDAPI_STEAM=0 in the environment still wins.
+        SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "1");
+#endif
     }
     if ((subsystems & kAudio) != 0) {
         flags |= SDL_INIT_AUDIO;
     }
+    // The captured mouse as the hardware moves it (docs/port/KEYBOARD_MOUSE.md): the device's own
+    // counts, with no pointer acceleration or speed of the system's on them (Windows' raw input,
+    // X11's raw XInput2 values, Wayland's unaccelerated motion). These are SDL's defaults, said
+    // here so that they stay; an SDL_MOUSE_RELATIVE_* in the environment still wins.
+    SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SYSTEM_SCALE, "0");
+    SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SPEED_SCALE, "1");
     m_ok = SDL_Init(flags);
     if (!m_ok) {
         m_error = std::format("SDL could not start: {}", SDL_GetError());
@@ -337,12 +337,14 @@ GlApi default_gl_api() {
         if (value == "desktop" || value == "gl") {
             return GlApi::Desktop;
         }
-        if (value == "vulkan" || value == "vk") {
+        if (value == "vulkan" || value == "vk" || value == "metal") {
             return GlApi::Vulkan;
         }
-        log::warn("OPENRAC_GL_API={}: not es, desktop or vulkan, ignored", value);
+        log::warn("OPENRAC_GL_API={}: not es, desktop, vulkan or metal, ignored", value);
     }
-#if defined(__ANDROID__)
+#if defined(OPENRAC_IOS)
+    return GlApi::Vulkan;
+#elif defined(__ANDROID__)
     return GlApi::ES;
 #else
     return GlApi::Desktop;
@@ -380,7 +382,12 @@ bool load_vulkan_library(bool validation, std::string& error) {
     if (!library.empty()) {
         paths.emplace_back(library);
     }
+#if defined(OPENRAC_IOS)
+    const std::string bundled =
+        (program_folder() / "Frameworks/MoltenVK.framework/MoltenVK").string();
+#else
     const std::string bundled = (program_folder().parent_path() / "Frameworks" / "libMoltenVK.dylib").string();
+#endif
     std::vector<std::string> folders;
     const std::string sdk = env::system_variable("VULKAN_SDK").value_or("");
     if (!sdk.empty()) {
@@ -468,7 +475,24 @@ bool Window::open_vulkan(const WindowConfig& config, std::string& error) {
     if (vk.get_instance_proc_addr == nullptr && m_vulkan_library) {
         vk.get_instance_proc_addr = reinterpret_cast<void*>(SDL_Vulkan_GetVkGetInstanceProcAddr());
     }
+    vk.setup =
+        {g_vulkan_setup.user,
+         g_vulkan_setup.create_instance,
+         g_vulkan_setup.physical_device,
+         g_vulkan_setup.create_device};
     vk.validation = config.debug_context;
+    vk.compile_missing_shaders = config.compile_missing_shaders;
+    vk.gpu_breadcrumbs = config.gpu_breadcrumbs;
+#if defined(__APPLE__)
+    // Keep live HDR switching available when MoltenVK exposes HDR colour spaces.
+    vk.hdr_colour_spaces = true;
+#else
+    vk.hdr_colour_spaces = config.hdr;
+#endif
+    // A mod-provided device factory keeps the thread it was registered on.
+    if (vk.setup.create_device == nullptr && vk.setup.physical_device == nullptr) {
+        vk.device_work = config.vulkan_device_work;
+    }
     if (!vkgl::open(vk, error)) {
         SDL_DestroyWindow(m_window);
         m_window = nullptr;
@@ -493,7 +517,7 @@ bool Window::open_vulkan(const WindowConfig& config, std::string& error) {
         }
     }
     if (config.mode != DisplayMode::Windowed) {
-        set_display_mode(config.mode, config.fullscreen_width, config.fullscreen_height, config.display);
+        set_display_mode(config.mode, config.display);
     }
     return true;
 #else
@@ -511,6 +535,10 @@ std::unique_ptr<Window> Window::open(const WindowConfig& asked, std::string& err
         if (window->open_vulkan(config, why)) {
             return window;
         }
+#if defined(OPENRAC_IOS)
+        error = std::format("Metal renderer could not start: {}", why);
+        return nullptr;
+#endif
         // Drawn with OpenGL instead: the game still runs.
         log::warn("graphics: Vulkan could not be used ({}); drawing with OpenGL", why);
 #if defined(__ANDROID__)
@@ -690,17 +718,13 @@ std::unique_ptr<Window> Window::open(const WindowConfig& asked, std::string& err
         }
     }
     if (config.mode != DisplayMode::Windowed) {
-        window->set_display_mode(config.mode, config.fullscreen_width, config.fullscreen_height, config.display);
+        window->set_display_mode(config.mode, config.display);
     }
     return window;
 }
 
 Window::~Window() {
-#if defined(OPENRAC_VULKAN)
-    if (m_vulkan) {
-        vkgl::close();
-    }
-#endif
+    close_vulkan();
     if (m_context != nullptr) {
         SDL_GL_DestroyContext(m_context);
     }
@@ -714,7 +738,16 @@ Window::~Window() {
 #endif
 }
 
-bool Window::set_display_mode(DisplayMode mode, int width, int height, int display) {
+void Window::close_vulkan() {
+#if defined(OPENRAC_VULKAN)
+    if (m_vulkan) {
+        vkgl::close();
+        m_vulkan = false;
+    }
+#endif
+}
+
+bool Window::set_display_mode(DisplayMode mode, int display) {
     bool ok = true;
 #if defined(__ANDROID__)
     // No windows on Android: the game always covers the screen, without the system's bars.
@@ -736,32 +769,11 @@ bool Window::set_display_mode(DisplayMode mode, int width, int height, int displ
             ok = SDL_SetWindowFullscreen(m_window, false);
             break;
         case DisplayMode::Borderless:
-            // A null mode is SDL's "fullscreen desktop": no mode change.
+            // A null mode is SDL's "fullscreen desktop": a borderless window over the display at
+            // its own mode, never an exclusive one.
             ok = SDL_SetWindowFullscreenMode(m_window, nullptr)
                  && SDL_SetWindowFullscreen(m_window, true);
             break;
-        case DisplayMode::Fullscreen: {
-            SDL_DisplayID display = SDL_GetDisplayForWindow(m_window);
-            SDL_DisplayMode chosen{};
-            const SDL_DisplayMode* desktop = SDL_GetDesktopDisplayMode(display);
-            if (width <= 0 || height <= 0) {
-                if (desktop != nullptr) {
-                    chosen = *desktop;
-                }
-            } else if (!SDL_GetClosestFullscreenDisplayMode(
-                           display, width, height, 0.0f, true, &chosen
-                       )) {
-                log::warn(
-                    "no {}x{} display mode ({}); using the desktop's", width, height, SDL_GetError()
-                );
-                if (desktop != nullptr) {
-                    chosen = *desktop;
-                }
-            }
-            ok = SDL_SetWindowFullscreenMode(m_window, chosen.w > 0 ? &chosen : nullptr)
-                 && SDL_SetWindowFullscreen(m_window, true);
-            break;
-        }
     }
     SDL_SyncWindow(m_window);
     if (!ok) {
@@ -809,6 +821,127 @@ SwapInterval Window::set_swap_interval(SwapInterval interval) {
     return SwapInterval::Immediate;
 }
 
+bool Window::swap_shows_at_once() const {
+#if defined(OPENRAC_VULKAN)
+    if (m_vulkan) {
+        return vkgl::swap_shows_at_once();
+    }
+#endif
+#if defined(__ANDROID__)
+    return false;  // SurfaceFlinger shows a buffer at the next refresh, whatever the interval
+#else
+    return true;
+#endif
+}
+
+hdr::Display Window::hdr_display() const {
+    hdr::Display display;
+    if (m_window == nullptr) {
+        return display;
+    }
+    // SDL says it on Windows, macOS and Wayland; Android is asked through its activity; X11 has
+    // nothing to say.
+#if defined(_WIN32) || defined(__APPLE__)
+    display.known = true;
+#elif defined(__ANDROID__)
+    // Asked of the activity instead (platform/display_hdr.h).
+    android_display_hdr(display);
+    return display;
+#else
+    const char* driver = SDL_GetCurrentVideoDriver();
+    display.known = driver != nullptr && std::strcmp(driver, "wayland") == 0;
+#endif
+    if (!display.known) {
+        return display;
+    }
+    const SDL_PropertiesID props = SDL_GetWindowProperties(m_window);
+    display.hdr_enabled = SDL_GetBooleanProperty(props, SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false);
+    const float headroom = SDL_GetFloatProperty(props, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 1.0f);
+    // The white level is in scRGB's units (80 nits) on Windows; macOS's EDR puts the system's
+    // white at 1.0, which scRGB's 80 nits then is; Wayland's headroom is over BT.2408's 203 nits.
+    display.headroom = headroom;
+#if defined(__APPLE__)
+    // EDR: white is the system's, as on Android (common/hdr.h, Display::relative).
+    display.relative = true;
+#endif
+#if defined(_WIN32) || defined(__APPLE__)
+    const float white = SDL_GetFloatProperty(props, SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT, 1.0f);
+    display.sdr_white_nits = white * hdr::kScRgbUnitNits;
+    display.peak_nits = display.sdr_white_nits * headroom;
+#else
+    display.peak_nits = hdr::kReferenceWhiteNits * headroom;
+#endif
+    return display;
+}
+
+void Window::set_hdr(
+    [[maybe_unused]] hdr::Output wanted, [[maybe_unused]] const hdr::Levels& levels
+) {
+#if defined(OPENRAC_VULKAN)
+    if (m_vulkan) {
+        vkgl::set_hdr({wanted, levels});
+#if defined(__ANDROID__)
+        // The window's colour mode follows what is asked, once a change.
+        const bool hdr = wanted != hdr::Output::Sdr;
+        const float headroom = hdr ? levels.peak / levels.paper_white : 0.0f;
+        if (hdr != m_hdr_window || headroom != m_hdr_headroom) {
+            m_hdr_window = hdr;
+            m_hdr_headroom = headroom;
+            android_window_hdr(hdr, headroom);
+        }
+#endif
+    }
+#endif
+}
+
+hdr::Output Window::hdr_output() const {
+#if defined(OPENRAC_VULKAN)
+    if (m_vulkan) {
+        return vkgl::hdr_output();
+    }
+#endif
+    return hdr::Output::Sdr;
+}
+
+bool Window::hdr_offered() const {
+#if defined(OPENRAC_VULKAN)
+    if (m_vulkan) {
+        return vkgl::hdr_offered();
+    }
+#endif
+    return false;
+}
+
+void Window::set_low_latency(bool on) {
+#if defined(OPENRAC_VULKAN)
+    if (m_vulkan) {
+        vkgl::set_low_latency(on);
+        return;
+    }
+#endif
+    m_low_latency = on;
+    if (on && m_gl_finish == nullptr) {
+        m_gl_finish = reinterpret_cast<void (*)()>(SDL_GL_GetProcAddress("glFinish"));
+    }
+}
+
+double Window::latency_sleep([[maybe_unused]] std::chrono::steady_clock::time_point limit) {
+#if defined(OPENRAC_VULKAN)
+    if (m_vulkan) {
+        return vkgl::latency_sleep(limit);
+    }
+#endif
+    return 0.0;
+}
+
+void Window::latency_begin([[maybe_unused]] double slept) {
+#if defined(OPENRAC_VULKAN)
+    if (m_vulkan) {
+        vkgl::latency_begin(slept);
+    }
+#endif
+}
+
 float Window::refresh_rate() const {
     const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(m_window));
     return mode != nullptr ? mode->refresh_rate : 0.0f;
@@ -821,15 +954,38 @@ bool Window::focused() const {
 void Window::swap() {
 #if defined(OPENRAC_VULKAN)
     if (m_vulkan) {
-        const auto before = vkgl::accepted_presents();
-        vkgl::present();
-        m_last_swap_presented = vkgl::accepted_presents() > before;
-        if (!vkgl::presentation_error().empty()) throw std::runtime_error(vkgl::presentation_error());
+        int width = 0, height = 0;
+        drawable_size(width, height);
+        swap(width, height);
+        return;
+    }
+#endif
+    swap(0, 0);
+}
+
+#if defined(OPENRAC_IOS)
+void Window::restore_vulkan_surface() {
+#if defined(OPENRAC_VULKAN)
+    if (m_vulkan) {
+        vkgl::restore_window_surface();
+    }
+#endif
+}
+#endif
+
+void Window::swap([[maybe_unused]] int drawable_width, [[maybe_unused]] int drawable_height) {
+#if defined(OPENRAC_VULKAN)
+    if (m_vulkan) {
+        vkgl::present(drawable_width, drawable_height);
+        m_last_swap_presented = true;
         return;
     }
 #endif
     m_last_swap_presented = true;
     SDL_GL_SwapWindow(m_window);
+    if (m_low_latency && m_gl_finish != nullptr) {
+        m_gl_finish();  // the next frame begins once this one is done, not queued behind it
+    }
 }
 
 void Window::drawable_size(int& width, int& height) const {
@@ -846,6 +1002,43 @@ GlLoader Window::gl_loader() {
     }
 #endif
     return SDL_GL_GetProcAddress;
+}
+
+void set_vulkan_setup(const VulkanSetup& setup) {
+    g_vulkan_setup = setup;
+}
+
+VulkanNative vulkan_native() {
+    VulkanNative native;
+#if defined(OPENRAC_VULKAN)
+    if (vkgl::active()) {
+        const vkgl::Native n = vkgl::native();
+        native =
+            {n.instance,
+             n.physical_device,
+             n.device,
+             n.queue,
+             n.queue_family,
+             n.queue_index,
+             n.get_instance_proc_addr};
+    }
+#endif
+    return native;
+}
+
+bool copy_to_vulkan_image(
+    unsigned texture, void* image, std::uint32_t layout, int width, int height
+) {
+#if defined(OPENRAC_VULKAN)
+    return vkgl::active() && vkgl::copy_to_image(texture, image, layout, width, height);
+#else
+    (void)texture;
+    (void)image;
+    (void)layout;
+    (void)width;
+    (void)height;
+    return false;
+#endif
 }
 
 }  // namespace openrac::platform

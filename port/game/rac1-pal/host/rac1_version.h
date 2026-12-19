@@ -8,9 +8,27 @@
 #ifndef OPENRAC_RAC1_VERSION_H
 #define OPENRAC_RAC1_VERSION_H
 
+/* The capsule query's last argument, as this version's C declares it (host/collision.c). */
+#define RAC1_COLL_CAPSULE_IGNORE gaddr
+
 #define RAC1_ADDR(a) a
 #define RAC1_LADDR(n, a) a
 
+/* Level vtbl records carry moby update functions; the executable's vtbl is an empty sentinel. */
+/* print_moby_class_sizes is wrapped for the imported moby classes (rac1/host/foreign_class.c). */
+#define RAC1_FOREIGN_CLASSES 1
+#define RAC1_MOBY_VTBL(level) rac1_moby_vtbl_address(level)
+
+static inline unsigned rac1_moby_vtbl_address(int level) {
+    static const unsigned addresses[] = {
+        0x001EA680u, 0x0020BE00u, 0x001FB280u, 0x001E3B80u, 0x001DCC00u, 0x00219000u, 0x00201F00u,
+        0x00212000u, 0x001FCC00u, 0x00209600u, 0x001DD900u, 0x0021BC00u, 0x0020CE80u, 0x001F5B80u,
+        0x001FD600u, 0x001E3980u, 0x001E8C00u, 0x001E7400u, 0x001F3000u,
+    };
+    return level >= 0 && (unsigned)level < sizeof(addresses) / sizeof(addresses[0])
+               ? addresses[level]
+               : 0;
+}
 /* The time base of the game's timing constants (D_0015EE6C: seconds a tick, 1/60 in the 60 Hz mode,
  * 1/50 in the 50 Hz mode; func_002157C0), for the port's tick rate (boot.c, openrac_game_tick_rate).
  * A version without it (NTSC: always 60 Hz) ticks at 60. */
@@ -19,6 +37,10 @@
 /* gHeroPos (D_0013F4D0), for crash reports (boot.c); a version without it reports no position. */
 #define RAC1_HERO_POS 0x0013F4D0u
 
+/* The game's folder on the memory card (memcard_get_name's, "BA****-*****RATCHET" with the disc's
+ * region and serial), where its save files are (play.c, the mods' saves). */
+#define RAC1_SAVE_FOLDER "BESCES-50916RATCHET"
+
 /* Where libmc (func_001236F0..func_00124528, the port's lib/mc.c) keeps the state of a command, for
  * the port's library to keep it there too (boot.c, openrac_game_mc_state): D_00132EA8 the command that
  * runs (0: none; sceMcSync func_00123F30 returns -1 then, else hands it out and clears it once the
@@ -26,6 +48,17 @@
  * result that sceMcSync hands out. A version without them keeps lib/mc.c's own. */
 #define RAC1_MC_COMMAND 0x00132EA8u
 #define RAC1_MC_RESULT 0x0015B0C0u
+
+/* The game's memory card record (memory_card_state) and its words play.c reads: which card is in
+ * use, the card's header mismatches, whether saving is on, the operation running and the one
+ * waiting. The card's save number is at +0x14 on every disc. */
+#define RAC1_CARD_STATE 0x0013D390u
+#define RAC1_CARD_ERRORS 0xB4
+#define RAC1_CARD_ACTIVE 0xC8
+#define RAC1_CARD_OPERATION 0xDC
+#define RAC1_CARD_PENDING 0xE4
+#define RAC1_CARD_PENDING_CARD 0xE8
+#define RAC1_CARD_SAVING 0xFC
 
 /* What this version leaves out of the shared C (rac1.h, RAC1_OMIT), and why. */
 /* The pause menu mobys' update at 0x0023B578: the decompilation has C for it (func_0023B578) since the

@@ -17,7 +17,7 @@
 
 #include "renderer/dkgl/dkgl.h"
 #include "renderer/dkgl/diagnostics.h"
-#include "renderer/gl.h"
+#include "renderer/gl/gl.h"
 #include "common/timing_samples.h"
 
 namespace openrac::dkgl::detail {

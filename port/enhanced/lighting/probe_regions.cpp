@@ -11,11 +11,15 @@ namespace openrac::lighting {
 float probe_region_distance(const ProbeGrid& grid, Float3 point) {
     float squared = 0;
     for (unsigned a = 0; a < 3; ++a) {
+        point[a] -= grid.origin[a];
+    }
+    point = grid.frame.to_local(point);
+    for (unsigned a = 0; a < 3; ++a) {
         if (!std::isfinite(point[a])) {
             return std::numeric_limits<float>::infinity();
         }
-        const float end = grid.origin[a] + grid.spacing[a] * float(grid.dimensions[a] - 1);
-        const float d = std::max({grid.origin[a] - point[a], point[a] - end, 0.0f});
+        const float end = grid.spacing[a] * float(grid.dimensions[a] - 1);
+        const float d = std::max({-point[a], point[a] - end, 0.0f});
         squared += d * d;
     }
     return std::sqrt(squared);
@@ -30,10 +34,15 @@ bool probe_region_in_frustum(const ProbeGrid& grid, const std::array<float, 16>&
     for (unsigned axis = 0; axis < 3; ++axis) {
         for (float sign : {-1.0f, 1.0f}) {
             float maximum = clip[15] + sign * clip[12 + axis];
+            Float3 normal{};
             for (unsigned a = 0; a < 3; ++a) {
-                const float normal = clip[4 * a + 3] + sign * clip[4 * a + axis];
-                const float end = grid.origin[a] + grid.spacing[a] * float(grid.dimensions[a] - 1);
-                maximum += normal * (normal >= 0 ? end : grid.origin[a]);
+                normal[a] = clip[4 * a + 3] + sign * clip[4 * a + axis];
+                maximum += normal[a] * grid.origin[a];
+            }
+            normal = grid.frame.to_local(normal);
+            for (unsigned a = 0; a < 3; ++a) {
+                maximum +=
+                    std::max(0.f, normal[a]) * grid.spacing[a] * float(grid.dimensions[a] - 1);
             }
             if (maximum < -1e-4f) {
                 return false;
@@ -53,8 +62,14 @@ void ProbeRegionSelector::update(
           && std::isfinite(seconds) && seconds >= 0)) {
         throw std::runtime_error("invalid probe region fade settings");
     }
-    std::vector<std::tuple<bool, float, int>> candidates;
-    std::vector<float> targets(regions.size());
+
+    struct Candidate {
+        std::tuple<bool, float, int> rank;
+        float target;
+    };
+
+    std::array<Candidate, kDenseProbeSlots> candidates{};
+    auto end = candidates.begin();
     for (std::size_t i = 0; i < regions.size(); ++i) {
         const float distance = probe_region_distance(regions[i], camera);
         if (distance >= fade_distance) {
@@ -62,38 +77,46 @@ void ProbeRegionSelector::update(
         }
         const float t =
             std::clamp((fade_distance - distance) / (fade_distance - full_distance), 0.0f, 1.0f);
-        targets[i] = t * t * (3 - 2 * t);
         const bool resident = std::any_of(slots.begin(), slots.end(), [&](const auto& s) {
             return s.region == static_cast<int>(i);
         });
         const bool offscreen =
             world_to_clip && !probe_region_in_frustum(regions[i], *world_to_clip);
-        candidates
-            .emplace_back(offscreen, distance - (resident ? hysteresis : 0), static_cast<int>(i));
+        const Candidate candidate{
+            {offscreen, distance - (resident ? hysteresis : 0), static_cast<int>(i)},
+            t * t * (3 - 2 * t)
+        };
+        // Keep only the best three regions in the same order as the full sort.
+        const auto position = std::lower_bound(
+            candidates.begin(), end, candidate, [](const Candidate& a, const Candidate& b) {
+                return a.rank < b.rank;
+            }
+        );
+        if (position == candidates.end()) {
+            continue;
+        }
+        if (end != candidates.end()) {
+            ++end;
+        }
+        std::move_backward(position, end - 1, end);
+        *position = candidate;
     }
-    std::sort(candidates.begin(), candidates.end());
-    if (candidates.size() > kDenseProbeSlots) {
-        candidates.resize(kDenseProbeSlots);
-    }
-    const auto wanted = [&](int id) {
-        return std::any_of(candidates.begin(), candidates.end(), [&](const auto& c) {
-            return std::get<2>(c) == id;
-        });
-    };
     const float step = std::min(seconds / fade_seconds, 1.0f);
     for (auto& slot : slots) {
         if (slot.region < 0) {
             continue;
         }
-        const float target = wanted(slot.region) ? targets[slot.region] : 0;
+        const auto wanted = std::find_if(candidates.begin(), end, [&](const Candidate& candidate) {
+            return std::get<2>(candidate.rank) == slot.region;
+        });
+        const float target = wanted == end ? 0 : wanted->target;
         slot.weight += std::clamp(target - slot.weight, -step, step);
-        if (slot.weight <= 0 && !wanted(slot.region)) {
+        if (slot.weight <= 0 && wanted == end) {
             slot = {};
         }
     }
-    for (const auto& [offscreen, score, id] : candidates) {
-        (void)offscreen;
-        (void)score;
+    for (const auto& candidate : std::span(candidates.begin(), end)) {
+        const int id = std::get<2>(candidate.rank);
         if (std::any_of(slots.begin(), slots.end(), [&](const auto& s) {
                 return s.region == id;
             })) {
@@ -102,18 +125,26 @@ void ProbeRegionSelector::update(
         const auto empty =
             std::find_if(slots.begin(), slots.end(), [](const auto& s) { return s.region < 0; });
         if (empty != slots.end()) {
-            *empty = {id, std::min(targets[id], step)};
+            *empty = {id, std::min(candidate.target, step)};
         }
     }
 }
 
 std::optional<ProbeSample> sample_probe_regions(
-    const ProbeVolume& coarse, std::span<const WeightedProbeRegion> regions, Float3 p, Float3 n
+    const ProbeVolume& coarse,
+    std::span<const WeightedProbeRegion> regions,
+    Float3 p,
+    Float3 n,
+    ProbeReceiverBias bias,
+    ProbeRegionSupport* support
 ) {
+    if (support) {
+        *support = {};
+    }
     if (regions.size() > kDenseProbeSlots) {
         throw std::runtime_error("too many active probe regions");
     }
-    auto base = sample_probes(coarse, p, n);
+    auto base = sample_probes(coarse, p, n, bias.normal, bias.view);
     ProbeSample local{};
     float total = 0;
     for (const auto& region : regions) {
@@ -121,13 +152,13 @@ std::optional<ProbeSample> sample_probe_regions(
             continue;
         }
         // Valid but occluded local support stays dark, never bright coarse GI.
-        const auto sample = sample_local_probes(*region.volume, p, n);
+        const auto sample = sample_local_probes(*region.volume, p, n, bias.normal, bias.view);
         if (!sample) {
             continue;
         }
-        const float c = sample->coverage;
         const float w = std::clamp(region.weight, 0.0f, 1.0f)
-                        * probe_boundary_weight(region.volume->grid, p) * c * c * (3 - 2 * c);
+                        * probe_boundary_weight(region.volume->grid, p)
+                        * probe_support_weight(sample->coverage);
         for (unsigned a = 0; a < 3; ++a) {
             local.irradiance[a] += sample->irradiance[a] * w;
         }
@@ -137,6 +168,9 @@ std::optional<ProbeSample> sample_probe_regions(
         total += w;
     }
     if (total <= 0) {
+        if (support) {
+            support->sparse = base ? 1.0f : 0.0f;
+        }
         return base;
     }
     for (auto& e : local.irradiance) {
@@ -146,9 +180,15 @@ std::optional<ProbeSample> sample_probe_regions(
     local.confidence /= total;
     local.coverage /= total;
     if (!base) {
+        if (support) {
+            support->dense = 1;
+        }
         return local;
     }
     const float blend = std::min(total, 1.0f);
+    if (support) {
+        *support = {blend, 1 - blend};
+    }
     for (unsigned a = 0; a < 3; ++a) {
         base->irradiance[a] = base->irradiance[a] * (1 - blend) + local.irradiance[a] * blend;
     }

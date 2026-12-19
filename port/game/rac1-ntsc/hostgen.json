@@ -3,7 +3,7 @@
   "title": "Ratchet & Clank (NTSC-U)",
   "game": "rac1",
   "serial": "SCUS_971.99",
-  "source": "games/rac1/ntsc",
+  "source": "games/rac1/ntsc-decomp",
   "frame_rate": 60,
   "entry": "FUN_0012d9d8",
   "sources": [
@@ -11,24 +11,27 @@
   ],
   "skip": [
     "src/libgcc",
-    "src/sdk/library/__divdi3.c",
-    "src/sdk/library/__muldi3.c",
-    "src/sdk/library/moddi3.c",
-    "src/sdk/library/udivdi3.c",
-    "src/sdk/library/umoddi3.c",
-    "src/sdk/library/malloc_extend_top.c"
+    "src/sdk/soft_float/__divdi3.c",
+    "src/sdk/soft_float/__muldi3.c",
+    "src/sdk/soft_float/moddi3.c",
+    "src/sdk/soft_float/udivdi3.c",
+    "src/sdk/soft_float/umoddi3.c"
   ],
   "includes": [
     "include",
     "src"
   ],
-  "defines": ["LOMBYTE_QZERO_H"],
-  "aliases": ["config/us/port_aliases.h"],
+  "defines": [
+    "OPENRAC_HAS_DISC=1",
+    "LOMBYTE_QZERO_H",
+    "LOMBYTE_MOBY_UPDATE_H",
+    "MOBY_CALL_UPDATE(update,moby)=do { if (update) (update)(moby); } while (0)"
+  ],
   "symbols": [
     "config/us/symbol_addrs.txt",
     "config/us/port_symbols.txt"
   ],
-  "places": "config/overlays/us/functions.tsv",
+  "places": "config/us/levels/functions.tsv",
   "libraries": "libraries.tsv",
   "host_shared": ["../rac1/host"],
   "overlay_hook": true,
@@ -52,10 +55,13 @@
     1437440,
     2424832
   ],
+  "expanded_target_table_addresses": ["0x001ABA00"],
+  "expanded_ram_top_addresses": ["0x01FF8000"],
   "returns_64": [
     "FUN_001f44b8"
   ],
   "level_hooks": [
+    "func_001E93E8",
     "func_001E93F0",
     "func_001E93F8",
     "func_001E9400",
@@ -75,6 +81,10 @@
     "func_001E9478"
   ],
   "host_functions": [
+    "rac1_expanded_ram",
+    "rac1_check_level_heap",
+    "rac1_update_expanded_moby_grid",
+    "FUN_00212d68",
     "openrac_game_moby_colour",
     "FUN_001f7580",
     "FUN_001f75f0",
@@ -134,7 +144,6 @@
     "func_L00_001FE6D8",
     "func_L00_0028C680",
     "func_L00_00295100",
-    "FUN_L00_00298840",
     "FUN_002109b8",
     "sprintf",
     "FUN_001efa68",
@@ -146,19 +155,29 @@
     "FUN_00125180",
     "FUN_0020ede8",
     "FUN_0020fa90",
-    "func_L00_00251CE8"
+    "func_L00_00251CE8",
+    "FUN_00224b70",
+    "FUN_00224d28",
+    "FUN_00224e18"
   ],
   "hand": "hand/hand.tsv",
+  "overrides": "hand/overrides.tsv",
+  "assembly_allow": "checks/assembly_allow.tsv",
+  "result_allow": "checks/result_allow.tsv",
+  "data_allow": "checks/data_allow.tsv",
+  "data_refs": "checks/data_refs.tsv",
   "drafts": {
     "guard": "NON_MATCHING",
-    "units": "drafts.tsv"
+    "units": "tables/drafts.tsv"
   },
-  "split_places": "split_places.tsv",
+  "split_places": "tables/split_places.tsv",
   "asm": {
     "enabled": true,
     "dirs": ["config/us/overlays/asm", "config/us/expected/asm", "config/us/asm",
              "build/baseline/config/us/expected/asm", "build/baseline/config/us/asm"],
     "retail": {"exe": "config/us/SCUS_971.99", "dump": "config/us/overlays"},
-    "gp": "0x00166C00"
+    "gp": "0x00166C00",
+    "in_place": ["FUN_001ef9c8"],
+    "shadows": {"coll_line": "func_L00_001EFC70", "coll_line_boot": "FUN_001efa68", "coll_sphere": "FUN_L00_001f0d60", "coll_capsule": "FUN_L00_001f19a0", "coll_sphere_mobys": "FUN_L00_001f2868", "coll_hero_groups": "FUN_L00_001f3170"}
   }
 }

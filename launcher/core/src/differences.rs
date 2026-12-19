@@ -11,7 +11,7 @@
 //!
 //! The file is read from the checkout when there is one, else from the copy built into the
 //! launcher. The fixes' values are in the port's own settings file,
-//! `<data home>/settings/<game>-<version>.ini` (port/game/common/main.cpp, `default_settings`),
+//! `<data home>/settings/<game>-<version>.ini` (port/game/common/program/options.cpp, `default_settings`),
 //! which the launcher edits a line at a time: everything else in it stays as the game wrote it.
 //! The game reads the file when it starts, and writes it whole when a setting changes in its own
 //! menus, so a change here while the game runs is overwritten by the next change made there.
@@ -20,7 +20,11 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// The lists built into the launcher, by game: what a launcher without a checkout shows.
-const BUILT_IN: &[(&str, &str)] = &[("rac1", include_str!("../../../port/game/rac1/differences.json"))];
+const BUILT_IN: &[(&str, &str)] = &[
+    ("rac1", include_str!("../../../port/game/rac1/differences.json")),
+    ("rac2", include_str!("../../../port/game/rac2/differences.json")),
+    ("rac3", include_str!("../../../port/game/rac3/differences.json")),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(rename = "DifferenceKind")]
@@ -30,6 +34,9 @@ pub enum Kind {
     Fix,
     /// Keeps the game from crashing where the console carried on unnoticed: shown, never switched.
     Guard,
+    /// The port's fix of something the console does, always on (a soft lock, a missing feature): shown, never
+    /// switched.
+    Always,
     /// A difference that comes with being a PC program: for the record.
     Port,
 }
@@ -53,6 +60,10 @@ pub struct Difference {
     pub port: String,
     #[serde(default)]
     pub setting: Option<FixSetting>,
+    /// A fix's discs that compile the host C reading its key but never reach the read (a disc that
+    /// already behaves so), each with why: no setting there, and not shown.
+    #[serde(default)]
+    pub bypassed: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     pub refs: Vec<String>,
 }
@@ -113,8 +124,22 @@ pub fn parse(text: &str) -> Result<DifferenceFile, String> {
         if d.name.trim().is_empty() || d.original.trim().is_empty() || d.port.trim().is_empty() {
             return Err(at("name, original and port are all needed"));
         }
-        if d.discs.is_empty() || d.discs.iter().any(|v| v != "pal" && v != "ntsc") {
-            return Err(at("discs are pal, ntsc or both"));
+        // A game's versions (games/<game>/game.json): Going Commando's USA v2.00 is ntsc2; Ratchet &
+        // Clank's PAL v1.00 is pal1 and its Japanese release jp.
+        if d.discs.is_empty() || d.discs.iter().any(|v| !matches!(v.as_str(), "pal" | "ntsc" | "ntsc2" | "pal1" | "jp"))
+        {
+            return Err(at("discs are pal, ntsc, ntsc2, pal1 or jp"));
+        }
+        for (disc, why) in &d.bypassed {
+            if d.kind != Kind::Fix {
+                return Err(at("only a fix is bypassed"));
+            }
+            if !matches!(disc.as_str(), "pal" | "ntsc" | "ntsc2" | "pal1" | "jp") || d.discs.contains(disc) {
+                return Err(at("a bypassed disc is pal, ntsc, ntsc2, pal1 or jp, and not in discs"));
+            }
+            if why.trim().is_empty() {
+                return Err(at("a bypassed disc says why"));
+            }
         }
         match (d.kind, &d.setting) {
             (Kind::Fix, None) => return Err(at("a fix needs a setting")),
@@ -331,6 +356,19 @@ mod tests {
     }
 
     #[test]
+    fn rac2s_list_parses_and_the_launcher_carries_the_same() {
+        let path = checkout().join("port/game/rac2/differences.json");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let list = parse(&text).unwrap();
+        assert_eq!(list.game, "rac2");
+        assert_eq!(source(None, "rac2").unwrap(), text, "the built-in copy is the checkout's");
+        let keys: Vec<&str> =
+            list.differences.iter().filter_map(|d| d.setting.as_ref()).map(|s| s.key.as_str()).collect();
+        assert!(keys.contains(&"fix_wide_moby_effects"), "{keys:?}");
+        assert!(keys.contains(&"fix_wide_liquids"), "{keys:?}");
+    }
+
+    #[test]
     fn every_list_in_the_checkout_parses() {
         let games = checkout().join("port/game");
         for entry in std::fs::read_dir(&games).unwrap().flatten() {
@@ -355,7 +393,19 @@ mod tests {
         assert!(parse(&entry(r#""kind": "guard", "setting": {"key": "fix_a", "default": true}"#)).is_err());
         assert!(parse(&entry(r#""kind": "fix", "setting": {"key": "wide", "default": true}"#)).is_err());
         assert!(parse(&entry(r#""kind": "other""#)).is_err());
-        assert!(parse(&entry(r#""kind": "port", "discs": ["jp"]"#)).is_err());
+        // The versions of the game's own game.json are discs; anything else is a typo.
+        let on = |discs: &str| parse(&entry(r#""kind": "port""#).replace(r#"["pal"]"#, discs));
+        assert!(on(r#"["pal1", "jp", "ntsc2", "ntsc"]"#).is_ok());
+        assert!(on(r#"["xx"]"#).is_err() && on("[]").is_err());
+        // A fix's bypassed discs: other discs, each with why.
+        let fix = |bypassed: &str| {
+            parse(&entry(&format!(
+                r#""kind": "fix", "setting": {{"key": "fix_a_b", "default": true}}, "bypassed": {bypassed}"#
+            )))
+        };
+        assert!(fix(r#"{"ntsc2": "w"}"#).is_ok());
+        assert!(fix(r#"{"pal": "w"}"#).is_err() && fix(r#"{"xx": "w"}"#).is_err() && fix(r#"{"ntsc2": ""}"#).is_err());
+        assert!(parse(&entry(r#""kind": "port", "bypassed": {"ntsc2": "w"}"#)).is_err());
     }
 
     #[test]
@@ -386,6 +436,25 @@ mod tests {
         // A guard is never switched.
         assert!(set_fix(root.as_deref(), home.path(), "rac1", "pal", "full-moby-pool-scene", false).is_err());
         assert!(view(root.as_deref(), home.path(), "../x", "pal").is_err());
+    }
+
+    #[test]
+    fn nanotech_panel_defaults_on_and_switches_independently_of_enhanced_graphics() {
+        let home = tempfile::tempdir().unwrap();
+        let root = Some(checkout());
+        let file = settings_file(home.path(), "rac1", "ntsc");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        for enhanced in [0, 1] {
+            let kept = format!("aspect = 16:9\nenhanced_graphics = {enhanced}\n");
+            std::fs::write(&file, &kept).unwrap();
+            let initial = view(root.as_deref(), home.path(), "rac1", "ntsc").unwrap();
+            assert_eq!(initial.entries.iter().find(|e| e.id == "nanotech-hud-panel").unwrap().on, Some(true));
+            for on in [false, true] {
+                let result = set_fix(root.as_deref(), home.path(), "rac1", "ntsc", "nanotech-hud-panel", on).unwrap();
+                assert_eq!(result.entries.iter().find(|e| e.id == "nanotech-hud-panel").unwrap().on, Some(on));
+                assert!(std::fs::read_to_string(&file).unwrap().starts_with(&kept));
+            }
+        }
     }
 
     #[test]

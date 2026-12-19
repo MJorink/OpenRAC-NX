@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <deko3d.h>
-#include "renderer/gl.h"
+#include "renderer/gl/gl.h"
 
 namespace openrac::dkgl::detail {
 // dk_pack.py flips clip-space Y. Deko3D 0.5 already compensates its viewport

@@ -11,6 +11,7 @@
   import * as T from "$lib/modsText";
   import { settingControl } from "$lib/plugins";
   import { formatValue, parseTyped, percentOf, snapValue, stepOf } from "$lib/settingValues";
+
   import Icon from "./Icon.svelte";
   import KeyBindSetting from "./KeyBindSetting.svelte";
 
@@ -18,6 +19,8 @@
     setting: s,
     id,
     saved = 0,
+    disabled = false,
+    childOf,
     conflicts = [],
     clashing = [],
     onchange,
@@ -28,6 +31,10 @@
     id: string;
     /** How many times it was saved: each time, the row says so for a moment. */
     saved?: number;
+    /** The setting is unavailable until its parent option is enabled. */
+    disabled?: boolean;
+    /** Label id of the parent setting, for a visually subordinate row. */
+    childOf?: string;
     /** A keybind's: the other keybinds of its group with one of its inputs. */
     conflicts?: string[];
     /** A keybind's: its binds one of those has too. */
@@ -42,7 +49,9 @@
 
   const control = $derived(settingControl(s));
   const atDefault = $derived(
-    s.type === "keybind" ? parseBinds(s.value).join(",") === parseBinds(s.default).join(",") : s.value === s.default,
+    s.type === "keybind"
+      ? parseBinds(s.value).join(",") === parseBinds(s.default).join(",")
+      : s.value === s.default,
   );
 
   /** The default as the reset button names it. */
@@ -55,12 +64,17 @@
       case "int":
       case "float":
         return formatValue(s, s.default);
+
       case "keybind": {
         const binds = parseBinds(s.default);
+
         return binds.length ? binds.map(bindLabel).join(", ") : T.KEYBIND.none;
       }
+
       default:
-        return typeof s.default === "string" && s.default !== "" ? `"${s.default}"` : T.SETTING.empty;
+        return typeof s.default === "string" && s.default !== ""
+          ? `"${s.default}"`
+          : T.SETTING.empty;
     }
   });
 
@@ -72,8 +86,10 @@
       clamps = unfolded || node.scrollHeight > node.clientHeight + 1;
     };
     const watch = new ResizeObserver(check);
+
     watch.observe(node);
     check();
+
     return {
       destroy: () => {
         watch.disconnect();
@@ -89,6 +105,7 @@
   function typed(text: string) {
     typing = text;
     const n = parseTyped(s, text);
+
     if (n !== null && n !== s.value) onchange(n, TYPED);
   }
 
@@ -97,6 +114,7 @@
       e.preventDefault();
       const by = stepOf(s) * (e.shiftKey ? 10 : 1) * (e.key === "ArrowUp" ? 1 : -1);
       const n = snapValue(s, (typeof s.value === "number" ? s.value : 0) + by);
+
       typing = null;
       if (n !== s.value) onchange(n, SETTLE);
     } else if (e.key === "Enter") {
@@ -112,7 +130,14 @@
   const textValue = $derived(typeof s.value === "string" ? s.value : "");
 </script>
 
-<div class="setting-row" class:binds={control === "keybind"} role="group" aria-labelledby={`${id}-name`}>
+<div
+  class="setting-row"
+  class:child={childOf !== undefined}
+  class:binds={control === "keybind"}
+  role="group"
+  aria-labelledby={`${id}-name`}
+  aria-describedby={childOf}
+>
   <div class="text">
     <div class="name-line">
       <span class="name" id={`${id}-name`}>{s.name}</span>
@@ -135,7 +160,8 @@
             aria-controls={`${id}-about`}
             aria-label={unfolded ? T.SETTING.less(s.name) : T.SETTING.more(s.name)}
             title={unfolded ? T.SETTING.less(s.name) : T.SETTING.more(s.name)}
-            onclick={() => (unfolded = !unfolded)}><Icon name={unfolded ? "up" : "info"} size={15} /></button
+            onclick={() => (unfolded = !unfolded)}
+            ><Icon name={unfolded ? "up" : "info"} size={15} /></button
           >
         {/if}
       </div>
@@ -144,7 +170,7 @@
     {#if note}<p class="line">{note}</p>{/if}
   </div>
 
-  <div class="control">
+  <fieldset class="control" {disabled}>
     {#if control === "slider"}
       {@const at = percentOf(s, s.value)}
       {@const mark = percentOf(s, s.default)}
@@ -162,7 +188,11 @@
             onchange(snapValue(s, Number(e.currentTarget.value)), SETTLE);
           }}
         />
-        <span class="mark" class:hidden={atDefault} aria-hidden="true" title={T.SETTING.defaultMark(defaultText)}
+        <span
+          class="mark"
+          class:hidden={atDefault}
+          aria-hidden="true"
+          title={T.SETTING.defaultMark(defaultText)}
         ></span>
       </div>
       <input
@@ -270,7 +300,7 @@
         onchange(s.default, 0);
       }}><Icon name="reset" size={16} /></button
     >
-  </div>
+  </fieldset>
 </div>
 
 <style>
@@ -286,6 +316,24 @@
     min-height: 64px;
     padding: 12px 0;
     border-top: 1px solid var(--line);
+  }
+
+  .setting-row.child {
+    margin-left: 24px;
+    margin-bottom: 8px;
+    padding-left: 16px;
+    min-height: 52px;
+    border-top: 0;
+    border-left: 2px solid var(--line);
+  }
+
+  .child .name {
+    font-size: 0.875rem;
+    color: var(--soft);
+  }
+
+  .control:disabled {
+    opacity: 0.5;
   }
 
   .setting-row:first-child {
@@ -369,9 +417,11 @@
     width: 24px;
     height: 20px;
     padding: 0;
+    min-height: 0;
     border: 0;
     border-radius: 6px;
     background: none;
+    box-shadow: none;
     color: var(--dim);
   }
 
@@ -386,9 +436,11 @@
 
   .cancel {
     padding: 0;
+    min-height: 0;
     margin-left: 4px;
     border: 0;
     background: none;
+    box-shadow: none;
     font: inherit;
     color: var(--lav);
     text-decoration: underline;
@@ -396,6 +448,10 @@
   }
 
   .control {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    min-width: 0;
     flex: 0 0 auto;
     display: flex;
     flex-direction: row;
@@ -422,6 +478,7 @@
     height: 36px;
     margin: 0;
     background: transparent;
+    box-shadow: none;
     cursor: pointer;
     position: relative;
     z-index: 1;
@@ -429,21 +486,19 @@
 
   .slider input::-webkit-slider-runnable-track {
     height: 6px;
-    border-radius: 999px;
+    border-radius: var(--radius-sm);
     background: linear-gradient(to right, var(--brand) var(--at), var(--ink-deep) var(--at));
-    box-shadow: inset 0 0 0 1px var(--line-strong);
   }
 
   .slider input::-moz-range-track {
     height: 6px;
-    border-radius: 999px;
+    border-radius: var(--radius-sm);
     background: var(--ink-deep);
-    box-shadow: inset 0 0 0 1px var(--line-strong);
   }
 
   .slider input::-moz-range-progress {
     height: 6px;
-    border-radius: 999px;
+    border-radius: var(--radius-sm);
     background: var(--brand);
   }
 
@@ -454,7 +509,6 @@
     margin-top: -7px;
     border-radius: 50%;
     background: var(--text);
-    border: 2px solid var(--brand);
     box-shadow: 0 2px 6px rgb(0 0 0 / 0.45);
     transition: transform var(--fast) var(--ease);
   }
@@ -464,7 +518,6 @@
     height: 16px;
     border-radius: 50%;
     background: var(--text);
-    border: 2px solid var(--brand);
     box-shadow: 0 2px 6px rgb(0 0 0 / 0.45);
   }
 
@@ -473,21 +526,24 @@
   }
 
   @media (hover: hover) {
-    .slider input:hover::-webkit-slider-thumb {
+    :global(html:where(:not([data-input="pad"]))) .slider input:hover::-webkit-slider-thumb {
       transform: scale(1.08);
     }
 
-    .more-about:hover,
-    .reset:hover {
+    :global(html:where(:not([data-input="pad"]))) .more-about:hover,
+    :global(html:where(:not([data-input="pad"]))) .reset:hover {
       color: var(--text);
     }
   }
 
-  .slider input:focus-visible {
+  /* The focus rings the thumb, a controller's too (pad.ts), whose left and right move it. */
+  .slider input:focus-visible,
+  :global(html[data-input="pad"]) .slider input:focus {
     outline: none;
   }
 
-  .slider input:focus-visible::-webkit-slider-thumb {
+  .slider input:focus-visible::-webkit-slider-thumb,
+  :global(html[data-input="pad"]) .slider input:focus::-webkit-slider-thumb {
     outline: 2px solid var(--amber);
     outline-offset: 2px;
   }
@@ -530,7 +586,7 @@
   }
 
   .num[aria-invalid="true"] {
-    border-color: var(--err);
+    box-shadow: inset 0 0 0 2px var(--err);
   }
 
   .field {
@@ -572,9 +628,8 @@
     font-size: 0.875rem;
     font-weight: 600;
     color: var(--gold);
-    background: var(--ink-deep);
-    border: 1px solid var(--line-strong);
-    border-radius: 999px;
+    background: var(--control);
+    border-radius: var(--radius-sm);
     padding: 6px 44px 6px 18px;
     appearance: none;
     cursor: pointer;
@@ -582,7 +637,9 @@
 
   select option {
     color: var(--text);
-    background: var(--ink-deep);
+    background: var(--card);
+    --control: var(--control-card);
+    --control-hi: var(--control-card-hi);
   }
 
   :global(html[data-platform="android"]) select {
@@ -604,8 +661,9 @@
     width: 36px;
     height: 36px;
     padding: 0;
-    border-color: transparent;
+    min-height: 0;
     background: transparent;
+    box-shadow: none;
     color: var(--soft);
   }
 

@@ -15,14 +15,24 @@
 // Skipped (77) where Vulkan cannot open.
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <future>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
+#include <volk.h>
 
-#include "renderer/gl.h"
-#include "renderer/render_opt.h"
+#include "platform/pump.h"
+#include "renderer/gl/framebuffer.h"
+#include "renderer/gl/gl.h"
+#include "renderer/settings/render_opt.h"
+#include "renderer/vulkan/graph/temporal_graph.h"
 #include "renderer/vulkan/vkgl.h"
 #include "tests/check.h"
 #include "tests/renderer_gl_context.h"
@@ -31,6 +41,66 @@ namespace {
 
 using namespace openrac::gl;
 namespace render_opt = openrac::renderer::render_opt;
+
+VKAPI_ATTR VkResult VKAPI_CALL
+fail_acquire(VkDevice, VkSwapchainKHR, std::uint64_t, VkSemaphore, VkFence, std::uint32_t*) {
+    return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+lose_surface(VkDevice, VkSwapchainKHR, std::uint64_t, VkSemaphore, VkFence, std::uint32_t*) {
+    return VK_ERROR_SURFACE_LOST_KHR;
+}
+
+void work_on_worker(std::function<void()> work) {
+    auto submitted = std::async(std::launch::async, std::move(work));
+    while (submitted.wait_for(std::chrono::milliseconds(10)) == std::future_status::timeout) {
+        openrac::platform::pump_events();
+    }
+    submitted.get();
+}
+
+void swap_on_worker(openrac::platform::Window& window) {
+    int width = 0, height = 0;
+    window.drawable_size(width, height);
+    CHECK(width > 0 && height > 0);
+    work_on_worker([&] { window.swap(width, height); });
+}
+
+void test_surface_renewal(openrac::platform::Window& window) {
+    const auto acquire = vkAcquireNextImageKHR;
+    vkAcquireNextImageKHR = lose_surface;
+    try {
+        swap_on_worker(window);
+    } catch (...) {
+        vkAcquireNextImageKHR = acquire;
+        throw;
+    }
+    vkAcquireNextImageKHR = acquire;
+    const auto before = openrac::vkgl::submission_counters().fullscreen_copies;
+    swap_on_worker(window);
+    CHECK(openrac::vkgl::submission_counters().fullscreen_copies > before);
+}
+
+// An acquire failure must reach the caller without submitting the frame offscreen.
+void test_fatal_acquire() {
+    const auto acquire = vkAcquireNextImageKHR;
+    vkAcquireNextImageKHR = fail_acquire;
+    const auto before = openrac::vkgl::submission_counters().submits;
+    bool rejected = false;
+    try {
+        openrac::vkgl::present();
+    } catch (const openrac::vkgl::RecordingFailure& failure) {
+        rejected = std::string_view(failure.what()).find("acquire swapchain image")
+                   != std::string_view::npos;
+    } catch (...) {
+        vkAcquireNextImageKHR = acquire;
+        throw;
+    }
+    vkAcquireNextImageKHR = acquire;
+    CHECK(rejected);
+    CHECK(openrac::vkgl::submission_counters().submits == before);
+}
 
 // The window (the default framebuffer) and the picture, of other sizes so the blit scales.
 constexpr int kWindowWidth = 64;
@@ -195,27 +265,109 @@ void test_a_frame_copies_less(openrac::test::GlContext& context, const Picture& 
     CHECK(on <= off);
 }
 
+// A postprocess reading deferred window colour must materialize it before a preserved graph import.
+void test_temporal_read_after_deferred_copy(const Picture& picture) {
+    namespace vkgl = openrac::vkgl;
+    openrac::renderer::FrameBuffer copy;
+    std::string error;
+    CHECK(copy.create(kWindowWidth, kWindowHeight, error));
+    std::vector<std::uint8_t> reference;
+    // Each recording queues complete window composition, then explicitly reads that colour.
+    for (bool repeated : {false, true}) {
+        const auto queued = vkgl::temporal_blit(
+            "deferred temporal presentation",
+            picture.framebuffer,
+            0,
+            vkgl::TemporalConsumer::Attachment,
+            [&] { blit_to_window(picture, true, GL_LINEAR); }
+        );
+        CHECK(queued);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, copy.id());
+        // The synchronous callback reads the physical default image only after its pending copy is
+        // complete.
+        const auto copied = vkgl::temporal_blit(
+            "read deferred window", 0, copy.id(), vkgl::TemporalConsumer::Shader, [&] {
+                glBlitFramebuffer(
+                    0,
+                    0,
+                    kWindowWidth,
+                    kWindowHeight,
+                    0,
+                    0,
+                    kWindowWidth,
+                    kWindowHeight,
+                    GL_COLOR_BUFFER_BIT,
+                    GL_NEAREST
+                );
+            }
+        );
+        CHECK(copied);
+        const auto pixels = copy.read_rgba();
+        if (!repeated) {
+            reference = pixels;
+        } else {
+            CHECK(reference == pixels);
+        }
+    }
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    const bool swapchain = argc == 2 && std::string_view{argv[1]} == "--swapchain";
+    const char* driver = std::getenv("SDL_VIDEO_DRIVER");
+    if (swapchain
+        && (!openrac::platform::Platform::display_available()
+            || (driver && std::string_view{driver} == "offscreen"))) {
+        std::puts("SKIP: a windowing display is required for swapchain acquisition");
+        return openrac::test::kSkip;
+    }
     openrac::test::GlContext context;
     std::string error;
 
     // No Vulkan here (or it fell back to OpenGL): nothing of the backend to test.
-    if (!context.open(error, kWindowWidth, kWindowHeight) || !openrac::vkgl::active()) {
+    if (!context.open(
+            error, kWindowWidth, kWindowHeight, swapchain, swapchain ? work_on_worker : nullptr
+        )
+        || !openrac::vkgl::active()) {
         std::printf("SKIP: Vulkan unavailable: %s\n", error.c_str());
         return openrac::test::kSkip;
     }
 
-    // The paths under test, whatever OPENRAC_RENDER_OPT_OFF says: the copy waits only when both
-    // are on (it needs attachment-discard's deferred passes).
-    render_opt::set(render_opt::Opt::AttachmentDiscard, true);
+    // Exercise the single-copy path, whatever OPENRAC_RENDER_OPT_OFF says.
+    // Attachment discard always uses deferred passes when available.
     render_opt::set(render_opt::Opt::PresentSingleCopy, true);
     const Picture picture = make_picture();
-    test_one_copy_is_the_two_copies(picture, true, GL_LINEAR);
-    test_one_copy_is_the_two_copies(picture, false, GL_NEAREST);
-    test_a_draw_after_the_blit_makes_the_copy(picture);
-    test_a_frame_copies_less(context, picture);
+    if (swapchain) {
+        // Exercise both submission paths against images acquired from a real surface.
+        for (bool tight : {true, false}) {
+            render_opt::set(render_opt::Opt::VkTightSync, tight);
+            const auto before = openrac::vkgl::submission_counters().fullscreen_copies;
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glClearColor(0.25f, 0.5f, 0.75f, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+            if (tight) {
+                swap_on_worker(context.window());
+            } else {
+                context.window().swap();
+            }
+            CHECK(openrac::vkgl::submission_counters().fullscreen_copies > before);
+        }
+        test_surface_renewal(context.window());
+        CHECK(openrac::vkgl::submission_counters().validation_errors == 0);
+        test_fatal_acquire();
+        work_on_worker([&] { context.window().close_vulkan(); });
+        return openrac::test::result();
+    }
+    // Stand-in screen images exercise graph transfer boundaries without a visible swapchain.
+    {
+        test_one_copy_is_the_two_copies(picture, true, GL_LINEAR);
+        test_one_copy_is_the_two_copies(picture, false, GL_NEAREST);
+        test_a_draw_after_the_blit_makes_the_copy(picture);
+        test_a_frame_copies_less(context, picture);
+    }
+    test_temporal_read_after_deferred_copy(picture);
     CHECK(openrac::vkgl::submission_counters().validation_errors == 0);
     return openrac::test::result();
 }

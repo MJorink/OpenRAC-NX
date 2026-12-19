@@ -349,7 +349,7 @@ constexpr const char* kDisplay[] =
      "Anti-aliasing",
      "Texture filter",
      "Anisotropy",
-     "Scenery detail",
+     "Draw distance",
      "VSync",
      "Frame rate",
      "Frame cap",
@@ -408,7 +408,9 @@ std::string value(int tab, int row) {
             case 5:
                 return s.anisotropy ? std::to_string(s.anisotropy) + "x" : "Auto";
             case 6:
-                return s.original_lod ? "Original draw distances" : "Full detail";
+                return s.draw_distance == 0     ? std::string("Unlimited")
+                       : s.draw_distance == 100 ? std::string("Original")
+                                                : std::to_string(s.draw_distance) + "%";
             case 7:
                 return name(s.vsync);
             case 8:
@@ -589,7 +591,7 @@ void change(int tab, int row, int by) {
                 break;
             }
             case 6:
-                s.original_lod = !s.original_lod;
+                s.draw_distance = settings::step_listed(settings::kDrawDistances, s.draw_distance, by);
                 break;
             case 7:
                 cycle(s.vsync, by, 2);
@@ -691,7 +693,7 @@ std::string row_help(int tab, int row) {
             case 3: return "Smooths jagged edges. Costs GPU time.";
             case 4: return "How textures are smoothed when they are scaled.";
             case 5: return "Keeps textures sharp at steep angles, such as floors in the distance.";
-            case 6: return "Full detail draws more of a level in the distance. Original keeps the PS2's draw distances.";
+            case 6: return "How far scenery and objects are drawn. Original keeps the PS2's draw distances; higher values and Unlimited draw more of a level in the distance.";
             case 7: return "Waits for the display's refresh, so the picture does not tear.";
             case 9: return "The highest frame rate allowed when the frame rate is capped.";
             case 10: return "Shows the frame rate while you play.";

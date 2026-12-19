@@ -68,12 +68,18 @@ git tag launcher-vX.Y.Z
 
 ## 4. Push and CI Automation
 
-Push the commit to `master` and the tag to GitHub:
+Work lands on `develop` through pull requests; `master` is protected and only moves by a release
+pull request from `develop`. Merge that pull request, then tag the merged commit on `master` and
+push the tag:
 
 ```bash
-git push origin master
+git fetch origin && git checkout master && git pull --ff-only
+git tag launcher-vX.Y.Z
 git push origin launcher-vX.Y.Z
 ```
+
+The tag also releases the stable mod SDK `sdk-v1.N.0` if the mod interface grew
+([MOD_API.md](../../docs/port/MOD_API.md#versions)).
 
 ### What GitHub Actions does automatically (`.github/workflows/launcher.yml`):
 
@@ -84,7 +90,6 @@ git push origin launcher-vX.Y.Z
    - **Linux x86_64** (`ubuntu-22.04`): the game against LLVM 19's libc++ (glibc 2.35
      compatible); `.deb`, `.rpm` (zstd) and `.AppImage`.
    - **Linux ARM64** (`ubuntu-24.04-arm`): the same for `aarch64`.
-   - **Fedora** (a `fedora:44` container): the game with Fedora's compiler; `.fc44.x86_64.rpm`.
    - **macOS** (`macos-latest`): the game for Apple silicon; a universal `.dmg` and `.app.tar.gz`.
    - **Android** (`ubuntu-latest`): the port with the runner's NDK (`tools/build_android.py
 --no-apk`), then the debug APK, signed with the launcher's Android key (the
@@ -114,19 +119,31 @@ git push origin launcher-vX.Y.Z
      The prompt opens by itself when a launcher finds the update at start (unless a game is
      running); "Later" puts that version off for three days (`src/lib/updates.ts`, `offerUpdate`).
 
-3. **Development channel** (a push to a branch, here or in a fork; not a tag, not a pull
-   request): the `dev-release` job replaces the pre-release `launcher-dev-<branch>` with every
+3. **Development channel** (a build of a branch, here or in a fork; not a tag, not a pull
+   request). A dev release is started by hand: Actions, `dev_release`, Run workflow
+   (`.github/workflows/dev-release.yml`). It opens a pull request from a snapshot of `develop`
+   (branch `release/dev`, with `master` merged in by `-s ours`, so it never conflicts) to `master`
+   listing what changed. The pull request runs only the lint. Add it to the merge queue
+   ("Merge when ready"): master's queue builds everything (hostgen, every game in every version,
+   Windows, every system's installers), puts the installers on `launcher-dev-develop` (the
+   Development channel below) once every check is green, and then merges. If anything fails, it
+   does not merge and nothing is published. Another branch builds by hand (Run workflow). The
+   `publish_dev_channel` job replaces the pre-release `launcher-dev-<branch>` with every
    system's installers, their signatures and a `latest.json` of version `X.Y.Z-dev.<run>`. The
    launchers built from a branch read that pre-release; one built from a tag reads the
    repository's latest release. Either way the updater asks the repository that built it
    (`github.repository`), so a fork's builds update from the fork's releases with no setting.
-   The player can switch channels in Settings: Stable (the latest release) or Development
-   (`launcher-dev-<branch>` of the branch the launcher was built from; `launcher-dev-master` for a
-   release's build). A fork's launcher can pick another branch of the fork for Development
-   (Settings, Branch). A switch takes effect with the first build on that channel newer than the
-   one installed, since neither version numbers nor Android go back: from Development to Stable,
-   the next release. So that Development stays ahead of the latest release, raise the version in
-   `tauri.conf.json` on master once a release is tagged. Until then a branch's builds take the
+   The player can switch channels in Settings: Stable (the latest release, tagged on `master`) or
+   Development (`launcher-dev-develop`, the builds of `develop`, for OpenRAC's own launcher
+   whatever branch it was built from; `update.rs`, `DEV_BRANCH`). A fork's launcher follows the
+   branch it was built from (`develop` for a release's build) and can pick another branch of the
+   fork (Settings, Branch). On its own channel a launcher only takes a newer build; on the other
+   channel it is offered that channel's build whatever its version (`update.rs`, `offered`), so a
+   development build switches back to the older latest release ("Switch to Stable X.Y.Z"). A
+   desktop installs it in place; Android installs no lower version code over a higher one, so its
+   launcher sends the player to the release's APK on GitHub, to install once the launcher is
+   uninstalled (keeping its data). So that Development stays ahead of the latest release, raise the version in
+   `tauri.conf.json` on `develop` once a release is tagged. Until then a branch's builds take the
    next patch by themselves (`scripts/dev_version.sh` skips a version that has a `launcher-v`
    tag). The APK carries `X.Y.Z-dev.<run>` as its version; the
    desktop packages keep `X.Y.Z` (an MSI takes no `-dev`, an RPM no `-`) and carry the run in the

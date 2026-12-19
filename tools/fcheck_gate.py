@@ -6,10 +6,19 @@ The gate for backfilled (functional) C: a function counts as done only when
 fcheck says SAME on real calls of the retail game; one fcheck cannot reach is
 "unchecked", never done (docs/port/BACKFILL.md).
 
-  /opt/homebrew/bin/python3 tools/fcheck_gate.py run                   PAL: check every row of games/rac1/nonmatching/functional.tsv
+  /opt/homebrew/bin/python3 tools/fcheck_gate.py run                   PAL: check every row of games/rac1/decomp/nonmatching/functional.tsv
   /opt/homebrew/bin/python3 tools/fcheck_gate.py run --only func_001F7E98 ...
   /opt/homebrew/bin/python3 tools/fcheck_gate.py report [--strict]     summary of the verdicts already in the tables
   /opt/homebrew/bin/python3 tools/fcheck_gate.py us                    US: record "unchecked (no US oracle)" in port/game/rac1-ntsc/hand/fcheck.tsv
+  /opt/homebrew/bin/python3 tools/fcheck_gate.py run --game rac2       rac2 USA v1.01: rac2-decomp's nonmatching/functional.tsv -> port/game/rac2-ntsc/checks/fcheck.tsv
+  /opt/homebrew/bin/python3 tools/fcheck_gate.py report --game rac2
+  /opt/homebrew/bin/python3 tools/fcheck_gate.py calibrate [--mutants N]   rac2: the harness's acceptance test on matched C
+
+rac2 ("Game profiles" below) drives rac2-decomp's own tools/fcheck.py over the boot (the boot, title,
+menu pages and New Game up to the first level's load) and every level (New Game into the level,
+played a while: a function is captured in its own levels, three at most); its states and work files are in the
+ignored build/fcheck/rac2-ntsc/; the compiler runs through $RAC2_LINUX; the checkout is
+$OPENRAC_SOURCE_RAC2_NTSC, else its submodule, games/rac2/decomp.
 
 `run` reads the backfill table and drives rac1-decomp's tools/fcheck.py (test-only: it runs the retail
 code in the interpreter build of OpenRAC, openrac-fcheck, and compares what
@@ -24,7 +33,7 @@ git-ignored build-sn/.
 
 Verdicts, written to OpenRAC-owned files keyed by function name (the backfill
 tables themselves, synced from rac1-decomp or read by hostgen, are never
-touched): port/game/rac1-pal/fcheck.tsv for functional.tsv and
+touched): port/game/rac1-pal/checks/fcheck.tsv for functional.tsv and
 port/game/rac1-ntsc/hand/fcheck.tsv for hand.tsv. Columns:
 
   status  same            fcheck compared real calls and everything matched
@@ -42,11 +51,11 @@ port/game/rac1-ntsc/hand/fcheck.tsv for hand.tsv. Columns:
           the verdict as stale (report lists those)
   note    free text: differing lines, the reason for unchecked
 
-Environment: OPENRAC_ROOT is the OpenRAC checkout that has build/runtime/
-openrac-fcheck and openrac-boot built (default: the checkout holding this script);
+Environment: OPENRAC_ROOT is the OpenRAC checkout that has build/interpreter/
+openrac-fcheck and openrac-boot built (cmake -S tools/interpreter -B build/interpreter) (default: the checkout holding this script);
 OPENRAC_DECOMP is rac1-decomp's checkout, when set; else the gate finds it as every
 tool finds a sister checkout (openrac_common.games.source_checkout): in
-OPENRAC_SOURCE_RAC1_PAL, else at the "checkout" games/rac1/game.json names for pal.
+OPENRAC_SOURCE_RAC1_PAL, else in its submodule, games/rac1/decomp.
 Headless only: fcheck opens no window.
 
   python3 -m unittest tools/test_fcheck_gate.py
@@ -66,16 +75,17 @@ from pathlib import Path
 from openrac_common import digest, games, paths, proc, tables
 
 ROOT = paths.repo_root()
-PAL_TABLE = ROOT / "games/rac1/nonmatching/functional.tsv"
+PAL_TABLE = ROOT / "games/rac1/decomp/nonmatching/functional.tsv"
 US_TABLE = ROOT / "port/game/rac1-ntsc/hand/hand.tsv"
 # The port's own C for PAL: hostgen places a hand row before a candidate of the same name, so a
 # functional.tsv row that is also here is not the C the port runs (its verdict says so).
 PAL_HAND = ROOT / "port/game/rac1-pal/hand/hand.tsv"
-PAL_VERDICTS = ROOT / "port/game/rac1-pal/fcheck.tsv"
+PAL_VERDICTS = ROOT / "port/game/rac1-pal/checks/fcheck.tsv"
+RAC2_RUN_VERDICTS = ROOT / "port/game/rac2-ntsc/checks/fcheck_run.tsv"
 # Functions whose DIFFERS is known not to be a difference of the C (name<TAB>reason), recorded by hand.
-PAL_ARTEFACTS = ROOT / "port/game/rac1-pal/fcheck_artefacts.tsv"
+PAL_ARTEFACTS = ROOT / "port/game/rac1-pal/checks/fcheck_artefacts.tsv"
 US_VERDICTS = ROOT / "port/game/rac1-ntsc/hand/fcheck.tsv"
-PYTHON = "/opt/homebrew/bin/python3"
+PYTHON = "/opt/homebrew/bin/python3" if Path("/opt/homebrew/bin/python3").exists() else sys.executable
 HEADER = "name\tstatus\tdate\tfcheck\tcsum\tnote"
 HEAD_COMMENT = ("# fcheck verdicts for the rows of {table} (tools/fcheck_gate.py writes this; "
                 "docs/port/BACKFILL.md, \"The gate\"). Only status same is done.")
@@ -157,7 +167,7 @@ def csum(path: Path) -> str:
 def decomp_root() -> Path:
     """rac1-decomp's checkout: $OPENRAC_DECOMP when set and not empty, else rac1/pal's sister
     checkout by the rule every tool follows (games.source_checkout: $OPENRAC_SOURCE_RAC1_PAL, else
-    game.json's checkout). OPENRAC_DECOMP is kept, and wins, because the gate's users and
+    the submodule games/rac1/decomp). OPENRAC_DECOMP is kept, and wins, because the gate's users and
     docs/port/BACKFILL.md already name it."""
     override = os.environ.get("OPENRAC_DECOMP")
     if override:
@@ -179,7 +189,10 @@ def fcheck_env() -> dict:
     return env
 
 
-def classify(rc: int, output: str) -> tuple[str, str]:
+NOT_CALLED = "never called in the capture run (title, menu, level 0)"
+
+
+def classify(rc: int, output: str, not_called: str = NOT_CALLED) -> tuple[str, str]:
     """fcheck's exit code and text -> (status, note). 0 means SAME; 3 the
     function was never called in the capture run; 4 every state was skipped;
     2 the candidate did not build or place; anything else is a difference."""
@@ -188,12 +201,14 @@ def classify(rc: int, output: str) -> tuple[str, str]:
         m = re.search(r"SAME on (\d+) real calls", output)
         return "same", f"{m.group(1)} calls" if m else ""
     if rc == 3:
-        return "no-states", "never called in the capture run (title, menu, level 0)"
+        return "no-states", not_called
     if rc == 4:
-        return "unchecked", "every captured state was skipped (nothing compared)"
+        return "unchecked", ("every captured state was skipped: retail did not return from any (it waits "
+                             "for an interrupt, a frame or the disc, which fcheck does not deliver)")
     if rc == 2:
         return "unchecked", "did not build or place: " + (lines[-1] if lines else "?")[:160]
-    diff = [l for l in lines if "SAME" not in l and not l.startswith("compared")]
+    diff = [l for l in lines if "SAME" not in l and not l.startswith("compared") and ": compiled " not in l
+            and "SKIPPED" not in l]
     return "differs", "; ".join(diff[:2])[:200] or f"exit {rc}"
 
 
@@ -249,13 +264,17 @@ def clashes(log: str) -> set[str]:
     return set(CLASH.findall(log))
 
 
-def prepare(text: str, name: str, renames: set[str] = frozenset()) -> str:
+def prepare(text: str, name: str, renames: set[str] = frozenset(), libm: dict | None = None,
+            prelude: dict | None = None) -> str:
     """The test copy of a candidate: the float library as the console computes it; a static
     helper made inline (fcheck places one function, and a helper has no retail address); each
     name in RENAMES given a name of its own for the copy (NAME__gate: an address-named symbol
     still resolves to the same retail address, fcheck reads the address from the name), and the
     function itself, if it is one of them, defined under that name and exported under its own
-    with its size. Every macro is undone at the end, so the rest of the source file is as it was."""
+    with its size. Every macro is undone at the end, so the rest of the source file is as it was.
+    LIBM and PRELUDE are the game's (default rac1's: its memcpy and memset addresses)."""
+    LIBM = libm or globals()["LIBM"]
+    PRELUDE = prelude or globals()["PRELUDE"]
     used = [k for k in LIBM if re.search(rf"\b{k}\b", text)]
     # The copy's own definitions stand for these: the candidate's declarations of them go
     # (their types differ between files: size_t, unsigned long). EE GCC's long is 64 bits and
@@ -288,16 +307,19 @@ def prepare(text: str, name: str, renames: set[str] = frozenset()) -> str:
     return "\n".join(head + [body.rstrip("\n")] + tail) + "\n"
 
 
-def run_fcheck(decomp: Path, name: str, src: Path, log_dir: Path, attempt, tag: str = "") -> tuple[str, str]:
+def run_fcheck(decomp: Path, name: str, src: Path, log_dir: Path, attempt, tag: str = "",
+               gate_dir: Path | None = None, game: "Profile | None" = None) -> tuple[str, str]:
     """Write the test candidate, run ATTEMPT(candidate) -> (exit code, text, compile log path);
     when the compile fails on names declared twice, rename those and try again. TAG tells apart
-    the copies of one function checked from several levels at once."""
-    cand = decomp / "build-sn/fcheck/gate" / f"{name}{tag}.c"
+    the copies of one function checked from several levels at once. GATE_DIR is where the copy
+    goes (rac1: rac1-decomp's build-sn/fcheck/gate/); GAME the profile (rac1 when None)."""
+    cand = (gate_dir or decomp / "build-sn/fcheck/gate") / f"{name}{tag}.c"
     cand.parent.mkdir(parents=True, exist_ok=True)
     renames: set[str] = set()
     text, rc, retried = "", 2, False
     for _ in range(5):
-        cand.write_text(prepare(src.read_text(errors="replace"), name, renames))
+        cand.write_text(prepare(src.read_text(errors="replace"), name, renames,
+                                game.libm if game else None, game.prelude if game else None))
         rc, text, clog = attempt(cand)
         log = clog.read_text(errors="replace") if rc == 2 and clog.is_file() else ""
         new = clashes(log) - renames
@@ -311,7 +333,7 @@ def run_fcheck(decomp: Path, name: str, src: Path, log_dir: Path, attempt, tag: 
         renames |= new
     log_dir.mkdir(parents=True, exist_ok=True)
     (log_dir / f"{name}{tag}.log").write_text(text + (f"\n(test copy renamed: {' '.join(sorted(renames))})\n" if renames else ""))
-    return classify(rc, text)
+    return classify(rc, text, game.not_called if game else NOT_CALLED)
 
 
 NO_STUB = "neither an INCLUDE_ASM stub nor a C definition"
@@ -377,6 +399,11 @@ def fcheck_module(decomp: Path):
     spec = importlib.util.spec_from_file_location("rac1_fcheck", decomp / "tools/fcheck.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    # The test-only interpreter lives in tools/interpreter/ and builds to build/interpreter/.
+    base = Path(os.environ["OPENRAC_ROOT"])
+    mod.BOOT = base / "build/interpreter/openrac-boot"
+    mod.FCHECK = base / "build/interpreter/openrac-fcheck"
+    mod.HOOKS = next((h for h in (base / "tools/interpreter/games" / mod.HOOKS.name, mod.HOOKS) if h.exists()), mod.HOOKS)
     return mod
 
 
@@ -403,13 +430,8 @@ class Places:
 
     def exe(self, address: int, n: int) -> bytes:
         if self._exe is None:
-            import struct
-            raw = (self.decomp / "baserom/SCES_509.16").read_bytes()
-            phoff = struct.unpack_from("<I", raw, 0x1C)[0]
-            _t, poff, pvaddr = struct.unpack_from("<III", raw, phoff)
-            self._exe = (pvaddr - poff, raw)
-        delta, raw = self._exe
-        return raw[address - delta:address - delta + n]
+            self._exe = (self.decomp / "baserom/SCES_509.16").read_bytes()
+        return exe_bytes(self._exe, address, n)
 
     def exe_size(self, name: str) -> int:
         asm = next(self.decomp.glob(f"asm/nonmatchings/*/{name}.s"), None)
@@ -469,6 +491,28 @@ class Places:
             if start <= address < start + n:
                 return bytes(4) if blob is None else blob[address - start:address - start + 4]
         return None
+
+
+def load_segments(raw: bytes) -> list[tuple[int, int, int]]:
+    """An executable's loadable segments: (address, file offset, file size). rac1's SCES_509.16
+    has one; rac2's SCUS_972.68 two (the program, and its data at 0x1800000)."""
+    import struct
+    phoff = struct.unpack_from("<I", raw, 0x1C)[0]
+    phentsize, phnum = struct.unpack_from("<HH", raw, 0x2A)
+    out = []
+    for i in range(phnum):
+        kind, off, vaddr, _paddr, filesz = struct.unpack_from("<5I", raw, phoff + i * phentsize)
+        if kind == 1:
+            out.append((vaddr, off, filesz))
+    return out
+
+
+def exe_bytes(raw: bytes, address: int, n: int) -> bytes:
+    """N bytes of an executable's image at ADDRESS (b"" outside every loadable segment)."""
+    for vaddr, off, size in load_segments(raw):
+        if vaddr <= address < vaddr + size:
+            return raw[off + address - vaddr:off + min(address - vaddr + n, size)]
+    return b""
 
 
 def same_code(a: bytes, b: bytes, word_a=None, word_b=None) -> bool:
@@ -653,6 +697,28 @@ def combine(name: str, title: tuple[str, str] | None, levels: list[tuple[str, st
     return "no-states", "never called in the capture runs (title, menu and every level)"
 
 
+def same_run_rows(path: Path) -> list[dict]:
+    """The `same-run` verdicts (docs/port/BACKFILL.md): a whole run with a function swapped left game
+    memory equal to a plain run's. They are not `same` and do not make a row done, so they are kept
+    in a table of their own, which `run` never rewrites. No file: no verdicts."""
+    if not path.exists():
+        return []
+    keys = ("name", "status", "date", "decomp", "csum", "route", "field", "calls", "note")
+    rows = []
+    for line in path.read_text().splitlines():
+        if line and not line.startswith("#"):
+            rows.append(dict(zip(keys, line.split("\t"))))
+    return rows
+
+
+def same_run_summary(rows: list[dict]) -> str:
+    """One line on the `same-run` verdicts; empty when there are none."""
+    names = sorted({r["name"] for r in rows})
+    if not names:
+        return ""
+    return f"{len(names)} functions same-run, not counted as same: {', '.join(names)}"
+
+
 def summary(rows: list[Row]) -> str:
     counts = {s: 0 for s in STATUSES}
     counts[""] = 0
@@ -675,7 +741,345 @@ def check_row(decomp: Path, name: str, src: Path, log_dir: Path, levels: bool) -
     return combine(name, None if title and title[0] == "no-states" else title, run_levels(decomp, name, src, log_dir))
 
 
+# --- Game profiles -----------------------------------------------------------------------
+#
+# rac1 (PAL) is the profile everything above was written for: its driver is rac1-decomp's
+# tools/fcheck.py, its states are in rac1-decomp's build-sn/, its levels are checked too.
+# rac2 (USA v1.01, SCUS_972.68) has its own driver, rac2-decomp's tools/fcheck.py (same role:
+# compile in the unit with the unit's flags, place at 0xA0000, run openrac-fcheck), over the
+# boot executable (boot, title, the front end's menu pages and New Game up to the first level's
+# load) and level 00's program (New Game into Aranos, the tutorial, played a while: the
+# driver's level00 script, which checks a function at its place in level 00). A function of
+# another level is not checked yet (its status says so).
+
+class Profile:
+    """What the gate needs to know about one game's oracle."""
+
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+RAC2 = Profile(
+    key="rac2-ntsc", game="rac2", version="ntsc",
+    table="nonmatching/functional.tsv",                         # in the rac2-decomp checkout
+    verdicts=ROOT / "port/game/rac2-ntsc/checks/fcheck.tsv",
+    artefacts=ROOT / "port/game/rac2-ntsc/checks/fcheck_artefacts.tsv",
+    disc="baserom/SCUS_972.68.iso", boot_elf="baserom/SCUS_972.68",   # two PT_LOADs (load_segments)
+    boot_catalogue="config/boot/functions.tsv",                 # name, address, size
+    level_catalogue="config/levels/functions.tsv",              # name, kind, size, fp, levels, NN:ADDR places
+    gp=0x1AEFF0, resident_max=0x1A7C80,                         # a level's program replaces memory from here
+    scripts=("menu", "newgame", "level00"),                     # the driver's scripts every function runs through
+    levels_checked=frozenset({*range(21), *range(22, 27), 30}), # levels with a capture script (fcheck.py's levelNN)
+    level_runs=3,                                               # levels a function is captured in, at most
+    work=ROOT / "build/fcheck/rac2-ntsc",                       # ignored: test copies, logs, work dirs
+    states=ROOT / "build/fcheck/rac2-ntsc/states",              # ignored: the capture runs' call states
+    level_fn=re.compile(r"func_L(\d{2})_([0-9A-F]{8})"),
+    not_called="never called in the capture runs (boot, title, menu pages, New Game, its levels played a while)",
+    levels_pending="level function of a level with no capture script",
+    libm={"sqrtf": "__gate_sqrtf", "__builtin_sqrtf": "__gate_sqrtf", "openrac_sqrt": "__gate_sqrtf",
+          "fabsf": "__gate_fabsf", "__builtin_fabsf": "__gate_fabsf",
+          "memcpy": "func_001153D4", "__builtin_memcpy": "func_001153D4",
+          "memset": "func_00115484", "__builtin_memset": "func_00115484"},
+    prelude={"__gate_sqrtf": PRELUDE["__gate_sqrtf"], "__gate_fabsf": PRELUDE["__gate_fabsf"],
+             "func_001153D4": "extern void *func_001153D4(void *, const void *, unsigned int);",
+             "func_00115484": "extern void *func_00115484(void *, int, unsigned int);"},
+)
+
+
+def rac2_root() -> Path:
+    """rac2-decomp's checkout: $OPENRAC_SOURCE_RAC2_NTSC, else games/rac2/game.json's checkout."""
+    checkout = games.source_checkout("rac2", "ntsc", ROOT)
+    if checkout is None or not (checkout / "tools/fcheck.py").is_file():
+        raise SystemExit(f"no rac2-decomp checkout with tools/fcheck.py at {checkout}: set "
+                         f"{games.source_variable('rac2', 'ntsc')} to it")
+    return checkout
+
+
+def rac2_env() -> dict:
+    env = fcheck_env()
+    env["RAC2_FCHECK_STATES"] = str(RAC2.states)
+    return env
+
+
+def rac2_driver(decomp: Path, *args: str, timeout: int = BUILD_TIMEOUT) -> subprocess.CompletedProcess:
+    return subprocess.run([PYTHON, "tools/fcheck.py", *args], cwd=decomp, capture_output=True,
+                          text=True, env=rac2_env(), timeout=timeout)
+
+
+def rac2_places(decomp: Path) -> dict[str, list[int]]:
+    """Function name -> the levels it has a place in (the catalogue's NN:ADDR places)."""
+    out: dict[str, list[int]] = {}
+    for c in tables.read_tsv(decomp / RAC2.level_catalogue):
+        if len(c) >= 6:
+            out[c[0]] = sorted(int(p.split(":")[0]) for p in c[5].split(","))
+    return out
+
+
+def rac2_level_lists(names: list[str], places: dict[str, list[int]]) -> dict[int, list[str]]:
+    """Level -> the names to capture in it, past level 00 (which RAC2.scripts has): a name is
+    taken in its own level first (func_LNN_), then in its lowest places, RAC2.level_runs levels
+    at most, level 00 counted when it has a place there; a name with no place in a level is not
+    a level run's (a resident boot function is called in the runs of RAC2.scripts or in none)."""
+    out: dict[int, list[str]] = {}
+    for n in dict.fromkeys(names):
+        m = RAC2.level_fn.fullmatch(n)
+        own = int(m.group(1)) if m else None
+        where = [k for k in places.get(n, []) if k in RAC2.levels_checked]
+        where = sorted(where, key=lambda k: (k != own, k))[:RAC2.level_runs]
+        for k in where:
+            if k != 0:
+                out.setdefault(k, []).append(n)
+    return out
+
+
+def rac2_capture(decomp: Path, names: list[str], jobs: int, force: bool = False,
+                 per_phase: int | None = None, levels: set[int] | None = None) -> None:
+    """One headless run per script (at once, JOBS at most), each taking states of the names it
+    has not run for yet (the driver's capture: states into RAC2.states/<script>/), PER_PHASE
+    states in each phase of a run when given (else the driver's). Past RAC2.scripts, each level
+    of LEVELS (default: all) runs for the names rac2_level_lists gives it."""
+    RAC2.states.mkdir(parents=True, exist_ok=True)
+
+    def listing(tag: str, ns: list[str]) -> Path:
+        f = RAC2.work / f"capture-{tag}.txt"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("".join(f"{n} {per_phase}\n" if per_phase else f"{n}\n" for n in dict.fromkeys(ns)))
+        return f
+    runs = [(s, listing("base", names)) for s in RAC2.scripts]
+    for k, ns in sorted(rac2_level_lists(names, rac2_places(decomp)).items()):
+        if levels is None or k in levels:
+            runs.append((f"level{k:02d}", listing(f"level{k:02d}", ns)))
+    print(f"capturing call states of {len(names)} functions in {len(runs)} runs ...", flush=True)
+
+    def one(run: tuple[str, Path]) -> str:
+        r = rac2_driver(decomp, "capture", str(run[1]), "--script", run[0], *(["--force"] if force else []),
+                        timeout=6 * 3600)
+        return (r.stdout + r.stderr).strip()
+    with concurrent.futures.ThreadPoolExecutor(max(1, jobs)) as pool:
+        for out in pool.map(one, runs):
+            print("  " + out.replace("\n", "\n  "), flush=True)
+
+
+def rac2_states(name: str) -> list[Path]:
+    return sorted(RAC2.states.glob(f"*/{name}.*.snap"))
+
+
+def rac2_check(decomp: Path, name: str, src: Path | None, tag: str = "") -> tuple[str, str]:
+    """NAME checked by rac2-decomp's driver: SRC through the test copy (src/'s own C when None)."""
+    log_dir = RAC2.work / "logs"
+    work = RAC2.work / "work" / f"{name}{tag}"
+
+    def attempt(cand: Path | None):
+        args = ["check", name] + ([str(cand), "--include", str(src.parent)] if cand else []) + ["--work", str(work)]
+        try:
+            r = rac2_driver(decomp, *args)
+        except subprocess.TimeoutExpired:
+            return 2, f"the build did not finish within {BUILD_TIMEOUT} s", work / "log.txt"
+        return r.returncode, r.stdout + r.stderr, work / "log.txt"
+    if src is None:
+        rc, text, _ = attempt(None)
+        log_dir.mkdir(parents=True, exist_ok=True)
+        (log_dir / f"{name}{tag}.log").write_text(text)
+        return classify(rc, text, RAC2.not_called)
+    return run_fcheck(decomp, name, src, log_dir, attempt, tag, gate_dir=RAC2.work / "gate", game=RAC2)
+
+
+def rac2_commit(decomp: Path) -> str:
+    return fcheck_commit(decomp)
+
+
+def cmd_run_rac2(args: argparse.Namespace) -> int:
+    decomp = rac2_root()
+    back = Backfill(decomp / RAC2.table)
+    table = Verdicts(RAC2.verdicts, back)
+    commit, today = rac2_commit(decomp), datetime.date.today().isoformat()
+    trial = {k: Path(v).resolve() for k, v in (x.split("=", 1) for x in args.trial)}
+    if trial:
+        args.dry_run = True
+        args.only = sorted(set(args.only or []) | set(trial))
+        for n, f in trial.items():
+            back.files.setdefault(n, str(f))      # a function with no row yet
+    work: list[Row] = []
+    for n in [n for n in back.files if not args.only or n in args.only]:
+        r = table.row(n)
+        src = trial.get(n) or back.source(n)
+        r.csum, r.date, r.fcheck = csum(src), today, commit
+        m = RAC2.level_fn.fullmatch(n)
+        if m and int(m.group(1)) not in RAC2.levels_checked:
+            r.status, r.note = "not-executable", RAC2.levels_pending
+        elif not (m or EXECUTABLE.fullmatch(n)):
+            r.status, r.note = "not-executable", "neither a boot nor a level function (func_XXXXXXXX, func_LNN_XXXXXXXX)"
+        elif not src.is_file():
+            r.status, r.note = "unchecked", f"file {back.files[n]} is missing"
+        else:
+            work.append(r)
+    if work and not args.no_capture:
+        rac2_capture(decomp, [r.name for r in work], args.capture_jobs)
+    known = artefacts(RAC2.artefacts)
+    print(f"checking {len(work)} functions with {args.jobs} workers ...", flush=True)
+    with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+        futs = {pool.submit(rac2_check, decomp, r.name, trial.get(r.name) or back.source(r.name)): r for r in work}
+        for i, f in enumerate(concurrent.futures.as_completed(futs), 1):
+            r = futs[f]
+            try:
+                r.status, r.note = waive(r.name, *f.result(), known)
+            except Exception as e:  # a crash of the harness is not a verdict on the C
+                r.status, r.note = "unchecked", f"gate error: {e}"[:160]
+            print(f"[{i}/{len(work)}] {r.name}: {r.status} {r.note}", flush=True)
+    if not args.dry_run:
+        table.write()
+    print(summary(table.ordered()))
+    listing(table.ordered())
+    return 0
+
+
+# --- Calibration (rac2) ---------------------------------------------------------------------
+#
+# The acceptance test of the harness itself: the functions the capture runs call whose C in
+# src/ is matched (placed byte for byte by rac2-decomp's boot build, or level 00's) must all come out SAME,
+# and a deliberately wrong variant of such a function must come out DIFFERS. A DIFFERS on
+# matched C is a harness bug. Results go to RAC2.work/calibration.tsv (not kept in git).
+
+MUTATIONS = [
+    # (what, pattern, replacement): the first that changes the body and compiles is taken.
+    ("an integer constant + 1", re.compile(r"(?<![\w.\[])(0x[0-9A-Fa-f]+|[1-9]\d*)(?![\w.\]])"),
+     lambda m: str(int(m.group(1), 0) + 1)),
+    ("== made !=", re.compile(r"=="), lambda m: "!="),
+    ("!= made ==", re.compile(r"!="), lambda m: "=="),
+    ("< made <=", re.compile(r"(?<![<-])<(?![<=])"), lambda m: "<="),
+    ("> made >=", re.compile(r"(?<![>-])>(?![>=])"), lambda m: ">="),
+    ("+ made -", re.compile(r"(?<![+])\+(?![+=])"), lambda m: "-"),
+    ("a return value + 1", re.compile(r"\breturn\s+([^;]+);"), lambda m: f"return ({m.group(1)}) + 1;"),
+    ("the constant 0 made 1", re.compile(r"(?<![\w.\[])0(?![\w.x\]])"), lambda m: "1"),
+]
+
+
+def mutants(definition: str):
+    """Wrong variants of a C definition, one change each, in its body: (what, text). Changes in
+    the body's own block (run on every call) come first, those inside a branch or loop after."""
+    body = definition.index("{")
+    depth, at_depth = 0, []
+    for k, c in enumerate(definition):
+        depth += (c == "{") - (c == "}")
+        at_depth.append(depth)
+    first, later = [], []
+    for what, pattern, repl in MUTATIONS:
+        for m in pattern.finditer(definition, body + 1):
+            line = definition[definition.rfind("\n", 0, m.start()) + 1:definition.find("\n", m.start())]
+            if line.lstrip().startswith(("/*", "*", "//", "#")):
+                continue
+            v = (f"{what} (line: {line.strip()[:60]})", definition[:m.start()] + repl(m) + definition[m.end():])
+            (first if at_depth[m.start()] == 1 else later).append(v)
+    yield from first
+    yield from later
+
+
+def cmd_calibrate(args: argparse.Namespace) -> int:
+    decomp = rac2_root()
+    import json
+    placed = json.loads((decomp / "build/boot/placed.json").read_text())["functions"]
+    boot = {c[0] for c in tables.read_tsv(decomp / RAC2.boot_catalogue) if len(c) >= 3}
+    names = {n for n in placed if n in boot}
+    # The matched C of the levels asked for too (their builds' placed.json, `tools/build.py level
+    # NN`), checked at their places there from the levels' runs' states.
+    chosen = {0} | {int(k) for k in args.levels}
+    for level in sorted(chosen):
+        f = next(iter((decomp / "build").glob(f"{level:02d}_*/placed.json")), None)
+        if f is None:
+            print(f"no build of level {level:02d} (tools/build.py level {level:02d}): its matched C is left out")
+        else:
+            names |= set(json.loads(f.read_text())["functions"])
+    names = sorted(n for n in names if not args.only or n in args.only)
+    if not args.no_capture:
+        rac2_capture(decomp, names, args.capture_jobs, per_phase=1, levels=chosen)
+    reached = [n for n in names if rac2_states(n)]
+    print(f"{len(names)} matched functions (boot, levels {sorted(chosen)}), "
+          f"{len(reached)} called in the capture runs", flush=True)
+    results: dict[str, tuple[str, str]] = {}
+    out = RAC2.work / "calibration.tsv"
+    if not args.mutants_only:
+        with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+            futs = {pool.submit(rac2_check, decomp, n, None): n for n in reached}
+            for i, f in enumerate(concurrent.futures.as_completed(futs), 1):
+                n = futs[f]
+                try:
+                    results[n] = f.result()
+                except Exception as e:
+                    results[n] = ("unchecked", f"gate error: {e}"[:160])
+                if results[n][0] != "same" or i % 50 == 0:
+                    print(f"[{i}/{len(reached)}] {n}: {results[n][0]} {results[n][1]}", flush=True)
+        out.write_text("# name\tstatus\tnote (calibration: matched C in src/)\n"
+                       + "".join(f"{n}\t{s}\t{note}\n" for n, (s, note) in sorted(results.items())))
+        counts = {}
+        for s, _ in results.values():
+            counts[s] = counts.get(s, 0) + 1
+        print(f"calibration: {len(results)} checked: " + ", ".join(f"{v} {k}" for k, v in sorted(counts.items())))
+    else:
+        for c in tables.read_tsv(out):
+            if len(c) >= 2:
+                results[c[0]] = (c[1], c[2] if len(c) > 2 else "")
+    if args.mutants:
+        import random
+        pool_names = sorted(n for n, (s, _) in results.items() if s == "same")
+        random.Random(args.seed).shuffle(pool_names)
+        mres = mutate_check(decomp, pool_names, args.mutants, args.jobs)
+        mout = RAC2.work / "mutants.tsv"
+        mout.write_text("# name\tstatus\tmutation\tnote\n" + "".join(f"{n}\t{s}\t{w}\t{note}\n" for n, s, w, note in mres))
+        slipped = [m for m in mres if m[1] == "same"]
+        print(f"mutants: {len(mres)} checked: {sum(1 for m in mres if m[1] == 'differs')} differs, "
+              f"{len(slipped)} same (slipped through), {sum(1 for m in mres if m[1] not in ('same', 'differs'))} other")
+        for n, s, w, note in mres:
+            print(f"  {n}: {s}: {w}: {note[:120]}")
+    return 0
+
+
+def mutate_check(decomp: Path, names: list[str], want: int, jobs: int) -> list[tuple[str, str, str, str]]:
+    """Check one wrong variant of each of the first WANT functions of NAMES that has one that
+    compiles: (name, status, mutation, note)."""
+    import json
+    mdir = RAC2.work / "mutants"
+    mdir.mkdir(parents=True, exist_ok=True)
+
+    def one(n: str):
+        r = rac2_driver(decomp, "source", n)
+        info = json.loads(r.stdout or "{}")
+        if not info.get("span"):
+            return None
+        text = Path(info["unit"]).read_text(errors="replace")
+        a, b = info["span"]
+        for what, variant in mutants(text[a:b]):
+            f = mdir / f"{n}.c"
+            f.write_text(variant)
+            r = rac2_driver(decomp, "check", n, str(f), "--work", str(RAC2.work / "work" / f"{n}.mutant"))
+            status, note = classify(r.returncode, r.stdout + r.stderr, RAC2.not_called)
+            if status == "unchecked" and "COMPILE" in note:
+                continue
+            return n, status, what, note
+        return None
+    got: list = []
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+        it = iter(names)
+        futs = set()
+        for n in it:
+            futs.add(pool.submit(one, n))
+            if len(futs) >= want:
+                break
+        while futs:
+            done, futs = concurrent.futures.wait(futs, return_when=concurrent.futures.FIRST_COMPLETED)
+            for f in done:
+                res = f.result()
+                if res:
+                    got.append(res)
+                elif len(got) + len(futs) < want:
+                    n = next(it, None)
+                    if n:
+                        futs.add(pool.submit(one, n))
+    return got[:want]
+
+
 def cmd_run(args: argparse.Namespace) -> int:
+    if args.game == "rac2":
+        return cmd_run_rac2(args)
     decomp = decomp_root()
     if not decomp.is_dir():
         raise SystemExit(f"no rac1-decomp checkout at {decomp}: set OPENRAC_DECOMP or "
@@ -759,10 +1163,13 @@ def cmd_us(args: argparse.Namespace) -> int:
 def cmd_report(args: argparse.Namespace) -> int:
     """Join each backfill table with its verdict file."""
     bad = 0
-    for tab, ver in ((PAL_TABLE, PAL_VERDICTS), (US_TABLE, US_VERDICTS)):
+    pairs = [(PAL_TABLE, PAL_VERDICTS), (US_TABLE, US_VERDICTS)]
+    if args.game == "rac2":
+        pairs = [(rac2_root() / RAC2.table, RAC2.verdicts)]
+    for tab, ver in pairs:
         back = Backfill(tab)
         rows = Verdicts(ver, back).ordered()
-        print(f"{tab.relative_to(ROOT)} + {ver.relative_to(ROOT)}: {summary(rows)}")
+        print(f"{tab.relative_to(ROOT) if tab.is_relative_to(ROOT) else tab} + {ver.relative_to(ROOT)}: {summary(rows)}")
         stale = [r for r in rows if r.csum and r.csum != csum(back.source(r.name))]
         for r in stale:
             print(f"  stale (file changed since the verdict): {r.name}")
@@ -770,18 +1177,24 @@ def cmd_report(args: argparse.Namespace) -> int:
             if r.status == "differs":
                 print(f"  differs: {r.name}  {r.note}")
         bad += sum(1 for r in rows if r.status in ("", "differs")) + len(stale)
+    line = same_run_summary(same_run_rows(RAC2_RUN_VERDICTS))
+    if args.game == "rac2" and line:
+        print(line)
     return 1 if args.strict and bad else 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("run", help="PAL: run fcheck on every row and write the verdicts")
+    p = sub.add_parser("run", help="run fcheck on every row of a game's backfill table and write the verdicts")
+    p.add_argument("--game", choices=["rac1", "rac2"], default="rac1",
+                   help="rac1: PAL's functional.tsv (default); rac2: USA v1.01's (boot functions only)")
     p.add_argument("--only", nargs="*", help="check these functions only")
     p.add_argument("--try", dest="trial", action="append", default=[], metavar="NAME=FILE",
                    help="check FILE as NAME's C instead of the table's (implies --dry-run)")
     p.add_argument("-j", "--jobs", type=int, default=max(2, (os.cpu_count() or 4) // 2))
     p.add_argument("--dry-run", action="store_true", help="do not write the table")
+    p.add_argument("--no-capture", action="store_true", help="rac2: use the states already captured")
     p.add_argument("--no-levels", dest="levels", action="store_false",
                    help="the boot run's states only (no level captures, level functions not checked)")
     p.add_argument("--frames", type=int, default=7000, help="frames of each capture run (default 7000)")
@@ -793,8 +1206,20 @@ def main() -> int:
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(fn=cmd_us)
     p = sub.add_parser("report", help="summarise the verdicts in both tables")
+    p.add_argument("--game", choices=["rac1", "rac2"], default="rac1")
     p.add_argument("--strict", action="store_true", help="exit 1 while any row has no verdict, differs, or is stale")
     p.set_defaults(fn=cmd_report)
+    p = sub.add_parser("calibrate", help="rac2: check the matched boot functions the capture runs call "
+                                         "(all must be SAME), then wrong variants of some (must differ)")
+    p.add_argument("--only", nargs="*")
+    p.add_argument("-j", "--jobs", type=int, default=16)
+    p.add_argument("--capture-jobs", type=int, default=2)
+    p.add_argument("--levels", nargs="*", default=[], help="levels past 00 whose matched C to take too")
+    p.add_argument("--no-capture", action="store_true", help="use the states already captured")
+    p.add_argument("--mutants", type=int, default=0, help="also check this many wrong variants")
+    p.add_argument("--mutants-only", action="store_true", help="reuse calibration.tsv, run only the mutants")
+    p.add_argument("--seed", type=int, default=2026)
+    p.set_defaults(fn=cmd_calibrate)
     args = ap.parse_args()
     return args.fn(args)
 

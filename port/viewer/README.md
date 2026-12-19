@@ -6,12 +6,12 @@ your own disc, drawn on the GPU through the port's renderer, with a free
 camera. No game code runs.
 
 ```sh
-python3 editor/extract.py port baserom/SCES_509.16.iso build/port --level 0
+python3 extractor/extract.py port baserom/SCES_509.16.iso build/port --level 0
 openrac-viewer build/port/level_00
 ```
 
-The editor's `port` export ([editor/port.py](../../editor/port.py)) writes
-the Godot export's meshes and textures (`terrain.glb`, `ties/`, `shrubs/`,
+The editor's `port` export ([extractor/port.py](../../extractor/port.py)) writes
+the editor export's meshes and textures (`terrain.glb`, `ties/`, `shrubs/`,
 `mobys/`, `textures/`) plus `sky.glb` (the sky's shells),
 `placements.json` (ties, shrubs, mobys: class, 4 × 4 matrix in game axes,
 stored fields) and `manifest.json` (format 1: files, classes with moby class
@@ -35,12 +35,13 @@ module's ([scene/README.md](../scene/README.md)), which the game programs draw w
 | File | |
 |---|---|
 | `main.cpp` | the program: options, the window, the free camera's controls, the frame loop |
-| `camera.h` | the free camera |
+| `camera.h` | compatibility names for the shared `scene/fly_camera.h` |
 | `third_party.c` | cgltf and stb, compiled once as C (`openrac_viewer_third_party`), for the scene |
 | `shaders/` | the level renderer's shaders, embedded into `openrac_scene_renderer` |
 
-The library `openrac_viewer_lib` is `camera.cpp`; it links the scene, so the tests that draw a
-level link it alone. The program and `viewer_test` also link `openrac_game_rac1_profile`, rac1's
+The interface target `openrac_viewer_lib` links the scene and optional lighting, so tests that
+draw a level link it alone. The free camera also serves the in-game developer tools. The program
+and `viewer_test` also link `openrac_game_rac1_profile`, rac1's
 reads of a running game's memory ([game/rac1](../game/rac1/README.md#the-games-profile)), for
 `--state`'s memory picture.
 
@@ -71,7 +72,7 @@ not drawn yet.
 
 RAC1 baked camera visibility is supported on Vulkan when the export has
 `pvs.json` and `pvs.bin`. The normal exporter writes them; existing exports
-can add just this metadata with `python editor/occlusion.py DISC.iso LEVELS`.
+can add just this metadata with `python extractor/occlusion.py DISC.iso LEVELS`.
 The command verifies the disc/export identities and leaves meshes, placements
 and GI bakes untouched. Other games and exports without PVS remain visible
 subject to the existing frustum/distance tests.

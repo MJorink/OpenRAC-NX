@@ -13,14 +13,18 @@
 #include "check.h"
 #include "enhanced/renderer/texture_upscale.h"
 #include "enhanced/viewer/probe_lighting.h"
-#include "renderer/framebuffer.h"
-#include "renderer/shader.h"
-#include "renderer/texture_pool.h"
+#include "renderer/frame/colour_graph.h"
+#include "renderer/gl/framebuffer.h"
+#include "renderer/gl/shader.h"
+#include "renderer/renderer.h"
+#include "renderer/settings/render_opt.h"
+#include "renderer/textures/texture_pool.h"
 #include "renderer_gl_context.h"
 #include "renderer_shaders.h"
 #include "scene/level_renderer.h"
 #include "scene/screenshot.h"
 #include "scene_shaders.h"
+#include "tests/graph_fixture.h"
 #include "tests/texture_filter_reference.h"
 using namespace openrac;
 using namespace openrac::gl;
@@ -53,15 +57,18 @@ out vec4 v_probe_multiplier;
 flat out vec4 v_probe_selector;
 flat out int v_lit;
 flat out int v_glow;
+flat out int v_mod_material;
+flat out vec3 v_mod_rgb;
 out vec3 v_script_emission;
+flat out vec3 v_probe_ambient;
 out vec3 v_emission_colour;
-noperspective out float v_fog;
+out vec2 v_fog_w;
 void main(){
  vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
  gl_Position=vec4(p*2-1,0,1);v_uv=p;v_stq=vec3(p,1);
  v_colour=vec4(1);v_normal=vec3(0,0,1);v_world_position=vec3(0);
- v_probe_multiplier=vec4(1);v_probe_selector=vec4(0);v_lit=1;v_glow=0;
- v_script_emission=vec3(0);v_emission_colour=vec3(0);v_fog=0;
+ v_probe_multiplier=vec4(1);v_probe_selector=vec4(0);v_lit=1;v_glow=0;v_mod_material=0;v_mod_rgb=vec3(1);
+ v_script_emission=vec3(0);v_probe_ambient=vec3(0);v_emission_colour=vec3(0);v_fog_w=vec2(0,1);
 })";
 
 struct PathCase {
@@ -200,6 +207,39 @@ public:
         }
     }
 
+    // Record all copies before readback so a later dispatch can overwrite the same scratch buffer.
+    void test_shared_scratch() {
+        const std::array<int, 4> sizes{8, 8, 16, 8};
+        std::array<unsigned, sizes.size()> outputs{};
+        for (std::size_t i = 0; i < sizes.size(); ++i) {
+            const int side = sizes[i];
+            renderer::Rgba8Image image(side, side);
+            std::fill(image.pixels.begin(), image.pixels.end(), static_cast<unsigned char>(64 * i));
+            const auto source =
+                m_pool.add(std::move(image), renderer::AlphaScale::Full, "scratch", false, true);
+            outputs[i] = m_upscaler->prepare(m_pool.gl_texture(source), side, side, 0, 1);
+            CHECK(outputs[i] != 0);
+        }
+
+        unsigned framebuffer = 0;
+        glGenFramebuffers(1, &framebuffer);
+        for (std::size_t i = 0; i < sizes.size(); ++i) {
+            glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+            glFramebufferTexture2D(
+                GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, outputs[i], 0
+            );
+            const auto pixels = renderer::read_rgba(framebuffer, sizes[i] * 2, sizes[i] * 2);
+            CHECK(!pixels.empty());
+            for (std::size_t p = 0; p + 3 < pixels.size(); p += 4) {
+                CHECK(pixels[p] == 64 * i);
+                CHECK(pixels[p + 1] == 64 * i);
+                CHECK(pixels[p + 2] == 64 * i);
+                CHECK(pixels[p + 3] == 255);
+            }
+        }
+        glDeleteFramebuffers(1, &framebuffer);
+    }
+
     // Checks the unavailable-cache fallback and that minification keeps original sampling.
     void test_fallback_and_minification() {
         // A missing/full cache must fall back to original sampling, with no cubic path.
@@ -207,7 +247,7 @@ public:
         const auto fallback_normal = m_frame.read_rgba();
         draw(1, 64, 64);
         glUniform1i(m_shader.uniform("upscaled_texture_colours_ready"), 0);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
+        openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         CHECK(m_frame.read_rgba() == fallback_normal);
         CHECK(
             (m_upscaler ? m_upscaler->cache_builds() : 0)
@@ -237,7 +277,7 @@ public:
     // Checks independently reconstructed repeat/clamp border neighbourhoods.
     void test_wrapping() {
         // Repeat/clamp variants must reconstruct their own border neighbourhoods.
-        for (unsigned wrap = 0; wrap < 3; ++wrap) {
+        for (unsigned wrap = 0; wrap < 4; ++wrap) {
             m_repeat_s = (wrap & 1) != 0;
             m_repeat_t = (wrap & 2) != 0;
             glActiveTexture(GL_TEXTURE0);
@@ -299,6 +339,15 @@ public:
             }
 
             CHECK(m_upscaler->cache_bytes() == persistent_bytes);
+
+            draw(1, 64, 64);
+            const auto expected = m_frame.read_rgba();
+            m_pool.clear_upscaled_texture_colours();
+            CHECK(m_upscaler->cache_bytes() == 0);
+            CHECK(m_pool.gl_texture(m_source) == m_texture);
+            draw(1, 64, 64);
+            CHECK(m_frame.read_rgba() == expected);
+            CHECK(m_upscaler->cache_bytes() == persistent_bytes);
         }
 
         CHECK(glGetError() == GL_NO_ERROR);
@@ -328,7 +377,7 @@ private:
         m_pool.bind_upscaled_texture_colours(
             m_source, m_shader, static_cast<renderer::TextureFilter>(m), m_repeat_s, m_repeat_t
         );
-        glDrawArrays(GL_TRIANGLES, 0, 3);
+        openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     }
 
     // Draws one production material variant with its authored coverage controls.
@@ -345,6 +394,8 @@ private:
         m_pool.bind_upscaled_texture_colours(
             m_source, material, static_cast<renderer::TextureFilter>(mode)
         );
+        // The sky pass supplies an identity tint when no override is authored.
+        glUniform3f(material.uniform("sky_tint"), 1, 1, 1);
         glUniform4f(material.uniform("material_colour"), 1, 1, 1, 1);
         glUniform1f(material.uniform("material_diffuse_scale"), 1);
         glUniform1i(material.uniform("cutout"), path.cutout);
@@ -354,7 +405,7 @@ private:
         glUniform1i(material.uniform("textured"), 1);
         glUniform1i(material.uniform("tcc"), 1);
         glUniform1f(material.uniform("tex_alpha_scale"), 0.5f);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
+        openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         return m_frame.read_rgba();
     }
 
@@ -368,7 +419,10 @@ private:
         if (path.kind == 2) {
             fs = renderer::shaders::direct_frag;
             fs.insert(fs.find('\n') + 1, "#define OPENRAC_UPSCALED_TEXTURE_COLOURS 1\n");
-            vs.replace(vs.find("noperspective "), std::string("noperspective ").size(), "");
+            // direct.frag takes F itself, not mesh.frag's F and w.
+            const std::string fog_out = "out vec2 v_fog_w;", fog_set = "v_fog_w=vec2(0,1);";
+            vs.replace(vs.find(fog_out), fog_out.size(), "out float v_fog;out float v_colour_w;");
+            vs.replace(vs.find(fog_set), fog_set.size(), "v_fog=0;v_colour_w=1;");
             vs.replace(
                 vs.find("v_colour=vec4(1)"),
                 std::string("v_colour=vec4(1)").size(),
@@ -411,10 +465,20 @@ private:
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         m_shader.use();
-        candidate.bind_upscaled_texture_colours(
-            handle, m_shader, renderer::TextureFilter::EdgeAware, false, false
+        // A fresh cache inside a graphics pass reproduces first-frame sky upscaling.
+        CHECK(
+            renderer::colour_pass(
+                "upscale cache miss in colour pass",
+                {m_frame.id(), 64, 64},
+                [&] {
+                    candidate.bind_upscaled_texture_colours(
+                        handle, m_shader, renderer::TextureFilter::EdgeAware, false, false
+                    );
+                    openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
+                },
+                renderer::ColourAttachments::Colour
+            )
         );
-        glDrawArrays(GL_TRIANGLES, 0, 3);
         const auto output = m_frame.read_rgba();
         candidate.release_gl();
         return output;
@@ -498,6 +562,9 @@ int main(int argc, char** argv) try {
     fixture.test_cache_retirement();
     if (enhanced_rendering_available()) {
         fixture.test_debanding(argc == 2 ? argv[1] : "");
+    }
+    if (enhanced_rendering_available()) {
+        fixture.test_shared_scratch();
     }
     return test::result();
 } catch (const std::exception& failure) {

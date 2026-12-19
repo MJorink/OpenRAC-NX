@@ -6,6 +6,7 @@
 #include <array>
 #include <vector>
 
+#include "debug_overlay.h"
 #include "game/common/frontend/geometry.h"
 #include "game/common/frontend/scene_frame_internal.h"
 #include "scene/moby_pose.h"
@@ -30,7 +31,9 @@ std::vector<scene::Instance> blend_instances(const Kept& scene, float alpha) {
 
             // Newly spawned mobys have no previous transform.
             if (it != scene.prev_matrices.end()) {
-                live[n].matrix = blend_matrix(it->second, live[n].matrix, alpha);
+                live[n].matrix = blend_matrix(
+                    it->second, live[n].matrix, alpha, moby_pace(scene, scene.addresses[n])
+                );
                 const auto sphere = scene.prev_spheres.find(scene.addresses[n]);
                 live[n].world_sphere = sphere == scene.prev_spheres.end()
                                            ? std::array<float, 4>{}
@@ -48,7 +51,8 @@ std::vector<scene::Instance> blend_instances(const Kept& scene, float alpha) {
     return live;
 }
 
-// Interpolates joints only for the same moby and skeleton.
+// Interpolates joints only for the same moby and skeleton: the same address drawn as the same model
+// (pose_key), with as many joints.
 std::vector<scene::LevelScene::JointColumns> blend_palette(
     const Kept& scene, const std::vector<scene::Instance>& live, float alpha
 ) {
@@ -58,7 +62,7 @@ std::vector<scene::LevelScene::JointColumns> blend_palette(
     for (std::size_t n = 0;
          n < live.size() && n < scene.addresses.size() && n < scene.joints.size();
          ++n) {
-        const auto pose = scene.prev_poses.find(scene.addresses[n]);
+        const auto pose = scene.prev_poses.find(pose_key(scene.addresses[n], live[n].model));
         const int first = live[n].palette;
         const int count = scene.joints[n];
         const auto last = scene.prev_matrices.find(scene.addresses[n]);
@@ -66,7 +70,7 @@ std::vector<scene::LevelScene::JointColumns> blend_palette(
         // Reused moby slots and changed skeletons start a new pose without blending.
         if (pose == scene.prev_poses.end() || first < 0 || count <= 0
             || pose->second.second != count || last == scene.prev_matrices.end()
-            || !same_moby(last->second, scene.live[n].matrix)
+            || !same_moby(last->second, scene.live[n].matrix, moby_pace(scene, scene.addresses[n]))
             || static_cast<std::size_t>(first) + static_cast<std::size_t>(count) > palette.size()) {
             continue;
         }
@@ -140,14 +144,23 @@ void blend_shadow_state(const Kept& scene, float alpha, renderer::FrameInput& in
 
 }  // namespace
 
-host::GameState blend_camera(const host::GameState& from, const host::GameState& to, float t) {
+host::GameState blend_camera(
+    const host::GameState& from, const host::GameState& to, float t, const renderer::Vec3* pace
+) {
     host::GameState c = to;
     const CameraPose pose = blend_pose(
         {from.camera_position, from.forward, from.left, from.up},
         {to.camera_position, to.forward, to.left, to.up},
-        t
+        t,
+        pace
     );
     c.camera_position = pose.position;
+    if (from.camera_target && to.camera_target && from.camera_target_id == to.camera_target_id) {
+        for (std::size_t i = 0; i < 3; ++i) {
+            (*c.camera_target)[i] =
+                (*from.camera_target)[i] + ((*to.camera_target)[i] - (*from.camera_target)[i]) * t;
+        }
+    }
     c.forward = pose.forward;
     c.left = pose.left;
     c.up = pose.up;
@@ -172,19 +185,134 @@ void upload_instances(SceneFrame& frame) {
     const auto& palette = blend ? blended : frame.scene.palette;
     frame.owner.scene.set_palette(palette);
 
-    // Motion history must match the exact pose drawn into depth and colour.
+    // "Draw distance: Original": the shrubs ShrubProc fades or draws as billboards, with the
+    // mobys; the ones it draws whole stay in their layer (choose_scenery).
+    frame.owner.scene.set_shrub_draws(
+        frame.graphics.original_draw_distance() ? frame.scene.shrubs
+                                                : std::vector<scene::ShrubDraw>{}
+    );
+    // The ties and shrubs the game moved this tick (a moby's group) or removed, with the mobys:
+    // only those of a pass the game ran this tick. The vendor's menu draws no tie or shrub pass
+    // (its world is a picture kept from when it opened) but draws its item's moby, after its
+    // panels: Maktar's moved ties (the arena's turning rings and lights) were drawn there, over
+    // the panels and the kept picture, with the vendor's camera.
+    frame.owner.scene.move_scenery(frame.scene.scenery);
+    const auto ran = [&](renderer::Bucket bucket) {
+        return (frame.scene.draws & (1u << static_cast<unsigned>(bucket))) != 0;
+    };
+    const std::array<bool, 2> scenery_ran{
+        ran(renderer::Bucket::Ties), ran(renderer::Bucket::Shrubs)
+    };
+    const bool shrub_effects = frame.graphics.original_draw_distance() && scenery_ran[1];
+    const bool more = shrub_effects || frame.owner.scene.has_moved_scenery();
+    std::vector<scene::Instance> with_shrubs;
+    if (more) {
+        with_shrubs = live;
+        if (shrub_effects) {
+            frame.owner.scene.add_shrub_effects(with_shrubs);
+        }
+        // Between ticks, a moved instance part way from where the last tick had it, as the mobys.
+        const float alpha = frame.pose_alpha;
+        const auto& prev = frame.scene.prev_scenery;
+        frame.owner.scene.add_moved_scenery(
+            with_shrubs, scenery_ran, [&](std::size_t k, std::size_t i, const renderer::Mat4& now) {
+                if (alpha >= 1.0f || i >= prev[k].size()) {
+                    return now;
+                }
+                renderer::Mat4 from = now;
+                for (std::size_t c = 0; c < 4; ++c) {
+                    for (std::size_t r = 0; r < 3; ++r) {
+                        from[c * 4 + r] = prev[k][i][c * 3 + r];
+                    }
+                }
+                bool zero = true;
+                for (std::size_t e = 0; e < 9; ++e) {
+                    zero = zero && prev[k][i][e] == 0.0f;
+                }
+                return zero ? now : blend_matrix(from, now, alpha);
+            }
+        );
+    }
+    const auto& drawn = more ? with_shrubs : live;
+    // Include moved ties and shrubs: motion history must match every pose drawn into depth.
     if (frame.temporal) {
-        frame.owner.temporal->set_scene(live, palette);
+        frame.owner.temporal->set_scene(drawn, palette);
     }
 
-    frame.owner.scene.set_instances(scene::Layer::Mobys, live);
+    frame.owner.scene.set_variant(frame.scene.texture_variant);
+    frame.owner.scene.set_instances(scene::Layer::Mobys, drawn);
+    if (!frame.scene.live_views.empty()) {
+        frame.mobys = drawn;
+    }
+    frame.output.picker_level = frame.scene.level;
+    if (debug_overlay::picker_snapshot_needed()) {
+        frame.output.picker_live = live;
+        frame.output.picker_palette = palette;
+        frame.output.picker_layers = frame.scene.draws;
+    }
 }
+
+namespace {
+
+// Interpolates each further caster that both ticks hold for the same moby with the same proxies.
+void blend_shadow_sets(SceneFrame& frame, float alpha) {
+    const Kept& scene = frame.scene;
+    for (auto& set : frame.shadow_sets) {
+        const auto before = std::find_if(
+            scene.prev_shadow_sets.begin(),
+            scene.prev_shadow_sets.end(),
+            [&](const renderer::ShadowSet& s) { return s.moby == set.moby; }
+        );
+        const auto previous = scene.prev_matrices.find(set.moby);
+        const auto now = std::find(scene.addresses.begin(), scene.addresses.end(), set.moby);
+        // A reused slot or a changed proxy list has no endpoint to blend from.
+        if (before == scene.prev_shadow_sets.end() || before->capsules.size() != set.capsules.size()
+            || before->heights.has_value() != set.heights.has_value()
+            || previous == scene.prev_matrices.end() || now == scene.addresses.end()
+            || !same_moby(
+                previous->second,
+                scene.live[static_cast<std::size_t>(now - scene.addresses.begin())].matrix,
+                moby_pace(scene, set.moby)
+            )) {
+            continue;
+        }
+        const auto lerp = [alpha](float from, float to) {
+            return from + (to - from) * alpha;
+        };
+        for (std::size_t n = 0; n < set.capsules.size(); ++n) {
+            auto& c = set.capsules[n];
+            const auto& p = before->capsules[n];
+            for (std::size_t component = 0; component < c.a.size(); ++component) {
+                c.a[component] = lerp(p.a[component], c.a[component]);
+                c.b[component] = lerp(p.b[component], c.b[component]);
+            }
+            c.radius_a = lerp(p.radius_a, c.radius_a);
+            c.radius_b = lerp(p.radius_b, c.radius_b);
+        }
+        for (std::size_t component = 0; component < set.extrusion.size(); ++component) {
+            set.extrusion[component] = lerp(before->extrusion[component], set.extrusion[component]);
+        }
+        if (set.heights) {
+            for (std::size_t component = 0; component < set.heights->size(); ++component) {
+                (*set.heights)[component] =
+                    lerp((*before->heights)[component], (*set.heights)[component]);
+            }
+        }
+    }
+}
+
+}  // namespace
 
 void blend_shadows(SceneFrame& frame) {
     const Kept& scene = frame.scene;
     frame.shadows = scene.shadows;
     frame.input.shadow_capsules = frame.shadows;
     const float alpha = frame.pose_alpha;
+    frame.shadow_sets = scene.shadow_sets;
+    frame.input.shadow_sets = frame.shadow_sets;
+    if (alpha < 1.0f) {
+        blend_shadow_sets(frame, alpha);
+    }
 
     // Replaced actors or capsule layouts must not interpolate through unrelated geometry.
     if (alpha >= 1.0f || scene.shadow_moby == 0 || scene.shadow_moby != scene.prev_shadow_moby
@@ -199,7 +327,8 @@ void blend_shadows(SceneFrame& frame) {
     if (previous == scene.prev_matrices.end() || now == scene.addresses.end()
         || !same_moby(
             previous->second,
-            scene.live[static_cast<std::size_t>(now - scene.addresses.begin())].matrix
+            scene.live[static_cast<std::size_t>(now - scene.addresses.begin())].matrix,
+            moby_pace(scene, scene.shadow_moby)
         )) {
         return;
     }

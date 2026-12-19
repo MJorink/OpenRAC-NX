@@ -9,30 +9,46 @@
 // docs/port/SETTINGS.md lists every key, and what OpenGOAL and ReRAC offer beside them.
 #pragma once
 
+#include <array>
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 
+#include "common/hdr.h"
+#include "renderer/settings/bloom_settings.h"
+#include "renderer/settings/cloud_shadow_settings.h"
+#include "renderer/settings/early_lighting_settings.h"
+#include "renderer/settings/gtao_settings.h"
+#include "renderer/settings/motion_blur_settings.h"
+#include "renderer/settings/render_opt.h"
+#include "renderer/settings/shadow_settings.h"
+#include "renderer/settings/temporal_settings.h"
+#include "renderer/settings/volumetric_settings.h"
+#include "renderer/textures/texture_filter.h"
 #include "platform/switch/controller_profile.h"
-#include "renderer/gtao_settings.h"
-#include "renderer/temporal_settings.h"
-#include "renderer/texture_filter.h"
 #include "renderer/ui/fps_counter.h"
+
+namespace openrac::scene {
+struct DirectionalLightDefaults;
+struct LevelData;
+}  // namespace openrac::scene
 
 namespace openrac::settings {
 
 // The F2 cycle: hidden, the existing frame counter, or separate CPU/GPU measurements.
 using FrameCounter = renderer::ui::fps_counter::Mode;
+// The picture's corner the frame counter sits in.
+using FrameCounterPlace = renderer::ui::fps_counter::Corner;
 
-// The window. Borderless covers the desktop at the desktop's mode; Fullscreen takes the display
-// for itself, at `Settings::fullscreen_width` x `fullscreen_height` (0 x 0: the desktop's mode).
+// The window. Borderless covers the desktop at the desktop's mode (no exclusive full screen; an
+// old file's `fullscreen` reads as borderless).
 enum class DisplayMode {
     Windowed,
     Borderless,
-    Fullscreen,
     Count,
 };
 
@@ -64,7 +80,7 @@ enum class VSync {
     Count,
 };
 
-// How many frames are drawn. The game's tick stays its own (50 a second for PAL): the frames
+// How many frames are drawn. The game's tick stays its own (program::tick_rate()): the frames
 // between two ticks move the camera, the mobys and their poses from one tick to the next.
 enum class FrameRate {
     Original,   // one frame a tick
@@ -74,69 +90,275 @@ enum class FrameRate {
     Count,
 };
 
+// Gameplay field of view bounds and native value, in percent.
+inline constexpr int kMinGameplayFov = 80;
+inline constexpr int kDefaultGameplayFov = 100;
+inline constexpr int kMaxGameplayFov = 120;
+inline constexpr int kGameplayFovStep = 5;
+
+// The presets of Enhanced graphics: the options that cost the most, set together. Custom is any
+// other mix of them.
+enum class EnhancedPreset {
+    Low,     // weak phones and integrated graphics: every effect at its cheapest, motion blur off
+    Medium,  // handhelds and Apple Silicon: fewer rendered pixels and smaller sun maps
+    High,    // desktop graphics cards
+    Custom
+};
+inline constexpr const char* kEnhancedPresetNames[] = {"Low", "Medium", "High", "Custom"};
+
+// Where Enhanced graphics start at the Medium preset: phones, handhelds and Apple Silicon. The
+// same effects at a lower cost; players can still pick High.
+#if defined(__ANDROID__) || defined(__SWITCH__) || (defined(__APPLE__) && defined(__aarch64__))
+inline constexpr bool kHandheldDefaults = true;
+#else
+inline constexpr bool kHandheldDefaults = false;
+#endif
+
+struct DirectionalLightSettings {
+    static constexpr float kMaxIntensity = 8.f;
+    bool direction_override = false;
+    float azimuth = 0, elevation = 45;  // Light-source angles in degrees, Z up.
+    bool colour_override = false;
+    std::array<float, 3> colour{1, 1, 1};  // Linear RGB.
+    float intensity = 1.f;
+    std::optional<float> shadow_distance;
+
+    std::optional<std::array<float, 3>> travel_direction() const;
+
+    std::optional<std::array<float, 3>> direct_colour() const {
+        return colour_override ? std::optional{colour} : std::nullopt;
+    }
+
+    scene::DirectionalLightDefaults resolve(const scene::DirectionalLightDefaults& defaults) const;
+};
+
+std::string directional_lights_json(
+    const scene::LevelData& level,
+    const DirectionalLightSettings& main,
+    const DirectionalLightSettings& fill
+);
+
 struct Settings {
     DisplayMode display_mode = DisplayMode::Windowed;
     int monitor = 0;  // 0: the display the window is on; n: the nth display, counted from 1
-    int fullscreen_width = 0;  // DisplayMode::Fullscreen's mode; 0 x 0 is the desktop's
-    int fullscreen_height = 0;
     int window_width = 0;  // the window's size when last windowed; 0 x 0: the port's default
     int window_height = 0;
     Aspect aspect = Aspect::Standard;
     int aspect_custom_x = 16;
     int aspect_custom_y = 9;
     Hud hud = Hud::Centre;
+    int gameplay_fov =
+        kDefaultGameplayFov;  // Vertical field of view as a percentage of the gameplay camera.
     int render_scale = 100;  // the frame's resolution, as a percentage of the window's picture
+#if defined(__SWITCH__)
+    int msaa = 1;            // samples a pixel: 1 (off), 2, 4, 8, 16 (Switch: off by default)
+#else
+    int msaa = 4;            // samples a pixel: 1 (off), 2, 4, 8, 16
+#endif
     int switch_resolution = 0;  // Switch internal render preset; 0: automatic, minimum 480p
     int switch_handheld_resolution = -1;  // -1 inherits the common resolution
     int switch_docked_resolution = -1;
     bool switch_lock_strafe = true;
     int switch_fov = 100;  // world-camera tangent scale; 100 preserves the original camera
-    int msaa = 1;            // samples a pixel: 1 (off), 2, 4, 8, 16
     renderer::GtaoSettings gtao_settings;
     // Enhanced rendering at all (port/enhanced; the launcher's Mods entry): read at start, Vulkan
     // only. Off, nothing of it is made and the game draws as a build without it.
     bool enhanced_rendering = false;
     bool enhanced_graphics = true;  // F4 within it; retains individual feature preferences
+    std::optional<renderer::CloudShadowSettings> cloud_shadow_override;  // Session tuning.
     bool enhanced_shadows = true;   // cascades and Ratchet map; off restores original shadows
-    bool probe_lighting = true;     // uses a verified bake when one is loaded
-    bool probe_spheres = false;     // diagnostic placement/fade overlay
+    renderer::ShadowQuality shadow_quality =
+        kHandheldDefaults ? renderer::ShadowQuality::Medium : renderer::ShadowQuality::High;
+    renderer::ShadowFilter shadow_filter = renderer::ShadowFilter::Soft;
+    renderer::EarlyLightingQuality early_lighting_quality = renderer::EarlyLightingQuality::Normal;
+    renderer::VolumetricQuality volumetric_quality = renderer::VolumetricQuality::Off;
+
+    struct NanotechLight {
+        bool enabled = true;
+        std::array<float, 3> colour{0.15f, 0.55f, 1.0f};
+        float brightness = 1.20f;
+        float range = 2.22f;
+    } nanotech_light;
+
+    // The menu puts Off before the renderer's quality levels.
+    int shadow_quality_choice() const {
+        return enhanced_shadows ? static_cast<int>(shadow_quality) + 1 : 0;
+    }
+
+    void set_shadow_quality_choice(int choice) {
+        enhanced_shadows = choice > 0;
+        if (enhanced_shadows) {
+            shadow_quality = static_cast<renderer::ShadowQuality>(choice - 1);
+        }
+    }
+    // A texture pack from <data>/texture_packs/<game id>/ (docs/port/TEXTURE_PACKS.md); takes
+    // effect at the next start.
+    bool texture_pack = true;
+    // The player's own pack in that folder; off leaves only the PCSX2 pack and mods.
+    bool own_texture_pack = true;
+    // A PCSX2 pack's pictures are read on another thread (the original shows until then), and
+    // optionally the whole pack at the start. Both take effect at the next start.
+    bool pcsx2_pack_background = true;
+    bool pcsx2_pack_precache = false;
+    bool probe_spheres = false;        // diagnostic placement/fade overlay
+    bool invalid_probe_slots = false;  // Session-only placement diagnostics.
+    std::optional<bool> probe_coverage;  // Session override of the launch-time view.
+    bool medial_axis_debug = false;    // Baked centre paths and junctions.
+    bool ceiling_area_lights = false;  // Baked source rectangles and emitting-direction arrows.
+    bool environment_probe_debug =
+        false;  // Baked reflection capture positions and influence boxes.
     float probe_gi_multiplier = 1.0f;
+    bool transparent_back_faces_first = false;
+    // The settings sweep's experiments alone (debug/capture.cpp); never saved.
+    bool sweep_rim_light_off = false;
+    bool sweep_probe_lighting_off = false;
+    bool sweep_translucent_off = false;
+    bool sweep_translucent_unlit = false;
+    bool sweep_translucent_full = false;
+    bool sweep_moby_blended_off = false;
+    bool sweep_one_triangle = false;
     float probe_normal_bias = 0.5f;  // receiver offsets in world units
     float probe_view_bias = 0.5f;
+    DirectionalLightSettings sun_light, fill_light;
+    // Restore this window's preferences without changing general graphics/audio or startup enablement.
+    void reset_enhanced();
+    // Sets the options a preset covers (upscaling, shadow quality and filtering, occlusion
+    // quality, motion blur, texture upscaling, effects detail) and leaves the rest alone; Custom
+    // changes nothing.
+    void apply_enhanced_preset(EnhancedPreset preset);
+    // The preset those options match now, or Custom.
+    EnhancedPreset enhanced_preset() const;
     bool gtao = true;  // ground-truth ambient occlusion when enhanced rendering is enabled
-    renderer::TemporalQuality temporal_quality =
-        renderer::TemporalQuality::Quality;  // Enhanced Vulkan only.
+
+    int occlusion_quality_choice() const {
+        return gtao ? static_cast<int>(gtao_settings.quality) + 1 : 0;
+    }
+
+    void set_occlusion_quality_choice(int choice) {
+        gtao = choice > 0;
+        if (gtao) {
+            gtao_settings.quality = static_cast<renderer::GtaoQuality>(choice - 1);
+        }
+    }
+
+    renderer::TemporalQuality temporal_quality =  // Enhanced Vulkan only.
+        kHandheldDefaults ? renderer::TemporalQuality::Balanced
+                          : renderer::TemporalQuality::Quality;
+    renderer::BloomSettings bloom;
+    bool agx_preview = true;                 // SDR-only AgX colour treatment experiment.
+    float agx_exposure = 0.25f;              // Base exposure in stops, before AgX.
+    float agx_brightness = 0.5f;             // 0..1 adds -0.8..+0.8 EV; midpoint is neutral.
+
+    float adjusted_agx_exposure() const { return agx_exposure + (agx_brightness - .5f) * 1.6f; }
+
+    bool motion_blur = true;  // Motion relative to the tracking focus.
+    renderer::MotionBlurSettings motion_blur_settings;
+    float lily_momentum = .25f;  // Tilt response time in seconds; zero follows waves immediately.
+    float motion_blur_strength = 0.5f;       // Exposure strength in [0, 1].
     float temporal_sharpness = 0.2f;         // AMD RCAS strength in [0, 1].
     renderer::TextureFilter texture_filter = renderer::TextureFilter::EdgeAware;
+    // Effects detail allows more approximate rendering at Medium and Low.
+    renderer::render_opt::EffectsDetail effects_detail =
+        kHandheldDefaults ? renderer::render_opt::EffectsDetail::Medium
+                          : renderer::render_opt::EffectsDetail::High;
     int anisotropy = 0;  // 0: mode default; otherwise 1 (off), 2, 4, 8, 16
-    // Scenery detail: false draws every tie and shrub, however far (the port's default); true,
-    // "Original", leaves out the ties and shrubs beyond the game's draw distances (a low-end option,
-    // scene::LevelScene::choose_scenery; levels exported before it have no shrub limits). Both draw
-    // each one at its most detailed LOD.
-    bool original_lod = false;
+    // Draw distance: how far the game's own culls reach, in percent of the game's (100, Original:
+    // each moby's, tie's and shrub's own distance, at most the level's caps; 400 the default); 0
+    // Unlimited, no distance limit. What the game hides by its visibility mask or a bit of its
+    // records stays hidden at any setting. Applied to the mobys, ties and shrubs of every game and
+    // to Going Commando's terrain (rac1's ties and shrubs: scene::LevelScene::choose_scenery).
+    int draw_distance = 400;
+
+    // The draw distance's factor: 1 at Original, 0 Unlimited.
+    float draw_distance_scale() const { return static_cast<float>(draw_distance) / 100.0f; }
+
+    // Original: the game's own distances, with its fades and billboards.
+    bool original_draw_distance() const { return draw_distance == 100; }
+
+    // Active distance: what the far mobys the game leaves asleep do in the picture. The game runs
+    // a moby only near the camera, as on the console, at any setting (its drawn flag +0x31 is game
+    // logic). Match (the default) animates the sleeping ones the window draws farther away, in the
+    // picture only (frontend/sleeping_mobys.h); Original draws them standing in their spawn pose.
+    bool original_active_distance = false;
 
     int anisotropy_samples(bool enhanced) const {
         return anisotropy ? anisotropy : enhanced ? 4 : 1;
     }
+
+    // HDR output (common/hdr.h, docs/port/HDR.md), off by default: the picture goes to the screen
+    // as it always did. On (with the Vulkan renderer, or Metal on macOS), the same picture is shown
+    // on an HDR screen with the game's white at paper white. From off, it takes effect at the next
+    // start (at once on Metal).
+    hdr::Mode hdr = hdr::Mode::Off;
+    int hdr_paper_white = 0;  // nits of the game's white; 0: the system's SDR white, else 203
+    int hdr_peak = 0;         // nits the screen is told it may show; 0: the display's, else 1000
+    // How light above white looks, in percent (hdr::Look). The defaults are the plain HDR look.
+    int hdr_highlights = 100;  // light above white: 0 as in SDR
+    int hdr_sdr_hue = 0;       // take the SDR hue
+    int hdr_sdr_chroma = 0;    // take the SDR saturation
+    int hdr_blowout = 0;       // very bright light fades to white
+
+    // The menu's size in percent of the one fitted to the screen (debug/ui_scale.h): 100 is Auto.
+    int menu_size = 100;
+
     VSync vsync = VSync::On;
     FrameRate frame_rate = FrameRate::Display;
-    int frame_cap = 60;  // FrameRate::Capped's frames a second
+    int frame_cap = 60;                         // FrameRate::Capped's frames a second
     FrameCounter show_fps = FrameCounter::Off;  // Counter mode in the picture's corner.
-    bool menu_bar = true;   // the menus along the window's top (not on macOS, whose menu bar has them); Alt hides and shows it
+    FrameCounterPlace fps_place = FrameCounterPlace::TopLeft;
+    bool gpu_breadcrumbs = true;
+    // The key that opens and closes the menu, by its place on the keyboard: an SDL scancode name
+    // ("`", the key under Escape; "F4", "M"), or "Alt" (either Alt pressed and let go by itself).
+    std::string menu_bar_key = "`";
+    // The key that shows and hides the texture pack: an SDL scancode name, with "Ctrl+" before it
+    // when Ctrl is held ("Ctrl+F2").
+    std::string texture_pack_key = "Ctrl+F2";
+    // The controller button that does the same (settings.ini's menu_button): "start+back", Start and
+    // Select pressed together, which the game never sees (platform/menu_chord.h); an SDL gamepad
+    // button name ("paddle1", the Steam Controller's R4; "misc1"); or "none".
+    std::string menu_bar_button = "start+back";
     bool mute_unfocused = false;  // silence while another window has the keyboard
     bool skip_cutscenes = true;   // Start skips an in-game cutscene (without the game's L1 L2 R1 R2 hold)
+    // Going Commando's cutscenes in a wide picture as the console's own 16:9 mode frames them (no
+    // bars, the 4:3 side view); off keeps the 4:3 bars with the wider view.
+    bool cutscene_widescreen = false;
+    // Lower input latency, off by default (the timing players know). Reads the pad again just
+    // before each tick (frontend.h refresh_pads), and turns the camera in the frames between ticks
+    // with the right stick as it is now (frontend/camera_latch.h, the picture only). The game's
+    // ticks and logic are unchanged.
+    bool responsive_controls = false;
+    // Low-latency frames, off by default (only when frames are shown, never the game's ticks):
+    // frames between ticks are not held half a tick back, and fewer finished frames queue for the
+    // display. On Vulkan a frame between ticks starts (reads the time and input) as late as it can
+    // while still being queued the moment the GPU is free, so the frame rate stays the same.
+    bool low_latency_frames = false;
     int volume = 100;  // of everything the port plays, 0 (nothing at all) to 100 (as mixed)
     platform::controller::Profile controller;
     // The on-screen pad (platform/touch_pad.h): its controls' size and the camera's speed, in
     // percent of the pad's own, and where the player moved its groups (TouchPad::layout()).
     int touch_scale = 75;
+    // Its buttons: 0 the game's actions as icons, changing with what the game is doing (the Arc
+    // style, game/common/frontend/touch_controls.h), 1 the DualShock's (Classic).
+    int touch_style = 0;
     int touch_camera = 100;
     std::string touch_layout;
-    bool verbose_log = false;  // the detailed log (as OPENRAC_LOG=verbose): level loads, pad changes, callers
+    bool verbose_log =
+        false;  // the detailed log (as OPENRAC_LOG=verbose): level loads, pad changes, callers
     // Options the game keeps in its own memory, which a console forgets at power off (keys
     // game_*; game_host.h, openrac_game_option): the port remembers them between runs.
     std::map<std::string, int, std::less<>> game_options;
+    // What the player bound each pad button to (keys bind_*, values as platform/bindings.h names
+    // them: "Space,PadSouth"). Kept as the file wrote them, so this file needs nothing of SDL;
+    // platform::set_bindings reads the names. A button with no binding keeps the port's default.
+    std::map<std::string, std::string, std::less<>> bindings;
+    // The built-in keyboard and mouse's settings (docs/port/KEYBOARD_MOUSE.md): each key kbm_<its
+    // key> of the mod's manifest, kept here without the prefix as the file wrote it, for the mod
+    // loader to check (mods::Host::built_in_settings).
+    std::map<std::string, std::string> keyboard_mouse;
 };
+
+// The settings file's prefix of the built-in keyboard and mouse's keys.
+inline constexpr std::string_view kKeyboardMousePrefix = "kbm_";
 
 // The settings in use.
 Settings& get();
@@ -147,21 +369,37 @@ void load(const std::filesystem::path& file);
 // by reloading the SD file when starting the game (even if persistence failed).
 void start_game(const std::filesystem::path& file, bool from_launcher);
 
+// A first start, the file load() read having no display_mode (nor the older fullscreen key): the
+// game covers the screen (borderless) instead of opening a window. A file with either key keeps
+// what it says, so a player's own setup never changes. `scripted` (a hidden window, an offscreen
+// video driver: checks and tools) keeps the window. Returns whether the mode changed.
+bool first_start_display(bool scripted);
+
 // The settings in one line, for the log and its header.
 std::string summary();
 
-// Writes the settings to the file load() was given; false if it could not be
-// persisted, including when no settings file has been selected yet.
+// Writes the settings to the file load() was given; false if it could not be persisted, including
+// when no settings file has been selected yet.
 bool save();
+// The keyboard and mouse's lines (kbm_*) read again when another program (the launcher) changed
+// the file since the port last read or wrote it: true when they changed.
+bool reread_keyboard_mouse();
 
 // Sets the volume (held to 0..100). output_gain() is it as a factor, for the sound's own thread;
 // set_muted(true) holds the factor at 0 whatever the volume is (the window lost the keyboard).
 void set_volume(int volume);
+
+// HDR output's mode by its file name ("off", "on"), as OPENRAC_HDR asks for it over the file's:
+// false, with nothing changed, for another word.
+bool set_hdr_mode(std::string_view name);
 void set_muted(bool muted);
 float output_gain();
 
 // The start of every key of Settings::game_options in the file.
 inline constexpr std::string_view kGameOptionPrefix = "game_";
+
+// The prefix of a key that binds a pad button (platform/bindings.h names the values).
+inline constexpr std::string_view kBindPrefix = "bind_";
 
 // Returns the game's option `key` (`game_` and a name, one of Settings::game_options), or
 // `fallback` while none is remembered. openrac_game_option's body (program/game_host.cpp).
@@ -179,10 +417,17 @@ inline constexpr int kFrameCaps[] = {30, 60, 75, 90, 120, 144, 165, 240, 360};
 inline constexpr int kFrameCapMin = 20;
 inline constexpr int kFrameCapMax = 1000;
 
+// The menu's sizes the menu offers, in percent of Auto (100), and the range a file may hold.
+inline constexpr int kMenuSizes[] = {60, 70, 80, 90, 100, 110, 125, 150, 175, 200};
+inline constexpr int kMenuSizeMin = 50;
+inline constexpr int kMenuSizeMax = 250;
+
 // The render scales, sample counts and anisotropies the options page offers.
 inline constexpr int kRenderScales[] = {50, 75, 100, 125, 150, 200};
 inline constexpr int kSampleCounts[] = {1, 2, 4, 8, 16};
 inline constexpr int kAnisotropies[] = {1, 2, 4, 8, 16};
+// Draw distance's steps, in percent of the game's; 0 is Unlimited, the last.
+inline constexpr int kDrawDistances[] = {100, 150, 200, 400, 0};  // 400 the default
 
 // What the drawer offers for the on-screen pad's size and camera speed, in percent; a file may
 // hold any whole number between the first and the last.
@@ -198,6 +443,7 @@ void step_frame_counter(int by);
 
 // What the options page shows for a value.
 const char* name(FrameCounter mode);
+const char* name(FrameCounterPlace place);
 const char* name(DisplayMode mode);
 const char* name(Aspect aspect);
 const char* name(Hud hud);

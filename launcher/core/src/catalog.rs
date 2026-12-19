@@ -23,6 +23,8 @@ pub struct Game {
     /// `rac1`, `rac2`, ...: the directory under `games/`.
     pub id: String,
     pub title: String,
+    /// The game's short name in texts ("GC"): `short` in game.json, else the id.
+    pub short: String,
     pub year: Option<u32>,
     /// Names other regions released the game under (`"pal": "Ratchet: Gladiator"`).
     pub titles: BTreeMap<String, String>,
@@ -74,6 +76,10 @@ pub struct FileSpec {
     pub size: Option<u64>,
     #[serde(default)]
     pub sha1: Option<String>,
+    /// The disc's version, as its `SYSTEM.CNF` says it (`VER = 2.00`): what tells two releases of
+    /// one serial apart (Going Commando's v1.01 and v2.00 both boot `SCUS_972.68`).
+    #[serde(default)]
+    pub version: Option<String>,
 }
 
 /// One input `openrac.py setup` places: `from` is `disc`, `boot`,
@@ -140,6 +146,8 @@ struct RawGame {
     id: String,
     title: String,
     #[serde(default)]
+    short: Option<String>,
+    #[serde(default)]
     year: Option<u32>,
     #[serde(default)]
     titles: BTreeMap<String, String>,
@@ -151,8 +159,8 @@ struct RawGame {
 
 #[derive(Deserialize)]
 struct RawVersion {
-    /// Where the version's tree lives, when not games/<game>/<version> (rac1's PAL tree is the
-    /// merged games/rac1 itself).
+    /// Where the version's tree lives, when not games/<game>/<version> (rac1's PAL v1.00 and Japanese
+    /// releases are built from games/rac1/decomp).
     #[serde(default)]
     dir: Option<String>,
     #[serde(default)]
@@ -222,6 +230,20 @@ pub fn load_with(root: &Path, cache: Option<&Path>) -> Result<Catalog, String> {
     Ok(Catalog { games })
 }
 
+/// Game `game`'s short name for texts ("GC" for rac2), read from its game.json alone; the id
+/// when the manifest has none or cannot be read.
+pub fn short_name(root: &Path, game: &str) -> String {
+    #[derive(Deserialize)]
+    struct Short {
+        short: Option<String>,
+    }
+    std::fs::read_to_string(root.join("games").join(game).join("game.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Short>(&text).ok())
+        .and_then(|m| m.short)
+        .unwrap_or_else(|| game.to_string())
+}
+
 /// The rows of a progress file: the ones that can be read. A row that is malformed (a figure
 /// of the wrong kind) is left out, not the whole file: one bad row must not take every game's
 /// figures away.
@@ -289,7 +311,8 @@ fn game(raw: RawGame, summary: &BTreeMap<String, RawSummaryRow>) -> Result<Game,
             }
         });
     }
-    Ok(Game { id: raw.id, title: raw.title, year: raw.year, titles: raw.titles, videos, versions })
+    let short = raw.short.unwrap_or_else(|| raw.id.clone());
+    Ok(Game { id: raw.id, title: raw.title, short, year: raw.year, titles: raw.titles, videos, versions })
 }
 
 /// One project of bytematch.dev's /api/v1/projects: where it is, the version its figures are for,
@@ -326,7 +349,17 @@ struct ByteMatchMeasures {
 #[derive(Deserialize)]
 struct ByteMatchProjectJson {
     #[serde(default)]
+    measures: Option<ByteMatchMeasures>,
+    #[serde(default)]
+    commit: Option<ByteMatchCommit>,
+    #[serde(default)]
     functional: Option<ByteMatchFunctional>,
+}
+
+#[derive(Deserialize)]
+struct ByteMatchCommit {
+    #[serde(default)]
+    timestamp: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -345,6 +378,16 @@ pub const BYTEMATCH_PROJECTS: &str = "https://bytematch.dev/api/v1/projects?per_
 /// A project's own JSON on bytematch.dev, which also carries its functional C summary.
 pub fn bytematch_project_url(slug: &str) -> String {
     format!("https://bytematch.dev/{slug}.json")
+}
+
+/// RAC5's checkout is the US disc. Its ByteMatch project also contains a PAL
+/// report, which can become the project's default without changing this disc.
+pub fn bytematch_project_url_for(key: &str, slug: &str) -> String {
+    if key == "rac5/ntsc" && slug.eq_ignore_ascii_case("OpenRAC/rac5-sm-decomp") {
+        format!("https://bytematch.dev/{slug}/SCUS_976.15.json")
+    } else {
+        bytematch_project_url(slug)
+    }
 }
 
 /// The game versions of the checkout and the bytematch.dev project each takes from PROJECTS_JSON
@@ -376,7 +419,7 @@ pub fn bytematch_projects_for(root: &Path, projects_json: &str) -> Result<Vec<(S
 }
 
 /// Keeps the latest figures from bytematch.dev's project list, with the functional C summary of
-/// each project's own JSON in PROJECT_JSONS ("owner/repo" -> its JSON), in `cache` (the file
+/// each project's own JSON in PROJECT_JSONS (version key -> its JSON), in `cache` (the file
 /// the launcher keeps them in, for the next start without a network), and returns the reloaded
 /// Catalog. A version takes the project bytematch_projects_for gives it. The checkout's
 /// progress/summary.json is read, never written.
@@ -388,29 +431,55 @@ pub fn update_progress_from_bytematch(
 ) -> Result<Catalog, String> {
     let projects: Vec<ByteMatchProject> =
         serde_json::from_str(projects_json).map_err(|e| format!("invalid project list from bytematch.dev: {e}"))?;
+    let previous = std::fs::read_to_string(cache)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&text).ok())
+        .unwrap_or_default();
     let mut rows = serde_json::Map::new();
     for (key, slug) in bytematch_projects_for(root, projects_json)? {
         let Some(project) = projects.iter().find(|p| format!("{}/{}", p.owner, p.repo) == slug) else { continue };
-        let Some(m) = &project.measures else { continue };
-        let functional = project_jsons
-            .get(&slug)
-            .and_then(|text| serde_json::from_str::<ByteMatchProjectJson>(text).ok())
-            .and_then(|p| p.functional)
+        let own = project_jsons.get(&key).and_then(|text| serde_json::from_str::<ByteMatchProjectJson>(text).ok());
+        let us = key == "rac5/ntsc" && slug.eq_ignore_ascii_case("OpenRAC/rac5-sm-decomp");
+        let Some(m) = (if us { own.as_ref().and_then(|p| p.measures.as_ref()) } else { project.measures.as_ref() })
+        else {
+            // A transient failure of the versioned request keeps only a prior
+            // US value. Never substitute the project's PAL default measures.
+            let us_source = format!("bytematch.dev/{slug}/SCUS_976.15");
+            if us {
+                if let Some(old) = previous.get(&key).filter(|row| row["source"].as_str() == Some(us_source.as_str())) {
+                    rows.insert(key, old.clone());
+                }
+            }
+            continue;
+        };
+        let timestamp = if us {
+            own.as_ref().and_then(|p| p.commit.as_ref()).and_then(|c| c.timestamp.as_deref())
+        } else {
+            project.timestamp.as_deref()
+        };
+        let functional = own
+            .as_ref()
+            .and_then(|p| p.functional.as_ref())
             .map(|f| serde_json::json!({"functions": f.functions, "code": f.code, "percent": f.code_percent}));
+        // The US report uses 0/0 to say its function denominator is unknown.
+        // Do not present that placeholder as "0 of 0 functions" in Develop.
+        let (matched_functions, total_functions) =
+            if us && m.total_functions == Some(0) { (None, None) } else { (m.matched_functions, m.total_functions) };
         rows.insert(
             key,
             serde_json::json!({
                 "progress": {
                     "matched_code": m.matched_code,
                     "total_code": m.total_code,
-                    "matched_functions": m.matched_functions,
-                    "total_functions": m.total_functions,
+                    "matched_functions": matched_functions,
+                    "total_functions": total_functions,
                     "fuzzy_percent": m.fuzzy_match_percent,
                     "percent": m.matched_code_percent,
-                    "date": project.timestamp.as_deref().map(|t| t.get(..10).unwrap_or(t)),
+                    "date": timestamp.map(|t| t.get(..10).unwrap_or(t)),
                     "functional": functional,
                 },
-                "source": format!("bytematch.dev/{slug}"),
+                "source": if us { format!("bytematch.dev/{slug}/SCUS_976.15") }
+                          else { format!("bytematch.dev/{slug}") },
             }),
         );
     }
@@ -425,6 +494,26 @@ pub fn update_progress_from_bytematch(
 impl Catalog {
     pub fn version(&self, key: &str) -> Option<&Version> {
         self.games.iter().flat_map(|g| &g.versions).find(|v| v.key == key)
+    }
+
+    /// The version a disc is, by the serial its `SYSTEM.CNF` boots and, where releases share one
+    /// (Going Commando's v1.01 and v2.00: `SCUS_972.68`), the disc version it states (`VER`).
+    /// `game` limits it to one game. None for a disc of no version here, and for a shared serial
+    /// whose `VER` names none of them.
+    pub fn version_of_disc(&self, game: Option<&str>, serial: &str, disc_version: Option<&str>) -> Option<&Version> {
+        let mut candidates = self
+            .games
+            .iter()
+            .flat_map(|g| &g.versions)
+            .filter(|v| v.serial == serial && game.is_none_or(|g| v.game == g));
+        let first = candidates.next()?;
+        let rest: Vec<&Version> = candidates.collect();
+        if rest.is_empty() {
+            return Some(first);
+        }
+        let stated =
+            |v: &&Version| v.disc.as_ref().and_then(|d| d.version.as_deref()).is_some_and(|d| Some(d) == disc_version);
+        std::iter::once(first).chain(rest).find(stated)
     }
 
     pub fn version_keys(&self) -> Vec<String> {
@@ -442,14 +531,57 @@ mod tests {
         let catalog = load(&checkout()).expect("the checkout's game.json files parse");
         let ids: Vec<_> = catalog.games.iter().map(|g| g.id.as_str()).collect();
         assert_eq!(ids, ["rac1", "rac2", "rac3", "rac4", "rac5", "rac6"]);
+        let shorts: Vec<_> = catalog.games.iter().map(|g| g.short.as_str()).collect();
+        assert_eq!(shorts, ["RAC", "GC", "UYA", "DL", "SM", "SAC"]);
+        assert_eq!(short_name(&checkout(), "rac2"), "GC");
+        assert_eq!(short_name(&checkout(), "rac9"), "rac9", "the id when there is no game.json");
         // In game.json's order: rac1's PAL first.
         assert_eq!(
             catalog.version_keys(),
-            ["rac1/pal", "rac1/ntsc", "rac2/ntsc", "rac3/ntsc", "rac4/ntsc", "rac5/ntsc", "rac6/ntsc"]
+            [
+                "rac1/pal",
+                "rac1/ntsc",
+                "rac1/pal1",
+                "rac1/jp",
+                "rac2/ntsc",
+                "rac2/pal",
+                "rac2/ntsc2",
+                "rac3/ntsc",
+                "rac3/pal",
+                "rac4/ntsc",
+                "rac4/pal",
+                "rac5/ntsc",
+                "rac6/ntsc"
+            ]
         );
+        // Going Commando's v1.01 and v2.00 boot the same serial; the disc's VER tells them apart.
+        let v1 = catalog.version_of_disc(None, "SCUS_972.68", Some("1.01")).map(|v| v.key.as_str());
+        let v2 = catalog.version_of_disc(Some("rac2"), "SCUS_972.68", Some("2.00")).map(|v| v.key.as_str());
+        assert_eq!((v1, v2), (Some("rac2/ntsc"), Some("rac2/ntsc2")));
+        assert!(catalog.version_of_disc(None, "SCUS_972.68", Some("3.00")).is_none());
+        let pal = catalog.version_of_disc(None, "SCES_516.07", None).map(|v| v.key.as_str());
+        assert_eq!(pal, Some("rac2/pal"));
+        assert!(catalog.version_of_disc(Some("rac1"), "SCES_516.07", None).is_none());
+        let uya_pal = catalog.version_of_disc(None, "SCES_524.56", Some("1.00")).map(|v| v.key.as_str());
+        assert_eq!(uya_pal, Some("rac3/pal"));
+        // Ratchet: Gladiator is Deadlocked's PAL disc: the same game, another serial.
+        let gladiator = catalog.version_of_disc(None, "SCES_532.85", Some("1.00")).map(|v| v.key.as_str());
+        assert_eq!(gladiator, Some("rac4/pal"));
+        assert!(catalog.version_of_disc(Some("rac3"), "SCES_532.85", Some("1.00")).is_none());
+        // Deadlocked's public online beta (SCUS_974.87) is not a disc the tools read.
+        assert!(catalog.version_of_disc(None, "SCUS_974.87", Some("1.00")).is_none());
+        // Ratchet & Clank's PAL v1.00 and v2.00 boot the same serial; the disc's VER tells them apart.
+        let rac1 =
+            |disc_version| catalog.version_of_disc(Some("rac1"), "SCES_509.16", disc_version).map(|v| v.key.as_str());
+        assert_eq!((rac1(Some("2.00")), rac1(Some("1.00"))), (Some("rac1/pal"), Some("rac1/pal1")));
+        assert_eq!(rac1(Some("3.00")), None);
+        let jp = catalog.version_of_disc(None, "SCPS_150.37", Some("1.02")).map(|v| v.key.as_str());
+        assert_eq!(jp, Some("rac1/jp"));
+        let ntsc = catalog.version_of_disc(None, "SCUS_971.99", Some("1.00")).map(|v| v.key.as_str());
+        assert_eq!(ntsc, Some("rac1/ntsc"));
         let pal = catalog.version("rac1/pal").unwrap();
         assert_eq!(pal.serial, "SCES_509.16");
-        assert_eq!(pal.dir, "games/rac1");
+        assert_eq!(pal.dir, "games/rac1/decomp");
         assert!(pal.disc.as_ref().is_some_and(|d| d.size.is_some() && d.sha1.is_some()));
     }
 
@@ -531,7 +663,7 @@ mod tests {
 
         let mut jsons = BTreeMap::new();
         jsons.insert(
-            "OpenRAC/rac1-decomp".to_string(),
+            "rac1/pal".to_string(),
             r#"{"functional": {"code": 370968, "code_percent": 9.99, "functions": 389}}"#.to_string(),
         );
         // The launcher's own folder, beside its settings: where it can always write, unlike

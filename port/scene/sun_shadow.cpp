@@ -123,34 +123,67 @@ SunCascades::CasterVolume caster_volume(
         plane[3] = -(x * a[0] + y * a[1]) / length + margin;
     }
     result.plane_count = count;
+    result.margin = margin;
     return result;
 }
 }  // namespace
+
+bool receivers_inside(
+    const std::array<renderer::Vec3, 8>& corners,
+    const SunCascades::CasterVolume& volume,
+    const renderer::Mat4& matrix
+) {
+    if (volume.plane_count == 0) {
+        return false;
+    }
+    // The margin in the map's units: its x row's length is one over its radius.
+    const float scale = std::hypot(matrix[0], matrix[4], matrix[8]);
+    const float edge = 1 - volume.margin * scale;
+    for (const auto& p : corners) {
+        const auto ndc = renderer::transform_point(matrix, p);
+        if (!(std::abs(ndc[0]) <= edge && std::abs(ndc[1]) <= edge)) {
+            return false;
+        }
+        for (unsigned i = 0; i < volume.plane_count; ++i) {
+            const auto& plane = volume.planes[i];
+            if (plane[0] * p[0] + plane[1] * p[1] + plane[2] * p[2] + plane[3] < volume.margin) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
 
 SunCascades sun_cascades(
     const renderer::Camera& camera,
     renderer::Vec3 direction,
     renderer::Vec3 low,
     renderer::Vec3 high,
-    float distance
+    float distance,
+    renderer::ShadowQuality quality,
+    float far_slack,
+    unsigned count,
+    unsigned first_resolution
 ) {
     using namespace renderer;
-    if (!std::isfinite(distance) || distance <= 1 || !std::isfinite(dot(direction, direction))
+    if (first_resolution >= kSunCascades || count == 0 || count > kSunCascades - first_resolution
+        || !std::isfinite(distance) || distance <= 1 || !std::isfinite(dot(direction, direction))
         || dot(direction, direction) < 1e-8f) {
         throw std::runtime_error("invalid sun shadow configuration");
     }
     const auto inv_projection = inverse(camera.projection), inv_view = inverse(camera.view);
     SunCascades result;
+    result.travel_direction = normalize(direction);
     result.near_distance =
         std::clamp(-unproject(inv_projection, 0, 0, 1)[2], 0.05f, distance * 0.1f);
     const auto basis = look_along(
         {0, 0, 0},
         direction,
-        std::abs(normalize(direction)[2]) > .95f ? Vec3{0, 1, 0} : Vec3{0, 0, 1}
+        std::abs(result.travel_direction[2]) > .95f ? Vec3{0, 1, 0} : Vec3{0, 0, 1}
     );
     float previous = result.near_distance;
-    for (unsigned i = 0; i < kSunCascades; ++i) {
-        const float fraction = static_cast<float>(i + 1) / kSunCascades;
+    for (unsigned i = 0; i < count; ++i) {
+        const float fraction = static_cast<float>(i + 1) / static_cast<float>(count);
         result.ends[i] =
             kSunSplitLambda * result.near_distance
                 * std::pow(distance / result.near_distance, fraction)
@@ -187,14 +220,19 @@ SunCascades sun_cascades(
             radius = std::max(radius, std::sqrt(dot(p, p)));
         }
         radius = std::ceil(radius * 16) / 16;
-        const int resolution = kSunResolutions[i];
+        const int resolution =
+            kSunResolutions[first_resolution + i] / shadow_resolution_divisor(quality);
         radius *=
             static_cast<float>(resolution) / (resolution - 6);  // snapping + filtered PCF margin
         auto light_centre = transform_point(basis, centre);
         const float texel = 2 * radius / resolution;
-        // PCF reaches at most two texel centres from the receiver. A third
-        // texel plus 0.05 world units covers snapping, normal bias and roundoff.
-        result.casters[i] = caster_volume(corners, basis, 3 * texel + 0.05f);
+        // PCF reaches two texels on each axis, or sqrt(8) diagonally. The normal
+        // offset adds up to one more texel (at least 0.025 world units).
+        const float margin = 4 * texel + 0.05f;
+        result.casters[i] =
+            caster_volume(corners, basis, margin + (i >= 1 ? far_slack * radius : 0.f));
+        result.casters[i].margin = margin;
+        result.corners[i] = corners;
         for (int k = 0; k < 2; ++k) {
             light_centre[k] = std::round(light_centre[k] / texel) * texel;
         }

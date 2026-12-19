@@ -7,7 +7,7 @@
 #include <string>
 #include <switch.h>
 #include "platform/window.h"
-#include "renderer/gl.h"
+#include "renderer/gl/gl.h"
 #include "renderer/vulkan/vkgl.h"
 
 int main() {

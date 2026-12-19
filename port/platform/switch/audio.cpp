@@ -8,7 +8,10 @@
 
 namespace openrac::platform {
 
-std::unique_ptr<AudioOutput> AudioOutput::open(std::string& error, Callback callback) {
+// The Switch plays through SDL2's audio device: its callback is the device's, without the mixer
+// thread upstream runs `ahead_frames` ahead (ignored here), and the device is never taken away.
+std::unique_ptr<AudioOutput> AudioOutput::open(std::string& error, Callback callback, int ahead_frames) {
+    (void)ahead_frames;
     auto output = std::unique_ptr<AudioOutput>(new AudioOutput);
     output->m_callback = std::move(callback);
     SDL_AudioSpec wanted{};
@@ -50,5 +53,8 @@ void AudioOutput::set_gain(float gain) {
     SDL_UnlockAudioDevice(m_switch_device);
 }
 bool AudioOutput::watch(std::string&) { return m_switch_device != 0; }
+void AudioOutput::reopen_soon() {}
+std::size_t AudioOutput::unheard_frames() const { return 0; }
+AudioOutput::Health AudioOutput::take_health() { return {}; }
 
 }  // namespace openrac::platform

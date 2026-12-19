@@ -3,7 +3,8 @@
 #include "enhanced/lighting/probes.h"
 
 namespace openrac::lighting {
-inline constexpr unsigned kDenseProbeSlots = 2;
+// Maximum dense contributors per receiver, mirrored by the shared probe and debug shaders.
+inline constexpr unsigned kDenseProbeSlots = 3;
 
 struct ProbeRegionSlot {
     int region = -1;
@@ -35,11 +36,25 @@ struct WeightedProbeRegion {
     float weight = 0;
 };
 
-// Order-independent overlap of up to two locals, with a sparse fallback.
+// Receiver offsets shared by reference sampling and offline reflection captures.
+struct ProbeReceiverBias {
+    float normal = 0.02f;
+    Float3 view{};
+};
+
+// Actual field contributions after validity, boundary fading and sparse fallback.
+struct ProbeRegionSupport {
+    float dense = 0;
+    float sparse = 0;
+};
+
+// Order-independent overlap of up to three locals, with a sparse fallback.
 std::optional<ProbeSample> sample_probe_regions(
     const ProbeVolume& coarse,
     std::span<const WeightedProbeRegion> regions,
     Float3 position,
-    Float3 normal
+    Float3 normal,
+    ProbeReceiverBias bias = {},
+    ProbeRegionSupport* support = nullptr
 );
 }  // namespace openrac::lighting

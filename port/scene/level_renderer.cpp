@@ -5,86 +5,88 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <cstring>
 #include <format>
+#include <functional>
 #include <iterator>
+#include <optional>
 #include <stdexcept>
 
 #include "common/log.h"
 #include "common/stats.h"
-#include "renderer/gl.h"
-#include "renderer/render_opt.h"
+#include "renderer/frame/colour_graph.h"
+#include "renderer/gl/gl.h"
+#include "renderer/gl/precise_depth.h"
+#include "renderer/settings/render_opt.h"
+#include "renderer/world/fog.h"
 #include "renderer/world/gl_world.h"
+#include "renderer/world/gs_pass.h"
 #include "renderer_shaders.h"
 #include "scene/hero_shadow.h"
+#include "scene/level_renderer_internal.h"
 #include "scene/moby_passes.h"
+#include "scene/shader_recipes.h"
 #include "scene/shadow_atlas.h"
-#include "scene/terrain_batch.h"
 #include "scene_shaders.h"
-#if defined(OPENRAC_DKGL_SELFTEST)
-#include "scene/dkgl_selftest.h"
-#endif
 #if defined(OPENRAC_VULKAN)
 #include "renderer/vulkan/vkgl.h"
 #endif
 
 namespace openrac::scene {
 
+void LevelScene::floating_anchors(
+    std::vector<std::pair<renderer::Vec3, std::uint64_t>>& anchors
+) const {
+    anchors.clear();
+    for (const auto& layer : m_groups) {
+        for (const auto& group : layer) {
+            if (!group.floats_on_water) {
+                continue;
+            }
+            for (std::size_t i = 0; i < group.cpu_instances.size(); ++i) {
+                const auto& instance = group.cpu_instances[i];
+                renderer::Vec3 anchor{
+                    instance.matrix[12], instance.matrix[13], instance.matrix[14]
+                };
+                if (std::all_of(anchor.begin(), anchor.end(), [](float v) {
+                        return std::isfinite(v);
+                    })) {
+                    anchors.emplace_back(anchor, group.floating_ids[i]);
+                }
+            }
+        }
+    }
+}
+
 using namespace openrac::gl;
 using renderer::Bucket;
+using namespace render_detail;
 
 namespace {
 
-// The baked camera visibility (PVS) and its compacted terrain indices: on Vulkan, and on the
-// Switch's native deko3d renderer when OPENRAC_DK_PVS=1 asks (an opt-in performance check: it
-// draws less of the level each frame, so leave it off while comparing pictures).
-bool pvs_backend() {
-    static const bool on = [] {
-        if (gl::is_vulkan()) {
-            return true;
+struct LayerGaugeNames {
+    std::string camera_submitted, camera_culled;
+    std::string rigid_draws, empty_groups;
+    std::string pvs_instances, pvs_primitives;
+};
+
+const LayerGaugeNames& layer_gauge_names(Layer layer) {
+    static const auto names = [] {
+        std::array<LayerGaugeNames, kLayerCount> labels;
+        for (std::size_t index = 0; index < labels.size(); ++index) {
+            const std::string name = layer_name(static_cast<Layer>(index));
+            labels[index] =
+                {"camera " + name + " submitted",
+                 "camera " + name + " culled",
+                 "prepass rigid draws " + name,
+                 "prepass empty groups " + name,
+                 "pvs " + name + " instances culled",
+                 "pvs " + name + " primitive passes culled"};
         }
-        const char* want = std::getenv("OPENRAC_DK_PVS");
-        const auto* name = glGetString(GL_RENDERER);
-        const bool deko3d = name != nullptr && std::strstr(reinterpret_cast<const char*>(name), "deko3d") != nullptr;
-        const bool enabled = deko3d && want != nullptr && std::strcmp(want, "1") == 0;
-        if (deko3d) {
-            log::info("deko3d: baked camera visibility (PVS) {}", enabled ? "on (OPENRAC_DK_PVS=1)" : "off (OPENRAC_DK_PVS=1 turns it on)");
-        }
-        return enabled;
+        return labels;
     }();
-    return on;
+    return names[static_cast<std::size_t>(layer)];
 }
-
-// OPENRAC_TERRAIN_BATCH=1 (experiment, off by default): LevelScene::TerrainBatch. Read where the
-// level is uploaded (it keeps the CPU index copy the batches are made from) and where it draws.
-bool terrain_batch_on() {
-    static const bool on = [] {
-        const char* v = std::getenv("OPENRAC_TERRAIN_BATCH");
-        const bool set = v != nullptr && std::string_view(v) == "1";
-        if (set) {
-            log::info("scene: EXPERIMENT OPENRAC_TERRAIN_BATCH=1: terrain solid pass drawn as per-material batches");
-        }
-        return set;
-    }();
-    return on;
-}
-
-bool gpu_driven() {
-#if defined(OPENRAC_VULKAN)
-    return vkgl::gpu_driven_active();
-#else
-    return false;
-#endif
-}
-
-// The joint palette texture: RGBA32F, four texels (columns) per matrix, this many texels a row.
-constexpr int kPaletteWidth = 1024;
-constexpr GLenum kRgba32f = 0x8814;
-constexpr GLenum kPaletteUnit = 1;
-// The ties' lit colours: RGBA8, one texel per colour, this many a row.
-constexpr int kLightWidth = 1024;
-constexpr GLenum kLightUnit = 2;
 
 Bucket bucket_of(Layer layer) {
     switch (layer) {
@@ -96,25 +98,11 @@ Bucket bucket_of(Layer layer) {
             return Bucket::Ties;
         case Layer::Shrubs:
             return Bucket::Shrubs;
+        case Layer::Animated:
+            return Bucket::Mobys;
         default:
             return Bucket::Mobys;
     }
-}
-
-const void* offset(std::size_t bytes) {
-    return reinterpret_cast<const void*>(bytes);
-}
-
-// Lets `target` and its GL objects go: a FrameBuffer frees them only in release() (its destructor
-// runs where the context may be gone), so a reset alone would keep them on the GPU.
-void release_target(std::unique_ptr<renderer::FrameBuffer>& target) {
-    // Nothing made yet.
-    if (!target) {
-        return;
-    }
-
-    target->release();
-    target.reset();
 }
 
 // Returns the textures `materials` draw with, in their order: each one's image and emission image,
@@ -143,191 +131,150 @@ std::vector<renderer::TextureHandle> material_textures(
     return used;
 }
 
-// The sides of what a camera sees (its view and projection, column-major), as planes a point is
-// inside of when a x + b y + c z + d >= 0: left, right, bottom, top. Near and far are left out, so
-// that nothing depends on the projection's depth range; they would leave out little.
-std::array<std::array<float, 4>, 4> frustum_sides(const renderer::Mat4& m) {
-    const auto row = [&](int i) { return std::array<float, 4>{m[i], m[4 + i], m[8 + i], m[12 + i]}; };
-    const auto x = row(0), y = row(1), w = row(3);
-    std::array<std::array<float, 4>, 4> planes{};
-    for (int k = 0; k < 4; ++k) {
-        planes[0][k] = w[k] + x[k];
-        planes[1][k] = w[k] - x[k];
-        planes[2][k] = w[k] + y[k];
-        planes[3][k] = w[k] - y[k];
-    }
-    return planes;
-}
-
-// Whether a box is wholly outside one of the sides: its corner furthest along the side's inward
-// direction is outside it.
-template <std::size_t N>
-bool outside(
-    const std::array<std::array<float, 4>, N>& planes,
-    const renderer::Vec3& low,
-    const renderer::Vec3& high,
-    std::size_t plane_count = N
-) {
-    for (std::size_t i = 0; i < plane_count; ++i) {
-        const auto& p = planes[i];
-        const float x = p[0] >= 0.0f ? high[0] : low[0];
-        const float y = p[1] >= 0.0f ? high[1] : low[1];
-        const float z = p[2] >= 0.0f ? high[2] : low[2];
-        if (p[0] * x + p[1] * y + p[2] * z + p[3] < 0.0f) {
-            return true;
-        }
-    }
-    return false;
-}
-
 }  // namespace
 
+std::string LevelScene::deformation_vertex(std::string source) const {
+    return m_lighting ? m_lighting->mesh_vertex(std::move(source)) : source;
+}
+
+std::string LevelScene::motion_fragment(std::string source) const {
+    return m_lighting ? m_lighting->motion_fragment(std::move(source)) : source;
+}
+
+bool LevelScene::deformation_active() const {
+    return m_lighting && m_lighting->deformation_active();
+}
+
 // ---- Scene upload ----
+
+void LevelScene::add_textures(
+    const LevelData& level, std::size_t first_image, renderer::TexturePool& textures
+) {
+    // The cutout materials' moby textures (the hologram's lettering, fences, foliage) with one
+    // level, bilinear: the GS samples moby textures without mip levels (TEX1 MXL 0), and a mipmap
+    // chain averages a cutout's alpha away at a distance (thin, broken letters).
+    std::vector<bool> cutout_moby(level.images.size(), false);
+
+    for (const Material& m : level.materials) {
+        if (m.cutout && m.image >= 0 && static_cast<std::size_t>(m.image) < level.images.size()
+            && moby_texture_path(level.image_paths[static_cast<std::size_t>(m.image)])) {
+            cutout_moby[static_cast<std::size_t>(m.image)] = true;
+        }
+    }
+
+    for (std::size_t i = first_image; i < level.images.size(); ++i) {
+        m_textures.push_back(
+            level.images[i].width > 0 ? textures.add(
+                                            level.images[i],
+                                            renderer::AlphaScale::Full,
+                                            level.image_paths[i],
+                                            !cutout_moby[i],
+                                            cutout_moby[i]
+                                        )
+                                      : m_white
+        );
+
+        // A texture pack's animated replacement draws its frames by the game's tick.
+        if (i < level.image_animations.size() && level.image_animations[i] != nullptr
+            && level.images[i].width > 0) {
+            textures.animate(m_textures.back(), level.image_animations[i]);
+        }
+        // A PCSX2 pack's picture is drawn by the GPU, from its blocks when it has them; the pool
+        // keeps the original texels.
+        if (i < level.image_pictures.size() && level.images[i].width > 0) {
+            const auto& picture = level.image_pictures[i];
+            if (picture.blocks != nullptr) {
+                textures.set_drawn_blocks(m_textures.back(), picture.blocks);
+            } else if (picture.image != nullptr) {
+                textures.set_drawn_picture(m_textures.back(), picture.image);
+            }
+        }
+        // A texture pack KTX2's picture is kept on the GPU in blocks.
+        if (i < level.image_blocks.size() && level.image_blocks[i] != nullptr
+            && level.images[i].width > 0) {
+            textures.set_blocks(m_textures.back(), level.image_blocks[i]);
+        }
+    }
+}
 
 bool LevelScene::upload(
     const LevelData& level, renderer::TexturePool& textures, std::string& error
 ) {
-    // mesh.frag again with OPENRAC_SOLID, after its version line (which has to stay the first).
-    // The registered lighting puts its GLSL into the mesh shader; without it the scene's own.
-    const std::string fragment = m_lighting ? m_lighting->mesh_fragment(shaders::mesh_frag)
-                                            : std::string(shaders::mesh_frag);
-    m_early_capable = m_lighting && m_lighting->early_supported();
-    std::string solid(fragment);
-    solid.insert(solid.find('\n') + 1, "#define OPENRAC_SOLID 1\n");
-    if (!m_mesh.build("mesh", shaders::mesh_vert, fragment, error)
-        || !m_solid.build("mesh (solid)", shaders::mesh_vert, solid, error)
-        || !m_sky.build("sky", shaders::sky_vert, shaders::sky_frag, error)) {
-        return false;
-    }
-#if defined(OPENRAC_DKGL_SELFTEST)
-    dkgl_selftest(m_mesh);
-#endif
+    SceneShaderInputs recipe_input;
+    recipe_input.vertex =
+        m_lighting ? m_lighting->mesh_vertex(shaders::mesh_vert) : shaders::mesh_vert;
+    recipe_input.fragment =
+        m_lighting ? m_lighting->mesh_fragment(shaders::mesh_frag) : shaders::mesh_frag;
+    recipe_input.depth_vertex = deformation_vertex(shaders::mesh_depth_vert);
+    recipe_input.lighting = m_lighting != nullptr;
+    recipe_input.enhanced = gl::enhanced_rendering_available();
+    recipe_input.bake_probe_modes =
+        gl::is_vulkan() && recipe_input.enhanced && recipe_input.lighting;
+    m_early_capable = recipe_input.early = m_lighting && m_lighting->early_supported();
     if (m_early_capable) {
-        std::string early = m_lighting->early_fragment(shaders::mesh_frag), early_solid(early);
-        early_solid.insert(early_solid.find('\n') + 1, "#define OPENRAC_SOLID 1\n");
-        if (!m_early_mesh.build("early lit mesh", shaders::mesh_vert, early, error)
-            || !m_early_solid.build("early lit solid", shaders::mesh_vert, early_solid, error)) {
-            return false;
-        }
+        recipe_input.early_fragment = m_lighting->early_fragment(shaders::mesh_frag);
     }
 #if defined(OPENRAC_VULKAN)
-    if (vkgl::gpu_materials_active()) {
-        const auto opaque_source = [](std::string source) {
-            source.insert(source.find('\n') + 1, "#define OPENRAC_OPAQUE_COLOUR 1\n");
-            const auto effect = source.find("uniform int probe_effect;");
-            if (effect != std::string::npos) {
-                source.replace(
-                    effect, std::strlen("uniform int probe_effect;"), "const int probe_effect = 0;"
-                );
-            }
-            source.insert(
-                source.find("void main() {"),
-                "uniform int opaque_solid;\n"
-            );
-            return source;
-        };
-        if (!m_colour_opaque
-                 .build("opaque colour batch", shaders::mesh_vert, opaque_source(fragment), error)
-            || (m_early_capable
-                && !m_early_colour_opaque.build(
-                    "early opaque colour batch",
-                    shaders::mesh_vert,
-                    opaque_source(m_lighting->early_fragment(shaders::mesh_frag)),
-                    error
-                ))) {
-            return false;
-        }
-        // Keep opaque features constant per native program. In particular,
-        // static geometry never needs the joint-palette path, and solid
-        // geometry must not inherit the alpha shader's discard instructions.
-        const auto fixed_int = [](std::string source, const char* name, int value) {
-            const auto declaration = std::string("uniform int ") + name + ";";
-            const auto at = source.find(declaration);
-            if (at != std::string::npos) {
-                source.replace(at, declaration.size(),
-                    std::string("const int ") + name + " = " + std::to_string(value) + ";");
-            }
-            return source;
-        };
-        for (unsigned variant = 0; variant < m_colour_specialised.size(); ++variant) {
-            std::string vertex(shaders::mesh_vert);
-            vertex.insert(vertex.find('\n') + 1, "#define OPENRAC_COLOUR_SPECIALISED 1\n");
-            vertex = fixed_int(vertex, "metal_pass", 0);
-            if (variant < 2) {
-                vertex = fixed_int(vertex, "skinning", 0);
-            }
-            const auto specialise = [&](std::string source) {
-                source.insert(source.find('\n') + 1, "#define OPENRAC_COLOUR_SPECIALISED 1\n");
-                if (variant == 0) {
-                    source.insert(source.find('\n') + 1, "#define OPENRAC_SOLID 1\n");
-                }
-                for (const auto* name : {"metal_pass", "glow_pass",
-                                         "translucent_pass", "effect_pass", "probe_effect"}) {
-                    source = fixed_int(std::move(source), name, 0);
-                }
-                return source;
-            };
-            const char* names[] = {"solid static colour", "alpha static colour", "opaque moby colour"};
-            if (!m_colour_specialised[variant]
-                     .build(names[variant], vertex, specialise(fragment), error)
-                || (m_early_capable
-                    && !m_early_colour_specialised[variant].build(
-                        std::string("early ") + names[variant],
-                        vertex,
-                        specialise(m_lighting->early_fragment(shaders::mesh_frag)),
-                        error
-                    ))) {
-                return false;
-            }
-        }
-        std::string static_vertex(shaders::mesh_vert), static_translucent(fragment);
-        static_vertex.insert(static_vertex.find('\n') + 1, "#define OPENRAC_COLOUR_SPECIALISED 1\n");
-        static_translucent.insert(static_translucent.find('\n') + 1, "#define OPENRAC_COLOUR_SPECIALISED 1\n");
-        static_vertex = fixed_int(std::move(static_vertex), "skinning", 0);
-        static_vertex = fixed_int(std::move(static_vertex), "metal_pass", 0);
-        for (const auto* name : {"metal_pass", "glow_pass", "effect_pass", "probe_effect"}) {
-            static_translucent = fixed_int(std::move(static_translucent), name, 0);
-        }
-        static_translucent = fixed_int(std::move(static_translucent), "translucent_pass", 1);
-        if (!m_static_translucent.build(
-                "static translucent colour", static_vertex, static_translucent, error)) {
-            return false;
-        }
-    }
+    recipe_input.materials = vkgl::gpu_materials_active();
 #endif
-    std::string depth_vertex(shaders::mesh_depth_vert), depth_fragment(shaders::mesh_depth_frag);
-    depth_vertex.insert(depth_vertex.find('\n') + 1, "#define OPENRAC_DEPTH_SOLID 1\n");
-    depth_fragment.insert(depth_fragment.find('\n') + 1, "#define OPENRAC_DEPTH_SOLID 1\n");
-    if (!m_depth.build("mesh depth", shaders::mesh_depth_vert, shaders::mesh_depth_frag, error)
-        || !m_depth_solid.build("mesh depth solid", depth_vertex, depth_fragment, error)) {
+    renderer::Shader* destinations[] = {
+        &m_mesh,
+        &m_solid,
+        &m_sky,
+        &m_mesh_fast,
+        &m_coverage,
+        &m_coverage_solid,
+        &m_early_mesh,
+        &m_early_solid,
+        &m_colour_opaque,
+        &m_early_colour_opaque,
+        &m_colour_specialised[0],
+        &m_colour_specialised[1],
+        &m_colour_specialised[2],
+        &m_early_colour_specialised[0],
+        &m_early_colour_specialised[1],
+        &m_early_colour_specialised[2],
+        &m_static_translucent,
+        &m_static_translucent_full,
+        &m_static_translucent_early,
+        &m_depth,
+        &m_depth_solid,
+        &m_surface_depth,
+        &m_surface_depth_solid,
+        &m_probe_fallback,
+        &m_probe_fallback_solid,
+    };
+    if (!scene_shader_recipes(
+            recipe_input,
+            [&](unsigned slot,
+                std::string_view name,
+                const std::string& vertex,
+                const std::string& fragment,
+                std::string& why) {
+                return destinations[slot]->build(name, vertex, fragment, why);
+            },
+            error
+        )) {
         return false;
     }
-    // Compatibility rendering retains the minimal depth-only shaders.
     if (gl::enhanced_rendering_available()) {
-        const std::string define = "#define OPENRAC_DEPTH_NORMALS 1\n";
-        std::string vertex(shaders::mesh_depth_vert);
-        std::string fragment(shaders::mesh_depth_frag);
-        fragment.insert(fragment.find('\n') + 1, renderer::shaders::shading_normal_glsl);
-        depth_fragment
-            .insert(depth_fragment.find('\n') + 1, renderer::shaders::shading_normal_glsl);
-        vertex.insert(vertex.find('\n') + 1, define);
-        fragment.insert(fragment.find('\n') + 1, define);
-        depth_vertex.insert(depth_vertex.find('\n') + 1, define);
-        depth_fragment.insert(depth_fragment.find('\n') + 1, define);
-        if (!m_surface_depth.build("mesh surface depth", vertex, fragment, error)
-            || !m_surface_depth_solid
-                    .build("mesh solid surface depth", depth_vertex, depth_fragment, error)) {
-            return false;
+        std::string rigid_error;
+        if (!make_rigid_depth_programs(rigid_error)) {
+            log::warn("Rigid prepass variants unavailable: {}", rigid_error);
         }
     }
     m_models = level.models;
+    m_animated_base = level.instances[static_cast<std::size_t>(Layer::Animated)];
+    m_spins = level.spins;
     for (std::size_t k = 0; k < m_scenery.size(); ++k) {
         Scenery& scenery = m_scenery[k];
         const auto layer = static_cast<std::size_t>(kSceneryLayers[k]);
         const auto& distances = level.draw_distances[layer];
         const bool sized = distances.size() == level.instances[layer].size();
         const bool chosen = sized && !distances.empty();
-        scenery.source = chosen ? level.instances[layer] : std::vector<Instance>{};
+        // The instances as loaded are kept for every level: the game may move some
+        // (move_scenery); only a layer with distances is chosen by them (choose_scenery).
+        scenery.source = level.instances[layer];
         scenery.distances = chosen ? distances : std::vector<float>{};
         scenery.centres.clear();
         for (const Instance& instance : scenery.source) {
@@ -338,6 +285,32 @@ bool LevelScene::upload(
             );
         }
         scenery.drawn.clear();
+        m_moved[k] = {};
+    }
+    m_mod_hidden_ties.clear();
+    // The shrubs' billboards and, for those that have one, their colour: their 24 lit colours'
+    // average, channel by channel, truncated (LightShrubs' word at the instance's +0x1C).
+    const auto& shrubs = level.instances[static_cast<std::size_t>(Layer::Shrubs)];
+    m_shrub_draws.clear();
+    m_shrub_billboards = level.shrub_billboards.size() == shrubs.size() ? level.shrub_billboards
+                                                                        : std::vector<int>{};
+    m_shrub_colours.assign(m_shrub_billboards.size(), {1.0f, 1.0f, 1.0f, 1.0f});
+    for (std::size_t i = 0; i < m_shrub_billboards.size(); ++i) {
+        const int first = shrubs[i].lights;
+        if (m_shrub_billboards[i] < 0 || first < 0
+            || static_cast<std::size_t>(first) + 24 > level.light_colours.size()) {
+            continue;
+        }
+        std::array<std::uint32_t, 3> sum{};
+        for (int c = 0; c < 24; ++c) {
+            const std::uint32_t word = level.light_colours[static_cast<std::size_t>(first + c)];
+            for (int channel = 0; channel < 3; ++channel) {
+                sum[static_cast<std::size_t>(channel)] += (word >> (8 * channel)) & 0xFF;
+            }
+        }
+        for (std::size_t channel = 0; channel < 3; ++channel) {
+            m_shrub_colours[i][channel] = static_cast<float>(sum[channel] / 24) / 128.0f;
+        }
     }
     // A glow packet's vertex (light slot -2, mesh.vert); an index past the vertices counts as one,
     // so that a broken primitive is still drawn.
@@ -360,52 +333,35 @@ bool LevelScene::upload(
     }
     m_materials = level.materials;
     m_light_sets = level.light_sets;
+    m_fill_light_enabled = level.fill_light;
+    m_level_directional_lights = {};
+    if (m_light_sets.size() == 16 * 16) {
+        std::copy_n(
+            m_light_sets.begin(),
+            m_level_directional_lights.size(),
+            m_level_directional_lights.begin()
+        );
+    }
     renderer::Rgba8Image white(1, 1);
     white.set_texel(0, 0, 0xFFFFFFFFu);
     m_white = textures.add(std::move(white), renderer::AlphaScale::Full, "white");
-    // The cutout materials' moby textures (the hologram's lettering, fences, foliage) with one
-    // level, bilinear: the GS samples moby textures without mip levels (TEX1 MXL 0), and a mipmap
-    // chain averages a cutout's alpha away at a distance (thin, broken letters).
-    // OPENRAC_NATIVE_CUTOUT_MOBY_MIPS=1 (reference): the Switch's disc-imported levels keep the
-    // mipmap chain on these, as before the import's names were recognised (moby_texture_path).
-    static const bool native_mips = [] {
-        const char* v = std::getenv("OPENRAC_NATIVE_CUTOUT_MOBY_MIPS");
-        const bool set = v != nullptr && std::string_view(v) == "1";
-        if (set) {
-            log::info("scene: REFERENCE OPENRAC_NATIVE_CUTOUT_MOBY_MIPS=1: disc-imported cutout moby "
-                      "textures keep their mipmap chain");
+    add_textures(level, 0, textures);
+    m_variant_image = -1;
+    m_variants.clear();
+    if (level.variant_image >= 0
+        && static_cast<std::size_t>(level.variant_image) < m_textures.size()) {
+        m_variant_image = level.variant_image;
+        for (const int image : level.variant_images) {
+            m_variants.push_back(
+                image >= 0 && static_cast<std::size_t>(image) < m_textures.size()
+                    ? m_textures[static_cast<std::size_t>(image)]
+                    : m_textures[static_cast<std::size_t>(m_variant_image)]
+            );
         }
-        return set;
-    }();
-    std::vector<bool> cutout_moby(level.images.size(), false);
-    std::size_t native_cutout_mobys = 0;
-    for (const Material& m : level.materials) {
-        if (!m.cutout || m.image < 0 || static_cast<std::size_t>(m.image) >= level.images.size()) {
-            continue;
-        }
-        const std::string& path = level.image_paths[static_cast<std::size_t>(m.image)];
-        const bool native = path.starts_with("native/");
-        if (moby_texture_path(path) && !(native && native_mips)
-            && !cutout_moby[static_cast<std::size_t>(m.image)]) {
-            cutout_moby[static_cast<std::size_t>(m.image)] = true;
-            native_cutout_mobys += native ? 1 : 0;
-        }
-    }
-    if (native_cutout_mobys != 0) {
-        log::info("scene: {} disc-imported cutout moby textures with one level, bilinear (as the GS "
-                  "samples them; OPENRAC_NATIVE_CUTOUT_MOBY_MIPS=1 keeps their mipmaps)",
-                  native_cutout_mobys);
-    }
-    for (std::size_t i = 0; i < level.images.size(); ++i) {
-        m_textures.push_back(
-            level.images[i].width > 0
-                ? textures.add(level.images[i], renderer::AlphaScale::Full, level.image_paths[i], !cutout_moby[i],
-                               cutout_moby[i])
-                : m_white
-        );
     }
 
-    m_pvs = pvs_backend() ? level.pvs : Pvs{};
+    m_pvs = level.pvs;
+    m_camera_visibility = {};
     // The static layers' models again, their primitives in material order, for the opaque pass:
     // the level's terrain is one model of a primitive per fragment and material, two thousand
     // draws in a frame, and in material order a material's fragments are one run of indices,
@@ -413,6 +369,25 @@ bool LevelScene::upload(
     // does not change the picture; the blended passes keep the stored order.
     std::vector<std::uint32_t> indices = level.indices;
     m_opaque.assign(m_models.size(), 0);
+    m_classic_materials.clear();
+    m_classic_materials.reserve(m_models.size());
+    std::vector<int> materials;
+    for (const Model& model : m_models) {
+        materials.clear();
+        materials.reserve(model.primitives.size());
+        for (const Primitive& primitive : model.primitives) {
+            materials.push_back(primitive.material);
+        }
+        std::ranges::sort(materials);
+        const auto duplicates = std::ranges::unique(materials);
+        auto& classic = m_classic_materials.emplace_back();
+        classic.slots.assign(materials.begin(), duplicates.begin());
+        for (int slot : classic.slots) {
+            const auto& material = m_materials[static_cast<std::size_t>(slot)];
+            classic.cutout |= material.cutout && !material.metal;
+            classic.metal |= material.metal;
+        }
+    }
     std::vector<bool> fixed(m_models.size(), false);
     for (const Layer layer : {Layer::Terrain, Layer::Ties, Layer::Shrubs}) {
         for (const Instance& instance : level.instances[static_cast<std::size_t>(layer)]) {
@@ -428,15 +403,21 @@ bool LevelScene::upload(
             continue;
         }
         Model sorted = model;
-        std::stable_sort(sorted.primitives.begin(), sorted.primitives.end(),
-                         [](const Primitive& a, const Primitive& b) { return a.material < b.material; });
+        std::stable_sort(
+            sorted.primitives.begin(),
+            sorted.primitives.end(),
+            [](const Primitive& a, const Primitive& b) { return a.material < b.material; }
+        );
         for (Primitive& p : sorted.primitives) {
             const std::uint32_t first = static_cast<std::uint32_t>(indices.size());
             if (static_cast<std::size_t>(p.first_index) + p.index_count > level.indices.size()) {
                 continue;
             }
-            indices.insert(indices.end(), level.indices.begin() + p.first_index,
-                           level.indices.begin() + p.first_index + p.index_count);
+            indices.insert(
+                indices.end(),
+                level.indices.begin() + p.first_index,
+                level.indices.begin() + p.first_index + p.index_count
+            );
             p.first_index = first;
         }
         m_opaque[m] = static_cast<std::uint32_t>(m_models.size());
@@ -470,12 +451,8 @@ bool LevelScene::upload(
         }
     }
 
-    if (pvs_backend()) {
-        m_cpu_indices = indices;
-        m_pvs_models.resize(m_models.size());
-    } else if (terrain_batch_on()) {
-        m_cpu_indices = indices;  // the terrain batches copy from it (TerrainBatch)
-    }
+    m_cpu_indices = indices;
+    m_pvs_models.resize(m_models.size());
     // A material's opaque flag alone does not guarantee coverage: vertex alpha
     // may still cut holes. Sorted copies use the same vertices and their new indices.
     m_shadow_solid_primitives.clear();
@@ -496,6 +473,48 @@ bool LevelScene::upload(
         }
     }
 
+    m_static_shadow_ranges.clear();
+    m_static_shadow_ranges.resize(m_models.size());
+    m_static_shadow_coverage.assign(m_models.size(), 0);
+    m_prepass_coverage.assign(m_models.size(), 3);
+    // Include every model a later static-layer instance update can select.
+    for (const auto model : m_opaque) {
+        auto& coverage = m_prepass_coverage[model];
+        coverage = 0;
+        for (const auto& primitive : m_models[model].primitives) {
+            const auto& material = m_materials[static_cast<std::size_t>(primitive.material)];
+            if (primitive.index_count && !material.metal) {
+                coverage |= material.cutout ? 2u : 1u;
+            }
+        }
+        for (unsigned solid = 0; solid < 2; ++solid) {
+            m_static_shadow_ranges[model][solid] = prepare_shadow_draws(
+                m_models[model].primitives,
+                m_materials,
+                m_shadow_solid_primitives[model],
+                solid != 0
+            );
+        }
+        for (const auto& range : m_static_shadow_ranges[model][1]) {
+            m_static_shadow_coverage[model] |= range.solid ? 2 : 1;
+        }
+    }
+
+    m_shadow_geometry.clear();
+    m_shadow_geometry.resize(m_models.size());
+    // A custom provider may add other vertex inputs: only the unmodified dry shader is safe.
+    const bool position_only =
+        !m_lighting
+        || m_lighting->dry_shadow_vertex(std::string(shaders::shadow_depth_vert))
+               == shaders::shadow_depth_vert;
+    if (gl::enhanced_rendering_available() && position_only) {
+        for (const auto model : m_opaque) {
+            m_shadow_geometry[model] =
+                prepare_shadow_geometry(m_static_shadow_ranges[model][1], level.vertices, indices);
+        }
+    }
+
+    m_vertex_count = level.vertices.size();
     glGenBuffers(1, &m_vertices);
     glBindBuffer(GL_ARRAY_BUFFER, m_vertices);
     glBufferData(
@@ -504,6 +523,22 @@ bool LevelScene::upload(
         level.vertices.data(),
         GL_STATIC_DRAW
     );
+    // The same positions again, tightly packed (vertex-position-stream).
+    std::vector<float> positions;
+    positions.reserve(level.vertices.size() * 3);
+    for (const Vertex& vertex : level.vertices) {
+        positions.insert(positions.end(), std::begin(vertex.position), std::end(vertex.position));
+    }
+    glGenBuffers(1, &m_positions);
+    glBindBuffer(GL_ARRAY_BUFFER, m_positions);
+    glBufferData(
+        GL_ARRAY_BUFFER,
+        static_cast<GLsizeiptr>(positions.size() * sizeof(float)),
+        positions.data(),
+        GL_STATIC_DRAW
+    );
+    m_position_stream =
+        renderer::render_opt::enabled(renderer::render_opt::Opt::VertexPositionStream);
     // Buffers have no type of their own: the indices are filled through the
     // array target, before any vertex array exists to hold the element binding.
     glGenBuffers(1, &m_indices);
@@ -515,6 +550,12 @@ bool LevelScene::upload(
         GL_STATIC_DRAW
     );
 
+    m_tie_relight_classes = level.tie_relight_classes;
+    m_tie_relight = level.tie_relight;
+    m_tie_slots = level.tie_slots;
+    m_light_colours = level.light_colours;
+    m_shrub_relight_classes = level.shrub_relight_classes;
+    m_shrub_relight = level.shrub_relight;
     if (!level.light_colours.empty()) {
         const std::size_t rows = (level.light_colours.size() + kLightWidth - 1) / kLightWidth;
         std::vector<std::uint32_t> texels(rows * kLightWidth, 0u);
@@ -524,9 +565,19 @@ bool LevelScene::upload(
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kLightWidth, static_cast<GLsizei>(rows), 0,
-                     GL_RGBA, GL_UNSIGNED_BYTE, texels.data());
+        glTexImage2D(
+            GL_TEXTURE_2D,
+            0,
+            GL_RGBA8,
+            kLightWidth,
+            static_cast<GLsizei>(rows),
+            0,
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
+            texels.data()
+        );
         glBindTexture(GL_TEXTURE_2D, 0);
+        m_light_texels = std::move(texels);
     }
     for (std::size_t layer = 0; layer < kLayerCount; ++layer) {
         build_groups(static_cast<Layer>(layer), level.instances[layer], false);
@@ -556,580 +607,271 @@ bool LevelScene::upload(
         );
     }
 
+    m_known =
+        {level.models.size(),
+         level.vertices.size(),
+         level.indices.size(),
+         level.materials.size(),
+         level.images.size()};
     return true;
 }
 
-// A class model's vertex array: the level's vertices and indices, and an instance buffer of its own
-// (empty until fill_group).
-LevelScene::Group LevelScene::make_group(std::uint32_t model) {
-    Group g;
-    g.model = model;
-    glGenVertexArrays(1, &g.vao);
-    glBindVertexArray(g.vao);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vertices);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_indices);
-    constexpr auto stride = static_cast<GLsizei>(sizeof(Vertex));
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(
-        0, 3, GL_FLOAT, GL_FALSE, stride, offset(offsetof(Vertex, position))
-    );
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(
-        1, 3, GL_FLOAT, GL_FALSE, stride, offset(offsetof(Vertex, normal))
-    );
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, offset(offsetof(Vertex, uv)));
-    glEnableVertexAttribArray(3);
-    glVertexAttribPointer(
-        3, 4, GL_FLOAT, GL_FALSE, stride, offset(offsetof(Vertex, colour))
-    );
-    glEnableVertexAttribArray(10);
-    glVertexAttribIPointer(10, 4, GL_UNSIGNED_BYTE, stride, offset(offsetof(Vertex, joints)));
-    glEnableVertexAttribArray(12);
-    glVertexAttribPointer(
-        12, 1, GL_FLOAT, GL_FALSE, stride, offset(offsetof(Vertex, light_slot))
-    );
-    glEnableVertexAttribArray(11);
-    glVertexAttribPointer(
-        11, 4, GL_FLOAT, GL_FALSE, stride, offset(offsetof(Vertex, weights))
-    );
-    glGenBuffers(1, &g.instances);
-    glBindBuffer(GL_ARRAY_BUFFER, g.instances);
-    constexpr auto instance_stride = static_cast<GLsizei>(sizeof(InstanceData));
-    for (GLuint column = 0; column < 4; ++column) {
-        glEnableVertexAttribArray(4 + column);
-        glVertexAttribPointer(
-            4 + column,
-            4,
-            GL_FLOAT,
-            GL_FALSE,
-            instance_stride,
-            offset(column * 4 * sizeof(float))
-        );
-        glVertexAttribDivisor(4 + column, 1);
+void LevelScene::align_models(LevelData& level) const {
+    if (level.models.size() < m_models.size()) {
+        level.models.resize(m_models.size());
     }
-    glEnableVertexAttribArray(8);
-    glVertexAttribPointer(
-        8, 4, GL_FLOAT, GL_FALSE, instance_stride, offset(offsetof(InstanceData, tint))
+}
+
+bool LevelScene::add_loaded_models(
+    const LevelData& level, renderer::TexturePool& textures, std::string& error
+) {
+    const std::size_t first = m_models.size();
+
+    if (m_vertices == 0 || m_materials.size() != m_known.materials
+        || m_textures.size() != m_known.images || level.models.size() < first
+        || level.vertices.size() < m_known.vertices || level.indices.size() < m_known.indices
+        || level.materials.size() < m_known.materials || level.images.size() < m_known.images) {
+        error = "the level is not the one uploaded, or its models were not aligned";
+        return false;
+    }
+
+    if (level.models.size() == first) {
+        return true;  // nothing was loaded
+    }
+
+    // Every index of the new primitives must be one of the vertices loaded since: the chunk is
+    // numbered from the first of them.
+    const std::size_t first_vertex = m_known.vertices;
+
+    for (std::size_t m = first; m < level.models.size(); ++m) {
+        for (const Primitive& p : level.models[m].primitives) {
+            const std::size_t end = static_cast<std::size_t>(p.first_index) + p.index_count;
+
+            if (end > level.indices.size() || p.material < 0
+                || static_cast<std::size_t>(p.material) >= level.materials.size()) {
+                error = std::format("model {} has a primitive that is out of range", m);
+                return false;
+            }
+
+            for (std::size_t i = p.first_index; i < end; ++i) {
+                if (level.indices[i] < first_vertex || level.indices[i] >= level.vertices.size()) {
+                    error = std::format("model {} has an index outside its own vertices", m);
+                    return false;
+                }
+            }
+        }
+    }
+
+    // The new models with their primitives' indices in the chunk's own numbering, in the order
+    // the primitives come, then (as upload does for the level) the triangles of the primitives
+    // that have a glow vertex copied after them, for the mobys' glow pass.
+    std::vector<Model> added(
+        level.models.begin() + static_cast<std::ptrdiff_t>(first), level.models.end()
     );
-    glVertexAttribDivisor(8, 1);
-    glEnableVertexAttribArray(9);
-    glVertexAttribPointer(
-        9, 1, GL_FLOAT, GL_FALSE, instance_stride, offset(offsetof(InstanceData, palette))
+    std::vector<std::uint32_t> indices;
+    const auto glow_vertex = [&level](std::size_t absolute) {
+        return level.vertices[absolute].light_slot < -1.5f;
+    };
+
+    for (Model& model : added) {
+        for (Primitive& p : model.primitives) {
+            const std::size_t end = static_cast<std::size_t>(p.first_index) + p.index_count;
+            p.glow_vertices = std::any_of(
+                level.indices.begin() + p.first_index,
+                level.indices.begin() + static_cast<std::ptrdiff_t>(end),
+                glow_vertex
+            );
+            p.first_index = static_cast<std::uint32_t>(indices.size());
+
+            for (std::size_t i = end - p.index_count; i < end; ++i) {
+                indices.push_back(static_cast<std::uint32_t>(level.indices[i] - first_vertex));
+            }
+        }
+    }
+
+    for (Model& model : added) {
+        for (Primitive& p : model.primitives) {
+            const std::size_t end = static_cast<std::size_t>(p.first_index) + p.index_count;
+
+            if (!p.glow_vertices || p.index_count % 3 != 0) {
+                continue;
+            }
+
+            const auto glow_first = static_cast<std::uint32_t>(indices.size());
+
+            for (std::size_t t = p.first_index; t < end; t += 3) {
+                const std::array<std::uint32_t, 3> triangle{
+                    indices[t], indices[t + 1], indices[t + 2]
+                };
+
+                if (std::any_of(triangle.begin(), triangle.end(), [&](std::uint32_t v) {
+                        return glow_vertex(first_vertex + v);
+                    })) {
+                    indices.insert(indices.end(), triangle.begin(), triangle.end());
+                }
+            }
+
+            const auto count = static_cast<std::uint32_t>(indices.size()) - glow_first;
+
+            if (count == p.index_count) {
+                indices.resize(glow_first);  // every triangle glows: the primitive's own serve
+                continue;
+            }
+
+            p.glow_first = glow_first;
+            p.glow_count = count;
+        }
+    }
+
+    // The new materials and their textures.
+    const std::size_t first_material = m_materials.size();
+    m_materials.insert(
+        m_materials.end(),
+        level.materials.begin() + static_cast<std::ptrdiff_t>(m_known.materials),
+        level.materials.end()
     );
-    glVertexAttribDivisor(9, 1);
-    glEnableVertexAttribArray(13);
-    glVertexAttribPointer(
-        13, 1, GL_FLOAT, GL_FALSE, instance_stride, offset(offsetof(InstanceData, lights))
-    );
-    glVertexAttribDivisor(13, 1);
-    glEnableVertexAttribArray(14);
-    glVertexAttribPointer(
-        14, 4, GL_FLOAT, GL_FALSE, instance_stride, offset(offsetof(InstanceData, moby_light))
-    );
-    glVertexAttribDivisor(14, 1);
-    glEnableVertexAttribArray(15);
-    glVertexAttribPointer(
-        15, 4, GL_FLOAT, GL_FALSE, instance_stride, offset(offsetof(InstanceData, moby_ambient))
-    );
-    glVertexAttribDivisor(15, 1);
-    return g;
+    add_textures(level, m_known.images, textures);
+
+    if (renderer::render_opt::enabled(renderer::render_opt::Opt::TexturePrepare)) {
+        const std::vector<Material> made(
+            m_materials.begin() + static_cast<std::ptrdiff_t>(first_material), m_materials.end()
+        );
+        textures.prepare(material_textures(made, m_textures, m_white));
+    }
+
+    // The chunk's buffers, written once like the level's.
+    std::uint32_t chunk = 0;
+    const std::size_t vertex_count = level.vertices.size() - first_vertex;
+
+    if (vertex_count != 0) {
+        MeshBuffers buffers;
+        buffers.first_vertex = first_vertex;
+        glGenBuffers(1, &buffers.vertices);
+        glBindBuffer(GL_ARRAY_BUFFER, buffers.vertices);
+        glBufferData(
+            GL_ARRAY_BUFFER,
+            static_cast<GLsizeiptr>(vertex_count * sizeof(Vertex)),
+            level.vertices.data() + first_vertex,
+            GL_STATIC_DRAW
+        );
+        std::vector<float> positions;
+        positions.reserve(vertex_count * 3);
+
+        for (std::size_t v = first_vertex; v < level.vertices.size(); ++v) {
+            positions.insert(
+                positions.end(),
+                std::begin(level.vertices[v].position),
+                std::end(level.vertices[v].position)
+            );
+        }
+
+        glGenBuffers(1, &buffers.positions);
+        glBindBuffer(GL_ARRAY_BUFFER, buffers.positions);
+        glBufferData(
+            GL_ARRAY_BUFFER,
+            static_cast<GLsizeiptr>(positions.size() * sizeof(float)),
+            positions.data(),
+            GL_STATIC_DRAW
+        );
+        glGenBuffers(1, &buffers.indices);
+        glBindBuffer(GL_ARRAY_BUFFER, buffers.indices);
+        glBufferData(
+            GL_ARRAY_BUFFER,
+            static_cast<GLsizeiptr>(indices.size() * sizeof(std::uint32_t)),
+            indices.data(),
+            GL_STATIC_DRAW
+        );
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        m_chunks.push_back(buffers);
+        chunk = static_cast<std::uint32_t>(m_chunks.size());
+    }
+
+    // What upload keeps per model, for the new ones: a model of the live layer is its own opaque
+    // copy (m_opaque), and the static layers' tables (shadow geometry and its ranges) are not
+    // read for it.
+    for (std::size_t n = m_opaque.size(); n < first; ++n) {
+        m_opaque.push_back(static_cast<std::uint32_t>(n));
+    }
+
+    m_model_chunk.resize(first, 0);
+
+    for (std::size_t k = 0; k < added.size(); ++k) {
+        const auto model = static_cast<std::uint32_t>(first + k);
+        std::vector<bool> solid_primitives;
+
+        for (const Primitive& p : added[k].primitives) {
+            bool solid = std::size_t(p.first_index) + p.index_count <= indices.size();
+
+            for (std::size_t i = p.first_index;
+                 solid && i < std::size_t(p.first_index) + p.index_count;
+                 ++i) {
+                const Vertex& vertex = level.vertices[first_vertex + indices[i]];
+                solid = std::isfinite(vertex.colour[3]) && vertex.colour[3] >= 0.5f;
+            }
+
+            solid_primitives.push_back(solid);
+        }
+
+        std::uint8_t prepass = 0;
+
+        for (const Primitive& p : added[k].primitives) {
+            const Material& material = m_materials[static_cast<std::size_t>(p.material)];
+
+            if (p.index_count && !material.metal) {
+                prepass |= material.cutout ? 2u : 1u;
+            }
+        }
+
+        std::array<std::vector<ShadowDrawRange>, 2> ranges;
+        std::uint8_t coverage = 0;
+
+        for (unsigned solid = 0; solid < 2; ++solid) {
+            ranges[solid] = prepare_shadow_draws(
+                added[k].primitives, m_materials, solid_primitives, solid != 0
+            );
+        }
+
+        for (const ShadowDrawRange& range : ranges[1]) {
+            coverage |= range.solid ? 2 : 1;
+        }
+
+        // The material slots the model's primitives use (the table upload fills for the level; the
+        // opaque copies upload appended after it are never looked up, so they stay empty).
+        m_classic_materials.resize(model);
+        auto& classic = m_classic_materials.emplace_back();
+        for (const Primitive& p : added[k].primitives) {
+            classic.slots.push_back(p.material);
+        }
+        std::ranges::sort(classic.slots);
+        classic.slots.erase(std::ranges::unique(classic.slots).begin(), classic.slots.end());
+        for (int slot : classic.slots) {
+            const auto& material = m_materials[static_cast<std::size_t>(slot)];
+            classic.cutout |= material.cutout && !material.metal;
+            classic.metal |= material.metal;
+        }
+
+        m_models.push_back(std::move(added[k]));
+        m_opaque.push_back(model);
+        m_model_chunk.push_back(chunk);
+        m_shadow_solid_primitives.push_back(std::move(solid_primitives));
+        m_prepass_coverage.push_back(prepass);
+        m_static_shadow_ranges.push_back(std::move(ranges));
+        m_static_shadow_coverage.push_back(coverage);
+        m_shadow_geometry.emplace_back();
+    }
+
+    m_pvs_models.resize(m_models.size());
+
+    m_known =
+        {level.models.size(),
+         level.vertices.size(),
+         level.indices.size(),
+         level.materials.size(),
+         level.images.size()};
+    return true;
 }
 
 // ---- Instance groups ----
-
-// A group's instances, sent to its buffer. `usage`: GL_STATIC_DRAW for the level's own, sent once;
-// GL_STREAM_DRAW for the live ones, sent again every frame (the driver then gives the buffer new
-// storage rather than wait for the frame still drawing from the old one).
-void LevelScene::fill_group(Group& g, const std::vector<InstanceData>& list, unsigned usage) {
-    g.count = static_cast<int>(list.size());
-    g.may_glow=std::any_of(list.begin(),list.end(),[](const InstanceData& instance) {
-        return moby_instance_may_glow(instance.moby_light[3],instance.moby_ambient[3]);
-    });
-    glBindBuffer(GL_ARRAY_BUFFER, g.instances);
-    glBufferData(
-        GL_ARRAY_BUFFER,
-        static_cast<GLsizeiptr>(list.size() * sizeof(InstanceData)),
-        list.data(),
-        usage
-    );
-}
-
-// Returns whether every instance of `instances` is opaque and lit as scenery, so that the opaque
-// shadow shader (no texture, no discard) may draw the group's opaque faces.
-bool LevelScene::solid_shadow_instances(const std::vector<InstanceData>& instances) {
-    return std::all_of(instances.begin(), instances.end(), [](const InstanceData& data) {
-        return std::isfinite(data.tint[3]) && data.tint[3] >= 1.0f && data.moby_light[3] <= 0.5f;
-    });
-}
-
-// Returns OPENRAC_MOBY_SPHERE_CULL_OFF's switch: animated mobys left unbounded.
-bool LevelScene::moby_sphere_culling_off() {
-    static const bool& off = stats::probe(
-        "OPENRAC_MOBY_SPHERE_CULL_OFF",
-        "Profiling reference: leave animated mobys unbounded (next upload)"
-    );
-    return off;
-}
-
-// Returns whether the palette texture's texels `sent` (`texels` of them) are `matrices` followed
-// by zeros, bit for bit: what set_palette would send again.
-bool LevelScene::same_palette(
-    const std::vector<JointColumns>& matrices,
-    const std::vector<JointColumns>& sent,
-    std::size_t texels
-) {
-    // Another size: another texture's worth.
-    if (sent.size() != texels || matrices.size() > texels) {
-        return false;
-    }
-
-    const std::size_t bytes = matrices.size() * sizeof(JointColumns);
-
-    // The joints themselves.
-    if (std::memcmp(matrices.data(), sent.data(), bytes) != 0) {
-        return false;
-    }
-
-    // The rest of the last row, zeros when it was sent.
-    const JointColumns zero{};
-    return std::all_of(
-        sent.begin() + static_cast<std::ptrdiff_t>(matrices.size()),
-        sent.end(),
-        [&](const JointColumns& texel) { return std::memcmp(&texel, &zero, sizeof(zero)) == 0; }
-    );
-}
-
-// Returns the key build_groups groups `instance` by: its class model, its blend and whether it
-// casts the hero's shadow, in that order of significance.
-std::uint32_t LevelScene::group_key(const Instance& instance) {
-    return instance.model << 3 | (static_cast<std::uint32_t>(instance.blend & 3) << 1)
-           | (instance.hero_shadow_caster ? 1u : 0u);
-}
-
-// Returns `instance` as the vertex shader's per-instance attributes take it.
-LevelScene::InstanceData LevelScene::instance_data(const Instance& instance) {
-    InstanceData data{};
-    std::copy(instance.matrix.begin(), instance.matrix.end(), data.matrix);
-    std::copy(instance.tint.begin(), instance.tint.end(), data.tint);
-    data.palette = static_cast<float>(instance.palette);
-    data.lights = static_cast<float>(instance.lights);
-    std::copy(instance.moby_light.begin(), instance.moby_light.end(), data.moby_light);
-    std::copy(instance.moby_ambient.begin(), instance.moby_ambient.end(), data.moby_ambient);
-    return data;
-}
-
-// Returns the world bounds of one instance of `shape` with `data`: the shape's box through the
-// instance's matrix for a rigid mesh, its world `sphere` for an animated one (unless `sphere_off`),
-// padded; invalid (unbounded) when either cannot be trusted.
-LevelScene::CasterBounds LevelScene::instance_bounds(
-    const Model& shape,
-    const InstanceData& data,
-    const std::array<float, 4>& sphere,
-    bool sphere_off
-) {
-    CasterBounds bounds;
-    bounds.low.fill(3e38f);
-    bounds.high.fill(-3e38f);
-    bounds.valid = data.palette < 0 && shape.min[0] <= shape.max[0];
-    renderer::Mat4 matrix;
-    std::copy_n(data.matrix, 16, matrix.begin());
-    bounds.valid &= matrix[3] == 0 && matrix[7] == 0 && matrix[11] == 0 && matrix[15] == 1;
-    for (int corner = 0; corner < 8 && bounds.valid; ++corner) {
-        const auto p = renderer::transform_point(
-            matrix,
-            {(corner & 1) ? shape.max[0] : shape.min[0],
-             (corner & 2) ? shape.max[1] : shape.min[1],
-             (corner & 4) ? shape.max[2] : shape.min[2]}
-        );
-        for (int k = 0; k < 3; ++k) {
-            bounds.valid &= std::isfinite(p[k]) && shape.min[k] <= shape.max[k];
-            bounds.low[k] = std::min(bounds.low[k], p[k]);
-            bounds.high[k] = std::max(bounds.high[k], p[k]);
-        }
-    }
-    if (data.palette >= 0 && !sphere_off && data.moby_light[3] <= 1.5f) {
-        bounds.valid = sphere[3] > 0 && std::all_of(sphere.begin(), sphere.end(), [](float x) {
-                           return std::isfinite(x);
-                       });
-        for (int k = 0; k < 3 && bounds.valid; ++k) {
-            bounds.low[k] = sphere[k] - sphere[3];
-            bounds.high[k] = sphere[k] + sphere[3];
-            bounds.valid &= std::isfinite(bounds.low[k]) && std::isfinite(bounds.high[k]);
-        }
-    }
-    if (bounds.valid) {
-        for (int k = 0; k < 3; ++k) {
-            const float pad =
-                .001f + 1e-6f * std::max(std::abs(bounds.low[k]), std::abs(bounds.high[k]));
-            bounds.low[k] -= pad;
-            bounds.high[k] += pad;
-        }
-    }
-    return bounds;
-}
-
-// Returns `bounds` as the GPU culling takes them, with the instance's PVS word and its flags
-// (valid box, UI layer).
-renderer::GpuCullBounds LevelScene::gpu_cull_bounds(
-    const CasterBounds& bounds, const InstanceData& data, std::uint16_t occlusion
-) {
-    return {
-        bounds.low,
-        bounds.high,
-        occlusion,
-        (bounds.valid ? 1u : 0u) | (data.moby_light[3] > 1.5f ? 2u : 0u)
-    };
-}
-
-void LevelScene::build_groups(Layer layer, const std::vector<Instance>& instances, bool live) {
-    // Instances grouped by class model and blend (Instance::blend), in first-seen order. The lists
-    // are kept between calls (a live layer is grouped again every frame).
-    for (auto& group : m_grouping) {
-        group.instances.clear();
-        group.spheres.clear();
-        group.occlusion.clear();
-    }
-    const bool sphere_off = moby_sphere_culling_off();
-    std::size_t used = 0;
-    m_group_of_key.clear();
-
-    // Each instance into the list of its key, a new list for a key not seen yet (first-seen order).
-    for (const Instance& instance : instances) {
-        const std::uint32_t key = group_key(instance);
-        const auto [found, fresh] = m_group_of_key.try_emplace(key, used);
-        const std::size_t at = found->second;
-
-        // A key not seen yet this call: the next list, made the first time it is needed.
-        if (fresh) {
-            if (used == m_grouping.size()) {
-                m_grouping.emplace_back();
-            }
-            m_grouping[used++].key = key;
-        }
-
-        m_grouping[at].instances.push_back(instance_data(instance));
-        m_grouping[at].spheres.push_back(instance.world_sphere);
-        m_grouping[at].occlusion.push_back(instance.occlusion);
-    }
-    auto& groups = m_groups[static_cast<std::size_t>(layer)];
-    auto& idle = m_idle[static_cast<std::size_t>(layer)];
-    for (std::size_t i = 0; i < used; ++i) {
-        const std::uint32_t model = m_grouping[i].key >> 3;
-        // A live layer draws the same classes frame after frame: each keeps its vertex array and
-        // buffer, and only the instances are sent again.
-        auto kept = std::find_if(idle.begin(), idle.end(), [&](const Group& g) {
-            return g.model == model;
-        });
-        Group g;
-        if (kept != idle.end()) {
-            g = std::move(*kept);
-            if (kept != idle.end() - 1) {
-                *kept = std::move(idle.back());
-            }
-            idle.pop_back();
-        } else {
-            g = make_group(model);
-        }
-        g.blend = static_cast<int>((m_grouping[i].key >> 1) & 3);
-        g.hero_shadow_caster = (m_grouping[i].key & 1) != 0;
-        fill_group(g, m_grouping[i].instances, live ? GL_STREAM_DRAW : GL_STATIC_DRAW);
-        g.cpu_instances = m_grouping[i].instances;
-        g.shadow_solid_instances = solid_shadow_instances(g.cpu_instances);
-        g.camera_valid = false;
-        g.pvs_valid = false;
-        g.occlusion = m_grouping[i].occlusion;
-        g.caster_bounds.clear();
-        g.gpu_bounds.clear();
-        g.caster_bounds.reserve(g.cpu_instances.size());
-        const bool native_gpu_bounds = gl::is_vulkan();
-        if (native_gpu_bounds) {
-            g.gpu_bounds.reserve(g.cpu_instances.size());
-        }
-        // Rigid meshes keep their tighter native boxes. Animated meshes use the
-        // game's current world sphere, never their bind-pose box. Missing or
-        // malformed spheres remain unbounded. Refresh on every instance upload.
-        for (std::size_t n = 0; n < g.cpu_instances.size(); ++n) {
-            const CasterBounds bounds = instance_bounds(
-                m_models[model], g.cpu_instances[n], m_grouping[i].spheres[n], sphere_off
-            );
-            g.caster_bounds.push_back(bounds);
-            if (native_gpu_bounds) {
-                g.gpu_bounds.push_back(gpu_cull_bounds(bounds, g.cpu_instances[n], g.occlusion[n]));
-            }
-        }
-        // Aggregate the same conservative bounds used by per-instance tests.
-        g.bounded = false;
-        if (!live
-            && std::all_of(
-                g.caster_bounds.begin(),
-                g.caster_bounds.end(),
-                [](const CasterBounds& b) { return b.valid; }
-            )) {
-            constexpr float kHuge = 3.0e38f;
-            g.low = {kHuge, kHuge, kHuge};
-            g.high = {-kHuge, -kHuge, -kHuge};
-            for (const auto& bound : g.caster_bounds) {
-                for (int k = 0; k < 3; ++k) {
-                    g.low[k] = std::min(g.low[k], bound.low[k]);
-                    g.high[k] = std::max(g.high[k], bound.high[k]);
-                }
-            }
-            g.bounded = g.count > 0;
-        }
-
-#if defined(OPENRAC_VULKAN)
-        // A static group's instances change only when the layer is set again: registered then, a
-        // view's GPU batch of them sends only the view (gpu-resident-instances, RENDER_PERF.md).
-        if (!live && native_gpu_bounds
-            && renderer::render_opt::enabled(renderer::render_opt::Opt::GpuResidentInstances)) {
-            vkgl::gpu_register_instances(g.instances, g.gpu_bounds);
-        }
-#endif
-
-        groups.push_back(std::move(g));
-    }
-    glBindVertexArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-}
-
-renderer::GpuInstanceBatch LevelScene::gpu_batch(
-    const Group& group, const renderer::GpuCullView& view
-) {
-    static_assert(sizeof(InstanceData) == 120);
-#if defined(OPENRAC_VULKAN)
-    return vkgl::gpu_instances(group.instances, group.gpu_bounds, view);
-#else
-    (void)group;
-    (void)view;
-    return {};
-#endif
-}
-
-void LevelScene::submit_instances(
-    renderer::GpuInstanceBatch batch, unsigned first, unsigned count, int instances
-) {
-#if defined(OPENRAC_VULKAN)
-    if (batch) {
-        if (!vkgl::draw_gpu_instances(batch, first, count)) {
-            throw std::runtime_error("GPU instance batch expired before draw submission");
-        }
-        return;
-    }
-#else
-    (void)batch;
-#endif
-    glDrawElementsInstanced(
-        GL_TRIANGLES,
-        static_cast<GLsizei>(count),
-        GL_UNSIGNED_INT,
-        offset(first * sizeof(std::uint32_t)),
-        instances
-    );
-}
-
-void LevelScene::set_instances(Layer layer, const std::vector<Instance>& instances) {
-    // The CPU time of handing the scene a layer's instances (the moby layer's, every frame).
-    const stats::Scope pass(layer == Layer::Mobys ? "moby instances" : "layer instances");
-    if (layer == Layer::Mobys) {
-        m_hero_centre.reset();
-        for (const auto& instance : instances) {
-            if (instance.hero_shadow_caster && instance.moby_light[3] < 1.5f
-                && instance.tint[3] > 0) {
-                m_hero_centre =
-                    renderer::Vec3{instance.matrix[12], instance.matrix[13], instance.matrix[14]};
-                break;
-            }
-        }
-        // The body remains the projection anchor even when equipment is submitted first.
-        for (const auto& instance : instances) {
-            if (instance.hero_shadow_anchor && instance.hero_shadow_caster) {
-                m_hero_centre =
-                    renderer::Vec3{instance.matrix[12], instance.matrix[13], instance.matrix[14]};
-                break;
-            }
-        }
-    }
-    // Static instances set again: the static shadow cache's cascades no longer hold them.
-    if (layer != Layer::Mobys) {
-        ++m_static_generation;
-    }
-
-    // The same mobys in the same order as the last time (between two ticks, or a tick that changed
-    // no membership): their poses are written into the groups they are in (moby-pose-in-place).
-    if (layer == Layer::Mobys
-        && renderer::render_opt::enabled(renderer::render_opt::Opt::MobyPoseInPlace)
-        && rewrite_mobys(instances)) {
-        return;
-    }
-
-    auto& groups = m_groups[static_cast<std::size_t>(layer)];
-    auto& idle = m_idle[static_cast<std::size_t>(layer)];
-    idle.insert(
-        idle.end(), std::make_move_iterator(groups.begin()), std::make_move_iterator(groups.end())
-    );
-    groups.clear();
-    // A static layer set again (choose_scenery) keeps its bounds and resident instances.
-    build_groups(layer, instances, layer == Layer::Mobys);
-
-    // The moby groups as build_groups made them: where each instance went, for the next call.
-    if (layer == Layer::Mobys) {
-        remember_mobys(instances);
-    }
-}
-
-void LevelScene::choose_scenery(
-    bool original, const renderer::Vec3& eye, const renderer::Mat4& projection
-) {
-    // How much farther than its depth a point in the view can be: 1 / the cosine of the view's
-    // corner, from the projection's tangents. Within it, a straight-line distance below this times
-    // the draw distance holds every instance the game draws.
-    const float tx = projection[0] != 0.0f ? 1.0f / projection[0] : 0.0f;
-    const float ty = projection[5] != 0.0f ? 1.0f / projection[5] : 0.0f;
-    const float reach = std::sqrt(1.0f + tx * tx + ty * ty);
-    constexpr float kLeaveMargin = 8.0f;  // game units past its distance before one is left out
-    bool rebuilt = false;
-    for (std::size_t k = 0; k < m_scenery.size(); ++k) {
-        Scenery& scenery = m_scenery[k];
-        const Layer layer = kSceneryLayers[k];
-        if (scenery.source.empty()) {
-            continue;
-        }
-        // Off again after being on: the instances as loaded, once.
-        if (!original) {
-            if (!scenery.drawn.empty()) {
-                scenery.drawn.clear();
-                set_instances(layer, scenery.source);
-            }
-            continue;
-        }
-        const bool first = scenery.drawn.empty();
-        scenery.drawn.resize(scenery.source.size(), 1);
-        bool changed = first;
-        for (std::size_t i = 0; i < scenery.source.size(); ++i) {
-            const Vec3& centre = scenery.centres[i];
-            const Vec3 to{centre[0] - eye[0], centre[1] - eye[1], centre[2] - eye[2]};
-            const bool was = !first && scenery.drawn[i] != 0;
-            // Squared, so that the test needs no root: limit and limit + margin, both positive.
-            const float limit = scenery.distances[i] * reach;
-            const float reach_to = was ? limit + kLeaveMargin : limit;
-            const float away = to[0] * to[0] + to[1] * to[1] + to[2] * to[2];
-            const bool shown =
-                limit > 0.0f && (was ? away <= reach_to * reach_to : away < reach_to * reach_to);
-            const std::uint8_t drawn = shown ? 1 : 0;
-            changed = changed || scenery.drawn[i] != drawn;
-            scenery.drawn[i] = drawn;
-        }
-        if (!changed) {
-            continue;
-        }
-        std::vector<Instance> chosen;
-        chosen.reserve(scenery.source.size());
-        for (std::size_t i = 0; i < scenery.source.size(); ++i) {
-            if (scenery.drawn[i] == 0) {
-                continue;
-            }
-            chosen.push_back(scenery.source[i]);
-        }
-        set_instances(layer, chosen);
-        rebuilt = true;
-        // The first changes of a run, in the log: how much of the layer the game's distances keep.
-        static unsigned told = 0;
-        if (told < 24) {
-            ++told;
-            log::info("scenery (original draw distances): {} {} of {} drawn", layer_name(layer),
-                      chosen.size(), scenery.source.size());
-        }
-    }
-    // How often the layers are grouped again (a frame's average: the share of frames).
-    if (stats::enabled()) {
-        stats::gauge("scenery regroups", rebuilt ? 1 : 0);
-    }
-}
-
-void LevelScene::remember_mobys(const std::vector<Instance>& instances) {
-    auto& layout = m_moby_layout;
-    const auto& groups = m_groups[static_cast<std::size_t>(Layer::Mobys)];
-    layout.keys.resize(instances.size());
-    layout.group.resize(instances.size());
-    layout.slot.resize(instances.size());
-    layout.spheres.resize(instances.size());
-    layout.filled.assign(groups.size(), 0);
-    layout.sphere_off = moby_sphere_culling_off();
-
-    // Each instance's group, by its key (build_groups' lists are the groups, in order), and its
-    // place in it, in the order build_groups appended it.
-    for (std::size_t n = 0; n < instances.size(); ++n) {
-        const std::uint32_t key = group_key(instances[n]);
-        const std::size_t group = m_group_of_key.at(key);
-        layout.keys[n] = key;
-        layout.group[n] = static_cast<std::uint32_t>(group);
-        layout.slot[n] = layout.filled[group]++;
-        layout.spheres[n] = instances[n].world_sphere;
-    }
-
-    layout.valid = true;
-}
-
-bool LevelScene::rewrite_mobys(const std::vector<Instance>& instances) {
-    auto& layout = m_moby_layout;
-    auto& groups = m_groups[static_cast<std::size_t>(Layer::Mobys)];
-
-    // No layout, one of another count of mobys, or bounds made with the sphere switch otherwise
-    // (OPENRAC_MOBY_SPHERE_CULL_OFF changed since): they are grouped again.
-    if (!layout.valid || instances.size() != layout.keys.size()
-        || layout.filled.size() != groups.size()
-        || layout.sphere_off != moby_sphere_culling_off()) {
-        return false;
-    }
-
-    // A moby of another class, blend or shadow role at a place: the membership changed.
-    for (std::size_t n = 0; n < instances.size(); ++n) {
-        // Another key at this place: grouped again.
-        if (group_key(instances[n]) != layout.keys[n]) {
-            return false;
-        }
-    }
-
-    const bool native_gpu_bounds = gl::is_vulkan();
-
-    // Each moby's attributes into its place; its bounds again only when its pose or sphere moved.
-    for (std::size_t n = 0; n < instances.size(); ++n) {
-        Group& g = groups[layout.group[n]];
-        const std::uint32_t slot = layout.slot[n];
-        const InstanceData data = instance_data(instances[n]);
-        const auto& sphere = instances[n].world_sphere;
-        const bool moved =
-            std::memcmp(&g.cpu_instances[slot], &data, sizeof(data)) != 0
-            || std::memcmp(layout.spheres[n].data(), sphere.data(), sizeof(sphere)) != 0;
-        g.cpu_instances[slot] = data;
-        g.occlusion[slot] = instances[n].occlusion;
-
-        // The same pose and sphere give the same bounds as before.
-        if (moved) {
-            g.caster_bounds[slot] =
-                instance_bounds(m_models[g.model], data, sphere, layout.sphere_off);
-            layout.spheres[n] = sphere;
-        }
-
-        // The GPU's form also carries the PVS word, which may change with the same pose.
-        if (native_gpu_bounds) {
-            g.gpu_bounds[slot] = gpu_cull_bounds(g.caster_bounds[slot], data, g.occlusion[slot]);
-        }
-    }
-
-    // Each group's instances sent, and what build_groups derives from them made again.
-    for (Group& g : groups) {
-        fill_group(g, g.cpu_instances, GL_STREAM_DRAW);
-        g.shadow_solid_instances = solid_shadow_instances(g.cpu_instances);
-        g.camera_valid = false;
-        g.pvs_valid = false;
-    }
-
-    glBindVertexArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    return true;
-}
 
 // ---- World drawing ----
 
@@ -1143,870 +885,28 @@ void LevelScene::draw_mobys(
     std::vector<Group> own;
     own.swap(groups);
     build_groups(Layer::Mobys, instances, true);
-    draw_layer(Layer::Mobys, input, state);
+    draw_layer(Layer::Mobys, input, state, "menu mobys", false);
     idle.insert(
         idle.end(), std::make_move_iterator(groups.begin()), std::make_move_iterator(groups.end())
     );
     groups.swap(own);
 }
 
-void LevelScene::set_palette(const std::vector<JointColumns>& matrices) {
-    // The CPU time of the joint palette's upload, every frame the mobys move.
-    const stats::Scope pass("moby palette");
-    if (matrices.empty()) {
-        return;
+void LevelScene::release_textures(renderer::TexturePool& textures) {
+    // An image that failed to load shares m_white, and remove() ignores a handle freed already.
+    for (const renderer::TextureHandle texture : m_textures) {
+        textures.remove(texture);
     }
-    if (m_palette == 0) {
-        glGenTextures(1, &m_palette);
-        glBindTexture(GL_TEXTURE_2D, m_palette);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-    }
-    // Whole rows: the matrices, then zeros to the end of the last row.
-    constexpr std::size_t per_row = kPaletteWidth / 4;
-    const std::size_t rows = (matrices.size() + per_row - 1) / per_row;
-
-    // The texture holds these joints already, bit for bit (a still palette): nothing is sent.
-    if (renderer::render_opt::enabled(renderer::render_opt::Opt::MobyPoseInPlace)
-        && rows <= m_palette_rows && same_palette(matrices, m_palette_data, rows * per_row)) {
-        glBindTexture(GL_TEXTURE_2D, 0);
-        return;
-    }
-
-    // Reuse storage and overwrite actual joints once; only padding needs zeroing.
-    // The old path cleared the entire palette immediately before copying over it.
-    // OPENRAC_PALETTE_COPY_REFERENCE=1 (reference): "1" only; it was any value, "=0" included.
-    static const bool copy_reference=[] {
-        const char* v=std::getenv("OPENRAC_PALETTE_COPY_REFERENCE");
-        return v!=nullptr && std::string_view(v)=="1";
-    }();
-    if(copy_reference) m_palette_data.assign(rows * per_row, JointColumns{});
-    else m_palette_data.resize(rows * per_row);
-    std::copy(matrices.begin(), matrices.end(), m_palette_data.begin());
-    std::fill(m_palette_data.begin()+matrices.size(),m_palette_data.end(),JointColumns{});
-    glBindTexture(GL_TEXTURE_2D, m_palette);
-    // The texture keeps its storage while the palettes fit in it: only its texels are sent.
-    if (rows > m_palette_rows) {
-        glTexImage2D(
-            GL_TEXTURE_2D,
-            0,
-            static_cast<GLint>(kRgba32f),
-            kPaletteWidth,
-            static_cast<GLsizei>(rows),
-            0,
-            GL_RGBA,
-            GL_FLOAT,
-            m_palette_data.data()
-        );
-        m_palette_rows = rows;
-    } else {
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kPaletteWidth, static_cast<GLsizei>(rows), GL_RGBA, GL_FLOAT,
-                        m_palette_data.data());
-    }
-    glBindTexture(GL_TEXTURE_2D, 0);
-}
-
-bool LevelScene::enable_hero_shadow(bool enabled, std::string& error) {
-    if (enabled && (!enhanced_rendering_available() || !probe_data_available())) {
-        error = "Modern shadows require Vulkan, an enhanced build and validated probe data";
-        return false;
-    }
-    m_hero_ready = false;
-    m_hero_enabled = false;
-    if (!enabled) {
-        return true;
-    }
-    if (!m_hero_depth.id()
-        && !m_hero_depth.build(
-            "Ratchet shadow depth", shaders::shadow_depth_vert, shaders::hero_shadow_frag, error
-        )) {
-        return false;
-    }
-    if (!m_hero_map) {
-        m_hero_map = std::make_unique<renderer::FrameBuffer>();
-    }
-    if (!m_hero_map->id() && !m_hero_map->create(512, 512, error, 1, true)) {
-        return false;
-    }
-    m_hero_enabled = true;
-    return true;
-}
-
-bool LevelScene::make_shadow_atlas(std::string& error) {
-    if (!m_atlas_depth.id()) {
-        std::string vertex(shaders::shadow_depth_vert);
-        vertex.insert(
-            vertex.find('\n') + 1,
-            "#extension GL_ARB_shader_viewport_layer_array : require\n"
-            "#define OPENRAC_SHADOW_ATLAS 1\n"
-        );
-        if (!m_atlas_depth.build("atlas shadow depth", vertex, shaders::hero_shadow_frag, error)) {
-            return false;
-        }
-        std::string fragment(shaders::hero_shadow_frag);
-        vertex.insert(vertex.find('\n') + 1, "#define OPENRAC_SHADOW_SOLID 1\n");
-        fragment.insert(fragment.find('\n') + 1, "#define OPENRAC_SHADOW_SOLID 1\n");
-        if (!m_atlas_solid.build("atlas opaque shadow depth", vertex, fragment, error)) {
-            m_atlas_depth.release();
-            return false;
-        }
-    }
-    if (!m_shadow_atlas) {
-        m_shadow_atlas = std::make_unique<renderer::FrameBuffer>();
-    }
-    if (!m_shadow_atlas->id()
-        && !m_shadow_atlas->create(kShadowAtlasSize, kShadowAtlasSize, error, 1, true)) {
-        return false;
-    }
-    // The reference targets are recreated on demand if the user switches
-    // paths; retaining both sets would waste shadow-map storage every frame.
-    release_target(m_hero_map);
-    for (auto& map : m_sun_maps) {
-        release_target(map);
-    }
-    return true;
-}
-
-void LevelScene::prepare_shadows(const renderer::FrameInput& input, renderer::RenderState& state) {
-    m_shadow_atlas_active = false;
-#if defined(OPENRAC_VULKAN)
-    static const bool& atlas_off = stats::probe(
-        "OPENRAC_SHADOW_ATLAS_OFF", "Reference: separate shadow targets and per-map submission"
-    );
-    static const bool& layer_reference = stats::probe(
-        "OPENRAC_SHADOW_LAYER_REFERENCE", "Reference: flush shadow buckets after each layer"
-    );
-    static const bool& detail = stats::probe(
-        "OPENRAC_SUN_TIMING_DETAIL", "Detailed cascade/layer GPU timers (higher profiling overhead)"
-    );
-    if (!atlas_off && !layer_reference && !detail && (m_sun_enabled || m_hero_enabled)
-        && probe_data_available() && gpu_driven() && vkgl::indexed_viewports_supported(5)) {
-        std::string error;
-        m_shadow_atlas_active = make_shadow_atlas(error);
-        if (!m_shadow_atlas_active) {
-            log::warn("shadow atlas unavailable: {}", error);
-        }
-    }
-#endif
-    if (!m_shadow_atlas_active) {
-        release_target(m_shadow_atlas);
-        release_target(m_static_shadow);
-        m_static_keys = {};
-    }
-    prepare_hero_shadow(input, state);
-    prepare_sun_shadow(input, state);
-    if (m_shadow_atlas_active && (m_hero_ready || m_sun_ready)) {
-        draw_shadow_atlas(state);
-        report_sun_culling();
-    }
-    stats::gauge("shadow atlas", m_shadow_atlas_active ? 1 : 0);
-}
-
-void LevelScene::draw_shadow_atlas(renderer::RenderState& state) {
-#if defined(OPENRAC_VULKAN)
-    const stats::Scope pass("shadow atlas", stats::kGpu);
-    const auto draws_before = state.stats.draw_calls;
-    const auto triangles_before = state.stats.triangles;
-    for (unsigned i = 0; i < 5; ++i) {
-        glActiveTexture(GL_TEXTURE0 + 6 + i);
-        glBindTexture(GL_TEXTURE_2D, 0);
-    }
-    glActiveTexture(GL_TEXTURE0);
-    for (unsigned i = 0; i < 4; ++i) {
-        m_shadow_view_projection[i] = m_sun_cascades.matrices[i];
-    }
-    m_shadow_view_projection[4] = m_hero_matrix;
-    for (auto& bucket : m_shadow_draws) {
-        bucket.clear();
-    }
-    const bool cache =
-        m_sun_ready && renderer::render_opt::enabled(renderer::render_opt::Opt::ShadowStaticCache);
-    unsigned rerendered = m_sun_ready ? kSunCascades : 0;
-
-    // Nothing samples the atlas's colour or reads its stencil: neither is loaded or written back
-    // (shadow-atlas-discard; the depth is cleared with the stencil so it is not loaded either).
-    const bool discard =
-        glInvalidateFramebuffer != nullptr
-        && renderer::render_opt::enabled(renderer::render_opt::Opt::ShadowAtlasDiscard);
-    const GLenum unread[] = {GL_COLOR_ATTACHMENT0, GL_STENCIL_ATTACHMENT};
-
-    // The static casters come from the cache, the atlas holding its copy; otherwise it is cleared.
-    if (cache) {
-        rerendered = draw_cached_cascades(state);
-    } else {
-        release_target(m_static_shadow);
-        m_static_keys = {};
-        begin_shadow_target(m_shadow_atlas->id());
-        glClearDepth(0);
-
-        // The colour let go before the pass, the stencil cleared with the depth: nothing loaded.
-        if (discard) {
-            glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, unread);
-            glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-        } else {
-            glClear(GL_DEPTH_BUFFER_BIT);
-        }
-    }
-
-    vkgl::indexed_viewports(kShadowAtlasRects);
-    if (m_sun_ready) {
-        for (unsigned i = 0; i < 4; ++i) {
-            draw_shadow_map(
-                m_shadow_atlas->id(),
-                kSunResolutions[i],
-                m_sun_cascades.matrices[i],
-                false,
-                m_hero_ready,
-                state,
-                i,
-                static_cast<int>(i),
-                i == 3 && !m_hero_ready,
-                cache ? ShadowCasters::Dynamic : ShadowCasters::All
-            );
-        }
-    }
-    if (m_hero_ready) {
-        draw_shadow_map(m_shadow_atlas->id(), 512, m_hero_matrix, true, false, state, 4, 4, true);
-    }
-    vkgl::indexed_viewports({});
-    glBindVertexArray(0);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-
-    // Only the depth is sampled: the colour and the stencil are not written back.
-    if (discard) {
-        glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, unread);
-    }
-
-    glBindFramebuffer(GL_FRAMEBUFFER, state.target.framebuffer);
-    glViewport(0, 0, state.target.width, state.target.height);
-    // What the atlas cost this frame, cache or not, for RENDER_PERF.md's R-18 comparison.
-    stats::gauge("vk_shadow_draws", static_cast<double>(state.stats.draw_calls - draws_before));
-    stats::gauge(
-        "vk_shadow_triangles", static_cast<double>(state.stats.triangles - triangles_before)
-    );
-    stats::gauge("shadow_static_rerenders", static_cast<double>(rerendered));
-#else
-    (void)state;
-#endif
-}
-
-unsigned LevelScene::draw_cached_cascades(renderer::RenderState& state) {
-#if defined(OPENRAC_VULKAN)
-    std::array<StaticShadowKey, kSunCascades> keys{};
-    std::array<bool, kSunCascades> missed{};
-    unsigned misses = 0;
-    unsigned last = 0;
-
-    // A fresh cache holds nothing: every cascade is drawn into it.
-    if (!m_static_shadow || !m_static_shadow->id()) {
-        m_static_keys = {};
-    }
-
-    // Each cascade's key: what its static casters depend on (sun_shadow.h).
-    for (unsigned i = 0; i < kSunCascades; ++i) {
-        const auto& volume = m_sun_cascades.casters[i];
-        keys[i].valid = true;
-        keys[i].matrix = m_sun_cascades.matrices[i];
-        keys[i].planes = volume.planes;
-        keys[i].plane_count = volume.plane_count;
-        keys[i].separate_hero = m_hero_ready;
-        keys[i].generation = m_static_generation;
-        missed[i] = !same_static_key(keys[i], m_static_keys[i]);
-
-        // A changed key draws again; the last one drawn flushes the buckets.
-        if (missed[i]) {
-            ++misses;
-            last = i;
-        }
-    }
-
-    // A cascade changed: its rectangle of the cache is cleared and its static casters drawn.
-    if (misses > 0) {
-        const bool fresh = !m_static_shadow || !m_static_shadow->id();
-
-        // The cache is made as the atlas is, so that its depth format and size are the same.
-        if (fresh) {
-            m_static_shadow = std::make_unique<renderer::FrameBuffer>();
-            std::string error;
-
-            // No memory for it: the atlas draws every caster, as with the entry off.
-            if (!m_static_shadow->create(kShadowAtlasSize, kShadowAtlasSize, error, 1, true)) {
-                log::warn("static shadow cache unavailable: {}", error);
-                release_target(m_static_shadow);
-                begin_shadow_target(m_shadow_atlas->id());
-                glClearDepth(0);
-                glClear(GL_DEPTH_BUFFER_BIT);
-                return kSunCascades;
-            }
-        }
-
-        begin_shadow_target(m_static_shadow->id());
-        glClearDepth(0);
-
-        // A new cache is cleared whole, as the atlas is: its hero and unused texels stay 0.
-        if (fresh) {
-            glClear(GL_DEPTH_BUFFER_BIT);
-        }
-
-        // An old one only where a cascade is drawn again.
-        if (!fresh) {
-            glEnable(GL_SCISSOR_TEST);
-
-            // Each changed cascade's rectangle.
-            for (unsigned i = 0; i < kSunCascades; ++i) {
-                // Unchanged: its rectangle is kept.
-                if (!missed[i]) {
-                    continue;
-                }
-
-                const auto& rect = kShadowAtlasRects[i];
-                glScissor(rect[0], rect[1], rect[2], rect[3]);
-                glClear(GL_DEPTH_BUFFER_BIT);
-            }
-
-            glDisable(GL_SCISSOR_TEST);
-        }
-
-        vkgl::indexed_viewports(kShadowAtlasRects);
-
-        // The static casters of each changed cascade, with the atlas's own shaders and views.
-        for (unsigned i = 0; i < kSunCascades; ++i) {
-            // Unchanged: copied from the cache as it is.
-            if (!missed[i]) {
-                continue;
-            }
-
-            draw_shadow_map(
-                m_static_shadow->id(),
-                kSunResolutions[i],
-                m_sun_cascades.matrices[i],
-                false,
-                m_hero_ready,
-                state,
-                i,
-                static_cast<int>(i),
-                i == last,
-                ShadowCasters::Static
-            );
-            m_static_keys[i] = keys[i];
-        }
-
-        vkgl::indexed_viewports({});
-    }
-
-    // The atlas starts as the cache: the static depth, 0 where nothing static is (unchanged
-    // copy: vkCmdCopyImage of the depth aspect).
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, m_static_shadow->id());
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_shadow_atlas->id());
-    glBlitFramebuffer(
-        0,
-        0,
-        kShadowAtlasSize,
-        kShadowAtlasSize,
-        0,
-        0,
-        kShadowAtlasSize,
-        kShadowAtlasSize,
-        GL_DEPTH_BUFFER_BIT,
-        GL_NEAREST
-    );
-    begin_shadow_target(m_shadow_atlas->id());
-    return misses;
-#else
-    (void)state;
-    return 0;
-#endif
-}
-
-void LevelScene::begin_shadow_target(unsigned framebuffer) {
-    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-    glViewport(0, 0, kShadowAtlasSize, kShadowAtlasSize);
-    glDisable(GL_SCISSOR_TEST);
-    glDisable(GL_STENCIL_TEST);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_BLEND);
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_GEQUAL);
-    glDepthMask(GL_TRUE);
-    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-}
-
-void LevelScene::prepare_hero_shadow(
-    const renderer::FrameInput& input, renderer::RenderState& state
-) {
-    m_hero_ready = false;
-    if (!probe_data_available() || !m_hero_enabled || !input.hero_pixel_shadow || !m_hero_centre
-        || m_lighting->mode() == 2 || m_lighting->mode() == 4) {
-        m_hero_transition = {};
-        return;
-    }
-    renderer::Vec3 direction{0, 0, -1};
-    if (m_light_sets.size() == 256) {
-        std::copy_n(m_light_sets.data() + 4, 3, direction.data());
-    }
-    direction = m_lighting->sunlight_direction(direction);
-    const float blend = hero_shadow_blend(input.hero_airborne, input.seconds, m_hero_transition);
-    const auto projection = hero_shadow_projection(*m_hero_centre, direction, blend);
-    m_hero_matrix = projection.matrix;
-    m_hero_airborne = input.hero_airborne;
-    if (!m_hero_logged_airborne || *m_hero_logged_airborne != m_hero_airborne) {
-        log::info(
-            "Ratchet shadow map: {}, travel direction {:.3f} {:.3f} {:.3f}",
-            m_hero_airborne ? "airborne/downward" : "grounded/main light",
-            projection.direction[0],
-            projection.direction[1],
-            projection.direction[2]
-        );
-        m_hero_logged_airborne = m_hero_airborne;
-    }
-    glActiveTexture(GL_TEXTURE0 + 6);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    if (!m_shadow_atlas_active) {
-        if (!m_hero_map) {
-            m_hero_map = std::make_unique<renderer::FrameBuffer>();
-        }
-        std::string error;
-        if (!m_hero_map->id() && !m_hero_map->create(512, 512, error, 1, true)) {
-            log::warn("hero shadow target unavailable: {}", error);
-            return;
-        }
-        draw_shadow_map(m_hero_map->id(), 512, m_hero_matrix, true, false, state);
-    }
-    m_hero_ready = true;
-}
-
-bool LevelScene::enable_sun_shadow(bool enabled, std::string& error) {
-    if (enabled && (!enhanced_rendering_available() || !probe_data_available())) {
-        error = "Modern shadows require Vulkan, an enhanced build and validated probe data";
-        return false;
-    }
-    m_sun_enabled = m_sun_ready = false;
-    if (!enabled) {
-        return true;
-    }
-    if (!m_hero_depth.id()
-        && !m_hero_depth.build(
-            "modern shadow depth", shaders::shadow_depth_vert, shaders::hero_shadow_frag, error
-        )) {
-        return false;
-    }
-    if (!m_shadow_solid.id()) {
-        std::string vertex(shaders::shadow_depth_vert), fragment(shaders::hero_shadow_frag);
-        vertex.insert(vertex.find('\n') + 1, "#define OPENRAC_SHADOW_SOLID 1\n");
-        fragment.insert(fragment.find('\n') + 1, "#define OPENRAC_SHADOW_SOLID 1\n");
-        if (!m_shadow_solid.build("opaque static shadow depth", vertex, fragment, error)) {
-            return false;
-        }
-    }
-    for (unsigned i = 0; i < kSunCascades; ++i) {
-        auto& map = m_sun_maps[i];
-        if (!map) {
-            map = std::make_unique<renderer::FrameBuffer>();
-        }
-        if (!map->id() && !map->create(kSunResolutions[i], kSunResolutions[i], error, 1, true)) {
-            return false;
-        }
-    }
-    m_sun_enabled = true;
-    return true;
-}
-
-void LevelScene::prepare_sun_shadow(
-    const renderer::FrameInput& input, renderer::RenderState& state
-) {
-    m_sun_ready = false;
-    m_sun_culling = {};
-    if (!probe_data_available() || !m_sun_enabled || !input.sun_pixel_shadow
-        || m_lighting->mode() == 2 || m_lighting->mode() == 4) {
-        return;
-    }
-    renderer::Vec3 direction{0, 0, -1}, low{3e38f, 3e38f, 3e38f}, high{-3e38f, -3e38f, -3e38f};
-    if (m_light_sets.size() == 256) {
-        std::copy_n(m_light_sets.data() + 4, 3, direction.data());
-    }
-    for (std::size_t layer = 1; layer < kLayerCount; ++layer) {
-        for (const auto& group : m_groups[layer]) {
-            if (!group.bounded) {
-                continue;
-            }
-            for (int k = 0; k < 3; ++k) {
-                low[k] = std::min(low[k], group.low[k]);
-                high[k] = std::max(high[k], group.high[k]);
-            }
-        }
-    }
-    try {
-        direction = m_lighting->sunlight_direction(direction);
-        m_sun_cascades = sun_cascades(input.camera, direction, low, high);
-    } catch (const std::exception&) {
-        return;
-    }  // invalid/transitional camera: leave surfaces lit
-    for (unsigned i = 0; i < kSunCascades; ++i) {
-        glActiveTexture(GL_TEXTURE0 + 7 + i);
-        glBindTexture(GL_TEXTURE_2D, 0);
-    }
-    if (!m_shadow_atlas_active) {
-        for (unsigned i = 0; i < kSunCascades; ++i) {
-            if (!m_sun_maps[i]) {
-                m_sun_maps[i] = std::make_unique<renderer::FrameBuffer>();
-            }
-            std::string error;
-            if (!m_sun_maps[i]->id()
-                && !m_sun_maps[i]->create(kSunResolutions[i], kSunResolutions[i], error, 1, true)) {
-                log::warn("sun shadow target unavailable: {}", error);
-                return;
-            }
-            draw_shadow_map(
-                m_sun_maps[i]->id(),
-                kSunResolutions[i],
-                m_sun_cascades.matrices[i],
-                false,
-                m_hero_ready,
-                state,
-                i
-            );
-        }
-    }
-    m_sun_ready = true;
-    if (!m_shadow_atlas_active) {
-        report_sun_culling();
-    }
-}
-
-void LevelScene::report_sun_culling() const {
-    static constexpr const char* names[] =
-        {"sun cascade 0 culled",
-         "sun cascade 1 culled",
-         "sun cascade 2 culled",
-         "sun cascade 3 culled"};
-    std::uint64_t candidates = 0, rejected = 0, submitted = 0, compacted = 0, unbounded = 0;
-    std::uint64_t solid_draws = 0, alpha_draws = 0;
-    for (unsigned i = 0; i < kSunCascades; ++i) {
-        const auto& count = m_sun_culling[i];
-        stats::gauge(names[i], static_cast<double>(count.rejected));
-        candidates += count.candidates;
-        rejected += count.rejected;
-        submitted += count.submitted;
-        compacted += count.compacted_groups;
-        unbounded += count.unbounded;
-        solid_draws += count.solid_draws;
-        alpha_draws += count.alpha_draws;
-    }
-    stats::gauge("sun instance candidates", static_cast<double>(candidates));
-    stats::gauge("sun instances culled", static_cast<double>(rejected));
-    stats::gauge("sun instances submitted", static_cast<double>(submitted));
-    stats::gauge("sun solid draws", static_cast<double>(solid_draws));
-    stats::gauge("sun alpha draws", static_cast<double>(alpha_draws));
-    stats::gauge("sun compacted groups", static_cast<double>(compacted));
-    stats::gauge("sun unbounded instances", static_cast<double>(unbounded));
-}
-
-void LevelScene::draw_shadow_map(
-    unsigned target,
-    int resolution,
-    const renderer::Mat4& matrix,
-    bool hero,
-    bool separate_hero,
-    renderer::RenderState& state,
-    unsigned cascade,
-    int atlas_view,
-    bool flush_atlas,
-    ShadowCasters casters
-) {
-    static const bool& detailed_timing = stats::probe(
-        "OPENRAC_SUN_TIMING_DETAIL", "Detailed cascade/layer GPU timers (higher profiling overhead)"
-    );
-    static constexpr const char* map_names[] = {"sun0 map", "sun1 map", "sun2 map", "sun3 map"};
-    const stats::Scope pass(
-        hero ? "Ratchet shadow" : (cascade < kSunCascades ? map_names[cascade] : "sun shadow map"),
-        atlas_view < 0 && (hero || !detailed_timing) ? stats::kGpu : 0
-    );
-    if (atlas_view < 0) {
-        glBindFramebuffer(GL_FRAMEBUFFER, target);
-        glViewport(0, 0, resolution, resolution);
-        glDisable(GL_SCISSOR_TEST);
-        glDisable(GL_STENCIL_TEST);
-        glDisable(GL_CULL_FACE);
-        glDisable(GL_BLEND);
-        glEnable(GL_DEPTH_TEST);
-        glDepthFunc(GL_GEQUAL);
-        glDepthMask(GL_TRUE);
-        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-        {
-            const stats::Scope clear("shadow clear", !hero && detailed_timing ? stats::kGpu : 0);
-            glClearDepth(0);
-            glClear(GL_DEPTH_BUFFER_BIT);
-        }
-    }
-    const renderer::Shader* program = nullptr;
-    int set_skinning = -1;
-    static const bool& solid_off = stats::probe(
-        "OPENRAC_SHADOW_SOLID_OFF",
-        "Profiling reference: alpha-capable shader for opaque static shadow casters"
-    );
-    const auto use = [&](bool solid, bool skinning) {
-        const auto& shader = solid ? m_shadow_solid : m_hero_depth;
-        if (program != &shader) {
-            shader.use();
-            glUniformMatrix4fv(shader.uniform("view_projection"), 1, GL_FALSE, matrix.data());
-            if (!solid) {
-                glUniform1i(shader.uniform("palette_texture"), 1);
-                glUniform1i(shader.uniform("tex_T0"), 0);
-            }
-            program = &shader;
-            set_skinning = -1;
-        }
-        if (!solid && set_skinning != int(skinning)) {
-            glUniform1i(shader.uniform("skinning"), skinning ? 1 : 0);
-            set_skinning = int(skinning);
-        }
-    };
-    glActiveTexture(GL_TEXTURE0 + 1);
-    glBindTexture(GL_TEXTURE_2D, m_palette);
-    glActiveTexture(GL_TEXTURE0);
-    const auto sides = frustum_sides(matrix);
-    static const bool& receiver_culling_off =
-        stats::probe("OPENRAC_SUN_RECEIVER_CULL_OFF", "Reference: square shadow-map caster bounds");
-    const auto* volume = gl::is_vulkan() && !hero && !receiver_culling_off && cascade < kSunCascades
-                                 && m_sun_cascades.casters[cascade].plane_count
-                             ? &m_sun_cascades.casters[cascade]
-                             : nullptr;
-    const auto outside_casters = [&](const renderer::Vec3& low, const renderer::Vec3& high) {
-        return volume ? outside(volume->planes, low, high, volume->plane_count)
-                      : outside(sides, low, high);
-    };
-    if (!hero) {
-        stats::gauge("sun receiver culling", volume ? 1 : 0);
-    }
-    const bool gpu = gpu_driven();
-    renderer::GpuCullView gpu_view;
-    gpu_view.bypass_ui = false;
-    std::copy(sides.begin(), sides.end(), gpu_view.planes.begin());
-    gpu_view.plane_count = 4;
-    if (volume) {
-        gpu_view.planes = volume->planes;
-        gpu_view.plane_count = volume->plane_count;
-    }
-    static const bool& culling_off = stats::probe(
-        "OPENRAC_SUN_INSTANCE_CULL_OFF",
-        "Profiling reference: retain every instance in a surviving cascade group"
-    );
-    auto* counts = !hero && cascade < kSunCascades ? &m_sun_culling[cascade] : nullptr;
-    static const bool& batch_off =
-        stats::probe("OPENRAC_SHADOW_BATCH_OFF", "Reference: submit shadow casters in model order");
-    auto& shadow_draws = m_shadow_draws;
-    const auto submit = [&](const ShadowDraw& draw) {
-        if (atlas_view >= 0) {
-            const auto& shader = draw.solid ? m_atlas_solid : m_atlas_depth;
-            if (program != &shader) {
-                shader.use();
-                glUniformMatrix4fv(
-                    shader.uniform("shadow_view_projection"),
-                    5,
-                    GL_FALSE,
-                    m_shadow_view_projection[0].data()
-                );
-                glUniform1i(shader.uniform("palette_texture"), 1);
-                glUniform1i(shader.uniform("tex_T0"), 0);
-                program = &shader;
-                set_skinning = -1;
-            }
-            glUniform1i(shader.uniform("shadow_view"), draw.view);
-            if (!draw.solid && set_skinning != int(draw.skinning)) {
-                glUniform1i(shader.uniform("skinning"), draw.skinning ? 1 : 0);
-                set_skinning = int(draw.skinning);
-            }
-        } else {
-            use(draw.solid, draw.skinning);
-        }
-        glBindVertexArray(draw.vao);
-        if (!draw.solid) {
-            const auto& shader = atlas_view >= 0 ? m_atlas_depth : m_hero_depth;
-            const Material* material = draw.material >= 0 ? &m_materials[draw.material] : nullptr;
-            const auto texture = material && material->image >= 0
-                                     ? m_textures[static_cast<std::size_t>(material->image)]
-                                     : m_white;
-            glBindTexture(GL_TEXTURE_2D, state.textures.gl_texture(texture));
-            glUniform1i(shader.uniform("cutout"), material && material->cutout ? 1 : 0);
-            if (material) {
-                glUniform4fv(shader.uniform("material_colour"), 1, material->colour.data());
-            } else {
-                glUniform4f(shader.uniform("material_colour"), 1, 1, 1, 1);
-            }
-        }
-        submit_instances(draw.batch, draw.first, draw.count, draw.instances);
-        ++state.stats.draw_calls;
-        state.stats.triangles += std::uint64_t{draw.count / 3} * draw.instances;
-    };
-    const auto flush_buckets = [&] {
-        for (auto& bucket : shadow_draws) {
-            for (const auto& command : bucket) {
-                submit(command);
-            }
-            bucket.clear();
-        }
-    };
-    static const bool& layer_reference = stats::probe(
-        "OPENRAC_SHADOW_LAYER_REFERENCE", "Reference: flush shadow buckets after each layer"
-    );
-    for (std::size_t layer = 1; layer < kLayerCount; ++layer) {
-        if (hero && layer != static_cast<std::size_t>(Layer::Mobys)) {
-            continue;
-        }
-
-        const bool moby_layer = layer == static_cast<std::size_t>(Layer::Mobys);
-
-        // The static shadow cache draws the static layers alone, the atlas over it the mobys.
-        if ((casters == ShadowCasters::Static && moby_layer)
-            || (casters == ShadowCasters::Dynamic && !moby_layer)) {
-            continue;
-        }
-
-        static constexpr const char* names[kSunCascades][4] =
-            {{"sun0 terrain", "sun0 ties", "sun0 shrubs", "sun0 mobys"},
-             {"sun1 terrain", "sun1 ties", "sun1 shrubs", "sun1 mobys"},
-             {"sun2 terrain", "sun2 ties", "sun2 shrubs", "sun2 mobys"},
-             {"sun3 terrain", "sun3 ties", "sun3 shrubs", "sun3 mobys"}};
-        std::optional<stats::Scope> layer_pass;
-        if (!hero && cascade < kSunCascades) {
-            layer_pass.emplace(names[cascade][layer - 1], detailed_timing ? stats::kGpu : 0);
-        }
-        const bool skinning = layer == static_cast<std::size_t>(Layer::Mobys) && m_palette;
-        for (const auto& group : m_groups[layer]) {
-            if ((hero && !group.hero_shadow_caster)
-                || (!hero && separate_hero && group.hero_shadow_caster) || group.blend != 0) {
-                continue;
-            }
-            if (counts) {
-                counts->candidates += group.count;
-            }
-            if (group.bounded
-                && (outside(sides, group.low, group.high)
-                    || (volume && outside_casters(group.low, group.high)))) {
-                if (counts) {
-                    counts->rejected += group.count;
-                }
-                continue;
-            }
-            unsigned vao = group.vao;
-            int instances = group.count;
-            renderer::GpuInstanceBatch batch;
-            if (gpu) {
-                gpu_view.plane_count =
-                    !hero && !culling_off ? (volume ? volume->plane_count : 4u) : 0u;
-                batch = gpu_batch(group, gpu_view);
-            }
-            if (!batch && !hero && !culling_off) {
-                m_shadow_survivors.clear();
-                for (std::size_t i = 0; i < group.cpu_instances.size(); ++i) {
-                    const auto& bounds = group.caster_bounds[i];
-                    if (bounds.valid && outside_casters(bounds.low, bounds.high)) {
-                        if (counts) {
-                            ++counts->rejected;
-                        }
-                        continue;
-                    }
-                    if (counts && !bounds.valid) {
-                        ++counts->unbounded;
-                    }
-                    m_shadow_survivors.push_back(group.cpu_instances[i]);
-                }
-                instances = static_cast<int>(m_shadow_survivors.size());
-                if (!instances) {
-                    continue;
-                }
-                if (instances != group.count) {
-                    if (!m_shadow_compact.vao) {
-                        m_shadow_compact = make_group(group.model);
-                    }
-                    fill_group(m_shadow_compact, m_shadow_survivors, GL_STREAM_DRAW);
-                    vao = m_shadow_compact.vao;
-                    if (counts) {
-                        ++counts->compacted_groups;
-                    }
-                }
-            }
-            if (counts) {
-                counts->submitted += instances;
-            }
-            std::uint32_t first = 0, count = 0;
-            bool run_solid = false;
-            const auto draw = [&](std::uint32_t start, std::uint32_t size, bool solid, int material
-                              ) {
-                const ShadowDraw command{
-                    vao, instances, batch, start, size, solid, skinning, material, atlas_view
-                };
-                if (counts) {
-                    if (solid) {
-                        ++counts->solid_draws;
-                    } else {
-                        ++counts->alpha_draws;
-                    }
-                }
-                if (batch && !batch_off) {
-                    shadow_draws[solid ? 0 : skinning ? 2 : 1].push_back(command);
-                } else {
-                    // The CPU culling fallback reuses one compact instance buffer;
-                    // consume it before the next group can overwrite its contents.
-                    submit(command);
-                }
-            };
-            const auto flush = [&] {
-                if (!count) {
-                    return;
-                }
-                draw(first, count, run_solid, -1);
-                count = 0;
-            };
-            // Opaque depth needs no material texture. Static copies have
-            // contiguous indices, allowing entire terrain runs in one draw.
-            const auto model = layer == static_cast<std::size_t>(Layer::Mobys)
-                                   ? group.model
-                                   : m_opaque[group.model];
-            for (std::size_t pi = 0; pi < m_models[model].primitives.size(); ++pi) {
-                const auto& primitive = m_models[model].primitives[pi];
-                const auto& material = m_materials[static_cast<std::size_t>(primitive.material)];
-                if (material.metal || material.blend || material.colour[3] < .5f) {
-                    flush();
-                    continue;
-                }
-                if (!material.cutout && material.colour[3] >= 1) {
-                    const bool solid =
-                        !solid_off && !hero && layer != static_cast<std::size_t>(Layer::Mobys)
-                        && group.shadow_solid_instances && m_shadow_solid_primitives[model][pi];
-                    if (count && (primitive.first_index != first + count || solid != run_solid)) {
-                        flush();
-                    }
-                    if (!count) {
-                        first = primitive.first_index;
-                        run_solid = solid;
-                    }
-                    count += primitive.index_count;
-                    continue;
-                }
-                flush();
-                draw(primitive.first_index, primitive.index_count, false, primitive.material);
-            }
-            flush();
-        }
-        if (layer_reference && atlas_view < 0) {
-            flush_buckets();
-        }
-    }
-    // Depth-only buckets can span layers and, with indexed viewports, maps.
-    if (atlas_view < 0 || flush_atlas) {
-        flush_buckets();
-    }
-    if (atlas_view < 0) {
-        glBindVertexArray(0);
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        glBindFramebuffer(GL_FRAMEBUFFER, state.target.framebuffer);
-        glViewport(0, 0, state.target.width, state.target.height);
-    }
+    textures.remove(m_white);
+    m_textures.clear();
+    m_variants.clear();
+    m_white = 0;
 }
 
 void LevelScene::release() {
+    m_point_emitters.clear();
+    m_culling_lines.reset();
+    m_culling_lines_failed = false;
 #if defined(OPENRAC_VULKAN)
     // The registered static instances go with the level (once the frames reading them retire).
     vkgl::gpu_release_instances();
@@ -2020,9 +920,18 @@ void LevelScene::release() {
         release_target(map);
     }
     m_sun_enabled = m_sun_ready = false;
+    m_drawn_cascades = {};
+    m_kept_cascades = 0;
     glDeleteVertexArrays(1, &m_shadow_compact.vao);
     glDeleteBuffers(1, &m_shadow_compact.instances);
     m_shadow_compact = {};
+
+    for (Group& compact : m_chunk_shadow_compact) {
+        glDeleteVertexArrays(1, &compact.vao);
+        glDeleteBuffers(1, &compact.instances);
+    }
+
+    m_chunk_shadow_compact.clear();
     m_shadow_survivors.clear();
     m_sun_culling = {};
     release_target(m_hero_map);
@@ -2030,23 +939,35 @@ void LevelScene::release() {
     m_shadow_solid.release();
     m_atlas_depth.release();
     m_atlas_solid.release();
+    for (auto* shaders : {&m_dry_shadow, &m_dry_atlas}) {
+        for (auto& shader : *shaders) {
+            shader.release();
+        }
+    }
     release_target(m_shadow_atlas);
     m_shadow_atlas_active = false;
     release_target(m_static_shadow);
     m_static_keys = {};
+    release_scrolling_shadows();
     m_moby_layout.valid = false;
     for (auto& bucket : m_shadow_draws) {
         bucket.clear();
     }
     m_shadow_solid_primitives.clear();
+    m_static_shadow_ranges.clear();
+    m_static_shadow_coverage.clear();
+    m_prepass_coverage.clear();
+    m_shadow_geometry.clear();
     m_hero_enabled = m_hero_ready = false;
     m_hero_logged_airborne.reset();
     m_hero_transition = {};
     m_hero_centre.reset();
+    m_wetness_hero.reset();
     // Only registered lighting has GL objects to free.
     if (m_lighting) {
         m_lighting->release();
     }
+    release_rigid_depth_programs();
     m_surface_depth.release();
     m_surface_depth_solid.release();
     m_early_capable = false;
@@ -2055,13 +976,6 @@ void LevelScene::release() {
         m_palette = 0;
     }
     m_palette_rows = 0;
-    for (TerrainBatch& batch : m_terrain_batches) {
-        if (batch.indices != 0) {
-            glDeleteBuffers(1, &batch.indices);
-        }
-    }
-    m_terrain_batches.clear();
-    m_terrain_batch_of.clear();
     for (auto* all : {&m_groups, &m_idle}) {
         for (auto& groups : *all) {
             for (Group& g : groups) {
@@ -2079,21 +993,50 @@ void LevelScene::release() {
         glDeleteBuffers(1, &m_vertices);
         m_vertices = 0;
     }
+    if (m_positions != 0) {
+        glDeleteBuffers(1, &m_positions);
+        m_positions = 0;
+        m_position_stream = false;
+    }
     if (m_indices != 0) {
         glDeleteBuffers(1, &m_indices);
         m_indices = 0;
     }
+
+    for (const MeshBuffers& chunk : m_chunks) {
+        glDeleteBuffers(1, &chunk.vertices);
+        glDeleteBuffers(1, &chunk.positions);
+        glDeleteBuffers(1, &chunk.indices);
+    }
+
+    m_chunks.clear();
+    m_model_chunk.clear();
+    m_known = {};
+
     if (m_lights != 0) {
         glDeleteTextures(1, &m_lights);
         m_lights = 0;
     }
+    m_light_texels.clear();
+    m_light_dirty.clear();
     m_mesh.release();
+    m_probe_fallback.release();
+    m_probe_fallback_solid.release();
     m_static_translucent.release();
+    m_static_translucent_full.release();
+    m_static_translucent_early.release();
     m_colour_opaque.release();
     m_early_colour_opaque.release();
-    for (auto& shader : m_colour_specialised) shader.release();
-    for (auto& shader : m_early_colour_specialised) shader.release();
+    for (auto& shader : m_colour_specialised) {
+        shader.release();
+    }
+    for (auto& shader : m_early_colour_specialised) {
+        shader.release();
+    }
     m_early_mesh.release();
+    m_coverage.release();
+    m_mesh_fast.release();
+    m_coverage_solid.release();
     m_early_solid.release();
     m_solid.release();
     m_depth.release();
@@ -2101,195 +1044,42 @@ void LevelScene::release() {
     m_camera_survivors.clear();
     m_camera_culling = {};
     m_pvs = {};
+    m_camera_visibility = {};
     for (auto& model : m_pvs_models) {
         glDeleteBuffers(1, &model.indices);
     }
     m_pvs_models.clear();
+    m_terrain_far.clear();
+    m_terrain_chunk = -1;
     m_cpu_indices.clear();
+    for (auto& repair : m_repaired_winding) {
+        glDeleteBuffers(1, &repair.buffer);
+    }
+    m_repaired_winding.clear();
     // Nothing to choose from until the next level (choose_scenery).
     m_scenery = {};
+    m_moved = {};
+    m_moved_count = 0;
+    m_shrub_draws.clear();
+    m_shrub_billboards.clear();
+    m_shrub_colours.clear();
+    m_animated_base.clear();
+    m_spins.clear();
     m_sky.release();
 }
 
 void LevelScene::set_fog(
     const std::array<float, 3>& colour, float near_depth, float far_depth, float near_f, float far_f
 ) {
-    // UpdateViewContext's terms (renderer/world/fog.h): F = depth x slope + offset, clamped to
-    // [far F, near F]. Equal depths or no fog asked for (both F 255) leave it off.
-    const float range = far_depth - near_depth;
-    if (!(range > 0.0f) || (near_f >= 255.0f && far_f >= 255.0f)) {
+    // UpdateViewContext's terms, clamped as the programs clamp them (renderer/world/fog.h). Equal
+    // depths or a fog that fogs nothing (far F 255) leave it off.
+    const auto params = renderer::world::scene_fog_params(near_depth, far_depth, near_f, far_f);
+    if (!params) {
         m_fog_colour = {colour[0], colour[1], colour[2], 0.0f};
         return;
     }
-    const float slope = (far_f - near_f) / range;
-    const float offset = (near_f * far_depth - far_f * near_depth) / range;
     m_fog_colour = {colour[0], colour[1], colour[2], 1.0f};
-    m_fog_params = {slope, offset, std::min(near_f, far_f), std::max(near_f, far_f)};
-}
-
-void LevelScene::draw_sky(const renderer::FrameInput& input, renderer::RenderState& state) {
-    // The shells sit around the camera and never move with it: the view's
-    // rotation only. Each is blended over the last, without depth.
-    renderer::Mat4 rotation = input.camera.view;
-    rotation[12] = rotation[13] = rotation[14] = 0.0f;
-    const renderer::Mat4 view_projection = renderer::multiply(input.camera.projection, rotation);
-    m_sky.use();
-    glUniformMatrix4fv(m_sky.uniform("view_projection"), 1, GL_FALSE, view_projection.data());
-    glDisable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_BLEND);
-    glBlendEquation(GL_FUNC_ADD);
-    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO);
-    glActiveTexture(GL_TEXTURE0);
-    for (const Group& g : m_groups[static_cast<std::size_t>(Layer::Sky)]) {
-        glBindVertexArray(g.vao);
-        for (const Primitive& p : m_models[g.model].primitives) {
-            const Material& m = m_materials[static_cast<std::size_t>(p.material)];
-            const renderer::TextureHandle texture =
-                m.image >= 0 ? m_textures[static_cast<std::size_t>(m.image)] : m_white;
-            state.textures.bind_upscaled_texture_colours(
-                texture, m_sky, input.texture_filter, !m.clamp_s, !m.clamp_t
-            );
-            // The shell's matrix as the game drew it this tick; its translation is in the game's
-            // sky units, the vertices were exported in 1/1024ths of them (editor/sky.py).
-            renderer::Mat4 shell = renderer::identity();
-            if (p.shell >= 0 && p.shell < 8 && (input.sky_shell_mask & (1u << p.shell)) != 0) {
-                shell = input.sky_shells[static_cast<std::size_t>(p.shell)];
-                shell[3] = shell[7] = shell[11] = 0.0f;
-                shell[12] /= 1024.0f;
-                shell[13] /= 1024.0f;
-                shell[14] /= 1024.0f;
-                shell[15] = 1.0f;
-            }
-            glUniformMatrix4fv(m_sky.uniform("shell"), 1, GL_FALSE, shell.data());
-            glDrawElementsInstanced(
-                GL_TRIANGLES,
-                static_cast<GLsizei>(p.index_count),
-                GL_UNSIGNED_INT,
-                offset(p.first_index * sizeof(std::uint32_t)),
-                g.count
-            );
-            ++state.stats.draw_calls;
-            state.stats.triangles += p.index_count / 3;
-        }
-    }
-    glDisable(GL_BLEND);
-    glDepthMask(GL_TRUE);
-    glEnable(GL_DEPTH_TEST);
-    glBindVertexArray(0);
-}
-
-bool LevelScene::needs_early_lighting(const renderer::FrameInput& input) const {
-    return probe_data_available() && m_early_capable && m_lighting->early_supported()
-           && m_lighting->mode() != 4
-           && (m_lighting->active() || (m_sun_enabled && input.sun_pixel_shadow)
-               || (m_hero_enabled && input.hero_pixel_shadow));
-}
-
-void LevelScene::bind_shadow_atlas(const renderer::Shader& shader) const {
-    glUniform1i(shader.uniform("shadow_atlas_enabled"), m_shadow_atlas_active ? 1 : 0);
-    if (m_shadow_atlas_active) {
-        static const auto packed = [] {
-            std::array<float, 20> result{};
-            for (unsigned i = 0; i < 5; ++i) {
-                for (unsigned j = 0; j < 4; ++j) {
-                    result[4 * i + j] = static_cast<float>(kShadowAtlasRects[i][j]);
-                }
-            }
-            return result;
-        }();
-        glUniform4fv(shader.uniform("shadow_atlas_rects"), 5, packed.data());
-    }
-}
-
-void LevelScene::bind_hero_shadow(const renderer::Shader& shader) const {
-    if (!enhanced_rendering_available()) {
-        return;
-    }
-    glUniform1i(shader.uniform("hero_shadow_enabled"), m_hero_ready ? 1 : 0);
-    bind_shadow_atlas(shader);
-    glUniform1i(shader.uniform("hero_shadow_airborne"), m_hero_airborne ? 1 : 0);
-    glUniform1f(shader.uniform("hero_shadow_air_blend"), m_hero_transition.value);
-    glUniform1i(shader.uniform("hero_shadow_map"), 6);
-    glUniformMatrix4fv(shader.uniform("hero_shadow_matrix"), 1, GL_FALSE, m_hero_matrix.data());
-    if (m_hero_ready) {
-        glActiveTexture(GL_TEXTURE0 + 6);
-        glBindTexture(
-            GL_TEXTURE_2D,
-            m_shadow_atlas_active ? m_shadow_atlas->depth_texture() : m_hero_map->depth_texture()
-        );
-        glActiveTexture(GL_TEXTURE0);
-    }
-}
-
-void LevelScene::bind_sun_shadow(const renderer::Shader& shader, const renderer::Camera& camera)
-    const {
-    if (!enhanced_rendering_available()) {
-        return;
-    }
-    glUniform1i(shader.uniform("sun_shadow_enabled"), m_sun_ready ? 1 : 0);
-    bind_shadow_atlas(shader);
-    glUniform4fv(shader.uniform("sun_shadow_ends"), 1, m_sun_cascades.ends.data());
-    glUniform1f(shader.uniform("sun_shadow_near"), m_sun_cascades.near_distance);
-    glUniformMatrix4fv(shader.uniform("sun_shadow_view"), 1, GL_FALSE, camera.view.data());
-    const char* map_names[] =
-        {"sun_shadow_map0", "sun_shadow_map1", "sun_shadow_map2", "sun_shadow_map3"};
-    const char* matrix_names[] =
-        {"sun_shadow_matrix[0]",
-         "sun_shadow_matrix[1]",
-         "sun_shadow_matrix[2]",
-         "sun_shadow_matrix[3]"};
-    for (unsigned i = 0; i < kSunCascades; ++i) {
-        glUniform1i(shader.uniform(map_names[i]), static_cast<GLint>(7 + i));
-        glUniformMatrix4fv(
-            shader.uniform(matrix_names[i]), 1, GL_FALSE, m_sun_cascades.matrices[i].data()
-        );
-        if (m_sun_ready) {
-            glActiveTexture(GL_TEXTURE0 + 7 + i);
-            glBindTexture(
-                GL_TEXTURE_2D,
-                m_shadow_atlas_active ? m_shadow_atlas->depth_texture()
-                                      : m_sun_maps[i]->depth_texture()
-            );
-        }
-    }
-    glActiveTexture(GL_TEXTURE0);
-}
-
-void LevelScene::render_early_lighting(
-    unsigned depth, const renderer::FrameInput& input, renderer::RenderState& state
-) {
-    prepare_shadows(input, state);
-    state.world_shadows_prepared = true;
-    std::string error;
-    // Drawn only where it is needed (needs_early_lighting), which takes registered lighting.
-    state.early_lighting =
-        m_lighting
-        && m_lighting->render_early(
-            depth,
-            input,
-            state.target,
-            [&](const renderer::Shader& shader) {
-                m_lighting->bind(shader, Layer::Terrain, true, &input.camera, true);
-                bind_sun_shadow(shader, input.camera);
-                bind_hero_shadow(shader);
-                glUniform1i(shader.uniform("early_ao_enabled"), state.gtao_raw != 0 ? 1 : 0);
-                glUniform1i(shader.uniform("early_ao"), 18);
-                glUniform1i(shader.uniform("early_ao_scale"), state.gtao_scale);
-                glUniform1f(
-                    shader.uniform("early_ao_strength"), std::clamp(state.gtao_strength, 0.0f, 3.0f)
-                );
-                glActiveTexture(GL_TEXTURE0 + 18);
-                glBindTexture(renderer::world::gl::GL_TEXTURE_BUFFER, state.gtao_raw);
-                glActiveTexture(GL_TEXTURE0);
-            },
-            error
-        );
-    stats::gauge("early lighting active", state.early_lighting ? 1 : 0);
-    if (!error.empty()) {
-        log::warn("early lighting: {}", error);
-    }
+    m_fog_params = *params;
 }
 
 bool LevelScene::batches_opaque_colour() const {
@@ -2315,7 +1105,8 @@ bool LevelScene::colour_blend_barrier(Layer layer) const {
         }
         for (const auto& primitive : m_models[group.model].primitives) {
             const auto& material = m_materials[static_cast<std::size_t>(primitive.material)];
-            if (material.cutout || material.metal || group.blend) {
+            if (material.cutout || material.metal || group.blend
+                || (m_lighting && m_lighting->material_glass(group.model, primitive.material))) {
                 return true;
             }
         }
@@ -2323,137 +1114,244 @@ bool LevelScene::colour_blend_barrier(Layer layer) const {
     return false;
 }
 
-void LevelScene::build_terrain_batches(
-    const std::vector<Group>& groups, const std::vector<bool>& visible, bool use_pvs,
-    const Pvs::Mask& pvs_mask
-) {
-    m_terrain_batch_of.assign(groups.size(), -1);
-    // The indices are copied from the CPU copy, which the level keeps only with the PVS backend.
-    if (m_cpu_indices.empty()) {
-        return;
+std::vector<Instance> LevelScene::animated_instances(double seconds) const {
+    std::vector<Instance> result = m_animated_base;
+    if (!std::isfinite(seconds)) {
+        return result;
     }
-    // Buckets of eligible groups: one instance the camera kept, not blended, and the same
-    // instance data and shadow role as the bucket's first member (byte for byte).
-    std::vector<std::vector<std::size_t>> buckets;
-    for (std::size_t gi = 0; gi < groups.size(); ++gi) {
-        const Group& g = groups[gi];
-        if (!visible[gi] || g.count != 1 || g.camera_count != 1 || g.blend != 0
-            || g.cpu_instances.size() != 1) {
+    constexpr double tau = 6.2831853071795864769;
+    for (const SpinAnimation& spin : m_spins) {
+        if (spin.instance >= result.size()) {
             continue;
         }
-        std::size_t b = 0;
-        for (; b < buckets.size(); ++b) {
-            const Group& first = groups[buckets[b].front()];
-            if (first.hero_shadow_caster == g.hero_shadow_caster
-                && std::memcmp(&first.cpu_instances[0], &g.cpu_instances[0], sizeof(InstanceData)) == 0) {
-                break;
+        const double angle = std::remainder(
+            static_cast<double>(spin.radians_per_second) * seconds + spin.phase, tau
+        );
+        const float c = std::cos(static_cast<float>(angle));
+        const float s = std::sin(static_cast<float>(angle));
+        const float t = 1.0f - c;
+        const float x = spin.axis[0], y = spin.axis[1], z = spin.axis[2];
+        Mat4 rotation = renderer::identity();
+        rotation[0] = c + x * x * t;
+        rotation[4] = x * y * t - z * s;
+        rotation[8] = x * z * t + y * s;
+        rotation[1] = y * x * t + z * s;
+        rotation[5] = c + y * y * t;
+        rotation[9] = y * z * t - x * s;
+        rotation[2] = z * x * t - y * s;
+        rotation[6] = z * y * t + x * s;
+        rotation[10] = c + z * z * t;
+        const Mat4& base = m_animated_base[spin.instance].matrix;
+        // The editor-authored axis is in world coordinates. Rotate the basis around the
+        // instance's origin while leaving its translation intact.
+        Mat4 spun = renderer::multiply(rotation, base);
+        spun[12] = base[12];
+        spun[13] = base[13];
+        spun[14] = base[14];
+        if (spin.move_distance != 0.0f) {
+            const double move_angle = std::remainder(
+                static_cast<double>(spin.move_radians_per_second) * seconds + spin.move_phase, tau
+            );
+            const float offset = spin.move_distance * std::sin(static_cast<float>(move_angle));
+            for (std::size_t axis = 0; axis < 3; ++axis) {
+                spun[12 + axis] += spin.move_axis[axis] * offset;
             }
         }
-        if (b == buckets.size()) {
-            if (buckets.size() >= 16) {
-                continue;  // few distinct instance records expected; the rest draw as before
-            }
-            buckets.emplace_back();
-        }
-        buckets[b].push_back(gi);
+        result[spin.instance].matrix = spun;
     }
-    std::size_t used = 0;
-    for (auto& members : buckets) {
-        if (members.size() < 2) {
-            continue;
-        }
-        // What decides the batch's content: its members and the PVS mask (FNV-1a).
-        std::uint64_t signature = 1469598103934665603ull;
-        const auto mix = [&signature](std::uint64_t v) {
-            for (int k = 0; k < 8; ++k) {
-                signature = (signature ^ ((v >> (8 * k)) & 0xFF)) * 1099511628211ull;
-            }
-        };
-        for (const std::size_t gi : members) {
-            mix(gi);
-            mix(groups[gi].model);
-        }
-        mix(use_pvs ? 1 : 0);
-        if (use_pvs) {
-            for (const std::uint8_t byte : pvs_mask) {
-                mix(byte);
-            }
-        }
-        if (used == m_terrain_batches.size()) {
-            m_terrain_batches.emplace_back();
-        }
-        TerrainBatch& batch = m_terrain_batches[used];
-        batch.representative = members.front();
-        batch.members = members;
-        bool complete = batch.signature == signature && batch.indices != 0;
-        if (!complete) {
-            // The solid primitives of every member (the material-ordered model the solid pass
-            // draws), minus those the PVS rules out, then grouped by material: within a material
-            // in group order, then the member's own order.
-            std::vector<terrain_batch::Piece> pieces;
-            complete = true;
-            for (const std::size_t gi : members) {
-                const std::uint32_t model =
-                    groups[gi].model < m_opaque.size() ? m_opaque[groups[gi].model] : groups[gi].model;
-                for (const Primitive& p : m_models[model].primitives) {
-                    const Material& m = m_materials[static_cast<std::size_t>(p.material)];
-                    if (m.metal || m.cutout || (use_pvs && !Pvs::visible(pvs_mask, p.occlusion))) {
-                        continue;
-                    }
-                    if (static_cast<std::size_t>(p.first_index) + p.index_count > m_cpu_indices.size()) {
-                        complete = false;  // never drop a member's geometry: this bucket draws as before
-                        break;
-                    }
-                    pieces.push_back({p.material, p.first_index, p.index_count});
-                }
-            }
-            std::vector<std::uint32_t> indices;
-            std::vector<terrain_batch::Run> runs;
-            if (!complete || !terrain_batch::build(std::move(pieces), m_cpu_indices, indices, runs)) {
-                batch.signature = 0;
-                continue;
-            }
-            batch.primitives.clear();
-            for (const terrain_batch::Run& r : runs) {
-                Primitive run;
-                run.first_index = r.first;
-                run.index_count = r.count;
-                run.material = r.material;
-                run.glow_vertices = false;
-                batch.primitives.push_back(run);
-            }
-            if (batch.indices == 0) {
-                glGenBuffers(1, &batch.indices);
-            }
-            glBindBuffer(GL_ARRAY_BUFFER, batch.indices);
-            glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(indices.size() * sizeof(std::uint32_t)),
-                         indices.empty() ? nullptr : indices.data(), GL_DYNAMIC_DRAW);
-            glBindBuffer(GL_ARRAY_BUFFER, 0);
-            batch.index_count = indices.size();
-            batch.signature = signature;
-            ++m_terrain_batch_stats.rebuilds;
-        }
-        for (const std::size_t gi : members) {
-            m_terrain_batch_of[gi] = static_cast<int>(used);
-        }
-        ++m_terrain_batch_stats.batches;
-        m_terrain_batch_stats.members += members.size();
-        ++used;
-    }
-    // Batches no longer used keep their buffers for reuse; mark them empty.
-    for (std::size_t b = used; b < m_terrain_batches.size(); ++b) {
-        m_terrain_batches[b].members.clear();
-        m_terrain_batches[b].signature = 0;
-    }
+    return result;
 }
 
-void LevelScene::draw_layer(
-    Layer layer, const renderer::FrameInput& input, renderer::RenderState& state
+bool LevelScene::terrain_primitive_visible(
+    const Primitive& primitive, const Pvs::Mask& mask
+) const {
+    if (primitive.terrain_fragment >= 0 && m_terrain_chunk >= 0
+        && primitive.terrain_chunk != m_terrain_chunk) {
+        return false;
+    }
+    const auto fragment = static_cast<std::size_t>(primitive.terrain_fragment);
+    return (fragment >= m_terrain_far.size() || !m_terrain_far[fragment])
+           && Pvs::visible(mask, primitive.occlusion);
+}
+
+// Builds a compact stream only when the terrain visibility mask changes.
+const LevelScene::PvsModel& LevelScene::prepare_terrain_indices(
+    std::uint32_t model, const Pvs::Mask& mask
 ) {
+    auto& cached = m_pvs_models[model];
+    if (!cached.valid || cached.mask != mask) {
+        cached.primitives.clear();
+        cached.rejected = 0;
+        cached.index_bytes = 0;
+        std::vector<std::uint32_t> visible_indices;
+        for (const auto& primitive : m_models[model].primitives) {
+            if (!terrain_primitive_visible(primitive, mask)) {
+                ++cached.rejected;
+                continue;
+            }
+            auto kept = primitive;
+            kept.first_index = static_cast<std::uint32_t>(visible_indices.size());
+            visible_indices.insert(
+                visible_indices.end(),
+                m_cpu_indices.begin() + primitive.first_index,
+                m_cpu_indices.begin() + primitive.first_index + primitive.index_count
+            );
+            cached.primitives.push_back(kept);
+        }
+        if (cached.rejected && !visible_indices.empty()) {
+            if (!cached.indices) {
+                glGenBuffers(1, &cached.indices);
+            }
+            cached.index_bytes = visible_indices.size() * sizeof(std::uint32_t);
+            glBindBuffer(GL_ARRAY_BUFFER, cached.indices);
+            glBufferData(
+                GL_ARRAY_BUFFER,
+                static_cast<GLsizeiptr>(cached.index_bytes),
+                visible_indices.data(),
+                GL_DYNAMIC_DRAW
+            );
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+        }
+        cached.mask = mask;
+        cached.valid = true;
+    }
+    return cached;
+}
+
+// Prepares sources available to a layer's existing material and visibility passes.
+renderer::RasterInputs LevelScene::classic_colour_inputs(
+    Layer layer, renderer::RenderState& state, const renderer::GpuCullView& view, bool inspection
+) {
+    const auto index = static_cast<std::size_t>(layer);
+    const bool sky = layer == Layer::Sky;
+    const bool mobys = layer == Layer::Mobys;
+    const bool authored =
+        !state.depth_prepass && m_lighting && m_lighting->enhanced_materials_enabled();
+    m_classic_geometry.clear();
+    m_classic_textures.clear();
+    m_classic_material_images.clear();
+    const auto buffer = [&](unsigned name, std::size_t bytes, bool instanced = false) {
+        if (name && bytes) {
+            m_classic_geometry.push_back({name, bytes, instanced});
+        }
+    };
+    buffer(m_vertices, m_vertex_count * sizeof(Vertex));
+    // Both position layouts share the same mesh data, but only an enabled stream is bound.
+    if (m_position_stream) {
+        buffer(m_positions, m_vertex_count * 3 * sizeof(float));
+    }
+    buffer(m_indices, m_cpu_indices.size() * sizeof(std::uint32_t));
+    for (std::size_t i = 0; i < m_groups[index].size(); ++i) {
+        const auto& group = m_groups[index][i];
+        if (!group.count || (!sky && !m_colour_visible[index][i])) {
+            continue;
+        }
+        const auto& materials = m_classic_materials[group.model];
+        if (!state.depth_prepass && group.model < m_repaired_winding.size()) {
+            const auto& repair = m_repaired_winding[group.model];
+            buffer(repair.buffer, repair.bytes);
+        }
+        // Vulkan's GPU-driven draws bind the output of the culler in the backend.
+        // CPU draws select the same prepared stream as the VAO in draw_visible_layer.
+        if (sky) {
+            buffer(group.instances, static_cast<std::size_t>(group.count) * sizeof(InstanceData));
+        } else if (!group.gpu_camera) {
+            const int camera_count = view.plane_count ? group.camera_count : 0;
+            // Only the late cutout and metal draws use the wider visibility when culling.
+            const bool draws_broad =
+                mobys ? !m_sweep_moby_blended_off && (materials.metal || authored)
+                      : !m_sweep_translucent_off && (materials.cutout || authored);
+            const int pvs_count =
+                !view.plane_count || (!state.depth_prepass && !inspection && draws_broad)
+                    ? group.pvs_count
+                    : 0;
+            if (!camera_count && !pvs_count) {
+                continue;
+            }
+            buffer(
+                camera_count == group.count ? group.instances : group.camera_instances,
+                static_cast<std::size_t>(camera_count) * sizeof(InstanceData),
+                true
+            );
+            buffer(
+                pvs_count == group.count ? group.instances : group.pvs_instances,
+                static_cast<std::size_t>(pvs_count) * sizeof(InstanceData),
+                true
+            );
+        }
+        // The opaque model has reordered indices but uses the same set of materials.
+        if (layer == Layer::Terrain && view.use_pvs) {
+            const auto& original = prepare_terrain_indices(group.model, view.pvs);
+            buffer(original.indices, original.index_bytes);
+            if (group.model < m_opaque.size() && m_opaque[group.model] != group.model) {
+                const auto& sorted = prepare_terrain_indices(m_opaque[group.model], view.pvs);
+                buffer(sorted.indices, sorted.index_bytes);
+            }
+        }
+        for (int slot : materials.slots) {
+            const auto& original = m_materials[static_cast<std::size_t>(slot)];
+            if (state.depth_prepass && (original.metal || (!mobys && !original.cutout))) {
+                continue;
+            }
+            const auto& material = m_lighting && !sky && !state.depth_prepass
+                                       ? m_lighting->resolve_material(group.model, slot, original)
+                                       : original;
+            m_classic_material_images.push_back(
+                material.image >= 0 ? m_textures[static_cast<std::size_t>(material.image)] : m_white
+            );
+        }
+    }
+    std::ranges::sort(m_classic_geometry, {}, &renderer::RasterBuffer::name);
+    const auto distinct_buffers =
+        std::ranges::unique(m_classic_geometry, {}, &renderer::RasterBuffer::name);
+    m_classic_geometry.erase(distinct_buffers.begin(), distinct_buffers.end());
+    std::ranges::sort(m_classic_material_images);
+    const auto unique = std::ranges::unique(m_classic_material_images);
+    m_classic_material_images.erase(unique.begin(), unique.end());
+    for (auto image : m_classic_material_images) {
+        const auto [name, mips] = state.textures.prepare_draw_texture(image);
+        m_classic_textures.push_back({name, mips});
+    }
+    if (!sky) {
+        m_classic_textures.push_back({m_lights});
+        if (layer == Layer::Mobys) {
+            m_classic_textures.push_back({m_palette});
+        }
+        if (!state.depth_prepass) {
+            m_classic_textures.push_back({state.gtao_visibility});
+        }
+    }
+    return {
+        m_classic_geometry,
+        m_classic_textures,
+        sky ? renderer::ColourAttachments::Colour : renderer::ColourAttachments::ColourDepth
+    };
+}
+
+// Draws a layer, sharing camera visibility between passes only while its inputs remain current.
+void LevelScene::draw_layer(
+    Layer layer,
+    const renderer::FrameInput& input,
+    renderer::RenderState& state,
+    std::string_view pass_name,
+    bool world_view
+) {
+    sync_position_stream();
+    if (m_lighting) {
+        m_lighting->prepare_deformation(input, *this);
+    }
+    if (layer == Layer::Mobys && m_lighting) {
+        m_lighting->prepare_wetness(input, m_palette, m_wetness_hero);
+    }
+
+    // Sky owns one scoped shadow/atmosphere/colour plan; levels without sky prepare transport at terrain.
     if (layer == Layer::Sky) {
-        const stats::Scope pass("sky colour", stats::kGpu);
-        draw_sky(input, state);
+        render_sky(input, state);
         return;
+    }
+    // A missing sky bucket must still prepare the same transport before world colour.
+    if (layer == Layer::Terrain && !state.depth_prepass && !state.atmosphere_prepared) {
+        prepare_atmosphere(input, state);
     }
     if (layer == Layer::Terrain && !state.depth_prepass && !state.world_shadows_prepared) {
         prepare_shadows(input, state);
@@ -2461,23 +1359,29 @@ void LevelScene::draw_layer(
     }
     const bool colour_batch = !state.depth_prepass && batches_opaque_colour()
                               && (state.opaque_colour_phase >= 0 || state.opaque_colour_batched);
-    const bool reuse_camera = colour_batch && state.opaque_colour_phase != 0;
+    const bool own_colour_pass =
+        !state.depth_prepass && (!pass_name.empty() || !enhanced_rendering_available());
+    bool reuse_camera = colour_batch && state.opaque_colour_phase != 0;
     const stats::Scope colour(
         layer_name(layer),
-        state.depth_prepass || colour_batch || layer == Layer::Mobys || layer == Layer::Ties
+        state.depth_prepass || colour_batch || (own_colour_pass && gl::is_vulkan())
+                || layer == Layer::Mobys || layer == Layer::Ties
             ? 0
             : stats::kGpu
     );
     auto& groups = m_groups[static_cast<std::size_t>(layer)];
     auto& camera_counts = m_camera_culling[static_cast<std::size_t>(layer)];
-    if (!reuse_camera) {
-        camera_counts = {};
-    }
     if (groups.empty()) {
+        camera_counts = {};
         return;
     }
+    std::optional<stats::Scope> visibility_scope(std::in_place, "camera visibility");
+    const auto& cull_camera = input.culling_camera ? *input.culling_camera : input.camera;
+    const auto preview = inspection_clip(input);
     const renderer::Mat4 view_projection =
-        renderer::multiply(input.camera.projection, input.camera.view);
+        preview.value_or(renderer::multiply(cull_camera.projection, cull_camera.view));
+    const bool inspection = preview.has_value();
+    const bool shadow_inspection = inspection && *input.culling_inspection != 0;
     // The static groups the camera does not see are left out: a level's ties and shrubs are
     // hundreds of draws, most of them behind or beside the camera.
     const auto sides = frustum_sides(view_projection);
@@ -2487,28 +1391,64 @@ void LevelScene::draw_layer(
         camera_planes[4][k] = view_projection[k * 4 + 3] + view_projection[k * 4 + 2];
         camera_planes[5][k] = view_projection[k * 4 + 3] - view_projection[k * 4 + 2];
     }
-    static const bool& camera_culling_off = stats::probe(
+    static const bool& camera_culling_disabled = stats::probe(
         "OPENRAC_CAMERA_INSTANCE_CULL_OFF", "Profiling reference: aggregate-group camera culling"
     );
+    // Inspection must show frustum rejection even if a profiling override disables normal culling.
+    const bool camera_culling_off = camera_culling_disabled && !inspection;
     auto& visible = m_colour_visible[static_cast<std::size_t>(layer)];
-    if (!reuse_camera) {
-        visible.assign(groups.size(), true);
-    }
     static const bool& pvs_off =
         stats::probe("OPENRAC_PVS_OFF", "Profiling reference: disable baked camera visibility");
-    const auto pvs_mask = pvs_off ? Pvs::all_visible() : m_pvs.select(input.camera.position);
-    const bool use_pvs = !pvs_off && !m_pvs.grid.empty();
+    // Shadow casters can lie outside the gameplay camera's baked visibility set.
+    // A camera the game did not make (input.pvs_bypass) sees what the zone mask would cull, so the
+    // mask is not applied: ties, shrubs, mobys and terrain, on the CPU and the GPU path alike.
+    const bool skip_pvs = pvs_off || shadow_inspection || input.pvs_bypass;
+    // A game that gives its own frame mask needs no baked grid (Going Commando's, whose levels
+    // have none exported): Pvs::follow takes the game's there.
+    const bool use_pvs = !skip_pvs && (!m_pvs.grid.empty() || m_pvs.game.has_value());
+    auto pvs_mask = Pvs::all_visible();
+    if (use_pvs) {
+        pvs_mask = input.keep_pvs_history ? m_pvs.follow(cull_camera.position)
+                                          : m_pvs.select(cull_camera.position);
+    }
     const bool gpu = gpu_driven();
+    const bool cache_visibility =
+        gpu && (state.depth_prepass || state.reuse_prepass_depth)
+        && renderer::render_opt::enabled(renderer::render_opt::Opt::CameraVisibilityReuse);
+    std::uint64_t recording = 0;
+#if defined(OPENRAC_VULKAN)
+    // Recording identity prevents cached batches surviving a frame or readback flush.
+    if (cache_visibility) {
+        recording = vkgl::gpu_instance_recording();
+    }
+#endif
+    auto& prepared = m_camera_visibility[static_cast<std::size_t>(layer)];
+    // Even a colour round must rebuild if a readback started another recording.
+    if (cache_visibility) {
+        reuse_camera = recording != 0 && prepared.recording == recording
+                       && prepared.clip == view_projection && prepared.mask == pvs_mask
+                       && prepared.culling_off == camera_culling_off;
+    }
+
+    if (!reuse_camera) {
+        camera_counts = {};
+        visible.assign(groups.size(), true);
+    }
+
     renderer::GpuCullView gpu_view;
     gpu_view.planes = camera_planes;
     stats::gauge("gpu driven mesh", gpu ? 1 : 0);
     gpu_view.plane_count = camera_culling_off ? 0u : 6u;
     gpu_view.pvs = pvs_mask;
     gpu_view.use_pvs = use_pvs;
-    std::uint64_t pvs_rejected = 0, pvs_primitives_rejected = 0;
+    std::uint64_t pvs_rejected = 0;
     if (!reuse_camera) {
         for (std::size_t i = 0; i < groups.size(); ++i) {
-            visible[i] = !groups[i].bounded || !outside(sides, groups[i].low, groups[i].high);
+            visible[i] = !groups[i].bounded
+                         || !(
+                             inspection ? outside(camera_planes, groups[i].low, groups[i].high)
+                                        : outside(sides, groups[i].low, groups[i].high)
+                         );
             auto& group = groups[i];
             group.gpu_camera = group.gpu_pvs = {};
             if (gpu && !visible[i]) {
@@ -2572,7 +1512,6 @@ void LevelScene::draw_layer(
             }
             if (!group.camera_valid || group.camera_clip != view_projection) {
                 m_camera_survivors.clear();
-                group.nearest = 3.0e38f;
                 for (std::size_t n = 0; n < group.cpu_instances.size(); ++n) {
                     const auto& bounds = group.caster_bounds[n];
                     const bool ui = group.cpu_instances[n].moby_light[3] > 1.5f;
@@ -2583,14 +1522,6 @@ void LevelScene::draw_layer(
                         continue;
                     }
                     m_camera_survivors.push_back(group.cpu_instances[n]);
-                    if (bounds.valid) {
-                        float d = 0.0f;
-                        for (int k = 0; k < 3; ++k) {
-                            const float c = 0.5f * (bounds.low[k] + bounds.high[k]) - input.camera.position[k];
-                            d += c * c;
-                        }
-                        group.nearest = std::min(group.nearest, d);
-                    }
                 }
                 group.camera_count = static_cast<int>(m_camera_survivors.size());
                 if (group.camera_count && group.camera_count != group.count) {
@@ -2615,27 +1546,103 @@ void LevelScene::draw_layer(
             }
         }
     }
-    if (stats::enabled()) {
-        const auto name = std::string("camera ") + layer_name(layer);
-        stats::gauge(name + " submitted", static_cast<double>(camera_counts.submitted));
-        stats::gauge(name + " culled", static_cast<double>(camera_counts.rejected));
+    // Only a freshly prepared GPU batch may seed reuse in later passes.
+    if (cache_visibility && !reuse_camera) {
+        prepared = {view_projection, pvs_mask, recording, camera_culling_off};
     }
+
+    visibility_scope.reset();
+
+    if (stats::enabled()) {
+        const auto& names = layer_gauge_names(layer);
+        stats::gauge(names.camera_submitted, static_cast<double>(camera_counts.submitted));
+        stats::gauge(names.camera_culled, static_cast<double>(camera_counts.rejected));
+    }
+    const auto draw = [&] {
+        std::optional<stats::Scope> timing;
+        // Time raster work inside its own Vulkan pass.
+        if (own_colour_pass && gl::is_vulkan()) {
+            timing.emplace(layer_name(layer), stats::kGpu);
+        }
+        draw_visible_layer(
+            layer,
+            input,
+            state,
+            gpu_view,
+            inspection,
+            colour_batch,
+            !pvs_off && (!m_pvs.grid.empty() || m_pvs.game),
+            pvs_rejected,
+            world_view
+        );
+    };
+    // The enclosing prepass owns the attachments. Declare reads after culling chooses the streams.
+    if (state.depth_prepass && gl::is_vulkan()) {
+        const auto reads = renderer::raster_reads(
+            "depth prepass mesh inputs", classic_colour_inputs(layer, state, gpu_view, inspection)
+        );
+        if (!reads) {
+            throw std::runtime_error(reads.error().message);
+        }
+    }
+    // Enhanced world buckets and the depth prepass already have an enclosing pass.
+    if (!own_colour_pass) {
+        draw();
+        return;
+    }
+    const auto inputs = classic_colour_inputs(layer, state, gpu_view, inspection);
+    // Standalone layer draws preserve the original blend and material order.
+    renderer::raster_pass(
+        pass_name.empty() ? layer_name(layer) : pass_name, state.target, inputs, std::cref(draw)
+    );
+}
+
+void LevelScene::draw_visible_layer(
+    Layer layer,
+    const renderer::FrameInput& input,
+    renderer::RenderState& state,
+    const renderer::GpuCullView& gpu_view,
+    bool inspection,
+    bool colour_batch,
+    bool pvs_enabled,
+    std::uint64_t pvs_rejected,
+    bool world_view
+) {
+    const auto index = static_cast<std::size_t>(layer);
+    auto& groups = m_groups[index];
+    const auto& visible = m_colour_visible[index];
+    const bool enhanced_materials = m_lighting && m_lighting->enhanced_materials_enabled();
+    std::uint64_t pvs_primitives_rejected = 0;
     // On a target wider than the game's picture, the 2D layer's mobys are cut at the picture's sides
     // (mesh.vert).
-    // An ES driver without GL_EXT_clip_cull_distance has no clip planes (renderer/shader.h, es_source).
+    // An ES driver without GL_EXT_clip_cull_distance has no clip planes (renderer/gl/shader.h,
+    // es_source), nor has Vulkan on Mali (renderer/vulkan/pipelines/shader_compiler.cpp,
+    // vertex_clip_distance).
     const bool cut = layer == Layer::Mobys && state.target.picture_scale_x < 1.0f
                      && (!gl::is_es() || gl::has_extension("GL_EXT_clip_cull_distance"));
     if (cut) {
         glEnable(GL_CLIP_DISTANCE0);
         glEnable(GL_CLIP_DISTANCE1);
     }
+    // Precise depth (renderer/gl/precise_depth.h): the world's draws send clip-space z to the window as
+    // it is, with the camera's projection in that form, so the same depth lands there with 32-bit
+    // float precision; everything else keeps GL's form.
+    const bool precise = renderer::precise_depth();
+    if (precise) {
+        glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE);
+    }
+    const auto drawn_clip = renderer::multiply(
+        precise ? renderer::zero_to_one(input.camera.projection) : input.camera.projection,
+        input.camera.view
+    );
     // The joint palettes (live mobys): unit 1; the textures go on unit 0.
     const bool palettes = layer == Layer::Mobys && m_palette != 0;
     // The frame's uniforms, on the program the next passes draw with: the solid one for the static
     // layers' opaque materials without a cutout (mesh.frag, OPENRAC_SOLID), the general one else.
     const auto use = [&](const renderer::Shader& shader, bool depth_matched) {
         shader.use();
-        glUniformMatrix4fv(shader.uniform("view_projection"), 1, GL_FALSE, view_projection.data());
+        glUniformMatrix4fv(shader.uniform("view_projection"), 1, GL_FALSE, drawn_clip.data());
+        glUniform1i(shader.uniform("clip_zero_to_one"), precise ? 1 : 0);
         glUniform1f(shader.uniform("picture_scale"), state.target.picture_scale_x);
         if (state.depth_prepass) {
             glUniformMatrix4fv(shader.uniform("view"), 1, GL_FALSE, input.camera.view.data());
@@ -2658,9 +1665,7 @@ void LevelScene::draw_layer(
         glUniform1i(shader.uniform("skinning"), palettes ? 1 : 0);
         glUniform1i(shader.uniform("palette_texture"), static_cast<GLint>(kPaletteUnit));
         glUniform1i(shader.uniform("light_texture"), static_cast<GLint>(kLightUnit));
-        if (m_light_sets.size() == 16 * 16) {
-            glUniform4fv(shader.uniform("light_sets"), 64, m_light_sets.data());
-        }
+        bind_light_sets(shader);
         std::array<float, 32> point_positions{}, point_colours{};
         for (std::size_t i = 0; i < 8; ++i) {
             std::copy_n(m_point_lights.data() + i * 8, 4, point_colours.data() + i * 4);
@@ -2668,25 +1673,62 @@ void LevelScene::draw_layer(
         }
         glUniform4fv(shader.uniform("probe_point_position"), 8, point_positions.data());
         glUniform4fv(shader.uniform("probe_point_colour"), 8, point_colours.data());
+        glUniform1i(
+            shader.uniform("terrain_point_lit"),
+            m_terrain_point_lights && layer == Layer::Terrain ? 1 : 0
+        );
+        if (m_terrain_point_lights && layer == Layer::Terrain) {
+            glUniform4fv(shader.uniform("terrain_point_lights"), 16, m_point_lights.data());
+        }
+        if (!m_moby_point_lights.empty()) {
+            glUniform4fv(
+                shader.uniform("moby_point_lights"),
+                static_cast<GLsizei>(m_moby_point_lights.size() * 2),
+                m_moby_point_lights.front().data()
+            );
+        }
         // The registered lighting's uniforms; without it the shader keeps the game's lighting.
         if (m_lighting) {
             m_lighting->bind(
                 shader, layer, m_hero_enabled || m_sun_enabled, &input.camera, depth_matched
             );
         }
-        bind_sun_shadow(shader, input.camera);
+        if (m_lighting) {
+            m_lighting->bind_wetness(shader);
+        }
+        bind_sun_shadow(shader, input.camera, input.shadow_filter);
+        bind_cloud_shadows(shader, input, world_view);
         // The early lighting's result, where registered lighting drew one.
         if (m_lighting) {
             m_lighting->bind_early(shader, input, state);
         }
         bind_hero_shadow(shader);
-        glUniform4f(shader.uniform("fog_colour"), m_fog_colour[0], m_fog_colour[1], m_fog_colour[2],
-                    m_fog_colour[3]);
-        glUniform4f(shader.uniform("fog_params"), m_fog_params[0], m_fog_params[1], m_fog_params[2],
-                    m_fog_params[3]);
+        glUniform4f(
+            shader.uniform("fog_colour"),
+            m_fog_colour[0],
+            m_fog_colour[1],
+            m_fog_colour[2],
+            m_fog_colour[3]
+        );
+        glUniform4f(
+            shader.uniform("fog_params"),
+            m_fog_params[0],
+            m_fog_params[1],
+            m_fog_params[2],
+            m_fog_params[3]
+        );
         glUniformMatrix4fv(shader.uniform("view"), 1, GL_FALSE, input.camera.view.data());
         glUniform1i(shader.uniform("effect_pass"), 0);
         glUniform1i(shader.uniform("metal_pass"), 0);
+        // Bind deformation descriptors before capture; every group restores its own enable flag
+        // before drawing.
+        if (m_lighting && renderer::colour_graph_enabled()) {
+            m_lighting->bind_deformation(shader, false);
+        }
+        const auto reads = renderer::graphics_shader_reads("world colour inputs");
+        if (!reads) {
+            throw std::runtime_error(reads.error().message);
+        }
     };
     glActiveTexture(GL_TEXTURE0 + kLightUnit);
     glBindTexture(GL_TEXTURE_2D, m_lights);
@@ -2708,31 +1750,12 @@ void LevelScene::draw_layer(
     // The static layers: their opaque materials without a cutout (solid), then the opaque texels
     // of the cutout ones, then those cutouts' translucent texels.
     const bool mobys = layer == Layer::Mobys;
-    static const bool empty_glow_skip=[] {
-        const auto* v=std::getenv("OPENRAC_MOBY_EMPTY_GLOW_SKIP");
-        return !v || std::string_view(v)!="0";
-    }();
-    static const unsigned report_every=[] {
-        const auto* v=std::getenv("OPENRAC_SCENE_PASS_COUNTS");
-        return v && std::atoi(v)>0 ? unsigned(std::clamp(std::atoi(v),30,3600)) : 0u;
-    }();
-    const bool report=report_every && input.frame%report_every==0 && !state.depth_prepass;
-    std::array<std::uint64_t,6> pass_draws{},pass_triangles{},empty_glow_groups{},pass_instances{},pass_groups{};
-    // The static layers' blended pass (ties' and shrubs' cutout materials' part-transparent
-    // texels) left out the instances wholly outside the camera's view: their vertices were all
-    // transformed and clipped for no fragment. Session 33: ties translucent 17.8 ms/frame against
-    // ties cutout 7.0 ms for the same cutout materials' geometry, the cutout pass already culled.
-    // The same per-instance boxes and planes as the solid and cutout passes; the survivors keep
-    // their order, so blending order is unchanged. OPENRAC_STATIC_TRANSLUCENT_CULL_OFF=1: as before.
-    static const bool& static_translucent_cull_off = stats::probe(
-        "OPENRAC_STATIC_TRANSLUCENT_CULL_OFF",
-        "Reference: static layers' translucent pass draws every PVS-visible instance of a visible group"
-    );
     const int passes = mobys ? 5 : 3;
     static constexpr const char* moby_pass_names[] =
         {"mobys opaque", "mobys glow", "mobys translucent", "mobys effects", "mobys metal"};
     // The material state the program holds now (flush): none yet.
     int set_material = -1;
+    std::uint64_t set_variant = 0;
     renderer::TextureHandle set_texture = 0;  // bound on unit 0 (and its colours) for `program`
     int set_wrap = -1;                        // and its clamp: bit 0 across, bit 1 down
     unsigned set_emission_texture = 0;
@@ -2741,19 +1764,24 @@ void LevelScene::draw_layer(
     bool colour_set = false;
     const renderer::Shader* program = nullptr;
     bool program_depth_matched = false;
+    std::uint64_t rigid_prepass_draws = 0, empty_prepass_groups = 0;
     // The mobys' glow pass runs twice (scene/moby_passes.h): its texels at or above the GS's alpha
     // reference first, writing depth, then the rest without.
-    const int steps = mobys ? static_cast<int>(kMobyPassSteps.size()) : passes;
+    const auto moby_steps = input.opaque_effects
+                                ? std::span<const MobyPassStep>(kMobyOpaqueSplitSteps)
+                                : std::span<const MobyPassStep>(kMobyPassSteps);
+    const int steps = mobys ? static_cast<int>(moby_steps.size()) : passes;
     for (int step = 0; step < steps; ++step) {
         const MobyPassStep moby_step =
-            mobys ? kMobyPassSteps[static_cast<std::size_t>(step)] : MobyPassStep{};
+            mobys ? moby_steps[static_cast<std::size_t>(step)] : MobyPassStep{};
         const int pass = mobys ? moby_step.pass : step;
         const int glow_split = moby_step.glow_split;
-        if (state.depth_prepass && (mobys ? pass > 0 : pass > 1)) {
+        const bool opaque_fragment = moby_step.opacity_split > 0;
+        const bool opaque = mobys ? pass == 0 || opaque_fragment : pass <= 1;
+        if (state.depth_prepass && !opaque) {
             break;
         }
         if (colour_batch) {
-            const bool opaque = mobys ? pass == 0 : pass <= 1;
             if (state.opaque_colour_phase >= 0) {
                 if (!opaque || (state.opaque_colour_phase == 0) != (!mobys && pass == 0)) {
                     continue;
@@ -2763,27 +1791,60 @@ void LevelScene::draw_layer(
             }
         }
         const bool solid = !mobys && pass == 0;
+        const bool sweep_translucent = !state.depth_prepass && pass == 2;
+        if (sweep_translucent && m_sweep_translucent_off) {
+            continue;
+        }
+        // The sweep's other experiment: the mobys' late glow, blended and metal draws.
+        if (m_sweep_moby_blended_off && mobys && !state.depth_prepass && !opaque
+            && pass != kMobyTranslucent) {
+            continue;
+        }
         const bool reused =
             state.reuse_prepass_depth && !state.depth_prepass && (mobys ? pass == 0 : pass <= 1);
         std::optional<stats::Scope> layer_pass;
-        if (layer == Layer::Ties && !state.depth_prepass && state.opaque_colour_phase < 0) {
-            static constexpr const char* names[] =
-                {"ties solid", "ties cutout", "ties translucent"};
-            layer_pass.emplace(names[pass], stats::kGpu);
+        if ((layer == Layer::Terrain || layer == Layer::Ties || layer == Layer::Shrubs)
+            && !state.depth_prepass && state.opaque_colour_phase < 0) {
+            static constexpr const char* names[][3] = {
+                {"terrain solid", "terrain cutout", "terrain translucent"},
+                {"ties solid", "ties cutout", "ties translucent"},
+                {"shrubs solid", "shrubs cutout", "shrubs translucent"},
+            };
+            const int row = layer == Layer::Terrain ? 0 : layer == Layer::Ties ? 1 : 2;
+            layer_pass.emplace(names[row][pass], stats::kGpu, std::source_location::current());
         }
         if (mobys && !state.depth_prepass && state.opaque_colour_phase < 0) {
-            layer_pass.emplace(moby_pass_names[pass], stats::kGpu);
+            layer_pass.emplace(moby_pass_names[pass], stats::kGpu, std::source_location::current());
         }
-        const bool early = !state.depth_prepass && (mobys ? pass == 0 : pass <= 1) && m_lighting
-                           && m_lighting->early_matches(input, state);
-        const bool batch_shader = colour_batch && state.opaque_colour_phase >= 0;
+        // Chrome overlays reuse the same cached GI so they preserve gameplay edge reflections.
+        const bool early = !state.depth_prepass
+                           && (mobys ? pass == kMobySolid || pass == kMobyMetal : pass <= 1)
+                           && m_lighting && m_lighting->early_matches(input, state);
+        const bool batch_shader =
+            colour_batch && state.opaque_colour_phase >= 0 && !opaque_fragment;
         static const bool& specialisation_off = stats::probe(
             "OPENRAC_OPAQUE_SPECIALISE_OFF", "Reference: unspecialised mesh colour shaders"
         );
         const unsigned variant = solid ? 0 : mobys ? 2 : 1;
         const auto& specialised = early ? m_early_colour_specialised : m_colour_specialised;
+        static const bool& fast_off = stats::probe(
+            "OPENRAC_PROBE_FAST_OFF", "Reference: full probe light on blended static passes"
+        );
+        // The cheaper probe light is selected within the static blended variants.
+        const bool fast_blended =
+            !fast_off && !m_sweep_translucent_full
+            && renderer::render_opt::enabled(renderer::render_opt::Opt::ProbeFastBlended);
         const bool static_translucent = !state.depth_prepass && !mobys && pass == 2
                                         && m_static_translucent.id() && !specialisation_off;
+        const bool early_blended =
+            static_translucent && !m_sweep_translucent_full && m_static_translucent_early.id()
+            && renderer::render_opt::enabled(renderer::render_opt::Opt::BlendedEarlyLight)
+            && m_lighting && m_lighting->early_matches(input, state);
+        const bool force_probe_fallback = sweep_translucent && m_sweep_translucent_unlit;
+        const bool baked_probe_fallback =
+            !state.depth_prepass && m_probe_fallback.id() && m_lighting
+            && (force_probe_fallback
+                || m_lighting->probe_mode_for_layer(layer, m_hero_enabled || m_sun_enabled) == 0);
         const renderer::Shader* selected = &m_mesh;
         // Both depth variants retain identical positions and alpha coverage.
         if (state.depth_prepass) {
@@ -2793,12 +1854,32 @@ void LevelScene::draw_layer(
             } else {
                 selected = solid ? &m_depth_solid : &m_depth;
             }
+        } else if (m_lighting && m_lighting->coverage_view() && m_coverage.id()) {
+            // The coverage view: the same alpha handling, with the coverage colours.
+            if (baked_probe_fallback) {
+                selected = solid ? &m_solid : &m_mesh;
+            } else {
+                selected = solid ? &m_coverage_solid : &m_coverage;
+            }
+        } else if (mobys && fast_blended && m_mesh_fast.id()
+                   && (pass == kMobyGlow || pass == kMobyTranslucent || pass == kMobyEffects)) {
+            // The mobys' blended passes read the cheaper probe light too (Enhanced, lossy).
+            selected = &m_mesh_fast;
+        } else if (static_translucent && early_blended) {
+            // Low effects detail: the fringes read the early lighting of the surfaces they lie on.
+            selected = &m_static_translucent_early;
         } else if (static_translucent) {
             // Static blended packets omit moby-only vertex work.
-            selected = &m_static_translucent;
-        } else if (batch_shader && !specialisation_off) {
+            selected = fast_blended ? &m_static_translucent : &m_static_translucent_full;
+        } else if (!specialisation_off && specialised[variant].id()
+                   && (batch_shader || (mobys ? pass == 0 : pass <= 1))) {
             // Opaque variants specialise alpha handling for each geometry kind.
             selected = &specialised[variant];
+        } else if (batch_shader && solid) {
+            // The reference batch draws solid static geometry with the solid shader, which has no
+            // discard. A shader that can discard is depth tested after it runs, and on MoltenVK
+            // its solid draws over the reused EQUAL depth came out unlike the solid shader's.
+            selected = early ? &m_early_solid : &m_solid;
         } else if (batch_shader) {
             // The reference batch keeps dynamic alpha handling.
             selected = early ? &m_early_colour_opaque : &m_colour_opaque;
@@ -2810,6 +1891,22 @@ void LevelScene::draw_layer(
             selected = solid ? &m_solid : &m_mesh;
         }
 
+        if (baked_probe_fallback) {
+            if (selected == &m_mesh) {
+                selected = &m_probe_fallback;
+            } else if (selected == &m_solid) {
+                selected = &m_probe_fallback_solid;
+            }
+        }
+        const renderer::Shader* depth_reference = selected;
+        const auto& rigid =
+            state.target.normal_texture ? m_rigid_surface_depth[solid] : m_rigid_depth[solid];
+        const bool rigid_prepass =
+            state.depth_prepass && enhanced_rendering_available() && !mobys && rigid.id()
+            && renderer::render_opt::enabled(renderer::render_opt::Opt::PrepassRigid);
+        if (rigid_prepass && !groups.empty() && !groups.front().floats_on_water) {
+            selected = &rigid;
+        }
         const renderer::Shader& wanted = *selected;
         const bool depth_matched = mobys ? pass == 0 : pass <= 1;
         if (program != &wanted || program_depth_matched != depth_matched) {
@@ -2822,20 +1919,31 @@ void LevelScene::draw_layer(
             set_cutout = -1;
             colour_set = false;
         }
-        const int cutout = program->uniform("cutout");
-        const int colour = program->uniform("material_colour");
-        glUniform1i(program->uniform("opaque_solid"), solid ? 1 : 0);
+        if (force_probe_fallback) {
+            glUniform1i(program->uniform("probe_mode"), 0);
+            glUniform1i(program->uniform("sun_shadow_enabled"), 0);
+            glUniform1i(program->uniform("hero_shadow_enabled"), 0);
+        }
+        int cutout = program->uniform("cutout");
+        int colour = program->uniform("material_colour");
         // The cutout materials' opaque texels (static layers).
         const bool cutouts = !mobys && pass == 1;
-        // The blended mobys' pass: their whole models, all texels, at their alpha (blend 1:
-        // ALPHA 0x44, (Cs - Cd) As + Cd) or added (blend 2: 0x48, Cs As + Cd), depth tested and
-        // not written, as ReRAC draws MobyProc's translucent and additive groups.
+        // The blended mobys' pass: their whole models, all texels, at their alpha (blend 1, and 3
+        // fading at the draw distance: ALPHA 0x44, (Cs - Cd) As + Cd) or added (blend 2: 0x48,
+        // Cs As + Cd), depth tested, as ReRAC draws MobyProc's translucent, fading and additive
+        // groups: the texels at or above the moby's alpha reference write depth, the rest not.
         const bool effects = mobys && pass == 3;
         // The metal packets: blended over the moby with ALPHA 0x44, depth tested and not written,
         // pulled a little toward the camera (MobyProc adds 1000 to their GS Z; mesh.vert).
         const bool metal = mobys && pass == 4;
         const bool translucent = pass == 2;
-        glDepthFunc(reused ? GL_EQUAL : GL_GEQUAL);
+        // Over the reused prepass depth, GEQUAL passes exactly the fragments EQUAL does: every
+        // surface drawn here is in the prepass, so none is nearer than the depth it left. Adreno
+        // turns its low-resolution Z (LRZ) off for EQUAL, and keeps it for GEQUAL without writes.
+        const GLenum reused_func =
+            renderer::render_opt::enabled(renderer::render_opt::Opt::OpaqueDepthGequal) ? GL_GEQUAL
+                                                                                        : GL_EQUAL;
+        glDepthFunc(reused ? reused_func : GL_GEQUAL);
         glDepthMask(reused ? GL_FALSE : GL_TRUE);
         glUniform1i(program->uniform("metal_pass"), metal ? 1 : 0);
         glUniform1i(program->uniform("glow_pass"), mobys && pass == 1 ? 1 : 0);
@@ -2847,75 +1955,112 @@ void LevelScene::draw_layer(
             glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
             glDepthMask(mobys && moby_step.depth_write ? GL_TRUE : GL_FALSE);
         }
+        bool premultiplied = false;
+        glUniform2f(
+            program->uniform("gameplay_rim_lift"), m_gameplay_rim_lift[0], m_gameplay_rim_lift[1]
+        );
         glUniform1i(program->uniform("glow_split"), glow_split);
-        // OPENRAC_STATIC_FRONT_TO_BACK=1 (experiment, off by default): the static layers' opaque
-        // passes (solid, cutout) draw their groups nearest first, so the depth test rejects more
-        // of the hidden fragments before they are shaded. Groups only: the instances keep their
-        // order (the translucent pass shares the compacted buffers). Faces at exactly equal depth
-        // may then resolve the other way (GEQUAL lets the later one win), hence opt-in.
-        static const bool front_to_back = [] {
-            const char* v = std::getenv("OPENRAC_STATIC_FRONT_TO_BACK");
-            const bool on = v != nullptr && std::string_view(v) == "1";
-            if (on) {
-                log::info("scene: EXPERIMENT OPENRAC_STATIC_FRONT_TO_BACK=1: static opaque groups drawn nearest first");
-            }
-            return on;
-        }();
-        m_group_order.resize(groups.size());
-        for (std::size_t i = 0; i < groups.size(); ++i) {
-            m_group_order[i] = i;
+        glUniform1i(program->uniform("opacity_split"), moby_step.opacity_split);
+        if (opaque_fragment) {
+            // Preserve destination alpha like the original moby blend, while replacing RGB.
+            glBlendFuncSeparate(GL_ONE, GL_ZERO, GL_ZERO, GL_ONE);
         }
-        if (front_to_back && !mobys && pass <= 1 && !state.depth_prepass && !camera_culling_off) {
-            std::stable_sort(m_group_order.begin(), m_group_order.end(), [&groups](std::size_t a, std::size_t b) {
-                return groups[a].nearest < groups[b].nearest;
-            });
-        }
-        // OPENRAC_TERRAIN_BATCH=1 (experiment, off by default; see TerrainBatch). Session 34: the
-        // terrain's solid pass was 1637 draws for 39,464 triangles (about 24 a draw) and cost 11 ms.
-        // Only the solid pass, colour only, CPU culling path. Within the batch the primitives go
-        // in material order, so faces at exactly equal depth from different fragments may resolve
-        // the other way round (hence opt-in); everything else is the same geometry and state.
-        const bool batch_pass = terrain_batch_on() && layer == Layer::Terrain && pass == 0
-                                && !state.depth_prepass && !gpu && !colour_batch && !camera_culling_off;
-        if (batch_pass) {
-            m_terrain_batch_stats = {};
-            build_terrain_batches(groups, visible, use_pvs, pvs_mask);
-        }
-        for (const std::size_t gi : m_group_order) {
+        glUniform2f(
+            program->uniform("gameplay_rim_parameters"), m_gameplay_rim[0], m_gameplay_rim[1]
+        );
+        for (std::size_t gi = 0; gi < groups.size(); ++gi) {
             Group& g = groups[gi];
-            const TerrainBatch* terrain_batch_here = nullptr;
-            if (batch_pass && gi < m_terrain_batch_of.size() && m_terrain_batch_of[gi] >= 0) {
-                const TerrainBatch& tb = m_terrain_batches[static_cast<std::size_t>(m_terrain_batch_of[gi])];
-                if (tb.representative != gi) {
-                    continue;  // drawn with its batch, at the representative's place
-                }
-                terrain_batch_here = &tb;
-            }
-            if(mobys && pass==kMobyGlow && empty_glow_skip && !g.may_glow) {
-                if(report) ++empty_glow_groups[std::size_t(step)];
-                continue;
-            }
             if (!visible[gi] || (!metal && (g.blend != 0) != effects)) {
                 continue;
             }
+            if (opaque_fragment && pass == kMobyGlow && !g.cpu_instances.empty()
+                && std::ranges::none_of(g.cpu_instances, [](const InstanceData& instance) {
+                       return instance.moby_ambient[3] > .5f;
+                   })) {
+                continue;
+            }
+            // An added moby writes no depth: all of it is drawn in the second half.
+            if (effects && glow_split == 1 && (g.blend == 2 || (opaque_fragment && g.blend == 5))) {
+                continue;
+            }
+            // Inspection includes blended and chrome geometry in the selected frustum filter.
+#if defined(__SWITCH__)
+            // The static layers' blended pass leaves out the instances wholly outside the camera's
+            // view too (the same boxes and planes as the solid and cutout passes; the survivors
+            // keep their order, so blending is unchanged): ties translucent cost 17.8 ms a frame on
+            // the Switch against 7.0 ms for the culled cutout pass of the same geometry.
+            // OPENRAC_STATIC_TRANSLUCENT_CULL_OFF=1: every PVS-visible instance, as on desktop.
+            static const bool& static_translucent_cull_off = stats::probe(
+                "OPENRAC_STATIC_TRANSLUCENT_CULL_OFF",
+                "Reference: static layers' translucent pass draws every PVS-visible instance"
+            );
+            const bool culled = gpu_view.plane_count
+                                && (inspection
+                                    || (mobys ? !metal
+                                              : pass <= 1 || (pass == 2 && !static_translucent_cull_off)));
+#else
             const bool culled =
-                !camera_culling_off
-                && (mobys ? !metal : pass <= 1 || (pass == 2 && !static_translucent_cull_off));
+                gpu_view.plane_count && (inspection || (mobys ? !metal : pass <= 1));
+#endif
             const int instances = culled ? g.camera_count : g.pvs_count;
             if (!instances) {
                 continue;
             }
-            if (report) {
-                ++pass_groups[std::size_t(step)];
-                pass_instances[std::size_t(step)] += std::uint64_t(instances);
+            if (rigid_prepass) {
+                const auto model = g.model < m_opaque.size() ? m_opaque[g.model] : g.model;
+                if (model < m_prepass_coverage.size()
+                    && !(m_prepass_coverage[model] & (solid ? 1u : 2u))) {
+                    ++empty_prepass_groups;
+                    continue;
+                }
             }
-            if (effects) {
+            const bool group_rigid = rigid_prepass && !g.floats_on_water;
+            if (rigid_prepass) {
+                const auto* depth_program = group_rigid ? &rigid : depth_reference;
+                if (program != depth_program) {
+                    use(*depth_program, depth_matched);
+                    program = depth_program;
+                    set_material = -1;
+                    set_texture = 0;
+                    set_wrap = -1;
+                    set_cutout = -1;
+                    colour_set = false;
+                    cutout = program->uniform("cutout");
+                    colour = program->uniform("material_colour");
+                }
+            }
+            if (m_lighting) {
+                m_lighting->bind_deformation(*program, g.floats_on_water);
+                if (mobys) {
+                    m_lighting->bind_moby_model(*program, g.model);
+                }
+            }
+            if (effects && !opaque_fragment) {
+                // Additive: the shader writes Cs * As (mesh.frag, effect_additive).
                 glBlendFuncSeparate(
-                    GL_SRC_ALPHA, g.blend == 2 ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE
+                    g.blend == 2 ? GL_ONE : GL_SRC_ALPHA,
+                    g.blend == 2 ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA,
+                    GL_ZERO,
+                    GL_ONE
                 );
             }
+            glUniform1i(program->uniform("effect_additive"), effects && g.blend == 2 ? 1 : 0);
+            // The blended moby's TEST_1 reference (mesh.frag's split): AREF 0x08 while it fades at
+            // its draw distance (blend 3), a fading shrub's 0x0C (4), none for a billboard's
+            // second pass (5: ATST NEVER, colour only), else the world's 0x60.
+            const int reference = g.blend == 3   ? renderer::world::kArefMobyFading
+                                  : g.blend == 4 ? renderer::world::kArefShrubFading
+                                  : g.blend == 5 ? 0x100
+                                                 : renderer::world::kArefWorld;
+            glUniform1f(
+                program->uniform("effect_reference"), static_cast<float>(reference) / 128.0f
+            );
             glUniform1i(program->uniform("probe_effect"), g.blend == 2 ? 1 : 0);
             glUniform1i(program->uniform("hero_shadow_receiver"), g.hero_shadow_caster ? 1 : 0);
+            glUniform1i(
+                program->uniform("gameplay_rim_enabled"),
+                mobys && g.gameplay_essential && m_gameplay_rim[0] > 0 ? 1 : 0
+            );
             glBindVertexArray(instances == g.count ? g.vao : culled ? g.camera_vao : g.pvs_vao);
             auto batch = g.gpu_camera;
             if (batch && !culled) {
@@ -2931,15 +2076,36 @@ void LevelScene::draw_layer(
             std::uint32_t run_first = 0;
             std::uint32_t run_count = 0;
             int run_material = -1;
+            const auto* repair = input.transparent_back_faces_first
+                                         && g.model < m_repaired_winding.size()
+                                         && m_repaired_winding[g.model].buffer
+                                     ? &m_repaired_winding[g.model]
+                                     : nullptr;
+            const bool filter_repaired_terrain =
+                repair && translucent && gpu_view.use_pvs && layer == Layer::Terrain;
             const auto flush = [&] {
                 if (run_count == 0) {
                     return;
                 }
-                // The material's state is set only when it is not the last draw's: a model's parts
-                // mostly share a few, and each call into the driver costs more than the test.
-                if (!(state.depth_prepass && solid) && run_material != set_material) {
-                    const Material& m = m_materials[static_cast<std::size_t>(run_material)];
+                const auto& original = m_materials[static_cast<std::size_t>(run_material)];
+                const bool enhanced_material = m_lighting && !state.depth_prepass;
+                const std::uint64_t variant =
+                    enhanced_material ? m_lighting->material_variant(g.model, run_material) : 0;
+                // Legacy reflection families can differ by model even without an authored catalog.
+                if (enhanced_material && metal) {
+                    m_lighting->bind_material(*program, g.model, run_material, original);
+                }
+                // Different object types may share an original material while selecting different authored properties.
+                if (!(state.depth_prepass && solid)
+                    && (run_material != set_material || variant != set_variant)) {
+                    const Material& m =
+                        enhanced_material
+                            ? m_lighting->resolve_material(g.model, run_material, original)
+                            : original;
                     if (enhanced_rendering_available()) {
+                        if (enhanced_material && !metal) {
+                            m_lighting->bind_material(*program, g.model, run_material, m);
+                        }
                         glUniform3f(
                             program->uniform("material_emission"),
                             m.emission[0],
@@ -2947,13 +2113,13 @@ void LevelScene::draw_layer(
                             m.emission[2]
                         );
                         glUniform1i(
-                            program->uniform("emission_mask"), static_cast<int>(m.emission_mask)
-                        );
-                        glUniform1i(
                             program->uniform("emission_vertex_colour"),
                             m.emission_vertex_colour ? 1 : 0
                         );
                         glUniform1f(program->uniform("material_diffuse_scale"), m.diffuse_scale);
+                        glUniform1f(
+                            program->uniform("material_emission_contrast"), m.emission_contrast
+                        );
                         glUniform1i(program->uniform("emission_texture"), 12);
                         const auto emission_texture =
                             m.emission_image >= 0
@@ -2989,15 +2155,65 @@ void LevelScene::draw_layer(
                         colour_set = true;
                     }
                     set_material = run_material;
+                    set_variant = variant;
                 }
-                submit_instances(batch, run_first, run_count, instances);
-                if(report) {
-                    ++pass_draws[std::size_t(step)];
-                    pass_triangles[std::size_t(step)]+=std::uint64_t(run_count/3)*std::uint64_t(instances);
+                const bool glass =
+                    metal && enhanced_material && m_lighting->material_glass(g.model, run_material);
+                if (metal && enhanced_material) {
+                    if (glass != premultiplied) {
+                        glBlendFuncSeparate(
+                            glass ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE
+                        );
+                        premultiplied = glass;
+                    }
                 }
-                ++state.stats.draw_calls;
+                // Keep the depth-writing alpha passes intact. A depth-tested transparent shell
+                // can draw its back faces before its front faces with the same blend state.
+                const bool back_faces_first =
+                    input.transparent_back_faces_first && !state.depth_prepass
+                    && (translucent || glass
+                        || (effects && !moby_step.depth_write && (g.blend == 1 || g.blend == 3)));
+                const bool repaired = back_faces_first && repair;
+                const auto first_index = repaired ? run_first - repair->first_index : run_first;
+                if (repaired) {
+                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, repair->buffer);
+                }
+                if (back_faces_first) {
+                    glEnable(GL_CULL_FACE);
+                    glCullFace(GL_FRONT);
+                    submit_instances(batch, first_index, run_count, instances);
+                    glCullFace(GL_BACK);
+                }
+                submit_instances(batch, first_index, run_count, instances);
+                if (back_faces_first) {
+                    glDisable(GL_CULL_FACE);
+                }
+                if (repaired) {
+                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers_of(g.model).indices);
+                }
+                rigid_prepass_draws += group_rigid ? 1u : 0u;
+                const unsigned draws = back_faces_first ? 2 : 1;
+                state.stats.draw_calls += draws;
                 state.stats.triangles += static_cast<std::uint64_t>(run_count / 3)
-                                         * static_cast<std::uint64_t>(instances);
+                                         * static_cast<std::uint64_t>(instances) * draws;
+                // Extra surfaces own their displaced depth; they cannot reuse the body's equal test.
+                const int layers = mobys && pass == 0 && !state.depth_prepass && m_lighting
+                                       ? m_lighting->surface_layers(g.model, run_first, run_count)
+                                       : 0;
+                if (layers > 0) {
+                    glDepthFunc(GL_GEQUAL);
+                    glDepthMask(GL_TRUE);
+                    for (int layer_index = 1; layer_index <= layers; ++layer_index) {
+                        m_lighting->bind_surface_layer(*program, layer_index);
+                        submit_instances(batch, run_first, run_count, instances);
+                        ++state.stats.draw_calls;
+                        state.stats.triangles += static_cast<std::uint64_t>(run_count / 3)
+                                                 * static_cast<std::uint64_t>(instances);
+                    }
+                    m_lighting->bind_surface_layer(*program, 0);
+                    glDepthFunc(reused ? reused_func : GL_GEQUAL);
+                    glDepthMask(reused ? GL_FALSE : GL_TRUE);
+                }
                 run_count = 0;
             };
             // The opaque pass of a static layer in material order (m_opaque).
@@ -3005,48 +2221,8 @@ void LevelScene::draw_layer(
                 pass <= 1 && !mobys && g.model < m_opaque.size() ? m_opaque[g.model] : g.model;
             const auto* primitives = &m_models[model].primitives;
             bool compact_indices = false;
-            if (terrain_batch_here != nullptr) {
-                primitives = &terrain_batch_here->primitives;
-                compact_indices = !primitives->empty();
-                if (compact_indices) {
-                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, terrain_batch_here->indices);
-                }
-            } else if (use_pvs && layer == Layer::Terrain) {
-                auto& cached = m_pvs_models[model];
-                if (!cached.valid || cached.mask != pvs_mask) {
-                    cached.primitives.clear();
-                    cached.rejected = 0;
-                    std::vector<std::uint32_t> visible_indices;
-                    for (const auto& primitive : *primitives) {
-                        if (!Pvs::visible(pvs_mask, primitive.occlusion)) {
-                            ++cached.rejected;
-                            continue;
-                        }
-                        auto kept = primitive;
-                        kept.first_index = static_cast<std::uint32_t>(visible_indices.size());
-                        visible_indices.insert(
-                            visible_indices.end(),
-                            m_cpu_indices.begin() + primitive.first_index,
-                            m_cpu_indices.begin() + primitive.first_index + primitive.index_count
-                        );
-                        cached.primitives.push_back(kept);
-                    }
-                    if (cached.rejected && !visible_indices.empty()) {
-                        if (!cached.indices) {
-                            glGenBuffers(1, &cached.indices);
-                        }
-                        glBindBuffer(GL_ARRAY_BUFFER, cached.indices);
-                        glBufferData(
-                            GL_ARRAY_BUFFER,
-                            static_cast<GLsizeiptr>(visible_indices.size() * sizeof(std::uint32_t)),
-                            visible_indices.data(),
-                            GL_DYNAMIC_DRAW
-                        );
-                        glBindBuffer(GL_ARRAY_BUFFER, 0);
-                    }
-                    cached.mask = pvs_mask;
-                    cached.valid = true;
-                }
+            if (gpu_view.use_pvs && layer == Layer::Terrain && !filter_repaired_terrain) {
+                const auto& cached = prepare_terrain_indices(model, gpu_view.pvs);
                 pvs_primitives_rejected += cached.rejected;
                 if (cached.rejected) {
                     primitives = &cached.primitives;
@@ -3057,17 +2233,33 @@ void LevelScene::draw_layer(
                 }
             }
             for (const Primitive& p : *primitives) {
-                const bool is_metal = m_materials[static_cast<std::size_t>(p.material)].metal;
-                if (is_metal != metal) {
+                if (filter_repaired_terrain && !terrain_primitive_visible(p, gpu_view.pvs)) {
+                    ++pvs_primitives_rejected;
+                    continue;
+                }
+                const auto& material = m_materials[static_cast<std::size_t>(p.material)];
+                const bool glass =
+                    enhanced_materials && m_lighting->material_glass(g.model, p.material);
+                if (glass ? (state.depth_prepass || (mobys ? pass != kMobyMetal : pass != 2))
+                          : material.metal != metal) {
+                    continue;
+                }
+                const bool original =
+                    enhanced_materials
+                    && m_lighting->material_original(g.model, p.appearance_slot());
+                if (!material_pass_visible(p, material, enhanced_materials, original)) {
                     continue;
                 }
                 // The glow pass draws a glow packet's faces only: the rest would be discarded.
                 if (mobys && pass == kMobyGlow && !p.glow_vertices
-                    && renderer::render_opt::enabled(renderer::render_opt::Opt::MobyGlowSkip)) {
+                    && (opaque_fragment
+                        || renderer::render_opt::enabled(
+                            renderer::render_opt::Opt::MobyGlowSkip
+                        ))) {
                     continue;
                 }
                 const bool is_cutout = m_materials[static_cast<std::size_t>(p.material)].cutout;
-                if ((translucent || cutouts) && !is_cutout) {
+                if (!glass && (translucent || cutouts) && !is_cutout) {
                     continue;
                 }
                 if (solid && is_cutout) {
@@ -3078,7 +2270,10 @@ void LevelScene::draw_layer(
                 std::uint32_t first = p.first_index;
                 std::uint32_t count = p.index_count;
                 if (mobys && pass == kMobyGlow && p.glow_count != 0 && !compact_indices
-                    && renderer::render_opt::enabled(renderer::render_opt::Opt::MobyGlowSkip)) {
+                    && (opaque_fragment
+                        || renderer::render_opt::enabled(
+                            renderer::render_opt::Opt::MobyGlowSkip
+                        ))) {
                     first = p.glow_first;
                     count = p.glow_count;
                 }
@@ -3103,43 +2298,26 @@ void LevelScene::draw_layer(
     glDepthFunc(GL_GEQUAL);
     glBindVertexArray(0);
     if (stats::enabled()) {
-        const auto name = std::string("pvs ") + layer_name(layer);
-        stats::gauge(name + " instances culled", static_cast<double>(pvs_rejected));
-        stats::gauge(
-            name + " primitive passes culled", static_cast<double>(pvs_primitives_rejected)
-        );
-        stats::gauge("pvs enabled", !pvs_off && !m_pvs.grid.empty() ? 1 : 0);
+        const auto& names = layer_gauge_names(layer);
+        if (state.depth_prepass) {
+            stats::gauge(names.rigid_draws, double(rigid_prepass_draws));
+            stats::gauge(names.empty_groups, double(empty_prepass_groups));
+        }
+        stats::gauge(names.pvs_instances, static_cast<double>(pvs_rejected));
+        stats::gauge(names.pvs_primitives, static_cast<double>(pvs_primitives_rejected));
+        stats::gauge("pvs enabled", pvs_enabled ? 1 : 0);
     }
     if (cut) {
         glDisable(GL_CLIP_DISTANCE0);
         glDisable(GL_CLIP_DISTANCE1);
     }
+    if (precise) {
+        glClipControl(GL_LOWER_LEFT, GL_NEGATIVE_ONE_TO_ONE);
+    }
     if (palettes && !colour_batch) {
         glActiveTexture(GL_TEXTURE0 + kPaletteUnit);
         glBindTexture(GL_TEXTURE_2D, 0);
         glActiveTexture(GL_TEXTURE0);
-    }
-    if(report && mobys) {
-        log::info("moby pass snapshot frame {}: draws [{},{},{},{},{},{}], triangles [{},{},{},{},{},{}], empty glow groups skipped {}+{} (solid/glow-depth/glow-blend/translucent/effects/metal)",
-                  input.frame,pass_draws[0],pass_draws[1],pass_draws[2],pass_draws[3],pass_draws[4],pass_draws[5],
-                  pass_triangles[0],pass_triangles[1],pass_triangles[2],pass_triangles[3],pass_triangles[4],pass_triangles[5],
-                  empty_glow_groups[1],empty_glow_groups[2]);
-    } else if(report) {
-        // The static layers (OPENRAC_SCENE_PASS_COUNTS): per pass the draws, instanced triangles
-        // submitted, groups drawn and instances drawn (summed over groups), then the layer's
-        // instances: all of them, those the camera culling kept, and those without a box.
-        const auto& cc=m_camera_culling[static_cast<std::size_t>(layer)];
-        log::info("{} pass snapshot frame {}: draws [{},{},{}], triangles [{},{},{}], groups [{},{},{}], instances [{},{},{}] "
-                  "(solid/cutout/translucent); instances {} in {} groups, camera-kept {}, unbounded {}; "
-                  "translucent culled per instance: {}{}",
-                  layer_name(layer),input.frame,pass_draws[0],pass_draws[1],pass_draws[2],
-                  pass_triangles[0],pass_triangles[1],pass_triangles[2],pass_groups[0],pass_groups[1],pass_groups[2],
-                  pass_instances[0],pass_instances[1],pass_instances[2],cc.candidates,groups.size(),cc.submitted,cc.unbounded,
-                  static_translucent_cull_off||camera_culling_off ? "no (reference)" : "yes",
-                  layer==Layer::Terrain && m_terrain_batch_stats.batches
-                      ? std::format("; terrain batch: {} batches of {} groups, {} rebuilt this frame",
-                                    m_terrain_batch_stats.batches,m_terrain_batch_stats.members,m_terrain_batch_stats.rebuilds)
-                      : std::string());
     }
 }
 
@@ -3148,15 +2326,41 @@ LayerRenderer::LayerRenderer(LevelScene& scene, Layer layer)
       m_scene(scene),
       m_layer(layer) {}
 
+bool LayerRenderer::prepares_colour_chain() const {
+    return m_layer != Layer::Sky && enhanced_rendering_available();
+}
+
+Result<void> LayerRenderer::record_colour(
+    const renderer::FrameInput& input, renderer::RenderState& state
+) {
+    // Classic layers declare geometry after visibility. Enhanced layers keep their outer scope.
+    if (enhanced_rendering_available()) {
+        return BucketRenderer::record_colour(input, state);
+    }
+    try {
+        render(input, state);
+        return {};
+    } catch (const std::exception& failure) {
+        return unexpected(Error{failure.what()});
+    }
+}
+
 void LayerRenderer::render(const renderer::FrameInput& input, renderer::RenderState& state) {
+    if (m_layer == Layer::Animated) {
+        m_scene.set_instances(m_layer, m_scene.animated_instances(input.seconds));
+    }
     m_scene.draw_layer(m_layer, input, state);
     if (m_layer == Layer::Mobys) {
         m_scene.draw_probe_spheres(input, state);
+        m_scene.draw_culling_debug(input, state);
     }
 }
 
 void LayerRenderer::render_depth(const renderer::FrameInput& input, renderer::RenderState& state) {
     if (m_layer != Layer::Sky) {
+        if (m_layer == Layer::Animated) {
+            m_scene.set_instances(m_layer, m_scene.animated_instances(input.seconds));
+        }
         m_scene.draw_layer(m_layer, input, state);
     }
 }

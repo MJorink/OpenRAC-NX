@@ -5,7 +5,7 @@
 // camera (docs/port/ROADMAP.md, P3). No game code runs; the level comes from
 // the editor's port export:
 //
-//   python3 editor/extract.py port baserom/SCES_509.16.iso build/port --level 0
+//   python3 extractor/extract.py port baserom/SCES_509.16.iso build/port --level 0
 //   openrac-viewer build/port/level_00
 //
 // Controls: W A S D move, Q and E down and up, Shift faster, the mouse wheel
@@ -36,8 +36,8 @@
 #include "game/rac1/game_state.h"
 #include "platform/clock.h"
 #include "platform/window.h"
-#include "renderer/framebuffer.h"
-#include "renderer/gl.h"
+#include "renderer/gl/framebuffer.h"
+#include "renderer/gl/gl.h"
 #include "renderer/renderer.h"
 #include "scene/level.h"
 #include "scene/level_renderer.h"
@@ -57,15 +57,17 @@ struct Options {
     platform::DisplayMode mode = platform::DisplayMode::Windowed;
     bool vsync = true;
     bool lighting = true;
+    bool medial_axis = false;
+    bool reflection_probes = false;
     renderer::TextureFilter texture_filter = renderer::TextureFilter::EdgeAware;
     bool camera_given = false;
-    float camera[5] = {};  // x, y, z, yaw and pitch in degrees
-    std::filesystem::path state;  // a 32 MB memory picture of the running game
+    float camera[5] = {};         // x, y, z, yaw and pitch in degrees
+    std::filesystem::path state;  // a 32 MB vanilla or up to 256 MB expanded memory picture
 };
 
 constexpr const char* kUsage =
     "usage: openrac-viewer LEVEL_DIR [options]\n"
-    "  LEVEL_DIR            a level written by `editor/extract.py port` (OUT/level_NN)\n"
+    "  LEVEL_DIR            a level written by `extractor/extract.py port` (OUT/level_NN)\n"
     "  --screenshot FILE    draw --frames frames without showing a window, write the last as PNG\n"
     "  --frames N           frames to draw before the screenshot (default 1)\n"
     "  --size WxH           window or screenshot size (default 1280x720)\n"
@@ -73,7 +75,10 @@ constexpr const char* kUsage =
     "  --camera X,Y,Z,YAW,PITCH   start here (game units; degrees) instead of framing the level\n"
     "  --fullscreen | --borderless\n"
     "  --no-vsync  --no-lighting\n"
-    "  --state FILE         the game's main memory at one frame (32 MB): its camera and live "
+    "  --medial-axis        show baked centre paths and junctions\n"
+    "  --reflection-probes  show reflection spheres and all influence bounds\n"
+    "  --state FILE         the game's main memory at one frame (32 to 256 MB): its camera and "
+    "live "
     "mobys\n";
 
 bool parse_floats(std::string_view text, float* out, int count) {
@@ -135,14 +140,16 @@ bool parse(int argc, char** argv, Options& o) {
                 return false;
             }
             o.camera_given = true;
-        } else if (arg == "--fullscreen") {
-            o.mode = platform::DisplayMode::Fullscreen;
-        } else if (arg == "--borderless") {
+        } else if (arg == "--fullscreen" || arg == "--borderless") {
             o.mode = platform::DisplayMode::Borderless;
         } else if (arg == "--no-vsync") {
             o.vsync = false;
         } else if (arg == "--state") {
             o.state = std::filesystem::path(next());
+        } else if (arg == "--medial-axis") {
+            o.medial_axis = true;
+        } else if (arg == "--reflection-probes") {
+            o.reflection_probes = true;
         } else if (arg == "--no-lighting") {
             o.lighting = false;
         } else if (!arg.empty() && arg[0] != '-' && o.level.empty()) {
@@ -218,6 +225,8 @@ int run(const Options& options) {
         log::error("{}", error);
         return 1;
     }
+    scene.set_medial_axis_debug(options.medial_axis);
+    scene.set_environment_probe_debug(options.reflection_probes);
     for (std::size_t layer = 0; layer < scene::kLayerCount; ++layer) {
         renderer.add(
             std::make_unique<scene::LayerRenderer>(scene, static_cast<scene::Layer>(layer)), error
@@ -252,7 +261,8 @@ int run(const Options& options) {
         }
         scene.set_instances(scene::Layer::Mobys, live);
         log::info(
-            "game state: camera at {:.1f} {:.1f} {:.1f}, {} live mobys ({} of classes the level does not have)",
+            "game state: camera at {:.1f} {:.1f} {:.1f}, {} live mobys ({} of classes the level "
+            "does not have)",
             game->camera_position[0],
             game->camera_position[1],
             game->camera_position[2],
@@ -372,12 +382,15 @@ int run(const Options& options) {
         }
         input.frame = index;
         scene.update_probe_regions(input.camera, seconds);
+        // This hook only prepares declared probe/light selection kernels and stable uploads.
+        input.prepares_world_depth = true;
         input.after_world_depth =
             scene.compute_probe_selection()
-                ? std::function<void(unsigned, int, int)>([&](unsigned depth, int width, int height
-                                                          ) {
-                      scene.select_visible_probe_regions(depth, input.camera, width, height);
-                  })
+                ? std::function<void(unsigned, int, int)>(
+                      [&](unsigned depth, int width, int height) {
+                          scene.select_visible_probe_regions(depth, input.camera, width, height);
+                      }
+                  )
                 : std::function<void(unsigned, int, int)>{};
         input.seconds = static_cast<double>(now - start) / 1e9;
         renderer.render(input, {frame.id(), width, height});

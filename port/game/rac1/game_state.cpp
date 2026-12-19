@@ -11,7 +11,12 @@
 #include <cstring>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <string_view>
+
+#include "common/ps2_float.h"
+#include "game/common/moby_proc.h"
+#include "openrac/guest.h"
 
 namespace openrac::game::rac1 {
 
@@ -33,13 +38,14 @@ const GameAddresses kRac1Pal{0x00187180, 0x00187390, 0x0018CE00, 0x0016001C, 0x0
  * function (func_001F2608) and CreateMoby (func_0020D348) with their copies in the level's code,
  * instruction by instruction: the copies differ only in the addresses.
  */
+// clang-format off
 const GameAddresses kRac1PalLevels[19] = {
     {0x00166EC0, 0x001670D0, 0x0016CB40, 0x0016009C, 0x001600A0, 0.756f, 0x00161278, 0x00161290},  // 0
     {0x001672C0, 0x001674D0, 0x0016CF40, 0x0016005C, 0x00160060, 0.756f, 0x00161238, 0x00161250},  // 1
     {0x00167440, 0x00167650, 0x0016D0C0, 0x0016005C, 0x00160060, 0.756f, 0x00161238, 0x00161250},  // 2
     {0x00166F40, 0x00167150, 0x0016CBC0, 0x0016005C, 0x00160060, 0.756f, 0x00161238, 0x00161250},  // 3
     {0x00166FC0, 0x001671D0, 0x0016CC40, 0x0016005C, 0x00160060, 0.756f, 0x00161238, 0x00161250},  // 4
-    {0x001672C0, 0x001674D0, 0x0016CF40, 0x0016009C, 0x001600A0, 0.756f, 0x00161278, 0x00161290},  // 5
+    {0x001672C0, 0x001674D0, 0x0016CF40, 0x0016009C, 0x001600A0, 0.756f, 0x00161278, 0x00161290, 0x0015F6B0},  // 5
     {0x00167640, 0x00167850, 0x0016D2C0, 0x0016005C, 0x00160060, 0.756f, 0x00161238, 0x00161250},  // 6
     {0x00166EC0, 0x001670D0, 0x0016CB40, 0x0016005C, 0x00160060, 0.756f, 0x00161238, 0x00161250},  // 7
     {0x00167640, 0x00167850, 0x0016D2C0, 0x0016005C, 0x00160060, 0.756f, 0x00161238, 0x00161250},  // 8
@@ -55,12 +61,14 @@ const GameAddresses kRac1PalLevels[19] = {
     {0x00167840, 0x00167A50, 0x0016D4C0, 0x0016005C, 0x00160060, 0.756f, 0x00161238, 0x00161250},  // 18
 };
 
+// clang-format on
+
 namespace {
 
 template <typename T>
 T at(std::span<const std::uint8_t> ram, std::uint32_t address) {
     T value{};
-    address &= 0x01FFFFFF;
+    address = openrac_guest_ram_address_for_size(address, static_cast<std::uint32_t>(ram.size()));
     if (address + sizeof(T) <= ram.size()) {
         std::memcpy(&value, ram.data() + address, sizeof(T));
     }
@@ -69,6 +77,32 @@ T at(std::span<const std::uint8_t> ram, std::uint32_t address) {
 
 renderer::Vec3 vec3(std::span<const std::uint8_t> ram, std::uint32_t address) {
     return {at<float>(ram, address), at<float>(ram, address + 4), at<float>(ram, address + 8)};
+}
+
+// The cluster has zero mesh scale. Its glow callback raises the centre by half a unit
+// plus the current bob, stored in the first float of its variables.
+std::optional<renderer::Vec3> nanotech_centre(
+    std::span<const std::uint8_t> ram, std::uint32_t moby, std::uint8_t state
+) {
+    if ((state != 1 && state != 2) || at<std::uint16_t>(ram, moby + 0xA6) != 806) {
+        return std::nullopt;
+    }
+
+    const auto vars = openrac_guest_ram_address_for_size(
+        at<std::uint32_t>(ram, moby + 0x78), static_cast<std::uint32_t>(ram.size())
+    );
+    if (vars == 0 || vars + sizeof(float) > ram.size()) {
+        return std::nullopt;
+    }
+
+    auto centre = vec3(ram, moby + 0x10);
+    centre[2] += 0.5f + at<float>(ram, vars);
+    for (const float axis : centre) {
+        if (!std::isfinite(axis)) {
+            return std::nullopt;
+        }
+    }
+    return centre;
 }
 
 // Column-major rotations about X, Y and Z.
@@ -145,28 +179,50 @@ std::optional<host::LiveMoby> read_live_moby(std::span<const std::uint8_t> ram, 
     return live;
 }
 
-bool moby_beyond_draw_distance(const std::uint8_t* moby, const renderer::Vec3& eye, const renderer::Vec3& forward) {
-    float sphere[4];
-    std::memcpy(sphere, moby, sizeof(sphere));
-    std::int16_t distance;
-    std::memcpy(&distance, moby + 0x32, sizeof(distance));
-    if (!std::isfinite(sphere[0]) || !std::isfinite(sphere[1]) || !std::isfinite(sphere[2])
-        || !std::isfinite(sphere[3])) {
-        return true;
-    }
-    // No sphere yet (a moby not built since it was made): nothing to go by.
-    if (sphere[0] == 0.0f && sphere[1] == 0.0f && sphere[2] == 0.0f && sphere[3] == 0.0f) {
-        return false;
-    }
-    const float depth = (sphere[0] / 1024.0f - eye[0]) * forward[0] + (sphere[1] / 1024.0f - eye[1]) * forward[1]
-                      + (sphere[2] / 1024.0f - eye[2]) * forward[2];
-    return depth > static_cast<float>(distance) || depth + std::fabs(sphere[3]) / 1024.0f <= 32.0f / 1024.0f;
+std::optional<std::uint8_t> moby_distance_fade(
+    const std::uint8_t* moby, const host::GameState& state
+) {
+    return host::moby_proc_distance_fade(moby, state);
 }
 
 host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAddresses& a) {
     host::GameState s;
+
+    if (a.sky_tick_address != 0 && a.sky_tick_address + sizeof(std::uint32_t) <= ram.size()) {
+        s.sky_tick = at<std::uint32_t>(ram, a.sky_tick_address);
+    }
+
     s.camera_position = vec3(ram, a.camera_position);
+    // Camera block +0x180 is the active UpdateCam pointer; the eye is at +0x140.
+    // The default follow record (id +0x86 == 0) owns FollowCamState at +0x70,
+    // whose +0x40 focus is eased by follow_cam_focus_velocity/follow_camera_springs.
+    // Other camera records have different saved-state layouts: never interpret them as follow data.
+    const auto record = at<std::uint32_t>(ram, a.camera_position + 0x40) & 0x1FFFFFFFu;
+    if (record != 0 && record + 0xA0 <= ram.size() && at<std::int16_t>(ram, record + 0x86) == 0) {
+        const auto saved = at<std::uint32_t>(ram, record + 0x70) & 0x1FFFFFFFu;
+        if (saved != 0 && saved + 0x50 <= ram.size()) {
+            const auto focus = vec3(ram, saved + 0x40);
+            if (std::all_of(focus.begin(), focus.end(), [](float v) {
+                    return std::isfinite(v) && std::abs(v) < 1000000.f;
+                })) {
+                s.camera_target = focus;
+                s.camera_target_id = (std::uint64_t(record) << 32) | saved;
+            }
+        }
+    }
     s.forward = vec3(ram, a.camera_rows);
+    // What MobyProc loads (game/common/moby_proc.h): the view matrix at the camera block (the eye's
+    // +0x140 back), whose third column the depth takes, the near plane at the view context's
+    // +0xA0, and the cap on the draw distance 0x10 past the moby table's end pointer (D_0015FF30
+    // in the boot program, gp-0x6CD0; each level's copy reads its own as far past its table's).
+    host::GameState::MobyView moby_view;
+    const std::uint32_t view = a.camera_position - 0x140;
+    for (int i = 0; i < 3; ++i) {
+        moby_view.depth_axis[static_cast<std::size_t>(i)] = at<float>(ram, view + 0x08 + 0x10 * i);
+    }
+    moby_view.near_plane = at<float>(ram, a.view_context + 0xA0);
+    moby_view.draw_cap = at<std::int32_t>(ram, a.moby_end + 0x10);
+    s.moby_view = moby_view;
     s.left = vec3(ram, a.camera_rows + 0x10);
     s.up = vec3(ram, a.camera_rows + 0x20);
 
@@ -198,15 +254,23 @@ host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAdd
     // the RGBAQ of the frame's clear packet. The edges of the sky show it.
     std::array<float, 3> background{};
     for (int c = 0; c < 3; ++c) {
-        background[c] = static_cast<float>(at<std::uint32_t>(ram, a.view_context + 0x23C + 4 * c) & 0xFF) / 255.0f;
+        background[c] =
+            static_cast<float>(at<std::uint32_t>(ram, a.view_context + 0x23C + 4 * c) & 0xFF)
+            / 255.0f;
     }
     s.background_colour = background;
 
     // The table starts at the word before moby_first (the mobys the level places, the hero first);
     // moby_first itself is where the spawned ones begin.
-    auto first = at<std::uint32_t>(ram, a.moby_first) & 0x01FFFFFF;
-    const auto end = at<std::uint32_t>(ram, a.moby_end) & 0x01FFFFFF;
-    const auto start = at<std::uint32_t>(ram, a.moby_first - 4) & 0x01FFFFFF;
+    auto first = openrac_guest_ram_address_for_size(
+        at<std::uint32_t>(ram, a.moby_first), static_cast<std::uint32_t>(ram.size())
+    );
+    const auto end = openrac_guest_ram_address_for_size(
+        at<std::uint32_t>(ram, a.moby_end), static_cast<std::uint32_t>(ram.size())
+    );
+    const auto start = openrac_guest_ram_address_for_size(
+        at<std::uint32_t>(ram, a.moby_first - 4), static_cast<std::uint32_t>(ram.size())
+    );
     if (start != 0 && start < first && (first - start) % 0x100 == 0) {
         first = start;
     }
@@ -218,8 +282,12 @@ host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAdd
         // (its slot is never used again, and it keeps its last position: a bolt picked up), 0xFE a
         // deleted spawned one, 0xFF the end of the used part. The game's own loops skip them by the
         // sign (the update's activity gate, MobyBuildMatrix, the groups' counts).
-        if (at<std::uint8_t>(ram, m + 0x20) >= 0x80) {
+        const auto state = at<std::uint8_t>(ram, m + 0x20);
+        if (state >= 0x80) {
             continue;
+        }
+        if (const auto centre = nanotech_centre(ram, m, state)) {
+            s.nanotech_orbs.push_back(*centre);
         }
         if (const auto live = read_live_moby(ram, m)) {
             s.mobys.push_back(*live);
@@ -239,13 +307,14 @@ std::uint32_t shown_chain(std::span<const std::uint8_t> ram, const GameAddresses
  * version's program. The vertical factor is PAL's, not yet measured on NTSC-U.
  */
 const GameAddresses kRac1Ntsc{0x00187080, 0x00187290, 0x0018CD00, 0x0015FF1C, 0x0015FF20, 0.756f, 0x00160EF8, 0x00160F10};
+// clang-format off
 const GameAddresses kRac1NtscLevels[19] = {
     {0x00166DC0, 0x00166FD0, 0x0016CA40, 0x0015FFDC, 0x0015FFE0, 0.756f, 0x001611B8, 0x001611D0},  // 0
     {0x00167240, 0x00167450, 0x0016CEC0, 0x0015FFDC, 0x0015FFE0, 0.756f, 0x001611B8, 0x001611D0},  // 1
     {0x001673C0, 0x001675D0, 0x0016D040, 0x0015FFDC, 0x0015FFE0, 0.756f, 0x001611B8, 0x001611D0},  // 2
     {0x00166EC0, 0x001670D0, 0x0016CB40, 0x0015FFDC, 0x0015FFE0, 0.756f, 0x001611B8, 0x001611D0},  // 3
     {0x00166F40, 0x00167150, 0x0016CBC0, 0x0015FFDC, 0x0015FFE0, 0.756f, 0x001611B8, 0x001611D0},  // 4
-    {0x001671C0, 0x001673D0, 0x0016CE40, 0x0015FFDC, 0x0015FFE0, 0.756f, 0x001611B8, 0x001611D0},  // 5
+    {0x001671C0, 0x001673D0, 0x0016CE40, 0x0015FFDC, 0x0015FFE0, 0.756f, 0x001611B8, 0x001611D0, 0x0015F5CC},  // 5
     {0x00167540, 0x00167750, 0x0016D1C0, 0x0015FFDC, 0x0015FFE0, 0.756f, 0x001611B8, 0x001611D0},  // 6
     {0x00166E40, 0x00167050, 0x0016CAC0, 0x0015FFDC, 0x0015FFE0, 0.756f, 0x001611B8, 0x001611D0},  // 7
     {0x001675C0, 0x001677D0, 0x0016D240, 0x0015FFDC, 0x0015FFE0, 0.756f, 0x001611B8, 0x001611D0},  // 8
@@ -261,24 +330,54 @@ const GameAddresses kRac1NtscLevels[19] = {
     {0x001677C0, 0x001679D0, 0x0016D440, 0x0015FFDC, 0x0015FFE0, 0.756f, 0x001611B8, 0x001611D0},  // 18
 };
 
+// clang-format on
+
+}  // namespace openrac::game::rac1
+
+#include "game/rac1/profile_rac1-jp.h"
+#include "game/rac1/profile_rac1-pal1.h"
+
+namespace openrac::game::rac1 {
+
 const GameAddresses& rac1_addresses(std::string_view game, int level) {
-    const bool ntsc = game == "rac1-ntsc";
-    if (level >= 0 && level < 19) {
-        return ntsc ? kRac1NtscLevels[level] : kRac1PalLevels[level];
+    // Each disc's tables: PAL v2.00's above, NTSC-U's, and the two releases built from PAL v2.00's C
+    // (profile_rac1-pal1.h, profile_rac1-jp.h, written by port/tools/hostgen/release_rac1.py).
+    const GameAddresses* boot = &kRac1Pal;
+    std::span<const GameAddresses> levels(kRac1PalLevels);
+    if (game == "rac1-ntsc") {
+        boot = &kRac1Ntsc;
+        levels = kRac1NtscLevels;
+    } else if (game == "rac1-pal1") {
+        boot = &kRac1Pal1;
+        levels = kRac1Pal1Levels;
+    } else if (game == "rac1-jp") {
+        boot = &kRac1Jp;
+        levels = kRac1JpLevels;
     }
-    return ntsc ? kRac1Ntsc : kRac1Pal;
+    if (level >= 0 && static_cast<std::size_t>(level) < levels.size()) {
+        return levels[level];
+    }
+    return *boot;
 }
 
 const GameAddresses& rac1_pal_addresses(std::span<const std::uint8_t> ram) {
     const auto level = at<std::int32_t>(ram, 0x0015EE84);
-    return level >= 0 && level < 19 ? kRac1PalLevels[level] : kRac1Pal;
+    return level >= 0 && static_cast<std::size_t>(level) < std::size(kRac1PalLevels)
+               ? kRac1PalLevels[level]
+               : kRac1Pal;
 }
 
 bool load_memory(const std::filesystem::path& path, std::vector<std::uint8_t>& out, std::string& error) {
     std::ifstream f(path, std::ios::binary);
     out.assign(std::istreambuf_iterator<char>(f), {});
-    if (out.size() != 32u * 1024 * 1024) {
-        error = std::format("{}: not a 32 MB memory picture ({} bytes)", path.string(), out.size());
+    if (out.size() != GUEST_RAM_SIZE && out.size() != GUEST_RAM_EXPANDED_SIZE) {
+        error = std::format(
+            "{}: memory picture is {} bytes; expected a 16 MiB multiple from {} through {}",
+            path.string(),
+            out.size(),
+            GUEST_RAM_SIZE,
+            GUEST_RAM_EXPANDED_SIZE
+        );
         return false;
     }
     return true;

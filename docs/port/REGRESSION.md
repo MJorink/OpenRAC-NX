@@ -12,6 +12,9 @@ console.
 Everything it writes stays under `build/regress/` (ignored by git): runs in
 `runs/`, baselines in `baselines/`. Never commit them.
 
+Checks of one game's own pages or pictures (a menu walk, a weapon flash) live in
+[`port/tools/game_checks`](../../port/tools/game_checks/README.md), a folder for each game.
+
 ## Running
 
 From the repository root, with the port built
@@ -28,6 +31,10 @@ python3 port/tools/regress/regress.py run --game rac1-ntsc --build ../other/port
   `assets/port/rac1/pal` (PAL) or `build/ntsc-data` and `build/ntsc-levels`
   (US); in a worktree, the main checkout's.
 - `--jobs N` runs N levels at once (default 6).
+- `--env KEY=VALUE` gives every run a switch (the runner clears your own
+  `OPENRAC_` variables). With no graphics card, as in a cloud container, use
+  `SDL_VIDEODRIVER=offscreen ... --env OPENRAC_SOFTWARE_GL=1` (a level takes
+  two to four minutes, so `--jobs 2`).
 - A run without `--out` becomes `latest:<game>`, the default of `baseline
   save` and `check`; one with `--out` (another build's) is kept apart.
 
@@ -45,7 +52,7 @@ whatever the player chose). The run prints one line per level and writes
 | `hang` | no end before the route's `timeout` (seconds); the process is stopped |
 | `exit` | it ended on its own between control and the route's end |
 
-`RUN/LL/` keeps level LL's `trace.jsonl`, `reach.json`, `run.log` and
+`RUN/LL/` keeps level LL's `trace.jsonl`, `reach.json`, `coverage.json`, `run.log` and
 settings. A crash report also goes to the data folder's `crashes/`, as for
 any run.
 
@@ -128,6 +135,53 @@ calls:
 
 It is the order to backfill or fix in for gameplay
 ([BACKFILL.md](BACKFILL.md)), next to hostgen's static frontier.
+
+## What a run drew
+
+```sh
+python3 port/tools/regress/regress.py coverage latest:rac1-ntsc@wide [--top 25] [--json FILE]
+```
+
+Shows what the game drew that the port did not, with no picture to compare
+against. Every run sets `OPENRAC_DRAW_COVERAGE` and writes `coverage.json` for
+each level. It counts the VU1 programs that no port renderer reads and the
+particles that `particle_quads` skips. `coverage` merges a run's levels into
+one list, ranked by how many routes saw each row
+([draw_coverage.h](../../port/game/common/frontend/draw_coverage.h)).
+It also counts the GS states the game drew with (program, ALPHA, TEST and texture format) and
+how many of them the port never drew.
+
+## Against the PS2 model
+
+```sh
+python3 port/tools/regress/regress.py run --game rac1-ntsc --levels 1 --oracle 50:2000
+python3 port/tools/regress/regress.py oracle latest:rac1-ntsc
+```
+
+Compares the port's picture with the PS2's, drawn by a software model from the same display
+lists. See [RENDER_ORACLE.md](RENDER_ORACLE.md).
+
+## Where a pass shows
+
+```sh
+python3 port/tools/regress/survey.py --game rac1-ntsc --level 14 --pass liquids [--points 32] [--jobs 2]
+```
+
+Finds places on a level where a renderer pass shows (`sky`, `terrain`, `ties`,
+`liquids`, `shrubs`, `mobys`, `effects`, `hud`), for proof pictures. It takes
+about five minutes and needs no recording. The places come from the level's
+collision. At each place the hero is held for 80 frames (640x480, half render
+scale, software rasteriser) and the pass is hidden in every other block of 10
+frames (`OPENRAC_HIDE_PASSES_EVERY`). Pixels that match with the pass and
+differ without it belong to the pass. Things that move by themselves (rain,
+enemies) are left out.
+`build/regress/survey/<level>-<pass>/report.json` lists the places, best
+first, with the hero's position and yaw. `best.png` marks the pass's pixels
+on the best one.
+
+`regress.py run --setting KEY=VALUE` (repeatable) writes that line into each
+run's `settings.ini` ([SETTINGS.md](SETTINGS.md)), as the survey does for the
+resolution and the render scale.
 
 ## Adding or changing a route
 
@@ -219,6 +273,21 @@ skippable (`s` below), so a scene's skip falls on the same tick of it in
 both versions; `"after_control": true` keeps skipping the scenes and flights
 a route starts after control (`S`).
 
+### The tours of Going Commando and Up Your Arsenal
+
+`routes_rac2.json` and `routes_rac3.json` hold one `tour` route a level (`rac2-tour`: 26 levels,
+`rac3-tour`: the 27 single-player levels), entered with `--level N` and `OPENRAC_DIRECT`: walk,
+turn the camera, jump, the wrench, fire, the pause pages, the quick select. Going Commando's
+also gives all items; Up Your Arsenal's has no item tool yet, so it only presses (its hero's words
+are not mapped, `addresses` is empty). A run of `rac3-pal` starts from `frame_rate = original`, so
+the presses land on the same game ticks each time. The multiplayer maps are not routes yet.
+
+```sh
+python3 port/tools/regress/regress.py run --game rac3-pal --set rac3-tour --build port/build/release \
+    --data <data> --level-data <assets/port/rac3/pal> --only 01-tour
+python3 port/tools/regress/regress.py run --game rac2-ntsc --set rac2-tour
+```
+
 ### The wide set
 
 `wide` widens what a run reaches, for both versions alike:
@@ -260,7 +329,7 @@ fresh copy of it in its run folder: the player's card is never touched.
 
 | Switch | |
 |---|---|
-| `OPENRAC_TRACE=FILE` | one JSON line a tick: `f` window frame, `c` frames since control (null before), `lv`, `m`, `cam`, `fw`, `hp`, `hr`, `hs`, `mb`, `dr` (the table above). The addresses are each version's: the camera and mobys from `viewer::rac1_addresses`, the game mode the loaded level's copy (`openrac_game_mode`) or the boot program's (`openrac_front_end`), the hero from `RAC1_ADDR(0x0013F450)` in rac1's `boot.c` (US position 0x13F3D0) |
+| `OPENRAC_TRACE=FILE` | one JSON line a window frame: `f` window frame, `c` frames since control (null before), `lv`, `m`, `cam`, `fw`, `hp`, `hr`, `hs`, `mb`, `dr` (the table above). A frame where the game sent nothing new and the last picture stays gets the last tick's values again with `k: 1`; comparisons skip it. The addresses are each version's: the camera and mobys from `viewer::rac1_addresses`, the game mode the loaded level's copy (`openrac_game_mode`) or the boot program's (`openrac_front_end`), the hero from `RAC1_ADDR(0x0013F450)` in rac1's `boot.c` (US position 0x13F3D0) |
 | `OPENRAC_REACH=FILE` | the reached sites as JSON, at exit and every 600 frames |
 | `OPENRAC_PRESS` `cF:...`, `kP:...`, `sP:...`, `SP:...` | a press F frames from control; a press held the first frames of every P while Start can skip what plays, until control: `k` on window frames, `s` from the frame what plays became skippable (the same tick of a scene in PAL and US, where window frames fall at other ticks of it); `S` as `s`, after control too |
 | `OPENRAC_WRITE` `cF:ADDR:VALUE:N` | a word written F frames from control, for N frames |

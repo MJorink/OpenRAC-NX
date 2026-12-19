@@ -31,6 +31,16 @@ language server at the SDK's `types/rac1.d.luau` for autocomplete. How to use it
 | `openrac.pointer` | `() -> (number, number, boolean)` |
 | `openrac.take_input` | `(...("keyboard" \| "mouse")) -> ()` |
 | `openrac.capture_mouse` | `(capture: boolean) -> ()` |
+| `openrac.touch_define` | `(json: string) -> boolean` |
+| `openrac.touch_icon` | `(name: string, svg: string) -> boolean` |
+| `openrac.touch_push` | `(context: string?) -> ()` |
+| `openrac.touch_hint` | `(hint: string, on: boolean) -> ()` |
+| `openrac.set_setting` | `(key: string, value: any) -> boolean` |
+| `openrac.on_settings` | `(fn: () -> ()) -> ()` |
+| `openrac.button_label` | `(button: number) -> (string?, ("playstation" \| "letters" \| "keys")?)` |
+| `openrac.set_motors` | `(port: number, small_motor: boolean, large_motor: number) -> boolean` |
+| `openrac.menu_option_set` | `(option: string, state: "on" \| "off" \| "default") -> boolean` |
+| `openrac.mod_loaded` | `(id: string) -> string?` |
 | `openrac.pvars` | `(moby: number) -> { [string]: number }?` |
 
 ## Types
@@ -113,6 +123,14 @@ rac1.player.advance_animation (Hero_AdvanceAnimation) void(): Ratchet's animatio
 type Hero_AdvanceAnimationFn = () -> ()
 ```
 
+### `Hero_UpdateFn`
+
+rac1.player.update (Hero_Update) void(): The hero's whole update, once a tick from the level loop (coordinate_hero_frame_update, and its copies update_hero_frame and HeroL03_FrameUpdate in the other families of levels: one hook point): his animation's advance, the stick, his state machine and movement (Hero_UpdateMotionInput), ledges and rails, his state's transitions, his body's easing, his moby and matrices, what he holds and his drawing; it fades out when he leaves the world's bounds. A replacement that does not call the original moves him by itself and shows him with openrac_api.hero_set_pose.
+
+```lua
+type Hero_UpdateFn = () -> ()
+```
+
 ### `Item_GiveFn`
 
 rac1.item.give (Item_Give) void(i32,i32): Gives the player item id (GiveItem): sets its owned and obtained bytes, shows its banner, gives its starting ammo, marks it bought in the vendor's stock and adds it to the quick select; equip non-zero also puts it in hand. Every item the game gives goes through it but the Persuader's.
@@ -127,6 +145,22 @@ rac1.planet.unlock (Planet_Unlock) void(i32): Unlocks a planet's coordinates (Un
 
 ```lua
 type Planet_UnlockFn = (planet: number) -> ()
+```
+
+### `Help_RequestFn`
+
+rac1.help.request (Help_Request) i32(i32,i32): Queues help message message in the help window's slot (Help_Request): 1 when queued, 0 when it cannot be. Every tutorial and hint of the levels comes through it. A mod may replace the message: call the original with the new id and the same slot, and return its result. The id must be in the level's table; one that is not shows nothing, though the result is still 1.
+
+```lua
+type Help_RequestFn = (message: number, slot: number) -> number
+```
+
+### `Ship_InitTransitionFn`
+
+rac1.ship.init_transition (Ship_InitTransition) void(i32): Puts the hero in the ship for a landing or take-off (initialize_level_transition_with_audio): the ship's records, the sound, and the chunks to load. On Orxon its choice of chunks goes by whether the O2 Mask is owned.
+
+```lua
+type Ship_InitTransitionFn = (mode: number) -> ()
 ```
 
 ### `Vendor_InitLevelStockFn`
@@ -177,6 +211,38 @@ rac1.weapon.take_ammo (Weapon_TakeAmmo) i32(i32,i32): Takes amount of ammo from 
 type Weapon_TakeAmmoFn = (item: number, amount: number) -> number
 ```
 
+### `Weapon_Blaster_PickTargetFn`
+
+rac1.weapon.blaster.pick_target (Weapon_Blaster_PickTarget) u32(i32,u32,u32,u32): Chooses the Blaster's auto-aim target for a shot from from (select_blaster_auto_aim_target; from a Vec4, yaw and pitch f32s, all addresses): the nearest targetable creature (Moby flags 0x1000) within 20 units whose aim point is within about 9 degrees of the heading yaw/pitch and in sight from the camera and from from (ignore: the moby the sight test passes over). Writes the pitch toward it, and the yaw when within 10 degrees, and returns it; 0 for none.
+
+```lua
+type Weapon_Blaster_PickTargetFn = (ignore: number, from: number, yaw: number, pitch: number) -> number
+```
+
+### `Weapon_Ryno_PickTargetFn`
+
+rac1.weapon.ryno.pick_target (Weapon_Ryno_PickTarget) u32(u32,u32,u32,f32,f32,f32): Chooses a R.Y.N.O. missile's target (select_ryno_target): the creature with a target record, of class type 5, within max_distance across of pos (a Vec4 address) and max_yaw / max_pitch of the aim angles (aim, f32s at +4 pitch and +8 yaw), the best by angle and distance, in sight; skip is the seven mobys the salvo has already (0: only the ones drawn last frame). Returns the moby, 0 for none.
+
+```lua
+type Weapon_Ryno_PickTargetFn = (pos: number, aim: number, skip: number, max_yaw: number, max_pitch: number, max_distance: number) -> number
+```
+
+### `Weapon_GoldDevastator_PickTargetFn`
+
+rac1.weapon.gold_devastator.pick_target (Weapon_GoldDevastator_PickTarget) void(u32,u32,u32): Chooses the gold Devastator missile's target (select_gold_devastator_missile_target): the creature within 40 units of the missile nearest its heading, in a cone that widens with the weapon's level, in sight, not skip; writes it into the missile's data (data, its pvars).
+
+```lua
+type Weapon_GoldDevastator_PickTargetFn = (missile: number, data: number, skip: number) -> ()
+```
+
+### `Weapon_Drone_PickTargetFn`
+
+rac1.weapon.drone.pick_target (Weapon_Drone_PickTarget) u32(u32,u32): Chooses a drone's target (select_nearest_drone_target): the nearest moby of class type 5, 7 or 8 to from (a Vec4 address), within 4, 5.3 or 6 units by type, not one of the nine in skip, not held by the Suck Cannon. Returns the moby, 0 for none.
+
+```lua
+type Weapon_Drone_PickTargetFn = (from: number, skip: number) -> number
+```
+
 ### `Moby_RecordDeathFn`
 
 rac1.moby.record_death (Moby_RecordDeath) void(u32,i32,i32): Records a placed moby's death or a crate's break (SetDeathBits): its save id's killed bits (none for a save id below 0), its mission, then drops its bolts: about the s16 at +0xB4 (or what a tallied source has left of +0xB6), which it then clears.
@@ -193,12 +259,428 @@ rac1.level.load_gameplay (Level_LoadGameplay) u32(i32): Loads a level's gameplay
 type Level_LoadGameplayFn = (full: number) -> number
 ```
 
+### `Level_UpdatePlayFn`
+
+rac1.level.update_play (Level_UpdatePlay) void(): The level's tick in play (handle_pause_input, game mode 0): the pause, freeze and help triggers, then the mobys, the hero, the particles, the camera, the sound, the HUD's elements and the frame counters. A replacement that returns without calling the original holds the world for that tick, as the game's own change of mode does (a mod's menu over a frozen world: the freeze mode, rac1.freeze.update).
+
+```lua
+type Level_UpdatePlayFn = () -> ()
+```
+
+### `Freeze_UpdateFn`
+
+rac1.freeze.update (Freeze_Update) void(): The freeze mode's tick (update_mode_freeze, game mode 4, entered by mode_freeze_init(kind, ...)): the help, prompt and dialog screens over a frozen world, by mode_freeze_info's kind (0 to 8 are the game's). It runs the sound and, once the mode has been left, puts the sounds and the music back on. A mod's own kind runs here, before or after the original.
+
+```lua
+type Freeze_UpdateFn = () -> ()
+```
+
+### `Freeze_DrawFn`
+
+rac1.freeze.draw (Freeze_Draw) void(): The freeze mode's picture (draw_dialog_background_and_text): the frozen world drawn again with the HUD (the draw mask 0x100FF), then the freeze dialog's dim and box (draw_freeze_message_box). A mod's own freeze kind draws its own here.
+
+```lua
+type Freeze_DrawFn = () -> ()
+```
+
 ### `Hero_ApproachSpeedFn`
 
 rac1.player.approach_speed (Hero_ApproachSpeed) void(f32,f32): Eases the hero's ground speed (+0x194, the speed Hero_SetPlanarVelocity moves him at) toward his target speed (+0x190) by up when below it and by down when above, each tick he moves on foot, in every level.
 
 ```lua
 type Hero_ApproachSpeedFn = (up: number, down: number) -> ()
+```
+
+### `Ship_TravelToFn`
+
+rac1.ship.travel_to (Ship_TravelTo) void(i32): The ship's travel from the planet select (ShipTravelTo), once its menu closes: to the planet it is on (dest the level now), the landing again, as backing out of the select does; to another, the game saved to the card and the ship's flight out of the level, whose loop then ends and flies to dest. After the take-off; a level's only way to another planet by ship.
+
+```lua
+type Ship_TravelToFn = (dest: number) -> ()
+```
+
+### `Moby_CollectBoltFn`
+
+rac1.moby.collect_bolt (Moby_CollectBolt) void(u32): Collects a bolt (collect_bolt), called by the bolt update (classes 13 to 16) once the bolt reaches the hero: adds its value (1, or 5 / 20 / 50 for classes 14 / 15 / 16) to the bolt count, the level's total and its source's stats, shows the bolt counter and makes two sparkles at it. The bolt update then deletes the bolt (a placed one marked taken) whether or not this ran.
+
+```lua
+type Moby_CollectBoltFn = (bolt: number) -> ()
+```
+
+### `Menu_ItemGrid_UpdateFn`
+
+rac1.menu.item_grid.update (Menu_ItemGrid_Update) i32(u32): Moves the pause menu item grid's focus and takes its selection (update_menu_grid_selection), each tick the grid is open. Returns the menu's action.
+
+```lua
+type Menu_ItemGrid_UpdateFn = (grid: number) -> number
+```
+
+### `Menu_ItemGrid_DrawFn`
+
+rac1.menu.item_grid.draw (Menu_ItemGrid_Draw) i32(u32): Draws the pause menu item grid (draw_menu_item_grid). Returns the render-pass flags the menu passes on.
+
+```lua
+type Menu_ItemGrid_DrawFn = (grid: number) -> number
+```
+
+### `Menu_ItemSlots_UpdateFn`
+
+rac1.menu.item_slots.update (Menu_ItemSlots_Update) i32(u32): Puts the highlighted item in one of the quick select's eight slots (update_menu_item_slots), in the pause menu's quick select editor.
+
+```lua
+type Menu_ItemSlots_UpdateFn = (list: number) -> number
+```
+
+### `Menu_QuickSelect_DrawFn`
+
+rac1.menu.quick_select.draw (Menu_QuickSelect_Draw) i32(u32): Draws the pause menu's quick select ring (draw_pause_ring). Returns the render-pass flags.
+
+```lua
+type Menu_QuickSelect_DrawFn = (screen: number) -> number
+```
+
+### `Menu_QuickSelect_LoadFn`
+
+rac1.menu.quick_select.load (Menu_QuickSelect_Load) i32(u32): Copies the eight saved quick select items into the pause menu's editor (load_selection_list).
+
+```lua
+type Menu_QuickSelect_LoadFn = (list: number) -> number
+```
+
+### `Menu_QuickSelect_StoreFn`
+
+rac1.menu.quick_select.store (Menu_QuickSelect_Store) i32(u32): Copies the editor's eight quick select items (+0x30 of screen) back to the saved quick select (pause_stage_sprite_lists).
+
+```lua
+type Menu_QuickSelect_StoreFn = (screen: number) -> number
+```
+
+### `Menu_ItemText_DrawFn`
+
+rac1.menu.item_text.draw (Menu_ItemText_Draw) i32(u32): Draws a menu text label from its configuration (render_configured_text_label): the selected item's name and description among others.
+
+```lua
+type Menu_ItemText_DrawFn = (label: number) -> number
+```
+
+### `Menu_ItemAmmo_DrawFn`
+
+rac1.menu.item_ammo.draw (Menu_ItemAmmo_Draw) i32(i32): Draws the selected item's ammo panel in the pause menu (draw_selected_item_ammo).
+
+```lua
+type Menu_ItemAmmo_DrawFn = (screen: number) -> number
+```
+
+### `Menu_Preview_BindFn`
+
+rac1.menu.preview.bind (Menu_Preview_Bind) i32(u32): Binds the selected item, and what it carries, to the pause menu's preview (update_item_preview_binding).
+
+```lua
+type Menu_Preview_BindFn = (preview: number) -> number
+```
+
+### `Menu_Preview_UpdateFn`
+
+rac1.menu.preview.update (Menu_Preview_Update) i32(u32): Makes or replaces the moby of the pause menu's item preview (update_item_preview_moby).
+
+```lua
+type Menu_Preview_UpdateFn = (screen: number) -> number
+```
+
+### `Menu_Preview_DrawAvailableFn`
+
+rac1.menu.preview.draw_available (Menu_Preview_DrawAvailable) i32(u32): Draws the preview mobys of the owned, selected item (draw_available_item_preview_mobys). Returns the render-pass flags.
+
+```lua
+type Menu_Preview_DrawAvailableFn = (screen: number) -> number
+```
+
+### `Menu_Preview_DrawSelectedFn`
+
+rac1.menu.preview.draw_selected (Menu_Preview_DrawSelected) i32(u32): Draws the selected item's preview, or the message for an item not owned (draw_item_preview_screen).
+
+```lua
+type Menu_Preview_DrawSelectedFn = (screen: number) -> number
+```
+
+### `Menu_EquippedPreview_UpdateFn`
+
+rac1.menu.equipped_preview.update (Menu_EquippedPreview_Update) i32(u32): Loads the preview of the gadget or weapon in hand (LoadHandGadget).
+
+```lua
+type Menu_EquippedPreview_UpdateFn = (hand: number) -> number
+```
+
+### `Menu_EquippedPreview_DrawFn`
+
+rac1.menu.equipped_preview.draw (Menu_EquippedPreview_Draw) i32(u32): Draws the pause menu's preview of the hero and what he holds (draw_menu_preview_objects).
+
+```lua
+type Menu_EquippedPreview_DrawFn = (screen: number) -> number
+```
+
+### `Hud_QuickSelect_InitFn`
+
+rac1.hud.quick_select.init (Hud_QuickSelect_Init) void(u32): Sets up the quick select's eight-slot selector in play (initialize_eight_slot_hud_selector).
+
+```lua
+type Hud_QuickSelect_InitFn = (selector: number) -> ()
+```
+
+### `Hud_QuickSelect_UpdateFn`
+
+rac1.hud.quick_select.update (Hud_QuickSelect_Update) void(u32): The quick select in play, each tick (update_hud_item_selector_selection_and_visibility): its focus, whether it shows, and the item chosen.
+
+```lua
+type Hud_QuickSelect_UpdateFn = (selector: number) -> ()
+```
+
+### `Hud_QuickSelect_DrawFn`
+
+rac1.hud.quick_select.draw (Hud_QuickSelect_Draw) i32(u32): Draws the quick select's item icons in play (draw_hud_item_selector_panel).
+
+```lua
+type Hud_QuickSelect_DrawFn = (panel: number) -> number
+```
+
+### `Vendor_MenuUpdateFn`
+
+rac1.vendor.menu_update (Vendor_MenuUpdate) void(): The vendor's purchase menu, each tick it is open (update_vendor_purchase): buying items and ammo.
+
+```lua
+type Vendor_MenuUpdateFn = () -> ()
+```
+
+### `Vendor_InitializeSelectedFn`
+
+rac1.vendor.initialize_selected (Vendor_InitializeSelected) void(): Sets up the mobys and text of the vendor's selected row (initialize_vendor_selected_item_mobys).
+
+```lua
+type Vendor_InitializeSelectedFn = () -> ()
+```
+
+### `Ammo_ChooseDropFn`
+
+rac1.ammo.choose_drop (Ammo_ChooseDrop) i32(u32,u32): Chooses the ammo a dying moby or a broken crate drops (ChooseDropItem): writes the item to out_item and returns how many pickups.
+
+```lua
+type Ammo_ChooseDropFn = (moby: number, out_item: number) -> number
+```
+
+### `Ammo_SpawnDropFn`
+
+rac1.ammo.spawn_drop (Ammo_SpawnDrop) u32(u32,i32,i32,i32): Makes an ammo pickup moby of item at pos (spawn_on_path); amount -1 takes the item's own. Returns the moby, or 0.
+
+```lua
+type Ammo_SpawnDropFn = (pos: number, item: number, amount: number, flags: number) -> number
+```
+
+### `Save_PrepareFn`
+
+rac1.save.prepare (Save_Prepare) void(i32,i32): Writes the game's state into a save and starts a full memory card write (prepare_save_game).
+
+```lua
+type Save_PrepareFn = (buffer: number, slot: number) -> ()
+```
+
+### `Save_RequestAutosaveFn`
+
+rac1.save.request_autosave (Save_RequestAutosave) i32(i32,i32): Writes the save's packets and asks for their memory card update (memcard_Save), as an autosave does.
+
+```lua
+type Save_RequestAutosaveFn = (slot: number, flags: number) -> number
+```
+
+### `Save_RestoreFn`
+
+rac1.save.restore (Save_Restore) void(u32): Restores a whole save from memory (memcard_RestoreGame); a new game's default state goes through it too. The port keeps the player's options around it (rac1/host/options.c).
+
+```lua
+type Save_RestoreFn = (save: number) -> ()
+```
+
+### `Save_RestoreDataFn`
+
+rac1.save.restore_data (Save_RestoreData) i32(u32,i32,u32): Restores one checked save packet (memcard_RestoreData); loading a file calls it directly. Returns non-zero when it took the packet.
+
+```lua
+type Save_RestoreDataFn = (src: number, slot: number, table: number) -> number
+```
+
+### `Save_NewGameFn`
+
+rac1.save.new_game (Save_NewGame) void(): A new game (NewGameInit): the disc's default state, and level 0. The port's --level N runs around it (rac1/host/boot.c).
+
+```lua
+type Save_NewGameFn = () -> ()
+```
+
+### `Save_NewGamePlusFn`
+
+rac1.save.new_game_plus (Save_NewGamePlus) void(i32): Challenge mode's start (load_level_zero_preserving_progress): the game reset to level 0 with the progress it carries kept.
+
+```lua
+type Save_NewGamePlusFn = (slot: number) -> ()
+```
+
+### `Save_SerializeFn`
+
+rac1.save.serialize (Save_Serialize) void(u32): Writes the whole save into out (memcard_MakeWholeSave), with no memory card access.
+
+```lua
+type Save_SerializeFn = (out: number) -> ()
+```
+
+### `Save_UpdateStateFn`
+
+rac1.save.update_state (Save_UpdateState) void(): The memory card's state machine, each tick (memcard_update_state): saves and loads go through it.
+
+```lua
+type Save_UpdateStateFn = () -> ()
+```
+
+### `msg_stringFn`
+
+rac1.text.msg_string (msg_string) i32(i32): Resolves a game message id to its text. A mod may substitute the randomized reward name while the game's reward banner is drawn.
+
+```lua
+type msg_stringFn = (id: number) -> number
+```
+
+### `Vendor_OpenMenuFn`
+
+rac1.vendor.open_menu (Vendor_OpenMenu) void(u32): Opens the vendor purchase menu, including the Gadgetron PDA remote vendor when moby is zero.
+
+```lua
+type Vendor_OpenMenuFn = (moby: number) -> ()
+```
+
+### `GoldBolts_CountUnspentFn`
+
+rac1.gold_bolt.count_unspent (GoldBolts_CountUnspent) i32(): Unspent gold bolts available for purchases; retail subtracts four per purchased gold weapon. Mods may separate purchases from gold weapon ownership.
+
+```lua
+type GoldBolts_CountUnspentFn = () -> number
+```
+
+### `Vendor_DrawIconStripFn`
+
+rac1.vendor.icon_strip.draw (Vendor_DrawIconStrip) void(): Draws the Gadgetron vendor's strip of item and ammunition icons, including the selection highlight. The original also advances carousel scrolling.
+
+```lua
+type Vendor_DrawIconStripFn = () -> ()
+```
+
+### `Vendor_DrawDetailsFn`
+
+rac1.vendor.draw_details (Vendor_DrawDetails) void(): Draws the vendor selected-item name and price panel.
+
+```lua
+type Vendor_DrawDetailsFn = () -> ()
+```
+
+### `UI_IconFrameFn`
+
+rac1.ui.icon_frame (UI_IconFrame) i32(i32,i32): Resolves an icon and animation frame to its HUD sprite frame.
+
+```lua
+type UI_IconFrameFn = (icon: number, frame: number) -> number
+```
+
+### `NPC_TryDialogFn`
+
+rac1.npc.try_dialog (NPC_TryDialog) i32(u32,u32): Tests an NPC interaction request; identifies the owner of a purchase dialogue.
+
+```lua
+type NPC_TryDialogFn = (moby: number, request: number) -> number
+```
+
+### `UI_DrawSpriteFn`
+
+rac1.ui.sprite.draw (UI_DrawSprite) void(i32,i32,i32,i32,i32,i32): Draws a HUD sprite as one packed GIF packet.
+
+```lua
+type UI_DrawSpriteFn = (frame: number, x: number, y: number, width: number, height: number, alpha: number) -> ()
+```
+
+### `Pickup_StartSceneFn`
+
+rac1.pickup.start_scene (Pickup_StartScene) void(i32): Reward acquisition presentation.
+
+```lua
+type Pickup_StartSceneFn = (scene: number) -> ()
+```
+
+### `GoldCase_StartDemoFn`
+
+rac1.gold_case.start_demo (GoldCase_StartDemo) void(u32,i32): Reward acquisition presentation.
+
+```lua
+type GoldCase_StartDemoFn = (moby: number, item: number) -> ()
+```
+
+### `Hero_EnterMoveStateFn`
+
+rac1.player.enter_move_state (Hero_EnterMoveState) i32(i32,i32): Puts the hero into a move state (+0x2084): HeroEnterMoveState in levels 0, 4, 7, 9, 10 and 13, and each other level's own copy of it (hero_set_state), one hook point. It keeps the states before it, clears the item locks (+0x20AC, and +0x20A7 when he is not in a vehicle), sets up the new state's control mode and motion, and starts its animation when force is non-zero. It refuses the change and returns 0 while the hero is dying or in a cutscene, unless force is 2, and for most states while he falls or is hurt with no health left; else it returns 1, or 0 where it passes him on to another state. Every change of his state goes through it: his update, his items, and the mobys and triggers that move him. A replacement can send him to another state by calling the original with that state (0x3F is the slow magnet walk on magnetic ground). Under a multiplayer stand-in the port's guard (hero_grab.c) takes the call first, and a mod does not see it.
+
+```lua
+type Hero_EnterMoveStateFn = (state: number, force: number) -> number
+```
+
+### `Hero_ResolveGravityModeFn`
+
+rac1.player.resolve_gravity_mode (Hero_ResolveGravityMode) i32(): The hero's gravity mode for the tick, which Hero_UpdateMotionInput stores at +0x20B3 as it starts: 0 pulls him along the world's down, 1 along the ground's normal (magnetic ground), 2 along the vector at +0x290. It returns +0x308, which the ground's update sets to 1 on magnetic ground with the Magneboots, but 1 in states 0x3F (the magnet walk), 0x70 and 0x71, and in state 0 on magnetic ground with the Magneboots while he has been in the air for under 4 ticks. Once a tick, in every level.
+
+```lua
+type Hero_ResolveGravityModeFn = () -> number
+```
+
+### `Hero_UpdateEquippedItemsFn`
+
+rac1.player.update_equipped_items (Hero_UpdateEquippedItems) void(): What the hero holds, once a tick from Hero_Update in every level: it locks item selection and use (+0x20A7, +0x20AC) while he is on magnetic ground with the Magneboots (+0x308 is 1), in control modes 0x15 and 0x16, or in water or dying, then spawns, updates, animates and lights the item mobys and runs the items (hero_update_items). Hero_EnterMoveState clears both locks on a change of state.
+
+```lua
+type Hero_UpdateEquippedItemsFn = () -> ()
+```
+
+### `Hero_SteerPlanarVelocityFn`
+
+rac1.player.steer_planar_velocity (Hero_SteerPlanarVelocity) void(f32): Steers the hero's planar velocity (+0xE0) toward his target speed (+0x190) along his move yaw (+0x180), by at most step a tick, up to three times that as it turns him (1.7 times in state 0x81); in gravity modes 1 and 2 it eases the velocity's length along the ground toward his target speed by step instead. steer_hero_planar_velocity in levels 0, 4, 7, 9, 10, 12, 13, 14 and 17, and its copy air_accel in the others, one hook point. The move states call it after setting the target speed and the step, the Thruster-Pack's hover (state 0x81) among them, so a replacement can steer the hero at a speed and acceleration of its own.
+
+```lua
+type Hero_SteerPlanarVelocityFn = (step: number) -> ()
+```
+
+### `Hero_UpdateMovementFn`
+
+rac1.player.update_movement (Hero_UpdateMovement) void(): The hero's movement for the state he is in (+0x2084), once a tick from Hero_UpdateMotionInput after it reads the stick: a case per state that sets his target speed and turn, steers or sets his velocity (+0xE0) and applies gravity, the Thruster-Pack's hover (state 0x81) among them. hero_update_movement in levels 0, 4, 7, 9, 10 and 13, and each other level's own build of it, one hook point. A replacement can move the hero itself in the states it wants and call the original for the others; his state's transitions come after it, later in Hero_Update.
+
+```lua
+type Hero_UpdateMovementFn = () -> ()
+```
+
+### `FX_DrawWorldQuadFn`
+
+rac1.fx.world_quad.draw (FX_DrawWorldQuad) void(u32,u32,i32): Queues one effect quad for the effect renderer (draw_world_quad): the 0x90-byte record at quad holds four corners (+0x00, x y z w each), four RGBA words (+0x40, alpha 0x80 opaque), four ST pairs (+0x50), then the GS words CLAMP, TEX0 (the texture), TEX1 and ALPHA (+0x70, +0x78, +0x80, +0x88); the corners go through the matrix at matrix when it is not 0. Most effects' draw callbacks call it, many times a frame: glows, flames, beams, shots. A replacement can rewrite the record (its colours, say) before it calls the original; the record is the caller's, which may draw it again. The port's own C, not the game's: the executable's quad routine, which a few draws call directly, is not this hook point.
+
+```lua
+type FX_DrawWorldQuadFn = (quad: number, matrix: number, mode: number) -> ()
+```
+
+### `FX_ThrusterFlame_DrawFn`
+
+rac1.fx.thruster_flame.draw (FX_ThrusterFlame_Draw) void(u32): Draws one of the Thruster-Pack's two flames (flame, a class 0xA7 moby; draw_joint_aligned_beam_effect), the draw callback its update queues each frame it burns: two quads of effect texture 0xC in the colour 0x80808080 and a glow of texture 0xB in 0x7F2020FF, through rac1.fx.world_quad.draw, then a ribbon of 196 points coloured from the table joint_beam_ribbon_colors. A replacement that sets a flag around the original can tell the flame's quads from the others in rac1.fx.world_quad.draw. The flame's sparks come from its update (rac1.moby.moby167.update) through rac1.fx.burst.spawn.
+
+```lua
+type FX_ThrusterFlame_DrawFn = (flame: number) -> ()
+```
+
+### `FX_SpawnBurstFn`
+
+rac1.fx.burst.spawn (FX_SpawnBurst) u32(u32,u32,i32,i32,i32,i32,f32): Spawns a spark (a type 0x15 particle; spawn_burst) at the vector at pos, moving by the vector at dir, for ticks ticks (none when 0): its RGBA colour fades from colour to fade as it shrinks from size, and while children is non-zero it throws off a spark of its current colour every other frame. Returns the particle, or 0. The sparks of many effects, explosions and debris among them; the Thruster-Pack's flames spawn theirs in 0x4F007FFF fading to 0x1FFFFFFF from their update (rac1.moby.moby167.update), so a replacement can recolour only those by swapping colour and fade while that update runs.
+
+```lua
+type FX_SpawnBurstFn = (pos: number, dir: number, colour: number, fade: number, ticks: number, children: number, size: number) -> number
 ```
 
 ### `MobyUpdateFn`

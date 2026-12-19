@@ -16,6 +16,17 @@ import fcheck_gate as g  # noqa: E402
 
 
 class GateTests(unittest.TestCase):
+    def test_same_run_verdicts_stay_apart_from_same(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp) / "fcheck_run.tsv"
+            self.assertEqual(g.same_run_rows(t), [])
+            self.assertEqual(g.same_run_summary([]), "")
+            t.write_text("# a comment\nfunc_1\tsame-run\t2026-11-04\tabc\tdef\tlevel05\t3300\t1\t0 words\n")
+            rows = g.same_run_rows(t)
+            self.assertEqual((rows[0]["name"], rows[0]["status"], rows[0]["route"]), ("func_1", "same-run", "level05"))
+            self.assertIn("not counted as same", g.same_run_summary(rows))
+        self.assertNotIn("same-run", g.STATUSES)
+
     def test_classify(self):
         self.assertEqual(g.classify(0, "x\nfunc_1: SAME on 3 real calls\n"), ("same", "3 calls"))
         self.assertEqual(g.classify(3, "")[0], "no-states")
@@ -109,6 +120,66 @@ class GateTests(unittest.TestCase):
 
 
 
+class Rac2ProfileTests(unittest.TestCase):
+    """The rac2 profile: its oracle's constants, a two-segment executable, its library table and
+    the calibration's wrong variants."""
+
+    def test_profile(self):
+        self.assertEqual(g.RAC2.gp, 0x1AEFF0)
+        self.assertEqual(g.RAC2.resident_max, 0x1A7C80)
+        self.assertEqual(g.RAC2.verdicts, g.ROOT / "port/game/rac2-ntsc/checks/fcheck.tsv")
+        self.assertTrue(str(g.RAC2.states).startswith(str(g.ROOT / "build")))     # ignored, never in git
+        self.assertTrue(g.RAC2.level_fn.fullmatch("func_L00_002BA7D8"))
+        self.assertFalse(g.RAC2.level_fn.fullmatch("func_002BA7D8"))
+        # level 00 has a capture script (the driver's level00); other levels are not checked yet
+        self.assertIn("level00", g.RAC2.scripts)
+        self.assertEqual(len(g.RAC2.levels_checked), 27)
+        self.assertNotIn(21, g.RAC2.levels_checked)
+        places = {"func_L05_00400000": [1, 2, 3, 4, 5], "func_00200000": [0, 7, 8, 9], "func_00100000": []}
+        self.assertEqual(g.rac2_level_lists(list(places), places),
+                         {1: ["func_L05_00400000"], 2: ["func_L05_00400000"], 5: ["func_L05_00400000"],
+                          7: ["func_00200000"], 8: ["func_00200000"]})
+
+    def test_two_load_segments(self):
+        import struct
+        raw = bytearray(0x3000)
+        struct.pack_into("<I", raw, 0x1C, 0x34)                   # e_phoff
+        struct.pack_into("<HH", raw, 0x2A, 32, 2)                 # e_phentsize, e_phnum
+        struct.pack_into("<5I", raw, 0x34, 1, 0x1000, 0x100080, 0x100080, 0x800)
+        struct.pack_into("<5I", raw, 0x54, 1, 0x2000, 0x1800000, 0x1800000, 0x10)
+        raw[0x1004:0x1008] = b"ABCD"
+        raw[0x2008:0x200C] = b"WXYZ"
+        self.assertEqual(g.load_segments(bytes(raw)), [(0x100080, 0x1000, 0x800), (0x1800000, 0x2000, 0x10)])
+        self.assertEqual(g.exe_bytes(bytes(raw), 0x100084, 4), b"ABCD")
+        self.assertEqual(g.exe_bytes(bytes(raw), 0x1800008, 4), b"WXYZ")
+        self.assertEqual(g.exe_bytes(bytes(raw), 0x180000C, 8), bytes(4))   # clipped at the segment's end
+        self.assertEqual(g.exe_bytes(bytes(raw), 0x200000, 4), b"")
+
+    def test_prepare_with_rac2_library(self):
+        t = g.prepare("void func_00200000(char *d) {\n    memset(d, 0, 4);\n}\n", "func_00200000",
+                      libm=g.RAC2.libm, prelude=g.RAC2.prelude)
+        self.assertIn("#define memset func_00115484", t)
+        self.assertIn("extern void *func_00115484(void *, int, unsigned int);", t)
+        self.assertNotIn("func_001153FC", t)
+
+    def test_classify_not_called(self):
+        self.assertEqual(g.classify(3, "", g.RAC2.not_called), ("no-states", g.RAC2.not_called))
+        self.assertEqual(g.classify(0, "a.snap: SAME\ncompared 2 of 2 states\nf: SAME on 2 real calls\n"), ("same", "2 calls"))
+        self.assertEqual(g.classify(4, "compared 0 of 2 states\n")[0], "unchecked")
+        s, note = g.classify(1, "f: compiled in its unit\nmenu/f.0.snap: DIFFERS\n    returns 1, retail 2\n")
+        self.assertEqual(s, "differs")
+        self.assertNotIn("compiled", note)
+
+    def test_mutants(self):
+        d = "int func_00200000(int a)\n{\n    if (a == 3) {\n        return a + 0x10;\n    }\n    return 0;\n}\n"
+        got = list(g.mutants(d))
+        self.assertTrue(got)
+        for what, text in got:
+            self.assertNotEqual(text, d)
+            self.assertTrue(text.startswith("int func_00200000(int a)\n{"))   # the header is left alone
+        self.assertIn("a == 4", got[0][1])
+
+
 class DecompRootTests(unittest.TestCase):
     """OPENRAC_DECOMP when set, else games.source_checkout for rac1/pal (this checkout's game.json)."""
 
@@ -122,13 +193,11 @@ class DecompRootTests(unittest.TestCase):
         with mock.patch.dict(os.environ, env):
             self.assertEqual(g.decomp_root(), Path("/source"))
 
-    def test_else_game_json(self):
+    def test_else_the_submodule(self):
         with mock.patch.dict(os.environ):
             os.environ.pop("OPENRAC_DECOMP", None)
             os.environ.pop("OPENRAC_SOURCE_RAC1_PAL", None)
-            # game.json writes it from the top of OpenRAC ("../rac1-decomp").
-            checkout = g.games.load("rac1", g.ROOT)["versions"]["pal"]["source"]["checkout"]
-            self.assertEqual(g.decomp_root(), (Path(g.ROOT) / os.path.expanduser(checkout)).resolve())
+            self.assertEqual(g.decomp_root(), Path(g.ROOT) / "games/rac1/decomp")
 
 if __name__ == "__main__":
     unittest.main()

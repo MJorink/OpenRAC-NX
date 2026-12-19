@@ -4,233 +4,187 @@
 /*
  * Ratchet & Clank: the view tests of the draw callbacks in a picture wider than the game's.
  *
- * Seas, lava and the sand sea (Aridia, Kerwan, Rilgar, Umbris, Batalia, Gaspar, Oltanis: the
- * liquid grid; Novalis's lava and other overlay layers) are drawn by level code, most of it run
- * from the game's four draw callback lists (func_001F4A00, func_001F4BB8, func_001F4A78,
- * func_001F4AF0, each list's runner; callback_lists.c). Each decides what to send from the game's
- * own 4:3 view, read from two places the frame's setup writes:
+ * The problem. Seas, lava and the sand sea (Aridia, Kerwan, Rilgar, Umbris, Batalia, Gaspar,
+ * Oltanis: the liquid grid; Novalis's lava and other overlay layers) are drawn by level code, most
+ * of it run from the game's four draw callback lists (func_001F4A00, func_001F4BB8, func_001F4A78,
+ * func_001F4AF0, each list's runner; callback_lists.c). Each callback culls against the game's own
+ * 4:3 view, which it reads from two places the frame's setup writes:
  *
- * - the camera block (0x187040, func_001F2608): +0x100 a world-to-clip matrix that culls, whose
- *   first terms of each column give x. The liquid grid's cull (func_L02_00250720) tests each 7 x 7
- *   cell block's corners against it: a block whose four corners all have x > |w|, or all x < -|w|,
- *   is not drawn;
- * - the view block (0x18CE00, func_001F3140): its copies of the tangent of half the horizontal
- *   field of view (+0x2C0) and of its secant (+0x2C8, +0x2E0), the clip constants. The bounding
- *   sphere test (func_L00_00200290, FastBSphereCheck) culls a sphere when |x| - sec * r > tan * z;
- *   the overlay layers and other callbacks test with it.
+ * - the camera block (0x187040, func_001F2608): +0x100 is a world-to-clip matrix that culls; the
+ *   first terms of each column give x. The liquid grid's cull (func_L02_00250720) tests the
+ *   corners of each 7 x 7 cell block against it: a block whose four corners all have x > |w|, or
+ *   all x < -|w|, is not drawn;
+ * - the view block (0x18CE00, func_001F3140): the tangent of half the horizontal field of view
+ *   (+0x2C0), its secant (+0x2C8, +0x2E0) and the clip constants. The bounding sphere test
+ *   (func_L00_00200290, FastBSphereCheck) culls a sphere when |x| - sec * r > tan * z; the overlay
+ *   layers and other callbacks use it.
  *
- * The port's picture shows the game's 4:3 view in its middle and opens the horizontal tangent by
- * as much as the picture is wider (frontend.cpp, openrac_game_picture_wider), so what these tests
- * cull at the 4:3 sides is in the picture: tiles near its sides were missing. Here the tests run
- * against values opened by the same amount: the matrix's x terms divided by it, the tangent
- * multiplied by it and the secants made the new tangent's. They are opened for each list's run
- * (for whatever its callbacks test), and again at the two tests themselves when a callback set the
- * view up anew in between (the liquid grid's callback sets its fog first, which builds the
- * matrices again); each time they are put back right after, those still as they were set.
+ * The port shows the 4:3 view in the middle of the picture and opens the horizontal tangent by as
+ * much as the picture is wider (program/game_host.cpp, openrac_game_picture_wider). So what these
+ * tests cull at the 4:3 sides is in the picture, and tiles near its sides were missing.
  *
- * The liquid grid's cull only ever decides what is drawn, wherever it is called from. The sphere
- * test also serves the game's own logic (an explosion shakes the camera only when it is in view),
- * so it is opened only while a draw callback list runs, and in the updates below, whose test
- * stands for "can the player see it": everything else, the game's logic among it, sees the 4:3
- * view. At 4:3 nothing changes.
+ * The fix. The tests run against values opened by the same amount: the matrix's x terms divided by
+ * it, the tangent multiplied by it, and the secants made the new tangent's. They are opened for
+ * each list's run, and again at the two tests themselves when a callback set the view up anew in
+ * between (the liquid grid's callback sets its fog first, which builds the matrices again). Each
+ * time they are put back right after. At 4:3 nothing changes.
  *
- * Those updates: the nanotech cluster's (class 806, the orb on a nanotech crate, NanotechBallUpdate,
- * func_L00_002D9EA0). Each tick it tests its centre with the sphere test (radius in the sphere's w,
- * draw distance 64) and, only when in view, registers its draw callback (func_L00_002DACC0, the
- * sphere, halo and glass sheen) and spawns its eight glints. Tested against the 4:3 tangent, a crate
- * between the 4:3 edge and the picture's lost its orb, although the crate itself is drawn and
- * "drawn" (moby_view.h). Its state changes (homing in on the hero, the pickup) do not depend on
- * the test. And Kerwan's air traffic's (classes 75, 115-120, 132, 795, the cars, buses and ships;
- * PAL func_L03_0029ED60, US FUN_L03_0029dba8; ReRAC's air_traffic): each tick the first of a group
- * parks the whole group for 5 ticks while the sphere test (through the level's copy of
- * func_L01_00275690, draw distance) finds none of them in view, and a ship not drawn last frame
- * tests itself to choose how it turns and whether it puffs. Tested against the 4:3 tangent, the
- * traffic stopped dead between the 4:3 edge and the picture's, in plain view; on the console it
- * stops only out of sight. Opened, it stops out of the picture's sight instead. This one changes
- * what the game does in a wide picture (where the ships are a few ticks later), not only what it
- * draws: the setting turns it off.
+ * The liquid grid's cull only ever decides what is drawn. The sphere test also serves the game's
+ * logic (an explosion shakes the camera only when it is in view), so it is opened only while a draw
+ * callback list runs, and in the updates below, whose test means "can the player see it".
+ * Everything else, the game's logic among it, sees the 4:3 view.
  *
- * They are game fixes the player can switch back to the console's 4:3 view (differences.json;
- * openrac_game_fix, game_host.h): fix_wide_liquids for the lists' runs and the liquid grid's cull,
- * fix_wide_nanotech_orbs for the cluster's update, fix_wide_air_traffic for the traffic's. Off,
- * they run as the game wrote them.
+ * - The nanotech cluster (class 806, the orb on a nanotech crate; NanotechBallUpdate,
+ *   func_L00_002D9EA0). Each tick it tests its centre with the sphere test (radius in the sphere's
+ *   w, draw distance 64). Only when in view does it register its draw callback (func_L00_002DACC0:
+ *   the sphere, halo and glass sheen) and spawn its eight glints. Against the 4:3 tangent, a crate
+ *   between the 4:3 edge and the picture's edge lost its orb, although the crate itself is drawn
+ *   (moby_view.h). Its state (homing in on the hero, the pickup) does not depend on the test.
+ * - Kerwan's air traffic (classes 75, 115-120, 132, 795: the cars, buses and ships; PAL
+ *   func_L03_0029ED60, US FUN_L03_0029dba8; ReRAC's air_traffic). Each tick the first of a group
+ *   parks the whole group for 5 ticks while the sphere test (through the level's copy of
+ *   func_L01_00275690, draw distance) finds none of them in view. A ship not drawn last frame also
+ *   tests itself to choose how it turns and whether it puffs. Against the 4:3 tangent, the traffic
+ *   stopped dead in plain view; on the console it stops only out of sight. This one changes what
+ *   the game does in a wide picture (where the ships are a few ticks later), not only what it
+ *   draws.
+ * - The smoke and fire emitter (class 760, the fires and smoke of Oltanis's buildings and others;
+ *   PAL func_L00_002D83D8, US FUN_L00_002d6f28). Each tick it returns at once while the sphere
+ *   test finds it out of view, before it spawns its flames and registers their draw callback.
+ *   Against the 4:3 tangent, a fire near the picture's edge went out. Its spawning draws random
+ *   numbers, so this one also changes what the game does (the random sequence the rest of the game
+ *   sees).
+ * - The water grids' updates (pools and tanks: Rilgar's class 831, PAL func_L05_0030DED8; Umbris's
+ *   water plates, func_L07_0030D8E8; Pokitaru's class 1158, func_L11_0030F4F8; Hoven's class 19,
+ *   func_L12_002C0310; Gemlik's classes 1263 and 1393, func_L13_0030B340). Each tick each grid
+ *   tests itself (func_L01_00275690, radius 48 or 64) and shows none of its tiles while out of
+ *   view. Against the 4:3 tangent, a pool's water vanished past the 4:3 edge (Qwark's course on
+ *   Umbris). The test only sets which tiles are drawn (and so whose ripples step).
+ * - Orxon's energy barriers (class 1067, the arcs across the paths that a data processor turns
+ *   off; PAL func_L10_002DB688, US FUN_L10_002da2c8). Each tick, while on, the barrier registers
+ *   its draw callback (the arcs) only while the sphere test finds it in view. Against the 4:3
+ *   tangent, a barrier between the 4:3 edge and the picture's vanished. Only the drawing depends on
+ *   the test.
+ *
+ * Each is a game fix the player can switch back to the console's 4:3 view (differences.json;
+ * openrac_game_fix, game_host.h); off, the code runs as the game wrote it:
+ *
+ * - fix_wide_liquids: the lists' runs, the liquid grid's cull and the water grids' updates;
+ * - fix_wide_nanotech_orbs: the cluster's update;
+ * - fix_wide_air_traffic: the traffic's;
+ * - fix_wide_fires: the emitter's;
+ * - fix_wide_barriers: the barriers'.
  *
  * Not opened: the callbacks' tests that project a point to the screen and compare it with the
- * screen's pixels. The rest of the world is the port's own: it draws every terrain part, tie and
- * shrub and every live moby from the extracted level, whatever the game culled.
+ * screen's pixels. The rest of the world is the port's own: it draws every terrain part, tie, shrub
+ * and live moby from the extracted level, whatever the game culled.
  */
 #include "rac1.h"
-#include "wide_view.h"
 
-#include <stdint.h>
-#include <string.h>
-
-#define CAMERA RAC1_ADDR(0x00187040u)
-#define VIEW RAC1_ADDR(0x0018CE00u)
-
-enum {
-    CULL_MATRIX = 0x100,  /* camera block: the cull matrix */
-    CLIP_TAN_X = 0x2C0,   /* view block: the clip constants' tangent ... */
-    CLIP_SEC_X = 0x2C8,   /* ... its secant ... */
-    CLIP_SCALE_X = 0x2E0, /* ... and the secant again (the sphere test's) */
-    SLOTS = 4
-};
-
-/* Words opened for a test or a list's run: where, what they were, what they were set to. */
-typedef struct {
-    gaddr at[SLOTS];
-    uint32_t was[SLOTS];
-    uint32_t set[SLOTS];
-    int count;
-} opened;
-
-static float get(gaddr at) {
-    float f;
-    memcpy(&f, G(at), 4);
-    return f;
-}
-
-static void put(opened* o, gaddr at, float value) {
-    uint32_t bits;
-    memcpy(&bits, &value, 4);
-    o->at[o->count] = at;
-    o->was[o->count] = GREF(uint32_t, at);
-    o->set[o->count] = bits;
-    GREF(uint32_t, at) = bits;
-    o->count++;
-}
-
-/* Back as they were, those still as they were set (a test that set the view up again keeps it). */
-static void close_view(const opened* o) {
-    for (int i = o->count - 1; i >= 0; i--) {
-        if (GREF(uint32_t, o->at[i]) == o->set[i]) {
-            GREF(uint32_t, o->at[i]) = o->was[i];
-        }
-    }
-}
-
-/* The cull matrix's x terms, divided by `wider`. */
-static void open_matrix(opened* o, float wider) {
-    const gaddr matrix = OPENRAC_DATA(CAMERA) + CULL_MATRIX;
-    o->count = 0;
-    for (int column = 0; column < 4; column++) {
-        const gaddr at = matrix + (gaddr)column * 16u;
-        put(o, at, get(at) / wider);
-    }
-}
-
-/* The clip constants' horizontal tangent, times `wider`, and its secants. */
-static void open_clip(opened* o, float wider) {
-    const gaddr view = OPENRAC_DATA(VIEW);
-    float tan_x, sec_x;
-    wide_clip(get(view + CLIP_TAN_X), wider, &tan_x, &sec_x);
-    o->count = 0;
-    put(o, view + CLIP_TAN_X, tan_x);
-    put(o, view + CLIP_SEC_X, sec_x);
-    put(o, view + CLIP_SCALE_X, sec_x);
-}
-
-/* Whether every word `o` opened still holds what it was set to. */
-static int still_open(const opened* o) {
-    for (int i = 0; i < o->count; i++) {
-        if (GREF(uint32_t, o->at[i]) != o->set[i]) {
-            return 0;
-        }
-    }
-    return o->count > 0;
-}
-
-/* How many draw callback lists are running (a callback could run a list); how much wider than 4:3
- * the picture is while they do (asked once a run, not at every test); the words opened for the
- * whole run. */
-static int g_lists;
-static float g_wider = 1.0f;
-static opened g_list_matrix, g_list_clip;
+#define WIDE_CAMERA OPENRAC_DATA(RAC1_ADDR(0x00187040u))
+#define WIDE_VIEW OPENRAC_DATA(RAC1_ADDR(0x0018CE00u))
+#include "../../common/lib/wide_view_lists.h"
 
 /* How many updates whose sphere test stands for what the player sees are running (the nanotech
- * cluster's, Kerwan's air traffic's), and how much wider the picture is while they do. */
+ * cluster's, Kerwan's air traffic's, the smoke and fire emitter's, the water grids', Orxon's
+ * barriers'), and how much
+ * wider the picture is while they do. */
 static int g_effects;
 static float g_effect_wider = 1.0f;
-
-/* How much wider than 4:3 the picture is for the game fix `key`: 1 (the game's own view) while
- * the player has it off. `*flag` is its flag, asked for the first time. */
-static float wider_for(const unsigned char** flag, const char* key) {
-    if (!*flag) {
-        *flag = openrac_game_fix(key);
-    }
-    return **flag ? openrac_game_picture_wider() : 1.0f;
-}
+static float g_effect_taller = 1.0f;
 
 static const unsigned char* g_fix_liquids;
 static const unsigned char* g_fix_orbs;
 static const unsigned char* g_fix_traffic;
+static const unsigned char* g_fix_fires;
+static const unsigned char* g_fix_barriers;
 
 static void run_list(void (*run)(void)) {
-    if (g_lists > 0) {
-        g_lists++;
-        run();
-        g_lists--;
-        return;
+    float taller;
+    const float wider = wide_wider_for(&g_fix_liquids, "fix_wide_liquids", &taller);
+    wide_run_list(run, wider, taller);
+}
+
+/*
+ * Each list's run, as the game's loop: funcs[i](args[i]) while i is below the count (read again each
+ * time). A callback whose argument is a moby (0x100-aligned) has its quads numbered from it
+ * (effect_quad.c), so a frame between ticks blends them from the last tick's, as it moves the
+ * moby's body. Without ids a moby's glows (Clank's antenna, the Gadgebots' eyes) stayed at the new
+ * tick's place while the body was drawn part way to it, ahead of it above 60 frames a second.
+ */
+extern uint32_t rac1_effect_quad_id;
+
+static const gaddr k_lists[4][3] = {
+    {RAC1_ADDR(0x0015F564u), RAC1_ADDR(0x0018DC40u), RAC1_ADDR(0x0018DD40u)}, /* func_001F4A00 */
+    {RAC1_ADDR(0x0015F568u), RAC1_ADDR(0x0018DE40u), RAC1_ADDR(0x0018DF40u)}, /* func_001F4BB8 */
+    {RAC1_ADDR(0x0015F56Cu), RAC1_ADDR(0x0018E040u), RAC1_ADDR(0x0018E140u)}, /* func_001F4A78 */
+    {RAC1_ADDR(0x0015F570u), RAC1_ADDR(0x0018E240u), RAC1_ADDR(0x0018E340u)}, /* func_001F4AF0 */
+};
+
+static int g_list;
+
+static void run_callbacks(void) {
+    const gaddr count = OPENRAC_DATA(k_lists[g_list][0]);
+    const gaddr funcs = OPENRAC_DATA(k_lists[g_list][1]);
+    const gaddr args = OPENRAC_DATA(k_lists[g_list][2]);
+    for (int i = 0; i < GREF(int, count); i++) {
+        const gaddr fn = GREF(gaddr, funcs + 4u * (gaddr)i);
+        const gaddr arg = GREF(gaddr, args + 4u * (gaddr)i);
+        rac1_effect_quad_id = arg != 0 && (arg & 0xFF) == 0 ? arg + 1 : 0;
+        if (fn != 0) {
+            openrac_guest_call_a0(fn, arg);
+        }
     }
-    g_wider = wider_for(&g_fix_liquids, "fix_wide_liquids");
-    if (!(g_wider > 1.0f)) {
-        run();
-        return;
-    }
-    open_matrix(&g_list_matrix, g_wider);
-    open_clip(&g_list_clip, g_wider);
-    g_lists = 1;
-    run();
-    g_lists = 0;
-    close_view(&g_list_clip);
-    close_view(&g_list_matrix);
-    g_list_matrix.count = g_list_clip.count = 0;
+    rac1_effect_quad_id = 0;
+}
+
+static void run_numbered(int list) {
+    const int outer = g_list;
+    g_list = list;
+    run_list(run_callbacks);
+    g_list = outer;
 }
 
 /* ExecuteDrawCallbacks: list 1. */
 void func_001F4A00(void) {
-    run_list(func_001F4A00__game);
+    run_numbered(0);
 }
 
 /* ExecuteDrawCallbacks2: list 2. */
 void func_001F4BB8(void) {
-    run_list(func_001F4BB8__game);
+    run_numbered(1);
 }
 
 /* ExecuteDrawCallbacks3: list 3. */
 void func_001F4A78(void) {
-    run_list(func_001F4A78__game);
+    run_numbered(2);
 }
 
 /* ExecuteDrawCallbacks4: list 4. */
 void func_001F4AF0(void) {
-    run_list(func_001F4AF0__game);
+    run_numbered(3);
 }
 
 /* The liquid grid's cull: a flag per block into the scratchpad (0: not drawn). */
 void func_L02_00250720(gaddr grid) {
-    const float wider = g_lists > 0 ? g_wider : wider_for(&g_fix_liquids, "fix_wide_liquids");
-    if (!(wider > 1.0f) || (g_lists > 0 && still_open(&g_list_matrix))) {
+    float taller = g_taller;
+    const float wider =
+        g_lists > 0 ? g_wider : wide_wider_for(&g_fix_liquids, "fix_wide_liquids", &taller);
+    if (!(wider > 1.0f) || (g_lists > 0 && wide_still_open(&g_list_matrix))) {
         func_L02_00250720__game(grid);
         return;
     }
-    opened o;
-    open_matrix(&o, wider);
+    wide_opened o;
+    wide_open_matrix(&o, wider, taller);
     func_L02_00250720__game(grid);
-    close_view(&o);
+    wide_close_view(&o);
 }
 
 /* FastBSphereCheck: 1 in view, 0 in view but across the guard band's edge, -1 culled. */
 int func_L00_00200290(gaddr sphere, float far) {
-    const float wider = wide_sphere_wider(g_lists, g_wider, g_effects, g_effect_wider);
-    if (!(wider > 1.0f) || (g_lists > 0 && still_open(&g_list_clip))) {
-        return func_L00_00200290__game(sphere, far);
-    }
-    opened o;
-    open_clip(&o, wider);
-    const int result = func_L00_00200290__game(sphere, far);
-    close_view(&o);
-    return result;
+    return wide_sphere(
+        func_L00_00200290__game, sphere, far, g_effects, g_effect_wider, g_effect_taller
+    );
 }
 
 /* NanotechBallUpdate: the nanotech cluster (the orb on a nanotech crate) draws only while its
@@ -239,7 +193,7 @@ int func_L00_00200290(gaddr sphere, float far) {
  * (hostgen's hooks.c: the mod's replacement, or the game's C), so the fix holds for a mod's too. */
 void func_L00_002D9EA0(gaddr moby) {
     if (g_effects++ == 0) {
-        g_effect_wider = wider_for(&g_fix_orbs, "fix_wide_nanotech_orbs");
+        g_effect_wider = wide_wider_for(&g_fix_orbs, "fix_wide_nanotech_orbs", &g_effect_taller);
     }
     func_L00_002D9EA0__hooked(moby);
     g_effects--;
@@ -250,8 +204,68 @@ void func_L00_002D9EA0(gaddr moby) {
  * under this as func_L03_0029ED60__hooked, so the fix holds for a mod's update as well. */
 void func_L03_0029ED60(gaddr moby) {
     if (g_effects++ == 0) {
-        g_effect_wider = wider_for(&g_fix_traffic, "fix_wide_air_traffic");
+        g_effect_wider = wide_wider_for(&g_fix_traffic, "fix_wide_air_traffic", &g_effect_taller);
     }
     func_L03_0029ED60__hooked(moby);
+    g_effects--;
+}
+
+/* The smoke and fire emitter's update: it spawns and draws its flames only while its sphere test
+ * finds it in view; it is run against the picture's sides. A hook point for mods too
+ * (rac1.moby.particle_field.update), under this as func_L00_002D83D8__hooked, so the fix holds for
+ * a mod's update as well. */
+void func_L00_002D83D8(gaddr moby) {
+    if (g_effects++ == 0) {
+        g_effect_wider = wide_wider_for(&g_fix_fires, "fix_wide_fires", &g_effect_taller);
+    }
+    func_L00_002D83D8__hooked(moby);
+    g_effects--;
+}
+
+/* A water grid's update: it shows its tiles only while its sphere test finds it in view; it is run
+ * against the picture's sides. Each is a hook point for mods too, under this as <name>__hooked, so
+ * the fix holds for a mod's update as well. */
+static void water_grid_update(void (*update)(gaddr), gaddr moby) {
+    if (g_effects++ == 0) {
+        g_effect_wider = wide_wider_for(&g_fix_liquids, "fix_wide_liquids", &g_effect_taller);
+    }
+    update(moby);
+    g_effects--;
+}
+
+/* Rilgar's water (class 831). */
+void func_L05_0030DED8(gaddr moby) {
+    water_grid_update(func_L05_0030DED8__hooked, moby);
+}
+
+/* Umbris's water plates (classes 902, 941, 943, 944 and more). */
+void func_L07_0030D8E8(gaddr moby) {
+    water_grid_update(func_L07_0030D8E8__hooked, moby);
+}
+
+/* Pokitaru's water tiles (class 1158). */
+void func_L11_0030F4F8(gaddr moby) {
+    water_grid_update(func_L11_0030F4F8__hooked, moby);
+}
+
+/* Hoven's water tiles (class 19). */
+void func_L12_002C0310(gaddr moby) {
+    water_grid_update(func_L12_002C0310__hooked, moby);
+}
+
+/* Gemlik's bobbing pool tiles (classes 1263, 1393). */
+void func_L13_0030B340(gaddr moby) {
+    water_grid_update(func_L13_0030B340__hooked, moby);
+}
+
+/* Orxon's energy barrier (class 1067): while on, it registers its draw callback only while its
+ * sphere test finds it in view; it is run against the picture's sides. A hook point for mods too
+ * (rac1.moby.sound_prop.update), under this as func_L10_002DB688__hooked, so the fix holds for a
+ * mod's update as well. */
+void func_L10_002DB688(gaddr moby) {
+    if (g_effects++ == 0) {
+        g_effect_wider = wide_wider_for(&g_fix_barriers, "fix_wide_barriers", &g_effect_taller);
+    }
+    func_L10_002DB688__hooked(moby);
     g_effects--;
 }

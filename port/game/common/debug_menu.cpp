@@ -4,24 +4,25 @@
 #include "debug_menu.h"
 
 #include <array>
-#include <cctype>
 #include <cstdint>
 #include <cstring>
 #include <string>
-#include <vector>
 
 #include "common/env.h"
 #include "common/log.h"
+#include "frontend.h"
+#include "frontend/shortcuts.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "options_menu.h"
+#include "renderer/ui/canvas.h"
 #include "renderer/ui/picture_blit.h"
 
 namespace openrac::frontend::debug_menu {
 
 namespace {
 
-constexpr int kMaxLevels = 19;  // the most the menu's picture holds
+constexpr int kVisibleLevels = 19;  // rows on screen; the catalog may contain more
 
 // The game's front end as its program describes it (game_host.h, openrac_front_end): its levels
 // and how to start one, and its page menu. Null for a game without one.
@@ -32,7 +33,7 @@ const openrac_front_end* front_end() {
 
 int level_count() {
     const openrac_front_end* fe = front_end();
-    return fe != nullptr ? std::min(fe->levels, kMaxLevels) : 1;
+    return fe != nullptr ? fe->levels : 1;
 }
 
 // The launcher's developer mode (OPENRAC_DEVELOPER=1): without it the menus are the game's own.
@@ -40,16 +41,18 @@ bool developer() {
     return env::flag(env::Var::Developer);
 }
 
-// Open only over the boot program (title and main menu), where a new game can be started.
+// Open only over the boot program (title and main menu), where a new game can be started, unless
+// the game can start a level from inside one.
 bool available(int loaded_overlay) {
-    return developer() && front_end() != nullptr && loaded_overlay == OPENRAC_OVERLAY_EXE;
+    return developer() && front_end() != nullptr
+           && (loaded_overlay == OPENRAC_OVERLAY_EXE || front_end()->start_level_anywhere != 0);
 }
 
 struct State {
     bool open = false;
     int cursor = 0;
-    int start = -1;               // a level to start at the next update
-    bool native = false;          // asked for from the game's Options page (with its sound)
+    int start = -1;       // a level to start at the next update
+    bool native = false;  // asked for from the game's Options page (with its sound)
     // A level was started and the game has not left the boot program yet: the Planets page stays
     // on screen for a few frames while the flight loads, and a press on it then (a second Cross
     // or Space) reached the game's menu and left a black screen instead of the level.
@@ -57,6 +60,7 @@ struct State {
     std::uint16_t previous = 0xFFFF;  // pad 0 as last seen (active low)
     renderer::ui::PictureBlit blit;   // Draws the menu's picture over the frame.
 };
+
 State s;
 
 // What --level N with OPENRAC_DIRECT does (rac1: port/game/rac1/host/boot.c, rac1_start_level).
@@ -88,6 +92,7 @@ struct Native {
     gaddr options_items = 0;  // those, then Planets
     gaddr page = 0, title = 0, list = 0, items = 0;
 };
+
 Native n;
 
 void put_item(gaddr at, std::int16_t label, std::int16_t action, std::int32_t arg) {
@@ -102,14 +107,22 @@ void build() {
     if (n.page != 0) {
         return;
     }
+
     const openrac_front_end& fe = *front_end();
+
+    if (fe.language_page == 0) {
+        return;  // a game whose pages are not described: the menu the port draws is the only one
+    }
+
     n.page = openrac_guest_static(0xA0);
     n.title = openrac_guest_static(0x60);
     n.list = openrac_guest_static(0x60);
-    n.items = openrac_guest_static(12 * static_cast<gaddr>(kMaxLevels + 1));
+    n.items = openrac_guest_static(12 * static_cast<gaddr>(level_count() + 1));
+
     for (int i = 0; i < level_count(); ++i) {
         put_item(n.items + 12 * static_cast<gaddr>(i), fe.planet_texts[i], kIgnoredAction, i);
     }
+
     // The page, title and list: the Language page's, with this data.
     std::memcpy(G(n.page), G(fe.language_page), 0xA0);
     std::memcpy(G(n.title), G(fe.language_title), 0x60);
@@ -134,22 +147,33 @@ void list_planets(gaddr base) {
     if (n.base == base) {
         return;
     }
+
     int count = 0;
+
     while (count < kMaxItems && GREF(std::int16_t, base + 12 * static_cast<gaddr>(count)) != 0) {
         ++count;
     }
+
     const gaddr own = 12 * static_cast<gaddr>(count);
     n.base = base;
     n.options_items = openrac_guest_static(own + 12 * 2);
     std::memcpy(G(n.options_items), G(base), own);
-    put_item(n.options_items + own, front_end()->planets_text, 3, static_cast<std::int32_t>(n.page));
+    put_item(
+        n.options_items + own, front_end()->planets_text, 3, static_cast<std::int32_t>(n.page)
+    );
 }
 
 // Once a frame over the front end: the Options list shows the entry.
 void patch() {
     build();
+
+    if (n.page == 0) {
+        return;
+    }
+
     const openrac_front_end& fe = *front_end();
     const gaddr shown = GREF(std::uint32_t, fe.options_list + 0x34);
+
     if (shown == fe.options_items || (shown != 0 && shown == options_menu::options_items())) {
         list_planets(shown);
         GREF(std::uint32_t, fe.options_list + 0x34) = n.options_items;
@@ -157,7 +181,8 @@ void patch() {
 }
 
 bool on_page() {
-    return n.page != 0 && front_end() != nullptr && GREF(std::uint32_t, front_end()->page_menu + 4) == n.page;
+    return n.page != 0 && front_end() != nullptr
+           && GREF(std::uint32_t, front_end()->page_menu + 4) == n.page;
 }
 
 int cursor() {
@@ -179,81 +204,7 @@ void move(int by) {
 
 // ---- Drawing: a picture made on the CPU in the chip's pixels, blitted over the frame ----
 
-// 5 x 7 glyphs, one string of 7 rows of 5 columns per character ('#' lit).
-struct Glyph {
-    char c;
-    const char* rows;
-};
-
-constexpr Glyph kFont[] = {
-    {'A', " ### #   ##   #######   ##   ##   #"}, {'B', "#### #   ##   ##### #   ##   ##### "},
-    {'C', " ### #   ##    #    #    #   # ### "}, {'D', "#### #   ##   ##   ##   ##   ##### "},
-    {'E', "######    #    #### #    #    #####"}, {'F', "######    #    #### #    #    #    "},
-    {'G', " ### #   ##    # ####   ##   # ####"}, {'H', "#   ##   ##   #######   ##   ##   #"},
-    {'I', " ###   #    #    #    #    #   ### "}, {'J', "  ###   #    #    #    # #  #  ##  "},
-    {'K', "#   ##  # # #  ##   # #  #  # #   #"}, {'L', "#    #    #    #    #    #    #####"},
-    {'M', "#   ### ### # ##   ##   ##   ##   #"}, {'N', "#   ###  ## # ##  ###   ##   ##   #"},
-    {'O', " ### #   ##   ##   ##   ##   # ### "}, {'P', "#### #   ##   ##### #    #    #    "},
-    {'Q', " ### #   ##   ##   ## # ##  #  ## #"}, {'R', "#### #   ##   ##### # #  #  # #   #"},
-    {'S', " #####    #     ###     #    ##### "}, {'T', "#####  #    #    #    #    #    #  "},
-    {'U', "#   ##   ##   ##   ##   ##   # ### "}, {'V', "#   ##   ##   ##   ##   # # #   #  "},
-    {'W', "#   ##   ##   ## # ## # ## # # # # "}, {'X', "#   ##   # # #   #   # # #   ##   #"},
-    {'Y', "#   ##   # # #   #    #    #    #  "}, {'Z', "#####    #   #   #   #   #    #####"},
-    {'0', " ### #   ##  ### # ###  ##   # ### "}, {'1', "  #   ##    #    #    #    #   ### "},
-    {'2', " ### #   #    #   #   #   #   #####"}, {'3', "#####   #   #     #     ##   # ### "},
-    {'4', "   #   ##  # # #  # #####   #    # "}, {'5', "######    ####     #    ##   # ### "},
-    {'6', "  ##  #   #    #### #   ##   # ### "}, {'7', "#####    #   #   #   #    #    #   "},
-    {'8', " ### #   ##   # ### #   ##   # ### "}, {'9', " ### #   ##   # ####    #   #  ##  "},
-    {'(', "   #   #   #    #    #     #     # "}, {')', " #     #     #    #    #   #   #   "},
-    {'-', "                ###                "}, {':', "      ##   ##        ##   ##       "},
-    {'.', "                          ##   ##  "}, {'\'', "  #    #   #                       "},
-    {'/', "    #    #   #   #   #   #    #    "}, {'>', " #     #     #     #   #   #   #   "},
-    {',', "                     ##    #   #   "}, {'+', "       #    #  #####  #    #       "},
-};
-
-const char* glyph(char c) {
-    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    for (const Glyph& g : kFont) {
-        if (g.c == c && std::strlen(g.rows) >= 35) {
-            return g.rows;
-        }
-    }
-    return nullptr;
-}
-
-struct Picture {
-    int width, height;
-    std::vector<std::uint8_t> rgba;
-
-    void fill(int x0, int y0, int x1, int y1, std::uint32_t colour) {
-        for (int y = std::max(0, y0); y < std::min(height, y1); ++y) {
-            for (int x = std::max(0, x0); x < std::min(width, x1); ++x) {
-                std::memcpy(&rgba[(static_cast<std::size_t>(y) * width + x) * 4], &colour, 4);
-            }
-        }
-    }
-
-    // Text in 6-pixel cells; returns the x after it.
-    int text(int x, int y, const std::string& t, std::uint32_t colour) {
-        for (char c : t) {
-            if (const char* rows = glyph(c)) {
-                for (int r = 0; r < 7; ++r) {
-                    for (int col = 0; col < 5; ++col) {
-                        if (rows[r * 5 + col] == '#') {
-                            fill(x + col, y + r, x + col + 1, y + r + 1, colour);
-                        }
-                    }
-                }
-            }
-            x += 6;
-        }
-        return x;
-    }
-};
-
-constexpr std::uint32_t rgba(std::uint8_t r, std::uint8_t g, std::uint8_t b) {
-    return 0xFF000000u | (std::uint32_t{b} << 16) | (std::uint32_t{g} << 8) | r;
-}
+using renderer::ui::rgba;
 
 // The game's menu colours (its panels' navy, khaki frame, light blue and yellow text).
 constexpr std::uint32_t kNavy = rgba(14, 14, 30);
@@ -265,28 +216,38 @@ constexpr std::uint32_t kHint = rgba(120, 120, 140);
 
 constexpr int kRow = 10;
 constexpr int kPanelWidth = 232;
-constexpr int kPanelHeight = 30 + kMaxLevels * kRow + 18;
+constexpr int kPanelHeight = 30 + kVisibleLevels * kRow + 18;
 
-Picture make_picture(const openrac_front_end& fe) {
-    Picture p{kPanelWidth, kPanelHeight, std::vector<std::uint8_t>(static_cast<std::size_t>(kPanelWidth) * kPanelHeight * 4)};
-    p.fill(0, 0, p.width, p.height, kFrame);
-    p.fill(2, 2, p.width - 2, p.height - 2, kNavy);
-    p.text(10, 9, "OPENRAC DEBUG: START A LEVEL", kTitle);
-    p.fill(8, 20, p.width - 8, 21, kFrame);
-    for (int i = 0; i < level_count(); ++i) {
-        const int y = 27 + i * kRow;
+renderer::ui::Canvas make_picture(const openrac_front_end& fe) {
+    renderer::ui::Canvas p(kPanelWidth, kPanelHeight, kFrame);
+    p.fill(2, 2, p.width() - 4, p.height() - 4, kNavy);
+    p.draw_text(10, 9, "OPENRAC DEBUG: START A LEVEL", kTitle);
+    p.fill(8, 20, p.width() - 16, 1, kFrame);
+    const int first = (s.cursor / kVisibleLevels) * kVisibleLevels;
+    const int end = std::min(first + kVisibleLevels, level_count());
+
+    for (int i = first; i < end; ++i) {
+        const int y = 27 + (i - first) * kRow;
         const bool sel = i == s.cursor;
+
         if (sel) {
-            p.fill(6, y - 2, p.width - 6, y + 9, rgba(36, 36, 70));
-            p.text(10, y, ">", kSelected);
+            p.fill(6, y - 2, p.width() - 12, 11, rgba(36, 36, 70));
+            p.draw_text(10, y, ">", kSelected);
         }
+
         const std::string number = (i < 10 ? " " : "") + std::to_string(i);
-        p.text(20, y, number + "  " + fe.level_names[i], sel ? kSelected : kText);
+        const char* name = fe.level_names[i] != nullptr ? fe.level_names[i] : "-";
+        p.draw_text(20, y, number + "  " + name, sel ? kSelected : kText);
     }
 #if defined(__ANDROID__)
-    p.text(10, p.height - 12, "X START   TRIANGLE CLOSE", kHint);  // no keyboard to name
+    p.draw_text(10, p.height() - 12, "X START   TRIANGLE CLOSE", kHint);  // no keyboard to name
 #else
-    p.text(10, p.height - 12, "X/RETURN START   TRIANGLE/F1 CLOSE", kHint);
+    p.draw_text(
+        10,
+        p.height() - 12,
+        "X/RETURN START   TRIANGLE/" + shortcuts::label(shortcuts::Id::LevelSelect) + " CLOSE",
+        kHint
+    );
 #endif
     return p;
 }
@@ -301,16 +262,24 @@ bool event(const SDL_Event& e, int loaded_overlay) {
     if (e.type != SDL_EVENT_KEY_DOWN || e.key.repeat) {
         return false;
     }
+
     const SDL_Keycode key = e.key.key;
+
     if (!s.open) {
-        if (key == SDLK_F1 && available(loaded_overlay) && !s.launched) {
+        if (shortcuts::hit(shortcuts::Id::LevelSelect, e.key) && available(loaded_overlay)
+            && !s.launched) {
             s.open = true;
             return true;
         }
+
         return false;
     }
+
+    if (shortcuts::hit(shortcuts::Id::LevelSelect, e.key)) {
+        s.open = false;
+        return true;
+    }
     switch (key) {
-        case SDLK_F1:
         case SDLK_BACKSPACE:
             s.open = false;
             return true;
@@ -343,6 +312,7 @@ void filter_pad(std::uint16_t& buttons, int loaded_overlay) {
     s.previous = buttons;
     constexpr std::uint16_t kSelect = 0x0001, kUp = 0x0010, kDown = 0x0040, kCross = 0x4000,
                             kTriangle = 0x1000;
+
     if (s.launched) {
         // The game's menu must not act on presses while the level starts (a Cross there broke
         // the start on both discs); once the menu is gone the presses are the game's again, so
@@ -350,8 +320,10 @@ void filter_pad(std::uint16_t& buttons, int loaded_overlay) {
         if (page::on_page()) {
             buttons = 0xFFFF;
         }
+
         return;
     }
+
     if (!s.open && available(loaded_overlay) && page::on_page() && (pressed & kCross) != 0) {
         // Cross on a level of the Planets page: the game's list ignores the item's action.
         s.start = page::cursor();
@@ -359,30 +331,39 @@ void filter_pad(std::uint16_t& buttons, int loaded_overlay) {
         buttons = static_cast<std::uint16_t>(buttons | kCross);
         return;
     }
+
     if (!s.open) {
-        if ((pressed & kSelect) != 0 && available(loaded_overlay)) {
+        if ((pressed & kSelect) != 0 && available(loaded_overlay)
+            && loaded_overlay == OPENRAC_OVERLAY_EXE) {
             s.open = true;
             buttons = 0xFFFF;
         }
+
         return;
     }
+
     if (!available(loaded_overlay)) {
         s.open = false;
         return;
     }
+
     if ((pressed & kUp) != 0) {
         move(-1);
     }
+
     if ((pressed & kDown) != 0) {
         move(1);
     }
+
     if ((pressed & (kTriangle | kSelect)) != 0) {
         s.open = false;
     }
+
     if ((pressed & kCross) != 0) {
         s.start = s.cursor;
         s.open = false;
     }
+
     buttons = 0xFFFF;
 }
 
@@ -390,36 +371,48 @@ void update(int loaded_overlay, std::uint64_t frame) {
     // Unset, the menu is never opened by script.
     static const std::int64_t open_at = env::integer(env::Var::DebugMenu, -1);
     static bool opened_by_script = false;
+    // The program a level was started from: its leaving ends the launch.
+    static int launched_from = OPENRAC_OVERLAY_EXE;
+
     if (!opened_by_script && open_at >= 0 && frame >= static_cast<std::uint64_t>(open_at)
         && available(loaded_overlay)) {
         opened_by_script = true;
         s.open = true;
     }
+
     if (s.open && !available(loaded_overlay)) {
         s.open = false;
     }
+
     const bool over_front_end = available(loaded_overlay);
-    if (loaded_overlay != OPENRAC_OVERLAY_EXE) {
+
+    if (loaded_overlay != launched_from) {
         s.launched = false;
     }
-    if (over_front_end) {
+
+    if (over_front_end && loaded_overlay == OPENRAC_OVERLAY_EXE) {
         page::patch();
     }
+
     if (s.start < 0 || s.launched) {
         s.start = -1;
         s.native = false;
         return;
     }
+
     const int level = s.start;
     const bool native = s.native;
     s.start = -1;
     s.native = false;
+
     if (over_front_end) {
         if (native) {
             page::confirm_sound();
         }
+
         start_level(level);
         s.launched = true;
+        launched_from = loaded_overlay;
     }
 }
 
@@ -427,15 +420,16 @@ void draw(unsigned framebuffer, int width, int height) {
     if (!s.open || width <= 0 || height <= 0) {
         return;
     }
+
     // The menu is only open in a game with a front end (available()).
-    const Picture p = make_picture(*front_end());
+    const renderer::ui::Canvas p = make_picture(*front_end());
     // The picture in the chip's pixels: the frame is the game's 512 x 448 scaled.
     const float sx = static_cast<float>(width) / 512.0f;
     const float sy = static_cast<float>(height) / 448.0f;
-    const int w = static_cast<int>(static_cast<float>(p.width) * sx);
-    const int h = static_cast<int>(static_cast<float>(p.height) * sy);
+    const int w = static_cast<int>(static_cast<float>(p.width()) * sx);
+    const int h = static_cast<int>(static_cast<float>(p.height()) * sy);
     const renderer::ui::PictureRect centred{(width - w) / 2, (height - h) / 2, w, h};
-    s.blit.draw(framebuffer, {p.rgba, p.width, p.height}, centred);
+    run_graphics([&] { s.blit.draw(framebuffer, {p.pixels(), p.width(), p.height()}, centred); });
 }
 
 void release() {

@@ -75,7 +75,7 @@ double percentile(std::vector<float> values, double p) {
 
 Recorder::Recorder(double target_ms) : m_target_ms(target_ms > 0.0 ? target_ms : 20.0) {}
 
-int Recorder::series(const std::string& path, const std::string& name, int depth, int parent) {
+int Recorder::series(const std::string& path, std::string_view name, int depth, int parent) {
     if (const auto found = m_series_of.find(path); found != m_series_of.end()) {
         return found->second;
     }
@@ -100,8 +100,13 @@ void Recorder::add(const stats::Frame& f) {
     row.start_s = f.start_s;
     row.frame_ms = f.interval_ms;
     row.game_ms = f.kind == stats::FrameKind::Tick ? f.game_ms : -1.0;
-    // A frame still waiting for some of its GPU times would understate the GPU's.
-    row.gpu_ms = f.pending_gpu == 0 ? f.gpu_ms() : -1.0;
+    // A frame still waiting for some of its GPU times would understate the GPU's. With pass
+    // sampling, a frame split to time its passes gives them and not its own (slower) GPU time;
+    // the others give theirs and not their passes' (which read about zero on a tile-based GPU).
+    row.gpu_ms = f.pending_gpu == 0 && !f.passes_split ? f.gpu_ms() : -1.0;
+    const bool pass_times = !f.passes_sampled || f.passes_split;
+    m_split += f.passes_split ? 1 : 0;
+    m_pass_frames += pass_times ? 1 : 0;
     row.counters = f.counters;
     row.top.fill({-1, 0.0});
 
@@ -130,7 +135,7 @@ void Recorder::add(const stats::Frame& f) {
 
     // A section's series is found by its path, its parents' names and its own: the same name may
     // be timed inside two passes. A section timed twice in a frame adds up.
-    std::vector<std::string> path;
+    std::vector<std::string_view> path;
     std::vector<int> parents;
     std::vector<std::pair<double, double>> in_frame(m_series.size(), {-1.0, -1.0});
     for (const stats::Section& section : f.sections) {
@@ -138,7 +143,7 @@ void Recorder::add(const stats::Frame& f) {
         path.resize(std::min<std::size_t>(path.size(), static_cast<std::size_t>(depth)));
         parents.resize(path.size());
         std::string key;
-        for (const std::string& name : path) {
+        for (const std::string_view name : path) {
             key += name;
             key += '/';
         }
@@ -153,7 +158,7 @@ void Recorder::add(const stats::Frame& f) {
         }
         auto& [cpu, gpu] = in_frame[static_cast<std::size_t>(index)];
         cpu = std::max(cpu, 0.0) + section.cpu_ms;
-        if (section.gpu_ms >= 0.0) {
+        if (pass_times && section.gpu_ms >= 0.0) {
             gpu = std::max(gpu, 0.0) + section.gpu_ms;
         }
         Series& s = m_series[static_cast<std::size_t>(index)];
@@ -185,7 +190,7 @@ void Recorder::add(const stats::Frame& f) {
 
     for (const auto& [name, value] : f.gauges) {
         auto found = std::find_if(m_gauges.begin(), m_gauges.end(), [&](const auto& g) {
-            return g.first == name;
+            return g.first == std::string_view(name);
         });
         if (found == m_gauges.end()) {
             m_gauges.emplace_back(name, Values{});
@@ -289,6 +294,7 @@ std::string Recorder::verdict() const {
             costliest_ms = v;
         }
     }
+    const double pass_frames = static_cast<double>(std::max<std::size_t>(m_pass_frames, 1));
     const auto pass = [&](bool on_gpu) {
         std::string name;
         double best = 0.0;
@@ -298,7 +304,7 @@ std::string Recorder::verdict() const {
                 continue;
             }
             const double v =
-                (on_gpu ? s.gpu_sum : s.cpu_sum) / static_cast<double>(m_frames.size());
+                on_gpu ? s.gpu_sum / pass_frames : s.cpu_sum / static_cast<double>(m_frames.size());
             if (v > best) {
                 best = v;
                 name = std::format("{} {:.2f} ms", s.name, v);
@@ -313,7 +319,7 @@ std::string Recorder::verdict() const {
     for (const Series& s : m_series) {
         if (s.depth == 1 && s.parent >= 0
             && m_series[static_cast<std::size_t>(s.parent)].name == "render") {
-            passes_gpu += s.gpu_sum / static_cast<double>(m_frames.size());
+            passes_gpu += s.gpu_sum / pass_frames;
         }
     }
     const bool passes_timed = gpu < 0.0 || passes_gpu >= 0.25 * gpu;
@@ -407,8 +413,16 @@ std::string Recorder::report(const Context& context) const {
         m_frames.size(),
         ticks,
         between,
-        m_skipped > 0 ? std::format(", {} paused or movie frames left out", m_skipped)
-                      : std::string(),
+        std::format(
+            "{}{}",
+            m_skipped > 0 ? std::format(", {} paused or movie frames left out", m_skipped)
+                          : std::string(),
+            m_split > 0
+                ? std::format(
+                      ", passes timed in {} of them (left out of the frame's GPU time)", m_split
+                  )
+                : std::string()
+        ),
         m_target_ms,
         1000.0 / m_target_ms);
     if (m_frames.empty()) {
@@ -460,8 +474,9 @@ std::string Recorder::report(const Context& context) const {
     // ---- Sections ----
     // In their tree: each after its parent, in the order they were first timed.
     put(out,
-        "\n## Sections (ms a frame over every frame; p95 and max over the frames they ran "
-        "in)\n\n```\n");
+        "\n## Sections (ms a frame over every frame{}; p95 and max over the frames they ran "
+        "in)\n\n```\n",
+        m_split > 0 ? ", the GPU's over the frames that timed their passes" : "");
     put(out,
         "{:<34}{:>7}{:>7}{:>7}{:>8}{:>7}{:>8}{:>8}\n",
         "section",
@@ -473,6 +488,7 @@ std::string Recorder::report(const Context& context) const {
         "draws",
         "tris");
     const double n = static_cast<double>(m_frames.size());
+    const double pass_frames = static_cast<double>(std::max<std::size_t>(m_pass_frames, 1));
     std::vector<int> order;
     const auto visit = [&](auto&& self, int parent) -> void {
         for (std::size_t i = 0; i < m_series.size(); ++i) {
@@ -496,7 +512,7 @@ std::string Recorder::report(const Context& context) const {
             s.cpu_sum / n,
             percentile(s.cpu, 0.95),
             percentile(s.cpu, 1.0),
-            s.gpu.empty() ? "-" : ms(s.gpu_sum / n),
+            s.gpu.empty() ? "-" : ms(s.gpu_sum / pass_frames),
             s.gpu.empty() ? "-" : ms(percentile(s.gpu, 0.95)),
             amount(static_cast<double>(s.draw_calls) / n),
             amount(static_cast<double>(s.triangles) / n));

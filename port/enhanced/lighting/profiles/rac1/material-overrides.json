@@ -1,0 +1,324 @@
+{
+  "version": 1,
+  "presets": {
+    "water": {
+      "shading": "water",
+      "surface": {
+        "roughness": 0.22,
+        "reflectivity": 0.02037
+      },
+      "reflection": {
+        "strength": 1
+      },
+      "type": "lit"
+    },
+    "glass": {
+      "shading": "standard",
+      "surface": {
+        "roughness": 0.08,
+        "reflectivity": 0.04
+      },
+      "reflection": {
+        "strength": 1,
+        "tint": [
+          1,
+          1,
+          1
+        ],
+        "opacity": 1
+      },
+      "type": "glass-lit"
+    },
+    "ratchet-coat": {
+      "fur": {
+        "profile": "ratchet-original",
+        "enabled": true,
+        "strength": 0.21,
+        "contrast": 0.036,
+        "fade_distance": 103,
+        "lighting_enabled": true,
+        "highlight": 0.52,
+        "softness": 0.53,
+        "directionality": 0.88,
+        "scattering": 0.33,
+        "environment_strength": 1.85
+      },
+      "type": "lit-wet-fur",
+      "wetness": {
+        "diffuse_scale": 0.28,
+        "specular_strength": 1,
+        "dry_roughness": 0.5,
+        "wet_roughness": 0.34,
+        "reflectivity": 0.0632
+      }
+    },
+    "ship-visor": {
+      "type": "glass-lit",
+      "shading": "standard",
+      "surface": {
+        "roughness": 0.08,
+        "reflectivity": 0.04
+      },
+      "reflection": {
+        "strength": 1,
+        "tint": [
+          1,
+          1,
+          1
+        ],
+        "opacity": 1
+      },
+      "glass": {
+        "transmission": 0.9,
+        "tint": [
+          0.05,
+          0.15,
+          0.22
+        ]
+      }
+    },
+    "leaf-00": {
+      "shading": "foliage",
+      "surface": {
+        "roughness": 0.85,
+        "reflectivity": 0.04
+      },
+      "foliage": {
+        "transmission": 0.3,
+        "thickness": 0.8,
+        "normal_bend": 0.0
+      },
+      "type": "foliage"
+    },
+    "leaf-01": {
+      "shading": "foliage",
+      "surface": {
+        "roughness": 0.85,
+        "reflectivity": 0.04
+      },
+      "foliage": {
+        "transmission": 0.3,
+        "thickness": 0.8,
+        "normal_bend": 0.0
+      },
+      "type": "foliage"
+    },
+    "leaf-02": {
+      "shading": "foliage",
+      "surface": {
+        "roughness": 0.65,
+        "reflectivity": 0.04
+      },
+      "foliage": {
+        "transmission": 0.35,
+        "thickness": 0.7,
+        "normal_bend": 0.2
+      },
+      "type": "foliage"
+    },
+    "leaf-03": {
+      "shading": "foliage",
+      "surface": {
+        "roughness": 0.65,
+        "reflectivity": 0.04
+      },
+      "foliage": {
+        "transmission": 0.35,
+        "thickness": 0.7,
+        "normal_bend": 0.2
+      },
+      "type": "foliage"
+    },
+    "leaf-04": {
+      "shading": "foliage",
+      "surface": {
+        "roughness": 0.7,
+        "reflectivity": 0.04
+      },
+      "foliage": {
+        "transmission": 0.3,
+        "thickness": 0.8,
+        "normal_bend": 0.16
+      },
+      "type": "foliage"
+    },
+    "leaf-05": {
+      "shading": "foliage",
+      "surface": {
+        "roughness": 0.7,
+        "reflectivity": 0.04
+      },
+      "foliage": {
+        "transmission": 0.3,
+        "thickness": 0.9,
+        "normal_bend": 0.18
+      },
+      "type": "foliage"
+    },
+    "leaf-06": {
+      "shading": "foliage",
+      "surface": {
+        "roughness": 0.7,
+        "reflectivity": 0.04
+      },
+      "foliage": {
+        "transmission": 0.3,
+        "thickness": 0.9,
+        "normal_bend": 0.18
+      },
+      "type": "foliage"
+    },
+    "leaf-07": {
+      "shading": "foliage",
+      "surface": {
+        "roughness": 0.85,
+        "reflectivity": 0.04
+      },
+      "foliage": {
+        "transmission": 0.3,
+        "thickness": 0.8,
+        "normal_bend": 0.0
+      },
+      "type": "foliage"
+    },
+    "leaf-08": {
+      "shading": "foliage",
+      "surface": {
+        "roughness": 0.7,
+        "reflectivity": 0.04
+      },
+      "foliage": {
+        "transmission": 0.3,
+        "thickness": 0.9,
+        "normal_bend": 0.18
+      },
+      "type": "foliage"
+    }
+  },
+  "overrides": [
+    {
+      "id": "water",
+      "match": {
+        "material_name": "@water"
+      },
+      "material": "water"
+    },
+    {
+      "id": "glass",
+      "match": {
+        "material_name": "metal_glass",
+        "pass": "metal"
+      },
+      "material": "glass"
+    },
+    {
+      "id": "ship-visor",
+      "name": "Ship visor",
+      "match": {
+        "layer": "moby",
+        "material_name": "metal_glass_ship_visor",
+        "pass": "metal"
+      },
+      "material": "ship-visor"
+    },
+    {
+      "id": "ratchet-fur",
+      "match": {
+        "layer": "moby",
+        "class_id": 0,
+        "material_name": "moby_0000"
+      },
+      "material": "ratchet-coat"
+    },
+    {
+      "id": "foliage-00",
+      "name": "Fern frond",
+      "match": {
+        "texture_rgba_sha256": "47edcfa60686f8f2fc72c6663d4d67eccf40fc833a7111363c778f63a91b3d61",
+        "cutout_only": true,
+        "pass": "colour"
+      },
+      "material": "leaf-00"
+    },
+    {
+      "id": "foliage-01",
+      "name": "Fern branch",
+      "match": {
+        "texture_rgba_sha256": "f1b3d2717d73d5db555c69548dea3b164d57e333b2f24315d1774565eafd8332",
+        "cutout_only": true,
+        "pass": "colour"
+      },
+      "material": "leaf-01"
+    },
+    {
+      "id": "foliage-02",
+      "name": "Green broad leaf",
+      "match": {
+        "texture_rgba_sha256": "e3f2b1f26eb04fbbcdf87928be1943d30b07582335fe37d5d6a92212ff4fd5d3",
+        "cutout_only": true,
+        "pass": "colour"
+      },
+      "material": "leaf-02"
+    },
+    {
+      "id": "foliage-03",
+      "name": "Blue broad leaf",
+      "match": {
+        "texture_rgba_sha256": "3bf1ce7e1461a8634b19c160cdbe6d5c68b68451a906f611b64db0b08ed934ce",
+        "cutout_only": true,
+        "pass": "colour"
+      },
+      "material": "leaf-03"
+    },
+    {
+      "id": "foliage-04",
+      "name": "Small green leaf",
+      "match": {
+        "texture_rgba_sha256": "c0e0507152aa8394cae52102cebfae9fe77dc3fb90ceb1c5fbb7e0ddbef1b3dc",
+        "cutout_only": true,
+        "pass": "colour"
+      },
+      "material": "leaf-04"
+    },
+    {
+      "id": "foliage-05",
+      "name": "Red leaf",
+      "match": {
+        "texture_rgba_sha256": "e6729ee4023a05fec9253c9e2a7620e12a6bd718cd0d036fb9c198b2601b15e2",
+        "cutout_only": true,
+        "pass": "colour"
+      },
+      "material": "leaf-05"
+    },
+    {
+      "id": "foliage-06",
+      "name": "Purple leaf",
+      "match": {
+        "texture_rgba_sha256": "37c8327bf8f76583673024b113da8ab2e2aa8ef78aa0976112aebcacff1fcb39",
+        "cutout_only": true,
+        "pass": "colour"
+      },
+      "material": "leaf-06"
+    },
+    {
+      "id": "foliage-07",
+      "name": "Fern frond variant",
+      "match": {
+        "texture_rgba_sha256": "f4e270d4afd9abe9bf9cf6529eb92b4f4c03b2fa5985ce08bb1be0fd02eed934",
+        "cutout_only": true,
+        "pass": "colour"
+      },
+      "material": "leaf-07"
+    },
+    {
+      "id": "foliage-08",
+      "name": "Purple leaf variant",
+      "match": {
+        "texture_rgba_sha256": "ab489899a27701555266ef6ce0041255ed508ccb805dd1fe0da6e60d5f398586",
+        "cutout_only": true,
+        "pass": "colour"
+      },
+      "material": "leaf-08"
+    }
+  ]
+}

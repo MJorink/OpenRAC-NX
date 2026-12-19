@@ -1,0 +1,485 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// The in-game menu's entries (menu_catalog.h).
+
+#include "menu_catalog.h"
+
+#include <array>
+
+namespace openrac::frontend::menu {
+
+namespace {
+
+constexpr std::uint8_t D = kDesktop;
+constexpr std::uint8_t T = kTouch;
+constexpr std::uint8_t A = kEverywhere;
+// Also on the game's own Video pages.
+constexpr std::uint8_t DG = kDesktop | kGamePage;
+constexpr std::uint8_t AG = kEverywhere | kGamePage;
+
+constexpr Kind kSwitch = Kind::Switch;
+constexpr Kind kChoice = Kind::Choice;
+constexpr Kind kAction = Kind::Action;
+constexpr Kind kNote = Kind::Note;
+constexpr Kind kPanel = Kind::Panel;
+
+// clang-format off
+constexpr Entry kEntries[] = {
+    // ---- Graphics ----
+    {Id::FullScreen, Tab::Graphics, "Display", kSwitch, D, "Full screen",
+     "Fills the screen with the game's window, or gives the window back. Its key is in Controls, Hotkeys."},
+    {Id::DisplayMode, Tab::Graphics, "Display", kChoice, DG, "Display mode",
+     "Windowed, or borderless full screen at the display's own resolution."},
+    {Id::Monitor, Tab::Graphics, "Display", kChoice, D, "Monitor",
+     "The display the game goes full screen on: the window's own, or a display by its number."},
+    {Id::MenuSize, Tab::Graphics, "Display", kChoice, A, "Menu size",
+     "How large this menu and its text are. Auto sizes it to the screen; the steps make it "
+     "smaller or larger from there."},
+    {Id::Picture, Tab::Graphics, "Picture", kChoice, AG, "Picture",
+     "The picture's shape: the console's 4:3, a wide screen, or the whole window."},
+    {Id::GameplayFov, Tab::Graphics, "Picture", Kind::Slider, AG, "Field of View",
+     "Adjusts how much of the world you see during gameplay. 100% is the original camera view."},
+    {Id::Hud, Tab::Graphics, "Picture", kChoice, AG, "HUD",
+     "Where the HUD sits on a wide picture: in the 4:3 middle, as on a console, or out at the "
+     "screen's edges."},
+    {Id::RenderScale, Tab::Graphics, "Picture", kChoice, AG, "Render scale",
+     "How many pixels the 3D world is drawn with, against the window's. Lower it on a slow "
+     "device; raise it for a sharper picture."},
+    {Id::Msaa, Tab::Graphics, "Picture", kChoice, AG, "Anti-aliasing",
+     "Smooths edges in standard graphics. Enhanced Graphics always uses one sample per pixel."},
+    {Id::Anisotropy, Tab::Graphics, "Picture", kChoice, AG, "Anisotropic filtering",
+     "Keeps floors and walls sharp when seen at a slant. Cheap on most graphics cards."},
+    {Id::DrawDistance, Tab::Graphics, "Picture", kChoice, AG, "Draw distance",
+     "How far away things are still drawn. Original stops where the console did; the larger "
+     "steps draw farther, and Unlimited draws everything in view. What the game hides from a "
+     "place stays hidden."},
+    {Id::ActiveDistance, Tab::Graphics, "Picture", kChoice, A, "Active distance",
+     "What far things do in the picture. The game always runs as on the console. Match animates "
+     "the far things the game has not woken yet, in the picture only; Original shows them "
+     "standing still."},
+    {Id::FrameRate, Tab::Graphics, "Frames", kChoice, AG, "Frame rate",
+     "Original keeps the console's rate. The others draw extra frames between the game's ticks: "
+     "as fast as the display, up to a cap, or without a limit. The game itself runs at its own "
+     "speed either way."},
+    // Desktop only: on Android the display's rate is the system's, and Frame rate's list of caps
+    // is enough there.
+    {Id::FrameCap, Tab::Graphics, "Frames", kChoice, D, "Frame cap",
+     "The most frames a second, in steps of 5, while Frame rate is capped."},
+    {Id::VSync, Tab::Graphics, "Frames", kChoice, AG, "VSync",
+     "Waits for the display before showing a frame, which stops tearing. Off shows frames as "
+     "soon as they are drawn."},
+    {Id::FrameCounter, Tab::Graphics, "Frames", kChoice, AG, "Frame counter",
+     "Shows the frames a second in a corner of the picture. Its key is in Controls, Hotkeys."},
+    {Id::FrameCounterPlace, Tab::Graphics, "Frames", kChoice, A, "Frame counter place",
+     "The corner of the picture the frame counter sits in."},
+    {Id::Hdr, Tab::Graphics, "HDR", kChoice, AG, "HDR",
+     "High dynamic range output, whenever the screen offers it, with Vulkan or with Metal on "
+     "macOS. Turned on from Off, it starts with the game's next start (at once with Metal)."},
+    {Id::HdrPaperWhite, Tab::Graphics, "HDR", kChoice, A, "HDR paper white",
+     "How bright the game's white is in HDR. System takes the brightness the system gives "
+     "ordinary pictures."},
+    {Id::HdrPeak, Tab::Graphics, "HDR", kChoice, A, "HDR peak",
+     "The brightest that glows and explosions may go in HDR, also told to the display. Display "
+     "takes what the display reports. Where the system sets the brightness (Android, macOS), "
+     "it can only go lower."},
+    {Id::HdrHighlights, Tab::Graphics, "HDR", Kind::Slider, A, "HDR highlights",
+     "How much brighter than white glows and explosions get. 0% is as in SDR."},
+    {Id::HdrSdrHue, Tab::Graphics, "HDR", Kind::Slider, A, "SDR hue",
+     "Gives very bright colours their SDR hue. In SDR, fire looks orange; in HDR, redder. 0% "
+     "keeps the HDR hue."},
+    {Id::HdrSdrChroma, Tab::Graphics, "HDR", Kind::Slider, A, "SDR chrominance",
+     "Gives very bright colours their SDR saturation, which fades them towards white. 0% "
+     "keeps the HDR saturation."},
+    {Id::HdrBlowout, Tab::Graphics, "HDR", Kind::Slider, A, "HDR blowout",
+     "Makes very bright light fade to white. 0% is off."},
+    {Id::HdrStatus, Tab::Graphics, "HDR", kNote, A, "HDR status",
+     "What the display and the system give the game for HDR now."},
+    {Id::LowLatency, Tab::Graphics, "Latency", kSwitch, A, "Low-latency frames",
+     "Queues fewer frames for the display and holds none back, so a press shows sooner. Off "
+     "keeps the timing players have learnt."},
+    {Id::ResponsiveControls, Tab::Graphics, "Latency", kSwitch, A, "Responsive controls",
+     "Reads the controller again just before each tick, and turns the camera between ticks "
+     "with the right stick as it is now. Off keeps the timing players have learnt."},
+
+    {Id::GpuBreadcrumbs, Tab::Graphics, "Diagnostics", kSwitch, A, "GPU breadcrumbs (restart)",
+     "Records GPU progress to help diagnose graphics crashes. Restart the game to apply changes."},
+
+    // ---- Enhanced ----
+    {Id::EnhancedStatus, Tab::Enhanced, "Enhanced graphics", kNote, A, "Enhanced graphics",
+     "Why the enhanced graphics cannot be changed now, and what to do about it."},
+    {Id::EnhancedGraphics, Tab::Enhanced, "Enhanced graphics", kSwitch, AG, "Enable enhanced mode",
+     "Bounced light, modern shadows and ambient occlusion over the original lighting. Off shows "
+     "the game as the console drew it."},
+    {Id::EnhancedLow, Tab::Enhanced, "Presets", kAction, A, "Low",
+     "75% render scale, low shadow resolution and performance upscaling."},
+    {Id::EnhancedMedium, Tab::Enhanced, "Presets", kAction, A, "Medium",
+     "100% render scale, medium shadow resolution and balanced upscaling."},
+    {Id::EnhancedHigh, Tab::Enhanced, "Presets", kAction, A, "High",
+     "100% render scale, high shadow resolution and quality upscaling."},
+    {Id::ShadowQuality, Tab::Enhanced, "Advanced", kChoice, A, "Shadow quality",
+     "Off uses original shadows. Higher quality sharpens modern shadows at a higher GPU cost."},
+    {Id::ShadowFilter, Tab::Enhanced, "Advanced", kChoice, A, "Shadow filtering",
+     "Soft blurs shadow edges with a wide filter; Fast costs less and leaves them harder."},
+    {Id::OcclusionQuality, Tab::Enhanced, "Advanced", kChoice, A, "Occlusion quality",
+     "Quality traces more directions for smoother occlusion; Performance costs less."},
+    {Id::TextureUpscaling, Tab::Enhanced, "Advanced", kChoice, A, "Texture upscaling",
+     "Normal draws the world's textures as they are; Edge-aware enlarges them twice with sharp "
+     "edges."},
+    {Id::EffectsDetail, Tab::Enhanced, "Advanced", kChoice, A, "Effects detail",
+     "Controls water geometry, foliage and blended lighting, and far shadow updates."},
+    {Id::EarlyLightingQuality, Tab::Enhanced, "Advanced", kChoice, A, "Early Lit cache quality",
+     "Normal stores one lighting sample per 4x4 pixels. High stores one per 2x2 pixels."},
+    {Id::Upscaling, Tab::Enhanced, "Advanced", kChoice, A, "Upscaling",
+     "Draws fewer pixels and builds the full picture from several frames. The named upscaler is "
+     "the one this device uses."},
+    {Id::Sharpening, Tab::Enhanced, "Advanced", kChoice, A, "Sharpening",
+     "How much the upscaler sharpens the picture it builds."},
+    {Id::MotionBlur, Tab::Enhanced, "Advanced", kSwitch, A, "Motion blur",
+     "Blurs what moves fast across the picture."},
+    {Id::MotionBlurQuality, Tab::Enhanced, "Advanced", kChoice, A, "Motion blur quality",
+     "Quality finds blur trails at full resolution; Performance costs less with nearly the same "
+     "trails."},
+    {Id::ColorCorrection, Tab::Enhanced, "Advanced", kSwitch, A, "Color correction",
+     "A filmic tone curve (AgX) for the enhanced lighting's brighter colours."},
+    {Id::Brightness, Tab::Enhanced, "Advanced", kChoice, A, "Brightness",
+     "The picture's brightness under color correction."},
+    {Id::EnhancedReset, Tab::Enhanced, "Advanced", kAction, A, "Reset to defaults",
+     "Restores Enhanced Graphics defaults and keeps your render scale. Press twice to confirm."},
+    {Id::OcclusionHiZ, Tab::Enhanced, "Experimental", kSwitch, A, "Hierarchical depth (Hi-Z)",
+     "An experimental method that uses a depth hierarchy to improve GTAO performance."},
+    {Id::EnhancedAdvanced, Tab::Enhanced, "Developer settings", kSwitch, D,
+     "Enhanced Developer Settings",
+     "Open developer controls for enhanced rendering, water and diagnostics."},
+    {Id::EnhancedMaterials, Tab::Enhanced, "Developer settings", kSwitch, D, "Material Studio",
+     "Open the enhanced material editor for the current level."},
+
+    // ---- Game ----
+    {Id::Volume, Tab::Game, "Sound", kChoice, A, "Volume",
+     "The game's volume, in steps of 10%. Its keys are in Controls, Hotkeys."},
+    {Id::MuteInBackground, Tab::Game, "Sound", kSwitch, D, "Mute in background",
+     "Silences the game while another window has the focus."},
+    {Id::SkipCutscenes, Tab::Game, "Game", kSwitch, A, "Skip cutscenes",
+     "Start skips a cutscene, as it does on the console once the scene has been seen."},
+    {Id::CutsceneWidescreen, Tab::Game, "Game", kSwitch, A, "Cutscenes in 16:9",
+     "Going Commando, in a wide picture: cutscenes framed as the console's own 16:9 mode frames "
+     "them, with no bars. Off keeps the 4:3 bars."},
+    {Id::GameFixes, Tab::Game, "Game fixes", Kind::Fixes, A, "Game fixes",
+     "What the port changes from the console. On is the port's fix; off gives the console's "
+     "behaviour back, bugs included. The launcher's page for the game says more about each."},
+
+    // ---- Controls ----
+    {Id::ControlsFile, Tab::Controls, "Controller", kChoice, A, "Change the controls of",
+     "This game: only it, and what is not changed here comes from every game. Every game: what "
+     "each game reads unless its own controls change it."},
+    {Id::ControlsPlayer, Tab::Controls, "Controller", kChoice, A, "For",
+     "Every player, or player 1 or 2 alone: a player's own controls go over every player's."},
+    {Id::ControlsPlayerReset, Tab::Controls, "Controller", kAction, A, "Player as every player",
+     "Takes the player's own controls away: they read every player's again."},
+    {Id::ControlsStatus, Tab::Controls, "Controller", kPanel, A, "Controller",
+     "Changes are saved and used at once. A button held as it is bound presses its new control "
+     "only once let go and pressed again."},
+    {Id::ControllerBindings, Tab::Controls, "Buttons", kPanel, A, "Controller bindings",
+     "What presses each of the pad's controls on a controller. Pick one to replace it, add a "
+     "button or a 2-button combo, remove one or go back to the default. A mark: another control "
+     "has that button too, and both press."},
+    {Id::LeftStick, Tab::Controls, "Left stick", kPanel, A, "Left stick",
+     "Dead zone, outer edge, sensitivity and inversion. The picture shows the stick as the "
+     "controller gives it (grey) and as the game reads it (green). The game has its own dead "
+     "zone: the port adds none unless set here."},
+    {Id::RightStick, Tab::Controls, "Right stick", kPanel, A, "Right stick",
+     "Dead zone, outer edge, sensitivity and inversion. The picture shows the stick as the "
+     "controller gives it (grey) and as the game reads it (green)."},
+    {Id::TriggerPoint, Tab::Controls, "Triggers and buttons", kChoice, A, "Trigger press point",
+     "How far a trigger is pulled before it presses."},
+    {Id::FaceButtons, Tab::Controls, "Triggers and buttons", kChoice, A, "Face buttons",
+     "By position, or by label: on a pad with A on the right (Nintendo's), the button marked A "
+     "is South."},
+    {Id::PadBackground, Tab::Controls, "Triggers and buttons", kSwitch, D,
+     "Controllers work in the background",
+     "The controllers still play while another window is in front. Off: the game ignores them "
+     "while it is alt-tabbed or minimised."},
+    {Id::RumbleStrength, Tab::Controls, "Vibration", kChoice, A, "Vibration",
+     "How strong the controller vibrates. Off: never."},
+    {Id::RumbleStyle, Tab::Controls, "Vibration", kChoice, A, "Vibration style",
+     "Enhanced: smoother and easier to feel on modern controllers. Classic: the game's raw "
+     "values."},
+    {Id::RumbleTriggers, Tab::Controls, "Vibration", kSwitch, A, "Vibration in the triggers",
+     "Also vibrate the triggers, on controllers that have trigger motors (Xbox One and later)."},
+    {Id::RumblePhone, Tab::Controls, "Vibration", kSwitch, T, "Vibrate the phone",
+     "With touch controls, the phone or tablet vibrates."},
+    {Id::ConnectedControllers, Tab::Controls, "Players", kPanel, A, "Controllers connected",
+     "Each controller connected, lit while a button is pressed on it, and the player it is."},
+    {Id::PlayersReset, Tab::Controls, "Players", kAction, A, "Players back to the defaults",
+     "Each player takes the next free controller again. Players are the same in every game."},
+    {Id::PlayerOne, Tab::Controls, "Player 1", kPanel, A, "Player 1",
+     "Player 1's controller and keyboard. Players are the same in every game."},
+    {Id::PlayerTwo, Tab::Controls, "Player 2", kPanel, A, "Player 2",
+     "Player 2's controller and keyboard. Players are the same in every game."},
+    {Id::MenuOpen, Tab::Controls, "Menu", kPanel, D, "Open the menu",
+     "The key and the controller button that open and close this menu. Any controller's Select "
+     "and Start pressed together do too. The key is kept by its place on the keyboard; Alt "
+     "counts pressed by itself, so Alt+Return still goes full screen."},
+    {Id::KeyboardMouse, Tab::Controls, "Keyboard and mouse", kPanel, D, "Keyboard and mouse",
+     "The mouse's sensitivity and feel, and the key for each action. Pick a key's row to replace "
+     "it (press the new key, mouse button or wheel; Esc cancels), add a second or remove one. A "
+     "mark: another action has that key too."},
+    {Id::Shortcuts, Tab::Controls, "Hotkeys", kPanel, D, "Hotkeys",
+     "The keys for the port's own actions: a screenshot, full screen, the volume, the texture "
+     "pack and the developer's tools. Pick a row and press the new key; Ctrl, Shift or Alt may be held with "
+     "it. Esc cancels, Delete leaves it with no key. A mark: another shortcut has that key too."},
+    {Id::FreecamHelp, Tab::Controls, "Freecam", kNote, A, "Freecam keys",
+     "How to move the freecam (Developer tab), with the keyboard or the controller."},
+    {Id::TouchActionButtons, Tab::Controls, "Touch controls", kSwitch, T, "Action buttons",
+     "Buttons that show what they do (jump, fire, the ship's boost) and change with what the game "
+     "is doing. Off: the DualShock's buttons."},
+    {Id::TouchButtonSize, Tab::Controls, "Touch controls", kChoice, T, "Button size",
+     "The on-screen buttons' size."},
+    {Id::TouchCameraSpeed, Tab::Controls, "Touch controls", kChoice, T, "Camera speed",
+     "How fast a finger dragged over the screen turns the camera."},
+    {Id::TouchMoveControls, Tab::Controls, "Touch controls", kAction, T, "Edit the on-screen buttons",
+     "Drag the on-screen buttons where your thumbs want them. The game waits meanwhile."},
+    {Id::ControlsReset, Tab::Controls, "Reset", kAction, A, "Reset these controls",
+     "This game's controls go back to every game's, or every game's to the defaults. Pressed "
+     "twice: the first asks."},
+
+    // ---- Developer ----
+    {Id::DebugOverlay, Tab::Developer, "Inspect", kSwitch, A, "Debug overlay",
+     "The frame's timings, the renderer's passes, memory, mobys and the game's state. Its key "
+     "is in Controls, Hotkeys."},
+    {Id::MobyPicker, Tab::Developer, "Inspect", kSwitch, D, "Moby picker",
+     "Click a moby in the picture to select it and see its fields."},
+    {Id::ObjectViewer, Tab::Developer, "Inspect", kSwitch, D, "Object viewer",
+     "Look at a picked object on its own: its model, bones, lights and materials."},
+    {Id::MeatProxyReview, Tab::Developer, "Inspect", kSwitch, D, "Meat Proxy Review",
+     "Open saved freecam views and record feedback."},
+    {Id::TexturePack, Tab::Developer, "Textures", kSwitch, A, "Texture pack",
+     "Shows or hides the texture pack's pictures, to compare them with the game's. Menus and the "
+     "font change at once; world textures change at the next level."},
+    {Id::TexturePackBackground, Tab::Developer, "Textures", kSwitch, A,
+     "Load PCSX2 pack in background",
+     "Reads a PCSX2 pack's pictures on another thread. The original picture shows until the "
+     "new one is ready, so the game does not wait for the disk. Counts from the next start."},
+    {Id::TexturePackPrecache, Tab::Developer, "Textures", kSwitch, A,
+     "Precache PCSX2 pack",
+     "Reads a PCSX2 pack's pictures at the start, smallest files first, until the cache is full. "
+     "Uses more memory. Counts from the next start."},
+    {Id::LevelSelect, Tab::Developer, "Level", kAction, A, "Level select",
+     "Goes to another level. Its key is in Controls, Hotkeys."},
+    {Id::KeepPaused, Tab::Developer, "Time", kSwitch, A, "Keep paused",
+     "The game waits while the menu is open; this keeps it paused once the menu is closed. A "
+     "key pauses and resumes in play (Controls, Hotkeys)."},
+    {Id::StepTick, Tab::Developer, "Time", kAction, A, "Step one tick",
+     "Runs the game for one tick and pauses it again. Its key is in Controls, Hotkeys."},
+    {Id::Speed, Tab::Developer, "Time", kChoice, A, "Speed",
+     "Slows the game down, to half, a quarter and so on. Its keys are in Controls, Hotkeys."},
+    {Id::Screenshot, Tab::Developer, "Capture", kAction, A, "Screenshot",
+     "Saves the picture once the menu has closed. Its key takes one in play (Controls, Hotkeys)."},
+    {Id::RecordGameplay, Tab::Developer, "Record diagnostics", kAction, A, "Gameplay recording",
+     "Records while you play, for the length below. Use it to catch stutters or a slow place or "
+     "moment. It starts a moment after the menu closes; opening the menu ends it, and its "
+     "report is copied and saved. A key starts and stops one too (Controls, Hotkeys). "
+     "Recordings are in the Files tab."},
+    {Id::RecordLength, Tab::Developer, "Record diagnostics", kChoice, A, "Recording length",
+     "How long a gameplay recording runs, or until it is stopped."},
+    {Id::RecordSweep, Tab::Developer, "Record diagnostics", kAction, A, "Graphics sweep",
+     "Stand still while it runs: it changes the graphics settings every few seconds, with "
+     "VSync off, and measures what each one costs. Shown while Enhanced graphics is on."},
+    {Id::SlowCpu, Tab::Developer, "Performance", kChoice, A, "Simulate slow CPU",
+     "Makes each frame's work take longer, as on a weaker device's processor, to test how the "
+     "game copes."},
+    {Id::Freecam, Tab::Developer, "Freecam", kSwitch, A, "Freecam",
+     "A camera of your own, flown with the keyboard and mouse or a gamepad while the game goes "
+     "on."},
+    {Id::FreecamMode, Tab::Developer, "Freecam", kChoice, A, "Mode",
+     "Free look flies anywhere; Culling inspection shows what the game's camera would draw."},
+    {Id::FreecamInspect, Tab::Developer, "Freecam", kChoice, A, "Inspect",
+     "Whose culling is shown: the main camera's, or one of the shadow cascades' (with modern "
+     "shadows on)."},
+    {Id::FreecamSpeed, Tab::Developer, "Freecam", kChoice, A, "Fly speed",
+     "How fast the freecam flies, in the game's units a second."},
+    {Id::FreecamReturn, Tab::Developer, "Freecam", kChoice, A, "Return",
+     "How the view goes back to the game's camera. Glide moves smoothly; Jump switches at once."},
+    {Id::FreecamReturnTime, Tab::Developer, "Freecam", kChoice, A, "Return time",
+     "How long the glide back takes."},
+    {Id::FreecamFace, Tab::Developer, "Freecam", kAction, A, "Face the hero",
+     "Puts the freecam in front of Ratchet, looking at him."},
+    {Id::FreecamFaceDistance, Tab::Developer, "Freecam", kChoice, A, "Face distance",
+     "How far in front of Ratchet Face the hero puts the freecam."},
+    {Id::FreecamFaceHeight, Tab::Developer, "Freecam", kChoice, A, "Face height",
+     "How high above Ratchet's feet Face the hero puts the freecam."},
+    {Id::FreecamReset, Tab::Developer, "Freecam", kAction, A, "Reset to game camera",
+     "Puts the freecam where the game's camera is."},
+    {Id::FreecamExit, Tab::Developer, "Freecam", kAction, A, "Exit freecam",
+     "Gives the view back to the game and puts the fly settings back as they came."},
+    // ---- Files ----
+    {Id::FilePlaces, Tab::Files, "Your files", kPanel, A, "Your files",
+     "Where OpenRAC keeps what it saves. Pick a row to open its folder; when it cannot be "
+     "opened, its path is copied."},
+
+    // ---- Program ----
+    {Id::Quit, Tab::Program, "", kAction, A, "Quit game",
+     "Closes the game. Progress since the last save is lost."},
+};
+// clang-format on
+
+constexpr std::array<const char*, kTabs> kTabNames =
+    {"Graphics", "Enhanced", "Game", "Controls", "Developer", "Files", "Program"};
+
+// The entries by Id, checked as the program is compiled: each Id once, in order.
+constexpr bool in_order() {
+    if (std::size(kEntries) != static_cast<std::size_t>(kIds)) {
+        return false;
+    }
+    for (int i = 0; i < kIds; ++i) {
+        if (static_cast<int>(kEntries[i].id) != i) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static_assert(in_order(), "menu_catalog.cpp: one entry per Id, in the Id's order");
+
+}  // namespace
+
+std::span<const Entry> entries() {
+    return kEntries;
+}
+
+const Entry& entry(Id id) {
+    return kEntries[static_cast<int>(id)];
+}
+
+// Each entry's name for the mods, in Id's order. Never rename one: mods use them.
+constexpr std::array<const char*, kIds> kOptionNames = {
+    "full_screen",
+    "display_mode",
+    "monitor",
+    "menu_size",
+    "picture",
+    "gameplay_fov",
+    "hud",
+    "render_scale",
+    "msaa",
+    "anisotropy",
+    "draw_distance",
+    "active_distance",
+    "frame_rate",
+    "frame_cap",
+    "vsync",
+    "frame_counter",
+    "frame_counter_place",
+    "hdr",
+    "hdr_paper_white",
+    "hdr_peak",
+    "hdr_highlights",
+    "hdr_sdr_hue",
+    "hdr_sdr_chroma",
+    "hdr_blowout",
+    "hdr_status",
+    "low_latency",
+    "responsive_controls",
+    "gpu_breadcrumbs",
+    "enhanced_status",
+    "enhanced_graphics",
+    "enhanced_low",
+    "enhanced_medium",
+    "enhanced_high",
+    "shadow_quality",
+    "shadow_filter",
+    "occlusion_quality",
+    "texture_upscaling",
+    "effects_detail",
+    "early_lighting_quality",
+    "upscaling",
+    "sharpening",
+    "motion_blur",
+    "motion_blur_quality",
+    "color_correction",
+    "brightness",
+    "enhanced_reset",
+    "occlusion_hi_z",
+    "enhanced_advanced",
+    "enhanced_materials",
+    "volume",
+    "mute_in_background",
+    "skip_cutscenes",
+    "cutscene_widescreen",
+    "game_fixes",
+    "controls_file",
+    "controls_player",
+    "controls_player_reset",
+    "controls_status",
+    "controller_bindings",
+    "left_stick",
+    "right_stick",
+    "trigger_point",
+    "face_buttons",
+    "pad_background",
+    "rumble_strength",
+    "rumble_style",
+    "rumble_triggers",
+    "rumble_phone",
+    "connected_controllers",
+    "players_reset",
+    "player_one",
+    "player_two",
+    "menu_open",
+    "keyboard_mouse",
+    "shortcuts",
+    "freecam_help",
+    "touch_action_buttons",
+    "touch_button_size",
+    "touch_camera_speed",
+    "touch_move_controls",
+    "controls_reset",
+    "debug_overlay",
+    "moby_picker",
+    "object_viewer",
+    "meat_proxy_review",
+    "texture_pack",
+    "texture_pack_background",
+    "texture_pack_precache",
+    "level_select",
+    "keep_paused",
+    "step_tick",
+    "speed",
+    "screenshot",
+    "record_gameplay",
+    "record_length",
+    "record_sweep",
+    "slow_cpu",
+    "freecam",
+    "freecam_mode",
+    "freecam_inspect",
+    "freecam_speed",
+    "freecam_return",
+    "freecam_return_time",
+    "freecam_face",
+    "freecam_face_distance",
+    "freecam_face_height",
+    "freecam_reset",
+    "freecam_exit",
+    "file_places",
+    "quit",
+};
+
+const char* option_name(Id id) {
+    return kOptionNames[static_cast<std::size_t>(id)];
+}
+
+std::optional<Id> option_named(std::string_view name) {
+    for (std::size_t i = 0; i < kOptionNames.size(); ++i) {
+        if (name == kOptionNames[i]) {
+            return static_cast<Id>(i);
+        }
+    }
+    return std::nullopt;
+}
+
+const char* tab_name(Tab tab) {
+    return kTabNames[static_cast<std::size_t>(tab)];
+}
+
+}  // namespace openrac::frontend::menu

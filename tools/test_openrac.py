@@ -4,6 +4,8 @@ python3 -m unittest discover -s tools"""
 import json
 import os
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -107,6 +109,22 @@ class ManifestTests(unittest.TestCase):
         for game, name, version in games.versions():
             for key in ("region", "serial", "disc", "boot", "target"):
                 self.assertIn(key, version, f"{game['id']}/{name}")
+            # One serial can be two builds (Going Commando's v1.01 and v2.00, SCUS_972.68): told
+            # apart by the boot executable, and by ByteMatch's version id.
+            build = (version["serial"], version["boot"].get("sha1") or version["boot"].get("sha256"))
+            self.assertNotIn(build, serials)
+            serials.add(build)
+            bytematch = version.get("bytematch_version", version["serial"])
+            self.assertNotIn(("bytematch", bytematch), serials, f"{game['id']}/{name}")
+            serials.add(("bytematch", bytematch))
+            # A version only extracted (no decompilation built from it, no port: rac2's PAL disc)
+            # is pinned by what the extractor checks: the boot's SHA-1, the disc's files and
+            # their contents hash, recorded from a player's disc.
+            if not version.get("source") and "port" not in version:
+                self.assertIn("sha1", version["boot"], f"{game['id']}/{name}")
+                for key in ("files", "contents"):
+                    self.assertIn(key, version["disc"], f"{game['id']}/{name}")
+                continue
             # Size and SHA-256 pin a build; the other checksums follow once someone with the disc
             # records them (rac5's project pins its boot by SHA-256 alone).
             for key in ("size", "sha256"):
@@ -117,8 +135,6 @@ class ManifestTests(unittest.TestCase):
                 for key in ("crc32", "md5", "sha1"):
                     self.assertIn(key, version["disc"], f"{game['id']}/{name}")
                     self.assertIn(key, version["boot"], f"{game['id']}/{name}")
-            self.assertNotIn(version["serial"], serials)
-            serials.add(version["serial"])
             if version.get("source"):
                 self.assertTrue((openrac.ROOT / games.version_dir(game, name)).is_dir(), f"{game['id']}/{name}")
                 self.assertRegex(version["source"]["commit"], r"^[0-9a-f]{40}$")
@@ -141,7 +157,7 @@ class ProgressTests(unittest.TestCase):
 
     def test_progress_table_uses_bytematch_badges(self):
         game = {"id": "rac1", "title": "Ratchet & Clank",
-                "versions": {"pal": {"dir": "games/rac1"}}}
+                "versions": {"pal": {"dir": "games/rac1/decomp"}}}
         version = {"serial": "SCES_509.16", "bytematch": "OpenRAC/rac1-decomp", "source": {}}
         measured = {"percent": 25.0, "matched_code": 250, "total_code": 1000,
                     "matched_functions": 3, "total_functions": 10,
@@ -187,6 +203,34 @@ class ProgressTests(unittest.TestCase):
         self.assertIn('<td><a href="https://github.com/OpenRAC/rac2-gc-decomp">rac2-decomp</a></td>', box)
         self.assertIn("color=ffb443", box)
         self.assertEqual(box.count("<img "), 2)
+
+    def test_progress_box_tells_two_releases_of_one_serial_apart(self):
+        v1 = {"serial": "SCUS_972.68", "bytematch": "OpenRAC/rac2-decomp", "disc": {"video": "NTSC", "version": "1.01"}}
+        v2 = {"serial": "SCUS_972.68", "bytematch": "OpenRAC/rac2-decomp", "bytematch_version": "SCUS_972.68_v2",
+              "disc": {"video": "NTSC", "version": "2.00"}}
+        rac2 = {"id": "rac2", "title": "Ratchet & Clank: Going Commando", "versions": {"ntsc": v1, "ntsc2": v2}}
+        box = openrac.progress_box([(rac2, "ntsc", v1), (rac2, "ntsc2", v2)])
+        self.assertIn("<td>Going Commando (NTSC v1.01)</td>", box)
+        self.assertIn("<td>Going Commando (NTSC v2.00)</td>", box)
+        self.assertIn('href="https://bytematch.dev/OpenRAC/rac2-decomp/SCUS_972.68_v2"', box)
+        self.assertIn("version=SCUS_972.68_v2", box)
+
+
+class PythonVersionTests(unittest.TestCase):
+    def test_rejects_python_older_than_3_10(self):
+        probe = (
+            "import sys; "
+            "sys.version_info = (3, 9, 0, 'final', 0); "
+            "import openrac"
+        )
+        env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parent)}
+        result = subprocess.run([sys.executable, "-c", probe], env=env,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Python 3.10 or newer", result.stderr)
+        self.assertIn("3.9", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -95,7 +96,7 @@ private:
     };
 
     // The series of the section `path` names (its name and its parents' names), made when new.
-    int series(const std::string& path, const std::string& name, int depth, int parent);
+    int series(const std::string& path, std::string_view name, int depth, int parent);
     // The mean of a top-level section's CPU time over every measured frame.
     double mean_cpu(const char* name) const;
     double mean_game() const;  // the game's time per frame
@@ -114,6 +115,10 @@ private:
     double m_target_ms;
     std::vector<FrameRow> m_frames;
     std::size_t m_skipped = 0;  // held and picture frames
+    std::size_t m_split = 0;  // frames whose passes were split to time them (stats::pass_sampling)
+    // Frames whose passes' GPU times count (with pass sampling, the split ones alone): the passes'
+    // GPU averages are over these, not over every frame.
+    std::size_t m_pass_frames = 0;
     std::vector<Series> m_series;
     std::unordered_map<std::string, int> m_series_of;
     std::vector<std::pair<std::string, Values>> m_gauges;

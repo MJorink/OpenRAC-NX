@@ -21,10 +21,9 @@ but can change lighting when the camera crosses a surface's tangent plane.
 
 ## Offline bake
 
-Embree traces terrain, ties, shrubs and selected static mobys using textures,
-opacity, tint and shared runtime emission rules. Terrain vertex tint is kept
-by default. Animated liquid emission is averaged; directly sampled emission
-is not counted again on path hits.
+Embree traces terrain, ties, shrubs and selected static mobys with shared texture, opacity,
+tint and emission rules. Terrain vertex tint defaults on. Animated liquid emission is averaged;
+direct emission sampling is not counted again on path hits.
 
 Escaping rays default to 70% scaled skybox and 30% primary directional colour.
 Static lights and emissive surfaces add diffuse bounces; runtime direct light
@@ -43,14 +42,14 @@ ambiguous. Correcting triangle winding alone cannot resolve them.
 
 ## Probe data and sampling
 
-Probes store octahedral irradiance and distance-moment maps with filtering
-borders, plus relocation and validity. Format 3 uploads packed texture planes
-directly. Older formats and stale scene/settings hashes are rejected.
+Format 6, bake revision 5 stores bordered octahedral irradiance/distance-moment maps,
+relocation and validity as directly uploadable planes. Older formats or stale scene/settings
+hashes are rejected.
 
-Sampling biases the receiver along its normal and view direction, then blends
-eight neighbours using relocation, validity, position, surface direction and
-visibility. Distance variance is clamped nonnegative; a receiver-plane guard
-also limits leaks. Thin walls and sparse grids can still leak.
+Sampling applies normal/view bias and blends eight neighbours by relocation, validity,
+position, surface direction and visibility. Variance is nonnegative; sparse probes halve it
+beyond the mean blocker without reducing unobstructed fill. A receiver-plane guard limits
+leaks, but finite ray sampling can miss thin walls.
 
 Irradiance is stored and texture-filtered as E^(1/5), raised to 2.5, blended as
 sqrt(E), then squared back to E. Diffuse shading divides by pi once. CPU checks
@@ -58,23 +57,22 @@ use the same arithmetic.
 
 ## Sparse and dense volumes
 
-A sparse grid covers the level. Dense regions follow authored lighting volumes
+A sparse grid provides base coverage. Dense regions follow authored lighting volumes
 and whitelisted gameplay mobys, extending to nearby walls and ceilings. Large
 regions split with overlap; planning reports record coverage limits. Halving
 spacing on all axes costs about eight times as many probes.
 
-Vulkan selects up to two resident regions per fragment using screen tiles and
-depth. The CPU fallback uploads two camera-prioritised regions and fades changes.
-Regions calculate visibility separately before blending light. Missing support
-can use sparse GI; valid but blocked support stays dark. Boundary weights smooth
-transitions, and weak visibility fades to black instead of a bright patch.
+Vulkan chooses up to three regions per fragment using tiles/depth; the CPU fallback uploads
+three camera-prioritised regions with fades. Each region tests visibility before blending.
+Missing support can fall back to sparse GI; blocked or weak support stays/fades dark.
+Boundary weights and an outer apron keep intended interior coverage full strength, fading to
+sparse lighting outside it.
 
 ## Limits and troubleshooting
 
-Green coverage means the sampler has usable support; it does not prove accurate
-lighting or wall occlusion. Missing dense support may use sparse GI, but blocked
-support must stay dark. Increasing density alone cannot fix invalid placement,
-room/solid ambiguity or an incorrect visibility range.
+Green coverage shows usable support, not accurate lighting or occlusion. Sparse fallback
+cannot replace blocked light. More probes alone cannot fix invalid placement, room/solid
+ambiguity or the wrong visibility range.
 
 Dense regions need to cover receiver surfaces, walls, ceilings and motion paths.
 Enemy patrols and dynamic geometry can leave planned coverage. Check coverage
@@ -104,3 +102,88 @@ Exports and bakes stay local. PAL and NTSC need separate data and identities.
 - [Embree overview](https://github.com/RenderKit/embree/blob/master/doc/src/overview.md).
 - NVIDIA DDGI [algorithms](https://github.com/NVIDIAGameWorks/RTXGI-DDGI/blob/main/docs/Algorithms.md)
   and [sampling](https://github.com/NVIDIAGameWorks/RTXGI-DDGI/blob/main/rtxgi-sdk/shaders/ddgi/Irradiance.hlsl).
+
+
+## Preparation failures and logs
+
+Lighting preparation writes `probe-bake.log` in the version's probe-cache root.
+It records the tool/input locations, preparation stages, native error output,
+Python tracebacks and suggested recovery steps. Per-level `batch.log` and
+`interior-inference.log` retain the native tools' full output in the level's
+partial folder. Logs are local files and may contain local paths.
+
+A failed launcher task shows the reason in its persistent error notice, with a
+plain-language explanation and a suggested fix. **Error details** expands the
+native reason (paths are shortened); **View details** opens Activity, where the
+whole task output can be copied. On desktop, **Open log** opens the associated
+text log. The launcher only opens `.log` files inside that version's lighting
+cache, with canonical-path checks against traversal and external symlinks.
+Android uses Activity for the output rather than a desktop log viewer.
+
+Failures also emit a versioned `openrac-bake-error: {JSON}` line, retained in
+`bake-all-result.json` for each failed level. The error categories and recovery
+text live in [diagnostics.py](../tools/baker/diagnostics.py). Older tools without
+that record still get an explicit fallback notice and Activity access.
+
+A failed level does not discard a previously verified bake. Partial verified
+grids and native logs remain available for retry. Installing a replacement uses
+a recoverable `.level_NN.previous` backup instead of deleting the previous bake
+first. A failed rollback reports the backup location. A cache lock prevents two
+CLI preparations from writing the same cache at once; the OS releases it when
+the process stops. Empty menu/flight levels are successful no-bake results,
+not errors. Incomplete or unverified cached results are rebuilt.
+
+
+### Authored interior environments
+
+Place a `lighting-environments.json` file beside the level's `manifest.json`. The
+exporter copies tracked files from the matching game, disc version and level
+under `port/enhanced/lighting/profiles/`. Native interior preparation uses
+the exported file when generating `probe-interiors.json`. The bake command
+installs missing defaults on existing exports and refreshes copies that still
+match the last installed default. Local edits and deletions of installed
+profiles are preserved.
+
+```json
+{
+  "version": 1,
+  "barriers": [],
+  "sources": [{"position": [12, 18, 4], "light": 0, "ambient": [50, 50, 50]}]
+}
+```
+
+Each barrier is a triangle of three world-space points. For a doorway polygon,
+supply triangles that cover the opening. Barriers block lighting connectivity
+in both directions while preserving walkability and enclosure tests. Place each
+source in free air inside its room. It selects an existing level light set and
+RGB ambient bytes for the enclosed space it reaches. Unreachable sources are
+logged and skipped. These sources assign lighting environments. Direct light
+emitters are authored separately. For tilted interiors, a source can also
+reference a named `frame`. Define it once in the top-level `frames` object,
+for example `"frames": {"deck": {"up": [0, 0.15, 0.99]}}`, then use
+`"frame": "deck"` on each source on that deck. The baker normalizes the fitted
+deck normal and uses it for ceiling and enclosure rays and light spacing.
+Sources without a frame use world up. Floor inference stays in world coordinates.
+
+#### Repeatable lighting review
+
+Follow the shared [whole-game lighting review](../tools/baker/README.md#whole-game-lighting-review)
+for RAC1 and RAC2. Review the final registered grids, production watershed basins and portals;
+capture fixed views at representative locations and reported failures before authoring fixes.
+Preserve baseline exports and bakes separately from candidate data.
+
+`lighting_review.py suggest BASELINE_LEVEL_BAKE` still helps find low-sky rooms
+with missing or conflicting lighting labels. Add `--near X Y Z` to include labelled
+rooms near a picked location. Use
+`lighting_review.py draft BASELINE_LEVEL_BAKE lighting-environments.json --region ID`
+to draft sources for explicitly selected inference regions. These region IDs are
+lighting-label regions, not watershed basin IDs. Review coordinates and colours,
+and triangulate doorway barriers before installing the sidecar.
+
+Use `lighting_review.py audit BASELINE_LEVEL_BAKE --baker BAKER` to inspect the
+final registry and grid headers. `compare` includes these audits for watershed
+bakes and suppresses preliminary-bounds coverage verdicts. Older formats retain
+an explicitly nominal bounds comparison. Add `--gi-receivers RECEIVERS.json` to
+`audit` to run native GI support sampling at explicit positions and normals.
+Confirm those bounded offline measurements with runtime coverage views;
+registered grids alone do not establish usable lighting.

@@ -23,8 +23,8 @@ and device tests are in [port/android/README.md](../../port/android/README.md).
 - A controller works everywhere; touch controls appear when you touch the
   screen.
 - The launcher updates itself from GitHub releases.
-- The game draws with OpenGL ES by default. A Vulkan renderer can use a
-  custom Adreno driver (Turnip).
+- The game draws with its Vulkan renderer by default, else OpenGL ES. The
+  Vulkan renderer can use a custom Adreno driver (Turnip).
 
 ## One APK, two parts
 
@@ -54,15 +54,16 @@ offers *Return to game* and *Stop the game*.
 
 - **Build.** `cmake --preset android-arm64` cross-compiles the port with the
   NDK; hostgen still runs on the build machine. The game becomes a shared
-  library and SDL3 `libSDL3.so`. `tools/build_android.py` copies both into
-  the launcher's `jniLibs/arm64-v8a`. The preset links with ThinLTO
+  library and SDL3 `libSDL3.so`. The Vulkan shaders are one library,
+  `libopenrac-shaders.so`, which every game loads, so the APK has them once.
+  `tools/build_android.py` copies them into the launcher's `jniLibs/arm64-v8a`. The preset links with ThinLTO
   (`OPENRAC_PORT_LTO`).
 - **Graphics.** The renderer targets desktop OpenGL 4.1 and asks for an
   OpenGL ES 3.2 context on Android:
   - the two missing functions (`glClearDepth`, `glPolygonMode`) are replaced
-    in `renderer/gl.cpp`;
+    in `renderer/gl/gl.cpp`;
   - shaders are written in GLSL 4.10 and turned into GLSL ES 3.20
-    (`es_source` in `renderer/shader.cpp`);
+    (`es_source` in `renderer/gl/shader.cpp`);
   - without `GL_NV_shader_noperspective_interpolation` some values are
     interpolated with perspective, and without `GL_EXT_clip_cull_distance`
     the 2D layer's widescreen crop is skipped;
@@ -109,11 +110,13 @@ The on-screen pad (`platform/touch_pad.h`, drawn by one shader in
 
 The app keeps everything in its own storage (`files/`): the games
 (`files/games`, the install folder), saves and settings
-(`files/share/openrac`), disc images, GPU drivers and screenshots.
+(`files/share/openrac`), each mod's own files (`files/share/openrac/mod-data`,
+the SDK's `data_dir`), disc images, GPU drivers and screenshots.
 
 - The Files app shows them in its sidebar as OpenRAC, with the free space, as
   Dolphin and Eden do (`FilesProvider.kt`, authority `<package>.files`).
-  Settings has an Open Files button.
+  Settings has an Open Files button. Mod files is one of its folders, so the
+  files every mod keeps through `data_dir` show there.
 - `hasFragileUserData` makes uninstalling ask whether to keep the data; it
   comes back when the same app, signed with the same key, is reinstalled.
 - An older install in the app's data folder is moved into `files/games` at the
@@ -131,20 +134,28 @@ image (from `chdman createdvd` or `createcd`) is unpacked to `.iso` instead
 (`launcher/core/src/chd.rs`). A CHD is known by its first bytes too, as a
 picker may drop the name's extension, and one the picker streams rather than
 opens is copied first and unpacked from the copy. A failure is shown with its
-reason, as is the extractor's when it refuses a disc.
+reason, as is the extractor's when it refuses a disc. Android lets no app
+make hard links, so the set-up keeps a symbolic link to that copy
+(`iso_data/<game>/disc.iso`, `--link-image`), not a second copy. Deleting the
+image in the Files app's Disc images undoes the set-up: the game asks for its
+disc again. A set-up made before this held a second copy; the launcher
+replaces it with the link when it starts (`install::tidy`).
 
-**The setup** is the desktop's: `tools/extractor.py`, `editor/extract.py port`
+**The setup** is the desktop's: `tools/extractor.py`, `extractor/extract.py port`
 for the levels, then the game's `--check-levels`, with their output in the
 launcher. These steps name Android in `launcher/actions.json`; building the
-game does not, as the APK carries it. Rebuild, in the game's menu, reads the
-levels again and checks them. Android runs programs only from an app's native
+game does not, as the APK carries it. Going Commando adds one: the part of its
+code still in assembly is compiled on the device from the disc by the Clang and
+lld the APK carries (`tools/asm_part.py`, `port/game/rac2-ntsc/README.md`).
+Rebuild, in the game's menu, reads the levels again and checks them. Android runs programs only from an app's native
 library folder, so the APK carries them as libraries:
 
 | Library | What it is |
 |---|---|
 | `libpython3.13.so`, `libopenrac-python.so` | CPython for Android from [Chaquopy](https://github.com/chaquo/chaquopy) (MIT, pinned from Maven Central), and a small `python3` around it (`port/android/python_main.c`) |
-| `libopenrac-<id>-cli.so` | the game without a window, for `--check-levels` |
-| `libopenrac-probe-bake.so` | Enhanced graphics' probe baker, with Embree built by the NDK (the release `tools/build_port.py` pins) |
+| `libopenrac-zig.so` | [Zig](https://ziglang.org)'s static AArch64 Linux release (MIT, pinned by SHA-256): Clang and lld (`zig clang`, `zig ld.lld`), which build Going Commando's part from the disc on the device (`tools/asm_part.py`) |
+| `libopenrac-<id>-cli.so` | the game without a window, for `--check-levels`: a few lines (`port/android/game_cli.c`) that call the main of `libopenrac-<id>.so`, so each game's code is in the APK once |
+| `libopenrac-enhanced-baker.so` | Enhanced graphics' probe baker, with Embree built by the NDK (the release `tools/build_port.py` pins) |
 
 The copy of OpenRAC (`tools/bundle_standalone.py --android`) is
 `assets/openrac.zip`. When the APK changes, `OpenracSetup.kt` unpacks it into
@@ -155,13 +166,16 @@ so if it takes more than a second.
 **Kept light for a phone:**
 
 - the image is copied by the kernel (`copy_file_range` or `sendfile`);
-- the extractor writes only `SYSTEM.CNF` and the boot executable
-  (`--boot-only`), though it still checks every file;
-- Android's Python has no process pools (no `sem_open`), so `editor/extract.py`
+- the extractor writes the disc's files once (the game reads them through
+  their sector map, `sectors.tsv`, never the image): about as much space as
+  the disc again, on top of the linked image the level tools read;
+- files that levels have alike (a moby class, a texture) are written once and
+  linked (`extractor/extract.py`, `share_identical_files`);
+- Android's Python has no process pools (no `sem_open`), so `extractor/extract.py`
   runs up to four levels in separate processes (`SubprocessPool`);
-- the enhanced lighting bake lets each baker use every thread and starts the
-  largest levels first, so the last one does not bake alone on one core
-  (`bake_all.py`). The result is the same at any thread count.
+- `openrac-enhanced-baker` schedules the largest lighting levels first and shares a bounded
+  tracing pool across them. Water decoding runs in the same native
+  process, configured by the exported per-level profile. Results are identical at any thread count.
 
 You can leave the app during setup: a foreground service (`SetupService.kt`)
 keeps it going and shows the step in a notification (`backgroundStatus` in
@@ -189,8 +203,8 @@ keeps clear of a camera cut-out (`MainActivity.kt`). A controller drives it
 The pages are arranged for a handheld, with a navigation rail:
 
 - Games has a compact card per game. The last one picked is ringed, and the
-  launcher takes its colour: Ratchet & Clank orange, Going Commando light
-  blue, Up Your Arsenal yellow, Deadlocked red, Size Matters blue
+  launcher takes its colour: Ratchet & Clank orange, Going Commando
+  teal, Up Your Arsenal yellow, Deadlocked red, Size Matters blue
   (`launcher/src/lib/themes.ts`).
 - Mods and Develop work on the game picked on Games, named at the top right.
 - A game's page keeps Play and the saves at hand; Differences from the
@@ -202,7 +216,10 @@ The pages are arranged for a handheld, with a navigation rail:
 
 The desktop's menus (View, Graphics, Sound, Developer) are a drawer on
 Android, as in an emulator. It slides in from the left over the paused game
-with the pad's options button, Back, or a controller's Guide button.
+with the pad's options button, Back, a controller's Guide button, or the
+controller's menu button (Start+Select by default, `menu_button`). Its Controller settings row
+opens the controller's settings (buttons, sticks, players) in a panel over the
+rest of the screen; B or its close button puts it away.
 
 Its rows sit on cards like the launcher's settings, big enough for a thumb,
 and a controller moves through them (left and right change a value, B
@@ -213,6 +230,7 @@ easing. The cards:
 - **Graphics:** picture shape (4:3 to 32:9, or the whole screen), HUD
   position, render scale, anti-aliasing, texture filtering, frame rate, VSync
   and the FPS counter.
+- **Latency:** Low-latency frames and Responsive controls.
 - **Enhanced graphics** (when on in the launcher's Mods): its switch, modern
   shadows, bounced light and its strength, ambient occlusion and its quality.
   When this run cannot have it, the card says why.
@@ -255,7 +273,7 @@ Citron, Winlator Bionic) use, and what they mean here:
 
 | Driver | GPUs | How you get it | In OpenRAC |
 |---|---|---|---|
-| The system's OpenGL ES driver | Mali, Adreno | every app has it | the default |
+| The system's OpenGL ES driver | Mali, Adreno | every app has it | with OpenGL ES |
 | An updated system driver | the vendor's | Android's updatable graphics drivers | works as is |
 | ANGLE (OpenGL ES on Vulkan) | both | Developer options, "ANGLE preferences" | works as is; helps where the GLES driver is broken |
 | A custom Vulkan driver (Mesa Turnip, newer Qualcomm drivers) | Adreno | a zip with a `meta.json` (`name`, `author`, `vendor`, `driverVersion`, `minApi`, `libraryName`: Eden's format), loaded by [libadrenotools](https://github.com/bylaws/libadrenotools) (BSD-2-Clause) | needs the Vulkan renderer |
@@ -278,11 +296,17 @@ path has three parts:
    On Android 9 it writes the patched system libraries to the package's
    `patched/` folder, as memfds are not certain there.
 3. **The Vulkan renderer** (`port/renderer/vulkan/`) carries out the small
-   set of OpenGL calls the renderers use (`renderer/gl.h`,
+   set of OpenGL calls the renderers use (`renderer/gl/gl.h`,
    `renderer/world/gl_world.h`) on Vulkan 1.3: shaders through glslang,
    pipelines cached by state, buffers streamed through a per-frame ring.
-   "Renderer" in Settings selects it (`OPENRAC_GL_API=vulkan`); if Vulkan 1.3
-   cannot start, the game falls back to OpenGL ES.
+   It is the default except on Mali GPUs, where OpenGL ES is until Vulkan
+   is played on one: Mali's shader compiler crashes on any clip distance
+   write, which the vertex stages leave out there (`shader_compiler.cpp`,
+   `vertex_clip_distance`). Samsung's Xclipse GPUs (Exynos 2200 and later,
+   found by `Build.SOC_MANUFACTURER`) also start on OpenGL ES: their Vulkan
+   driver crashes and hangs in other apps. "Renderer" in Settings picks either (the
+   launcher sets `OPENRAC_GL_API=vulkan` for Vulkan); if Vulkan 1.3 cannot
+   start, the game falls back to OpenGL ES.
 
 **Decided:** the Vulkan renderer stays a translation layer, measured before
 any part becomes native Vulkan. `--debug-dump` writes its numbers per frame

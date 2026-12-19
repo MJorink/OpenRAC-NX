@@ -41,7 +41,6 @@ void prefer_discrete_gpu() {}
 void set_app_metadata(const char*, const char*) {}
 void install_app_menus(bool) {}
 std::vector<DisplayInfo> displays() { return {{"Switch", 1280, 720, 60.0f}}; }
-std::vector<DisplaySize> fullscreen_sizes(int) { return {{1280, 720}}; }
 GlApi default_gl_api() {
 #if defined(OPENRAC_VULKAN)
     return GlApi::Vulkan;
@@ -105,7 +104,7 @@ std::unique_ptr<Window> Window::open(const WindowConfig& config, std::string& er
     out->m_gl_version = text(0x1F02);
     out->m_gl_renderer = text(0x1F01);
     out->m_gl_vendor = text(0x1F00);
-    out->m_mode = DisplayMode::Fullscreen;
+    out->m_mode = DisplayMode::Borderless;
     out->m_software = is_software_renderer(out->m_gl_renderer, out->m_gl_vendor);
     out->set_vsync(config.vsync);
     return out;
@@ -131,7 +130,7 @@ bool Window::open_vulkan(const WindowConfig& config, std::string& error) {
     }
     m_vulkan = true;
     m_gl_api = GlApi::Vulkan;
-    m_mode = DisplayMode::Fullscreen;
+    m_mode = DisplayMode::Borderless;
     m_gl_version = "Vulkan " + vkgl::api_version();
     m_gl_renderer = vkgl::device_name();
     m_gl_vendor = vkgl::driver_version();
@@ -160,7 +159,7 @@ bool Window::open_deko3d(const WindowConfig& config, std::string& error) {
     }
     m_deko3d = true;
     m_gl_api = GlApi::Desktop;
-    m_mode = DisplayMode::Fullscreen;
+    m_mode = DisplayMode::Borderless;
     m_gl_version = dkgl::api_version();
     m_gl_renderer = dkgl::device_name();
     m_gl_vendor = dkgl::driver_version();
@@ -181,7 +180,7 @@ Window::~Window() {
     if (m_context) SDL_GL_DeleteContext(m_context);
     if (m_window) SDL_DestroyWindow(m_window);
 }
-bool Window::set_display_mode(DisplayMode, int, int, int) { return true; }
+bool Window::set_display_mode(DisplayMode, int) { return true; }
 bool Window::set_vsync(bool on) {
 #if defined(OPENRAC_DKGL)
     if (m_deko3d) return dkgl::set_swap_interval(on ? 1 : 0) == (on ? 1 : 0);
@@ -238,6 +237,25 @@ void Window::swap() {
 #endif
     SDL_GL_SwapWindow(m_window);
 }
+// The Switch presents through its own swap: the drawable size it was given changes nothing.
+void Window::swap(int, int) { swap(); }
+// A swap that does not wait is shown at the next refresh (FIFO-like), never torn in at once.
+bool Window::swap_shows_at_once() const { return false; }
+void Window::set_low_latency(bool) {}
+// No HDR output on the Switch: the picture is SDR.
+hdr::Display Window::hdr_display() const { return {}; }
+void Window::set_hdr(hdr::Output, const hdr::Levels&) {}
+hdr::Output Window::hdr_output() const { return hdr::Output::Sdr; }
+bool Window::hdr_offered() const { return false; }
+double Window::latency_sleep(std::chrono::steady_clock::time_point) { return 0.0; }
+void Window::latency_begin(double) {}
+void Window::close_vulkan() {}
+
+// The Vulkan hooks mods use: the Switch builds no Vulkan context.
+void set_vulkan_setup(const VulkanSetup&) {}
+VulkanNative vulkan_native() { return {}; }
+bool copy_to_vulkan_image(unsigned, void*, std::uint32_t, int, int) { return false; }
+
 void Window::drawable_size(int& w, int& h) const {
 #if defined(OPENRAC_DKGL)
     if (m_deko3d) {
@@ -267,6 +285,23 @@ GlLoader Window::gl_loader() {
 
 Input::~Input() = default;
 void Input::handle_event(const SDL_Event&) {}
+// The Switch's pads, read through libnx (platform/switch/input.h): port 0.
+void Input::refresh_pads() {
+    auto& p = m_pads[0];
+    std::uint8_t analog[4];
+    p.connected = switch_read_pad(0, &p.buttons, analog) != 0;
+    p.right_x = analog[0]; p.right_y = analog[1];
+    p.left_x = analog[2]; p.left_y = analog[3];
+}
+// Rumble from other sources (mods), the mouse and the gyro options: the Switch has none of them.
+void Input::set_extra_motors(const void*, int, const MotorCommand&) {}
+void Input::drop_extra_motors(const void*) {}
+void Input::mouse_rate(float& vx, float& vy) const { vx = vy = 0.0f; }
+void Input::pull_raw_mouse() {}
+void Input::set_gyro_options(const GyroOptions&) {}
+void Input::set_bindings(const std::array<Bindings, kPadPorts>& bindings) { m_bindings = bindings; }
+void Input::set_players(const Players& players) { m_players = players; }
+bool Input::take_devices_changed() { return false; }
 void Input::update() {
     auto& p = m_pads[0];
     std::uint8_t analog[4];
@@ -280,6 +315,8 @@ void Input::update() {
     m_km.focused = true;
 }
 int run_pumped(int (*program)(void*), void* arg) { return program(arg); }
+// The Switch's applet loop runs in poll_event: nothing to read without taking events.
+void pump_events() {}
 bool poll_event(SDL_Event& event) {
     // appletMainLoop runs the applet hooks (the clocks' focus watch) on this thread; the clocks'
     // minute log runs here too, so both stay on one thread.
@@ -290,7 +327,13 @@ bool poll_event(SDL_Event& event) {
     event.type = 0;
     if (input.type == SDL_QUIT) event.type = SDL_EVENT_QUIT;
     if (input.type == SDL_KEYDOWN) {
-        event.key = {SDL_EVENT_KEY_DOWN, input.key.keysym.sym, input.key.keysym.mod, input.key.repeat};
+        event.key = SDL_KeyboardEvent{};
+        event.key.type = SDL_EVENT_KEY_DOWN;
+        event.key.scancode = input.key.keysym.scancode;
+        event.key.key = input.key.keysym.sym;
+        event.key.mod = input.key.keysym.mod;
+        event.key.down = true;
+        event.key.repeat = input.key.repeat != 0;
     }
     if (input.type == SDL_WINDOWEVENT) {
         switch (input.window.event) {

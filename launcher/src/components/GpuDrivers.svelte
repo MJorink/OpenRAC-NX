@@ -10,12 +10,12 @@
   let busy = $state(false);
   // The radios show the choice, then what is saved (load): one that failed to save goes back
   // ("" is the system's driver).
-  let rendererPick = $state<Renderer>("gles");
+  let rendererPick = $state<Renderer>("vulkan");
   let driverPick = $state("");
 
   async function load() {
     info = (await guard(api.gpuDrivers())) ?? null;
-    rendererPick = info?.renderer === "vulkan" ? "vulkan" : "gles";
+    rendererPick = info?.renderer === "gles" ? "gles" : "vulkan";
     driverPick = info?.selected ?? "";
   }
 
@@ -35,12 +35,14 @@
     rendererPick = choice;
     busy = true;
     const saved = await guard(api.gpuRendererSelect(choice).then(() => true));
+
     await load();
     await readGame();
     busy = false;
     if (!saved) return;
     // A running game keeps what it started with: "Return to game" brings that one back.
     const name = choice === "vulkan" ? "Vulkan" : "OpenGL ES";
+
     toast(
       app.game?.running
         ? `Saved. The game that is running keeps its renderer: quit it to start it with ${name}.`
@@ -56,6 +58,7 @@
   async function add() {
     busy = true;
     const driver = await guard(api.gpuDriverImport());
+
     if (driver) toast(`Added ${driver.name} ${driver.version}.`);
     await load();
     busy = false;
@@ -70,6 +73,9 @@
   }
 
   const adreno = $derived(info?.device.gpu === "adreno");
+  const mali = $derived(info?.device.gpu === "mali");
+  // OpenGL ES is the default on Mali and Xclipse (OpenracPlugin.kt renderer()).
+  const glesDefault = $derived(mali || info?.device.gpu === "xclipse");
 </script>
 
 <!-- One panel: what the game draws with, and on Vulkan the driver it loads. The drivers show only
@@ -81,22 +87,26 @@
     <span class="text">
       <strong>Renderer</strong>
       <small>
-        {rendererPick === "vulkan" ? "Experimental: needs Vulkan 1.3, else OpenGL ES." : "OpenGL ES 3.2, the default."}
+        {#if rendererPick === "vulkan"}
+          Vulkan 1.3{glesDefault ? "" : ", the default"}; without it OpenGL ES.
+        {:else}
+          OpenGL ES 3.2{glesDefault ? `, the default on ${mali ? "Mali" : "Xclipse"} GPUs` : ""}.
+        {/if}
         From the game's next start.
       </small>
     </span>
     <div class="segmented" role="radiogroup" aria-label="Renderer">
       <button
         role="radio"
-        aria-checked={rendererPick === "gles"}
-        disabled={busy || !info}
-        onclick={() => void renderer("gles")}>OpenGL ES</button
-      >
-      <button
-        role="radio"
         aria-checked={rendererPick === "vulkan"}
         disabled={busy || !info}
         onclick={() => void renderer("vulkan")}>Vulkan</button
+      >
+      <button
+        role="radio"
+        aria-checked={rendererPick === "gles"}
+        disabled={busy || !info}
+        onclick={() => void renderer("gles")}>OpenGL ES</button
       >
     </div>
   </div>
@@ -117,7 +127,7 @@
           {[
             info.device.model,
             info.device.soc,
-            info.device.gpu === "other" ? "" : info.device.gpu === "adreno" ? "Adreno" : "Mali",
+            { adreno: "Adreno", mali: "Mali", xclipse: "Xclipse", other: "" }[info.device.gpu],
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -146,11 +156,17 @@
               <strong>{driver.name} {driver.version}</strong>
               <small>{[driver.vendor, driver.driverVersion].filter(Boolean).join(" · ")}</small>
             </label>
-            <button class="link" disabled={busy} onclick={() => void remove(driver.id, driver.name)}>Remove</button>
+            <button class="link" disabled={busy} onclick={() => void remove(driver.id, driver.name)}
+              >Remove</button
+            >
           </div>
         {/each}
         {#if adreno}
-          <p><button class="small" disabled={busy} onclick={() => void add()}>Add driver (.zip)</button></p>
+          <p>
+            <button class="small" disabled={busy} onclick={() => void add()}
+              >Add driver (.zip)</button
+            >
+          </p>
         {:else}
           <p class="dim note">Custom drivers require an Adreno GPU.</p>
         {/if}
@@ -187,7 +203,9 @@
   .link {
     border: 0;
     background: none;
+    box-shadow: none;
     padding: 0;
+    min-height: 0;
     color: var(--amber);
     font-size: 0.8125rem;
   }

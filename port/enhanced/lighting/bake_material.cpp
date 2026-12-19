@@ -4,6 +4,10 @@
 // Wrapped texture, sky and authored emission sampling for offline transport.
 #include "enhanced/lighting/bake_material.h"
 
+#include <bit>
+#include <cfenv>
+#include <optional>
+
 #include "enhanced/lighting/bake_math.h"
 
 namespace openrac::lighting {
@@ -51,6 +55,53 @@ float linear_colour(float value) {
     return value <= .04045f ? value / 12.92f : std::pow((value + .055f) / 1.055f, 2.4f);
 }
 
+// Bounded exact lookups: hash collisions only cause recomputation, never colour approximation.
+struct ColourDecodeCache {
+    static constexpr unsigned kTintedBits = 16;  // Approximately 1 MiB per worker.
+
+    struct Entry {
+        std::uint64_t key = 0;
+        float value = 0;
+        bool occupied = false;
+    };
+
+    std::optional<int> rounding;
+    std::array<float, 256> untinted{};
+    std::array<Entry, std::size_t{1} << kTintedBits> tinted{};
+
+    float sample(std::uint8_t byte, float tint) {
+        if (tint == 1) {
+            return untinted[byte];
+        }
+        const auto key = (std::uint64_t{std::bit_cast<std::uint32_t>(tint)} << 8) | byte;
+        const auto index = ((key ^ (key >> 23)) * 0x9e3779b97f4a7c15ull) >> (64 - kTintedBits);
+        auto& entry = tinted[index];
+        if (!entry.occupied || entry.key != key) {
+            entry =
+                {key,
+                 linear_colour(std::clamp(static_cast<float>(byte) / 255 * tint, 0.f, 1.f)),
+                 true};
+        }
+        return entry.value;
+    }
+};
+
+// Refresh on directed-rounding changes; workers never share mutable lookup state.
+ColourDecodeCache& colour_cache() {
+    thread_local ColourDecodeCache cache;
+    const int rounding = std::fegetround();
+
+    if (cache.rounding != rounding) {
+        for (std::size_t i = 0; i < cache.untinted.size(); ++i) {
+            cache.untinted[i] = linear_colour(std::clamp(static_cast<float>(i) / 255, 0.f, 1.f));
+        }
+        cache.tinted.fill({});
+        cache.rounding = rounding;
+    }
+
+    return cache;
+}
+
 // Filters colour and linear coverage without changing the traversal footprint.
 std::array<float, 4> filtered_material(
     const BakeTexture& texture,
@@ -61,17 +112,19 @@ std::array<float, 4> filtered_material(
 ) {
     const auto [u, v] = uv;
     std::array<float, 4> filtered{};
+    auto* decoded = authored ? nullptr : &colour_cache();
 
     // Colour uses the same footprint as traversal coverage.
     for (const auto& tap : texture_taps(texture, triangle, u, v)) {
         // Alpha remains linear while RGB follows the material colour path.
         for (unsigned c = 0; c < 3; ++c) {
-            float f = static_cast<float>(texture.rgba[tap.offset + c]) / 255;
-            f = std::clamp(f * options.texture_tint[c], 0.0f, 1.0f);
-
-            // Ordinary materials decode each tap before interpolation.
-            if (!authored) {
-                f = linear_colour(f);
+            float f;
+            if (decoded) {
+                f = decoded->sample(texture.rgba[tap.offset + c], options.texture_tint[c]);
+            } else {
+                f = static_cast<float>(texture.rgba[tap.offset + c]) / 255;
+                f = std::clamp(f * options.texture_tint[c], 0.0f, 1.0f);
+                // Authored terrain decodes after filtering and vertex tint instead.
             }
 
             filtered[c] += f * tap.weight;
@@ -113,7 +166,13 @@ void scale_material(std::array<float, 4>& value, float diffuse_scale) {
 
 namespace bake_detail {
 // Intersection acceptance needs linear alpha only, never decoded RGB or emission.
-float textured_opacity(const BakeScene& scene, const BakeTriangle& triangle, float u, float v) {
+float material_opacity(const BakeScene& scene, const BakeTriangle& triangle, float u, float v) {
+    const float modulation = triangle.multipliers[0][3] * (1 - u - v)
+                             + triangle.multipliers[1][3] * u + triangle.multipliers[2][3] * v;
+    if (triangle.texture < 0) {
+        return std::clamp(modulation, 0.f, 1.f);
+    }
+
     const auto& texture = scene.textures.at(static_cast<std::size_t>(triangle.texture));
     float filtered = 0;
 
@@ -123,8 +182,6 @@ float textured_opacity(const BakeScene& scene, const BakeTriangle& triangle, flo
         filtered += alpha * tap.weight;
     }
 
-    const float modulation = triangle.multipliers[0][3] * (1 - u - v)
-                             + triangle.multipliers[1][3] * u + triangle.multipliers[2][3] * v;
     return std::clamp(modulation * filtered, 0.f, 1.f);
 }
 
@@ -187,16 +244,18 @@ std::array<float, 4> bake_material(
     float v,
     const BakeMaterialOptions& options
 ) {
-    const bool authored = options.terrain_vertex_albedo && triangle.terrain_prelighting;
+    const bool authored = options.terrain_vertex_albedo && triangle.terrain_prelighting
+                          && options.terrain_vertex_albedo_strength > 0;
     Float3 authored_tint{1, 1, 1};
 
     // Authored terrain tint follows the runtime albedo path.
     if (authored) {
         // Interpolate the artistic tint before colour decoding.
         for (unsigned c = 0; c < 3; ++c) {
-            authored_tint[c] = triangle.authored_colours[0][c] * (1 - u - v)
+            const float tint = triangle.authored_colours[0][c] * (1 - u - v)
                                + triangle.authored_colours[1][c] * u
                                + triangle.authored_colours[2][c] * v;
+            authored_tint[c] = std::lerp(1.f, tint, options.terrain_vertex_albedo_strength);
         }
     }
 
@@ -235,10 +294,13 @@ std::array<float, 4> bake_material(
 }
 
 Float3 bake_emission(const BakeScene& scene, const BakeTriangle& triangle, float u, float v) {
-    BakeTriangle mask{};
-    mask.diffuse = {1, 1, 1};
-    mask.texture = triangle.emission_texture;
-    mask.uv = triangle.uv;
+    if (triangle.mesh_emission) {
+        return triangle.emission;
+    }
+    BakeTriangle emission_material{};
+    emission_material.diffuse = {1, 1, 1};
+    emission_material.texture = triangle.emission_texture;
+    emission_material.uv = triangle.uv;
     Float3 tint{1, 1, 1};
 
     // Authored bright colours can modulate emission independently of albedo.
@@ -250,22 +312,119 @@ Float3 bake_emission(const BakeScene& scene, const BakeTriangle& triangle, float
         }
     }
 
-    const auto radiance = bake_material(scene, mask, u, v, {tint});
-    float coverage = 1;
-
-    // Masks isolate luminous parts of an otherwise ordinary texture.
-    if (triangle.emission_mask != scene::EmissionMask::None) {
-        const auto texture =
-            triangle.emission_vertex_colour ? bake_material(scene, mask, u, v) : radiance;
-        coverage =
-            scene::emission_mask(triangle.emission_mask, {texture[0], texture[1], texture[2]});
+    auto radiance = bake_material(scene, emission_material, u, v, {tint});
+    if (triangle.emission_contrast > 1) {
+        const float luminance = radiance[0] * .2126f + radiance[1] * .7152f + radiance[2] * .0722f;
+        const float gain =
+            std::pow(std::max(luminance, 0.f) / .18f, triangle.emission_contrast - 1);
+        for (unsigned c = 0; c < 3; ++c) {
+            radiance[c] *= gain;
+        }
     }
-
     return {
-        triangle.emission[0] * radiance[0] * coverage,
-        triangle.emission[1] * radiance[1] * coverage,
-        triangle.emission[2] * radiance[2] * coverage
+        triangle.emission[0] * radiance[0],
+        triangle.emission[1] * radiance[1],
+        triangle.emission[2] * radiance[2]
     };
 }
+
+namespace bake_detail {
+EmissionIntegral integrate_bake_emission(
+    const BakeScene& scene, const BakeTriangle& triangle, bool known_opaque
+) {
+    const bool masked =
+        triangle.emission_uses_cutout && !known_opaque && triangle.alpha_cutoff > 0
+        && (triangle.texture >= 0
+            || std::any_of(
+                triangle.multipliers.begin(), triangle.multipliers.end(), [&](const auto& tint) {
+                    return tint[3] < triangle.alpha_cutoff;
+                }
+            ));
+    const bool constant = triangle.mesh_emission
+                          || (triangle.emission_texture < 0 && !triangle.emission_vertex_colour);
+    const auto constant_rgb = constant ? bake_emission(scene, triangle, 0, 0) : Float3{};
+    if (constant && !masked) {
+        return {constant_rgb, 1};
+    }
+
+    float footprint = 0;
+    for (const int index : {triangle.emission_texture, masked ? triangle.texture : -1}) {
+        if (index < 0) {
+            continue;
+        }
+        const auto& texture = scene.textures.at(static_cast<std::size_t>(index));
+        for (unsigned edge = 0; edge < 3; ++edge) {
+            const auto& a = triangle.uv[edge];
+            const auto& b = triangle.uv[(edge + 1) % 3];
+            footprint = std::max(
+                {footprint,
+                 std::abs(a[0] - b[0]) * static_cast<float>(texture.width),
+                 std::abs(a[1] - b[1]) * static_cast<float>(texture.height)}
+            );
+        }
+    }
+
+    // Equal-area subtriangles with degree-two quadrature integrate a bilinear patch exactly.
+    // Texture seams, alpha and nonlinear colour use the same bounded numerical rule.
+    const auto divisions = static_cast<unsigned>(std::clamp(std::ceil(2 * footprint), 4.f, 64.f));
+    const auto scale = 1.f / static_cast<float>(divisions);
+    constexpr Float2 offsets[] = {{1.f / 6, 1.f / 6}, {2.f / 3, 1.f / 6}, {1.f / 6, 2.f / 3}};
+    std::array<double, 3> sum{};
+    unsigned accepted = 0;
+    const auto sample = [&](float u, float v) {
+        if (masked && material_opacity(scene, triangle, u, v) < triangle.alpha_cutoff) {
+            return;
+        }
+        const auto value = constant ? constant_rgb : bake_emission(scene, triangle, u, v);
+        for (std::size_t c = 0; c < sum.size(); ++c) {
+            sum[c] += value[c];
+        }
+        ++accepted;
+    };
+    for (unsigned y = 0; y < divisions; ++y) {
+        for (unsigned x = 0; x < divisions - y; ++x) {
+            const auto u = static_cast<float>(x), v = static_cast<float>(y);
+            for (const auto offset : offsets) {
+                sample((u + offset[0]) * scale, (v + offset[1]) * scale);
+                if (x + y + 1 < divisions) {
+                    sample((u + 1 - offset[0]) * scale, (v + 1 - offset[1]) * scale);
+                }
+            }
+        }
+    }
+    if (accepted == 0) {
+        return {};
+    }
+    return {
+        {static_cast<float>(sum[0] / accepted),
+         static_cast<float>(sum[1] / accepted),
+         static_cast<float>(sum[2] / accepted)},
+        double(accepted) / (3 * divisions * divisions)
+    };
+}
+
+std::optional<Float3> average_bake_emission(
+    const BakeScene& scene, const BakeTriangle& triangle, bool known_opaque
+) {
+    if (!triangle.average_emission_for_bake) {
+        return std::nullopt;
+    }
+    if (triangle.emission_texture < 0 && !triangle.emission_vertex_colour) {
+        return bake_emission(scene, triangle, 0, 0);
+    }
+    if (triangle.emission_uses_cutout && triangle.texture < 0 && triangle.alpha_cutoff > 0) {
+        const auto accepted = [&](const auto& tint) {
+            return tint[3] >= triangle.alpha_cutoff;
+        };
+        // Untextured ray hits retain their original coverage. Keep point sampling at a partial mask.
+        if (std::any_of(triangle.multipliers.begin(), triangle.multipliers.end(), accepted)
+            && !std::all_of(triangle.multipliers.begin(), triangle.multipliers.end(), accepted)) {
+            return std::nullopt;
+        }
+    }
+    const auto integrated = integrate_bake_emission(scene, triangle, known_opaque);
+    return integrated.coverage > 0 ? std::optional(integrated.average) : std::nullopt;
+}
+}  // namespace bake_detail
 
 }  // namespace openrac::lighting

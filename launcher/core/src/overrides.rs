@@ -5,10 +5,10 @@
 //! `packs/<id>/` (each one a copy made when it was added, with its
 //! `openrac-mod.json`) and `overrides.json`, their order and which are on. They
 //! are the game's, not a version's: a pack made from one disc's levels applies
-//! to the other's where it matches, when `editor/overrides.py stack` puts the
+//! to the other's where it matches, when `extractor/overrides.py stack` puts the
 //! packs together for the version played, in `<data>/mods/<version>`. The
 //! format and everything that writes packs (adding, importing edits, stacking
-//! them for the port) are the editor's `editor/overrides.py`; this module only
+//! them for the port) are the editor's `extractor/overrides.py`; this module only
 //! lists them and changes the order, the on/off state and removes one, which
 //! need no Python and must be instant in the UI.
 
@@ -58,6 +58,10 @@ pub struct PackView {
     pub textures: usize,
     pub models: usize,
     pub level_files: usize,
+    /// How many of the game's sounds it replaces (`audio/<key>.wav`, extractor/audio.py).
+    pub sounds: usize,
+    pub is_map: bool,
+    pub is_destination: bool,
 }
 
 fn read_state(dir: &Path) -> Result<State, String> {
@@ -71,7 +75,7 @@ fn read_state(dir: &Path) -> Result<State, String> {
     if state.format != 1 {
         return Err(format!("{} is of a newer format ({}): update the launcher", path.display(), state.format));
     }
-    // A pack whose folder went away drops out, as editor/overrides.py drops it.
+    // A pack whose folder went away drops out, as extractor/overrides.py drops it.
     state.packs.retain(|p| valid_id(&p.id) && dir.join("packs").join(&p.id).join(MANIFEST).is_file());
     Ok(state)
 }
@@ -91,10 +95,63 @@ fn write_state(dir: &Path, state: &State) -> Result<(), String> {
     Ok(())
 }
 
-/// An id `editor/overrides.py` makes: lowercase letters, digits and dashes. Anything else
+/// An id `extractor/overrides.py` makes: lowercase letters, digits and dashes. Anything else
 /// (a path) is never used to name a folder.
 fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Whether `id` can name a pack's folder (a shared map's id, [`crate::maps`]).
+pub fn valid_pack_id(id: &str) -> bool {
+    valid_id(id)
+}
+
+/// A pack's manifest "export" (a ship destination's "destination:<id>") and the disc it is for,
+/// when it has one.
+fn export_of(folder: &Path) -> Option<(String, String)> {
+    let text = std::fs::read_to_string(folder.join(MANIFEST)).ok()?;
+    let manifest: Value = serde_json::from_str(&text).ok()?;
+    let version = manifest.get("version").and_then(Value::as_str).unwrap_or_default().to_string();
+    manifest.get("export").and_then(Value::as_str).map(|x| (x.to_string(), version))
+}
+
+/// Puts the pack made in `staged` (a folder beside the packs) in as pack `id`, on and last; a pack
+/// already there with that id, or with the same export for the same disc (the same planet added by
+/// `extractor/overrides.py`), is replaced in its place. Whether one was replaced.
+pub fn install(dir: &Path, id: &str, staged: &Path) -> Result<bool, String> {
+    if !valid_id(id) {
+        return Err(format!("{id} cannot name a pack"));
+    }
+    let mut state = read_state(dir)?;
+    let export = export_of(staged);
+    let earlier = state.packs.iter().position(|p| p.id == id).or_else(|| {
+        export.as_ref().and_then(|x| {
+            state.packs.iter().position(|p| export_of(&dir.join("packs").join(&p.id)).as_ref() == Some(x))
+        })
+    });
+    let packs = dir.join("packs");
+    let target = packs.join(id);
+    let old = packs.join(format!(".{id}.old"));
+    let _ = std::fs::remove_dir_all(&old);
+    if let Some(at) = earlier {
+        let was = packs.join(&state.packs[at].id);
+        if was.exists() {
+            std::fs::rename(&was, &old).map_err(|e| format!("{}: {e}", was.display()))?;
+        }
+        state.packs[at].id = id.to_string();
+    } else {
+        if target.exists() {
+            std::fs::rename(&target, &old).map_err(|e| format!("{}: {e}", target.display()))?;
+        }
+        state.packs.push(Entry { id: id.to_string(), enabled: true });
+    }
+    if let Err(e) = std::fs::rename(staged, &target) {
+        let _ = std::fs::rename(&old, &target);
+        return Err(format!("{}: {e}", target.display()));
+    }
+    write_state(dir, &state)?;
+    let _ = std::fs::remove_dir_all(&old);
+    Ok(earlier.is_some())
 }
 
 fn view(dir: &Path, entry: &Entry) -> PackView {
@@ -113,6 +170,14 @@ fn view(dir: &Path, entry: &Entry) -> PackView {
             level_files += count("level");
         }
     }
+    let sounds = std::fs::read_dir(dir.join("packs").join(&entry.id).join("audio"))
+        .map_or(0, |files| files.flatten().filter(|f| f.path().extension().is_some_and(|e| e == "wav")).count());
+    let sounds = sounds
+        + if manifest.get("format").and_then(Value::as_u64) == Some(5) {
+            manifest.get("audio_recipe").and_then(|r| r.get("keys")).and_then(Value::as_array).map_or(0, Vec::len)
+        } else {
+            0
+        };
     let name = text("name");
     PackView {
         name: if name.is_empty() { entry.id.clone() } else { name },
@@ -120,10 +185,13 @@ fn view(dir: &Path, entry: &Entry) -> PackView {
         description: text("description"),
         id: entry.id.clone(),
         enabled: entry.enabled,
+        is_map: matches!(manifest.get("format").and_then(Value::as_u64), Some(3 | 4)),
+        is_destination: manifest.get("format").and_then(Value::as_u64) == Some(4),
         levels,
         textures,
         models,
         level_files,
+        sounds,
     }
 }
 
@@ -171,6 +239,21 @@ pub fn remove(dir: &Path, id: &str) -> Result<Vec<PackView>, String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn recipe_shows_target_sounds_before_the_private_cache_exists() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("packs/recipe");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join(MANIFEST),
+            r#"{"format":5,"name":"Music","audio_recipe":{"keys":["0123456789abcdef","fedcba9876543210"]}}"#,
+        )
+        .unwrap();
+        let shown = view(root.path(), &Entry { id: "recipe".into(), enabled: true });
+        assert_eq!(shown.sounds, 2);
+        assert!(!shown.is_map && !shown.is_destination);
+    }
+
     fn pack(dir: &Path, id: &str, name: &str) {
         let folder = dir.join("packs").join(id);
         std::fs::create_dir_all(folder.join("level_00/textures")).unwrap();
@@ -201,7 +284,22 @@ mod tests {
         let packs = list(dir).unwrap();
         assert_eq!(packs.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["hd", "green"]);
         assert_eq!((packs[0].levels, packs[0].textures, packs[0].models, packs[0].level_files), (2, 2, 1, 1));
+        assert_eq!(packs[0].sounds, 0);
+        std::fs::create_dir_all(dir.join("packs/hd/audio")).unwrap();
+        std::fs::write(dir.join("packs/hd/audio/0123456789abcdef.wav"), b"").unwrap();
+        std::fs::write(dir.join("packs/hd/audio/notes.txt"), b"").unwrap();
+        assert_eq!(list(dir).unwrap()[0].sounds, 1);
         assert_eq!((packs[1].name.as_str(), packs[1].enabled), ("Green Ratchet", true));
+        assert!(!packs[0].is_map);
+
+        let manifest_path = dir.join("packs/green").join(MANIFEST);
+        let mut map: Value = serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+        map["format"] = Value::from(3);
+        std::fs::write(&manifest_path, serde_json::to_string(&map).unwrap()).unwrap();
+        assert!(list(dir).unwrap()[1].is_map);
+        map["format"] = Value::from(4);
+        std::fs::write(dir.join("packs/green").join(MANIFEST), map.to_string()).unwrap();
+        assert!(list(dir).unwrap()[1].is_destination);
 
         let packs = move_pack(dir, "green", true).unwrap();
         assert_eq!(packs[0].id, "green");

@@ -33,10 +33,16 @@ using openrac::runtime::Memory;
 void memory_map() {
     Memory& m = Memory::get();
     CHECK(openrac_guest_base == m.base());
+    CHECK(m.ram_size() == GUEST_RAM_SIZE);
+    CHECK(openrac_guest_ram_size == GUEST_RAM_SIZE);
     CHECK(m.mapped(0, GUEST_RAM_SIZE));
     CHECK(!m.mapped(GUEST_RAM_SIZE, 4));
     CHECK(m.mapped(GUEST_SCRATCHPAD, GUEST_SCRATCHPAD_SIZE));
     CHECK(!m.mapped(GUEST_SCRATCHPAD + GUEST_SCRATCHPAD_SIZE, 1));
+    CHECK(m.mapped(GUEST_PORT_LOW, GUEST_PORT_LOW_SIZE));
+    CHECK(!m.mapped(GUEST_PORT_LOW + GUEST_PORT_LOW_SIZE, 1));
+    CHECK(m.mapped(GUEST_PORT_WORLDS, GUEST_PORT_WORLDS_SIZE));
+    CHECK(!m.mapped(GUEST_PORT_WORLDS + GUEST_PORT_WORLDS_SIZE, 1));
     CHECK(m.mapped(0x1000A000, 0x100));  // a DMA channel's registers
     CHECK(m.mapped(0x12000000, 0x100));  // GS privileged registers
 
@@ -70,6 +76,81 @@ void frames_and_strings() {
     CHECK(openrac_guest_string("ratchet", 8) == s);  // one copy per text
 }
 
+void guest_allocation_generation() {
+    const std::uint64_t before = openrac_guest_allocation_generation();
+    static constexpr char text[] = "snapshot-generation-test";
+    const gaddr string = openrac_guest_string(text, sizeof(text));
+    CHECK(openrac_guest_allocation_generation() == before + 1);
+    CHECK(openrac_guest_string(text, sizeof(text)) == string);
+    CHECK(openrac_guest_allocation_generation() == before + 1);
+    CHECK(openrac_guest_static(16) >= GUEST_STATICS);
+    CHECK(openrac_guest_allocation_generation() == before + 2);
+}
+
+void snapshots_keep_new_guest_allocations() {
+    Memory& memory = Memory::get();
+    const gaddr old_static = openrac_guest_static(16);
+    *static_cast<std::uint32_t*>(G(old_static)) = 0x12345678u;
+    const char old_text[] = "savestate-before-transition";
+    const gaddr old_string = openrac_guest_string(old_text, sizeof(old_text));
+    openrac_guest_allocation_state allocations{};
+    openrac_guest_get_allocation_state(&allocations);
+
+    constexpr gaddr ram_word = 0x00123450u;
+    GREF(std::uint32_t, ram_word) = 0xAABBCCDDu;
+    std::vector<std::uint8_t> snapshot(Memory::snapshot_size());
+    CHECK(memory.save_snapshot(snapshot));
+
+    GREF(std::uint32_t, ram_word) = 0xDEADBEEFu;
+    *static_cast<std::uint32_t*>(G(old_static)) = 0x0BADF00Du;
+    const gaddr new_static = openrac_guest_static(24);
+    std::memset(G(new_static), 0x5A, 24);
+    const char new_text[] = "savestate-after-transition";
+    const gaddr new_string = openrac_guest_string(new_text, sizeof(new_text));
+
+    CHECK(memory.restore_snapshot(snapshot, allocations));
+    CHECK(GREF(std::uint32_t, ram_word) == 0xAABBCCDDu);
+    CHECK(*static_cast<std::uint32_t*>(G(old_static)) == 0x12345678u);
+    CHECK(std::strcmp(static_cast<const char*>(G(old_string)), old_text) == 0);
+    CHECK(std::strcmp(static_cast<const char*>(G(new_string)), new_text) == 0);
+    for (unsigned i = 0; i < 24; ++i) {
+        CHECK(static_cast<const std::uint8_t*>(G(new_static))[i] == 0x5Au);
+    }
+    CHECK(openrac_guest_static(8) > new_static);
+}
+
+void cold_snapshot_rebinds_generated_static_sites() {
+    constexpr std::uint64_t site = 0xA1B2C3D4E5F60718ull;
+    int fresh = 0;
+    const gaddr address = openrac_guest_static_site(32, site, &fresh);
+    CHECK(address != 0 && fresh == 1);
+    std::memset(G(address), 0x4C, 32);
+
+    openrac_guest_allocation_state allocations{};
+    openrac_guest_get_allocation_state(&allocations);
+    std::vector<std::uint8_t> memory(Memory::snapshot_size());
+    CHECK(Memory::get().save_snapshot(memory));
+    std::vector<std::uint8_t> metadata(openrac_guest_snapshot_metadata_capacity());
+    std::size_t used = 0;
+    CHECK(openrac_guest_snapshot_metadata_save(metadata.data(), metadata.size(), &used) == 0);
+
+    const std::uint64_t old_generation = openrac_guest_cache_generation();
+    CHECK(openrac_guest_static_site(32, 0x1122334455667788ull, &fresh) != 0 && fresh == 1);
+    // A later process state can have advanced the ordinary static allocator
+    // past the snapshot boundary. Cold metadata restore must rewind it.
+    const gaddr later_static = openrac_guest_static(32);
+    CHECK(later_static >= allocations.statics_end);
+    CHECK(openrac_guest_snapshot_metadata_load(metadata.data(), used, &allocations) == 0);
+    CHECK(openrac_guest_cache_generation() != old_generation);
+    CHECK(Memory::get().restore_snapshot(memory, allocations));
+
+    const gaddr rebound = openrac_guest_static_site(32, site, &fresh);
+    CHECK(rebound == address && fresh == 0);
+    for (unsigned i = 0; i < 32; ++i) {
+        CHECK(static_cast<const std::uint8_t*>(G(rebound))[i] == 0x4Cu);
+    }
+}
+
 int level_add(int a, int b) {
     return a + b + 100;
 }
@@ -90,6 +171,75 @@ void functions() {
     openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
     CHECK(test_call(0x00100000u, 2, 3) == 5);
     CHECK(openrac_guest_function_name(0x00200000u) == nullptr);
+}
+
+gaddr copied_call_object;
+float copied_call_float;
+
+void copied_mixed(gaddr, int, float, int, int, float random, float, int, gaddr object) {
+    copied_call_object = object;
+    copied_call_float = random;
+}
+
+void copied_six(int, int, int, int, int, gaddr object) {
+    copied_call_object = object;
+    GREF(std::uint8_t, object + 0x68u) = 7;
+}
+
+std::uint64_t copied_mixed_thunk(const std::uint64_t* i, const float* f, float*) {
+    copied_mixed(
+        static_cast<gaddr>(i[0]),
+        static_cast<int>(i[1]),
+        f[0],
+        static_cast<int>(i[2]),
+        static_cast<int>(i[3]),
+        f[1],
+        f[2],
+        static_cast<int>(i[4]),
+        static_cast<gaddr>(i[5])
+    );
+    return 0;
+}
+
+std::uint64_t copied_six_thunk(const std::uint64_t* i, const float*, float*) {
+    copied_six(
+        static_cast<int>(i[0]),
+        static_cast<int>(i[1]),
+        static_cast<int>(i[2]),
+        static_cast<int>(i[3]),
+        static_cast<int>(i[4]),
+        static_cast<gaddr>(i[5])
+    );
+    return 0;
+}
+
+// A shared call may reach a mixed prototype in one level and six integers in another.
+// Both must receive the object from integer register 5, irrespective of float positions.
+void copied_calls_keep_register_banks() {
+    constexpr gaddr object = 0x00A01000u, target = 0x00C01000u;
+    const openrac_fn_entry home[] = {
+        {target, reinterpret_cast<openrac_host_fn>(copied_mixed), "copied_mixed"}
+    };
+    const openrac_fn_entry museum[] = {
+        {target, reinterpret_cast<openrac_host_fn>(copied_six), "copied_six"}
+    };
+    const openrac_thunk_entry thunks[] =
+        {{reinterpret_cast<openrac_host_fn>(copied_mixed), copied_mixed_thunk},
+         {reinterpret_cast<openrac_host_fn>(copied_six), copied_six_thunk}};
+    openrac_guest_register(13, home, 1);
+    openrac_guest_register(30, museum, 1);
+    openrac_guest_register_thunks(thunks, 2);
+    const std::uint64_t integers[8] = {object + 16u, 5, 95, 3, 2, object, 0, 0};
+    const float floats[8] = {1.0f, -0.067f, 1.0f};
+    float result;
+    openrac_guest_set_overlay(13);
+    CHECK(openrac_guest_call_regs(target, integers, floats, &result, 0) == 0);
+    CHECK(copied_call_object == object && copied_call_float == floats[1]);
+    copied_call_object = 0;
+    openrac_guest_set_overlay(30);
+    CHECK(openrac_guest_call_regs(target, integers, floats, &result, 0) == 0);
+    CHECK(copied_call_object == object && GREF(std::uint8_t, object + 0x68u) == 7);
+    openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
 }
 
 // A copy of a function that calls another through a pointer the compiler turned into a jal: the
@@ -178,6 +328,209 @@ void relocation_with_folded_copies() {
     CHECK(OPENRAC_DATA(0x00150004u) == 0x00160004u);  // a field of it, from the same pair
     CHECK(OPENRAC_CODE(0x00104100u) == 0x00180100u);
     CHECK(OPENRAC_CODE(0x00104000u) == 0x00180000u);  // a folded one: its lowest copy
+    openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
+    openrac_guest_set_relocation(0, 0, 0, exe.data(), 0, 0);
+}
+
+int stand_in_update(int a) {
+    return a;
+}
+
+// A function the port registers at a code address past game memory (rac1's imported moby
+// classes' updates): a call through it finds it and reads no code there.
+void port_function_past_ram() {
+    static const openrac_fn_entry fns[] = {
+        {0x0FF00000u, reinterpret_cast<openrac_host_fn>(stand_in_update), "stand_in"},
+    };
+    openrac_guest_register(OPENRAC_OVERLAY_EXE, fns, 1);
+    const auto fn = reinterpret_cast<openrac_host_fn>(stand_in_update);
+    CHECK(openrac_guest_function(0x0FF00000u) == fn);
+}
+
+int block_head(int a) {
+    return a;
+}
+
+int block_tail(int a) {
+    return a;
+}
+
+int block_next(int a) {
+    return a;
+}
+
+// An executable global no code names and no pair is near (rac1: the pause screens, reached through a
+// pointer): between two pairs that moved alike, it moved with them; between two that moved apart,
+// it is kept as before, since nothing says where it went.
+void relocation_between_pairs() {
+    const auto words = [](gaddr at, std::initializer_list<std::uint32_t> w) {
+        std::memcpy(G(at), w.begin(), w.size() * 4);
+    };
+    // Executable: three functions forming 0x150000, 0x151000 and 0x152000.
+    std::vector<std::uint8_t> exe(0x300, 0);
+    const std::uint32_t head[] = {0x3C040015u, 0x24840000u, 0x03E00008u, 0};
+    const std::uint32_t tail[] = {0x3C040015u, 0x24841000u, 0x03E00008u, 0};
+    const std::uint32_t next[] = {0x3C040015u, 0x24842000u, 0x03E00008u, 0};
+    std::memcpy(exe.data(), head, sizeof head);
+    std::memcpy(exe.data() + 0x100, tail, sizeof tail);
+    std::memcpy(exe.data() + 0x200, next, sizeof next);
+    // The level: the first two blocks 0x10000 higher, the third 0x10100 higher.
+    words(0x001B0000u, {0x3C040016u, 0x24840000u, 0x03E00008u, 0});
+    words(0x001B0100u, {0x3C040016u, 0x24841000u, 0x03E00008u, 0});
+    words(0x001B0200u, {0x3C040016u, 0x24842100u, 0x03E00008u, 0});
+    const auto fn = [](auto f) {
+        return reinterpret_cast<openrac_host_fn>(f);
+    };
+    static const openrac_fn_entry exe_fns[] = {
+        {0x0010C000u, fn(block_head), "head"},
+        {0x0010C100u, fn(block_tail), "tail"},
+        {0x0010C200u, fn(block_next), "next"},
+    };
+    static const openrac_fn_entry level_fns[] = {
+        {0x001B0000u, fn(block_head), "head"},
+        {0x001B0100u, fn(block_tail), "tail"},
+        {0x001B0200u, fn(block_next), "next"},
+    };
+    openrac_guest_register(OPENRAC_OVERLAY_EXE, exe_fns, 3);
+    openrac_guest_register(10, level_fns, 3);
+    openrac_guest_set_relocation(
+        0x00140000u, 0x00170000u, 0, exe.data(), 0x0010C000u, static_cast<std::uint32_t>(exe.size())
+    );
+    openrac_guest_set_overlay(10);
+    CHECK(OPENRAC_DATA(0x00150000u) == 0x00160000u);
+    CHECK(OPENRAC_DATA(0x00150800u) == 0x00160800u);  // between two pairs of +0x10000
+    CHECK(OPENRAC_DATA(0x00151800u) == 0x00151800u);  // between +0x10000 and +0x10100: kept
+    CHECK(OPENRAC_DATA(0x00152000u) == 0x00162100u);
+    openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
+    openrac_guest_set_relocation(0, 0, 0, exe.data(), 0, 0);
+}
+
+int card_prompt(int a) {
+    return a;
+}
+
+// A level function the executable also carries (rac1 PAL v1 and NTSC-J: the title's card menu runs
+// level 0's code at its boot place). With no level loaded, its level data is the executable's.
+void level_data_in_the_executable() {
+    // Level 0's program: the prompt at 0x1E0000 forms 0x1B9E70, its menu.
+    const std::uint32_t level0[] = {0x3C04001Cu, 0x24849E70u, 0x03E00008u, 0};
+    // The executable's copy at 0x12F000 forms 0x1D5D70, the executable's menu.
+    const std::uint32_t copy[] = {0x3C04001Du, 0x24845D70u, 0x03E00008u, 0};
+    std::memcpy(G(0x0012F000u), copy, sizeof copy);
+    const auto fn = reinterpret_cast<openrac_host_fn>(card_prompt);
+    static const openrac_fn_entry exe_fns[] = {{0x0012F000u, fn, "prompt"}};
+    static const openrac_fn_entry level_fns[] = {{0x001E0000u, fn, "prompt"}};
+    openrac_guest_register(OPENRAC_OVERLAY_EXE, exe_fns, 1);
+    openrac_guest_register(0, level_fns, 1);
+    openrac_guest_add_level_program(
+        0, 0x001E0000u, reinterpret_cast<const std::uint8_t*>(level0), sizeof level0
+    );
+    openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
+    CHECK(OPENRAC_LDATA(0, 0x001B9E70u) == 0x001D5D70u);
+    CHECK(OPENRAC_LDATA(0, 0x001B9F44u) == 0x001D5E44u);  // a field of it
+    CHECK(OPENRAC_LCODE(0, 0x001E0000u) == 0x0012F000u);
+    openrac_guest_set_overlay(0);
+    CHECK(OPENRAC_LDATA(0, 0x001B9E70u) == 0x001B9E70u);  // its own level: as written
+    openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
+    openrac_guest_clear_level_programs();
+}
+
+int particle_loop(int a) {
+    return a;
+}
+
+int debris_spawn(int a) {
+    return a;
+}
+
+// A loop's end pointer (base + the block's size) is the next block's address in the executable, but
+// a level can put other data between the two (Going Commando: the particle records' end, 0x00232760,
+// is the debris slots in the executable and the fade list in Oozla, whose debris slots come 0xA00
+// later). The function that names the next block by its own lui and low half decides where it went,
+// though the loop comes first (openrac_guest_set_level_range: Going Commando's rules).
+void relocation_end_pointer_gives_way() {
+    const auto words = [](gaddr at, std::initializer_list<std::uint32_t> w) {
+        std::memcpy(G(at), w.begin(), w.size() * 4);
+    };
+    // Executable: the loop at 0x108000 (lui $s0; addiu $s0; addiu $s1, $s0, 0x100: the end) and the
+    // spawner at 0x108100, naming 0x150100 itself.
+    std::vector<std::uint8_t> exe(0x200, 0);
+    const std::uint32_t loop[] = {0x3C100015u, 0x26100000u, 0x26110100u, 0x03E00008u, 0};
+    const std::uint32_t spawn[] = {0x3C040015u, 0x24840100u, 0x03E00008u, 0};
+    std::memcpy(exe.data(), loop, sizeof loop);
+    std::memcpy(exe.data() + 0x100, spawn, sizeof spawn);
+    // The level: the records at 0x160000 to 0x160100, another block, the debris at 0x160200.
+    words(0x00190000u, {0x3C100016u, 0x26100000u, 0x26110100u, 0x03E00008u, 0});
+    words(0x00190100u, {0x3C040016u, 0x24840200u, 0x03E00008u, 0});
+    const auto fn = [](auto f) {
+        return reinterpret_cast<openrac_host_fn>(f);
+    };
+    static const openrac_fn_entry exe_fns[] = {
+        {0x00108000u, fn(particle_loop), "loop"},
+        {0x00108100u, fn(debris_spawn), "spawn"},
+    };
+    static const openrac_fn_entry level_fns[] = {
+        {0x00190000u, fn(particle_loop), "loop"},
+        {0x00190100u, fn(debris_spawn), "spawn"},
+    };
+    openrac_guest_register(OPENRAC_OVERLAY_EXE, exe_fns, 2);
+    openrac_guest_register(8, level_fns, 2);
+    openrac_guest_set_relocation(
+        0x00140000u, 0x00170000u, 0, exe.data(), 0x00108000u, static_cast<std::uint32_t>(exe.size())
+    );
+    openrac_guest_set_level_range(0x00140000u, 0x00170000u);
+    openrac_guest_set_overlay(8);
+    CHECK(OPENRAC_DATA(0x00150000u) == 0x00160000u);
+    CHECK(OPENRAC_DATA(0x00150100u) == 0x00160200u);  // not the loop's end, 0x00160100
+    CHECK(OPENRAC_DATA(0x00150104u) == 0x00160204u);  // a field of it, from the same pair
+    openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
+    openrac_guest_set_relocation(0, 0, 0, exe.data(), 0, 0);
+}
+
+int frame_draw(int a) {
+    return a;
+}
+
+int title_sky(int a) {
+    return a;
+}
+
+int level_sky(int a) {
+    return a;
+}
+
+// A level's copy of a function can call its own routine where the executable's calls another (rac1:
+// the frame draw calls the title's sky in the executable, each level's sky in that level's copy).
+// openrac_level_call finds it from the copy's own call.
+void level_call_follows_the_copy() {
+    // Executable: the draw at 0x10A000 calls the title's sky at 0x10A100.
+    std::vector<std::uint8_t> exe(0x200, 0);
+    const std::uint32_t draw[] = {0x0C042840u, 0, 0x03E00008u, 0};
+    std::memcpy(exe.data(), draw, sizeof draw);
+    // Level 9: the draw's copy at 0x1A0000 calls the level's sky at 0x1A0200.
+    const std::uint32_t copy[] = {0x0C068080u, 0, 0x03E00008u, 0};
+    std::memcpy(G(0x001A0000u), copy, sizeof copy);
+    const auto fn = [](auto f) {
+        return reinterpret_cast<openrac_host_fn>(f);
+    };
+    static const openrac_fn_entry exe_fns[] = {
+        {0x0010A000u, fn(frame_draw), "draw"},
+        {0x0010A100u, fn(title_sky), "title_sky"},
+    };
+    static const openrac_fn_entry level_fns[] = {
+        {0x001A0000u, fn(frame_draw), "draw"},
+        {0x001A0200u, fn(level_sky), "level_sky"},
+    };
+    openrac_guest_register(OPENRAC_OVERLAY_EXE, exe_fns, 2);
+    openrac_guest_register(9, level_fns, 2);
+    openrac_guest_set_relocation(
+        0x00140000u, 0x00170000u, 0, exe.data(), 0x0010A000u, static_cast<std::uint32_t>(exe.size())
+    );
+    openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
+    CHECK(openrac_level_call(0x0010A000u, 0x10u, 0x0010A100u) == 0x0010A100u);
+    openrac_guest_set_overlay(9);
+    CHECK(openrac_level_call(0x0010A000u, 0x10u, 0x0010A100u) == 0x001A0200u);
+    CHECK(openrac_guest_function(0x001A0200u) == fn(level_sky));
     openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
     openrac_guest_set_relocation(0, 0, 0, exe.data(), 0, 0);
 }
@@ -336,17 +689,78 @@ static void ee_float_mode() {
     std::fesetenv(&saved);
 }
 
+int gp_scratch(int a) {
+    return a;
+}
+
+int gp_table(int a) {
+    return a;
+}
+
+// Once a function writes $gp (rac2's func_00274D90 uses it as a work register), an access through
+// it is no global: it must not pair gp - 0x10 with itself before the table's real pair.
+void relocation_gp_as_work_register() {
+    const auto words = [](gaddr at, std::initializer_list<std::uint32_t> w) {
+        std::memcpy(G(at), w.begin(), w.size() * 4);
+    };
+    std::vector<std::uint8_t> exe(0x200, 0);
+    // lw $a0, 0x10($gp); addu $gp, $v1, $t6; sq $zero, -0x10($gp); jr $ra
+    const std::uint32_t scratch[] = {0x8F840010u, 0x006EE021u, 0x7F80FFF0u, 0x03E00008u, 0};
+    // lui $a1, 0x15; addiu $a1, $a1, 0x7FF0 (gp - 0x10); jr $ra
+    const std::uint32_t table[] = {0x3C050015u, 0x24A57FF0u, 0x03E00008u, 0};
+    std::memcpy(exe.data(), scratch, sizeof scratch);
+    std::memcpy(exe.data() + 0x100, table, sizeof table);
+    words(0x001C0000u, {0x8F840020u, 0x006EE021u, 0x7F80FFF0u, 0x03E00008u, 0});
+    words(0x001C0100u, {0x3C050015u, 0x24A57F80u, 0x03E00008u, 0});
+    const auto fn = [](auto f) {
+        return reinterpret_cast<openrac_host_fn>(f);
+    };
+    static const openrac_fn_entry exe_fns[] = {
+        {0x0010D000u, fn(gp_scratch), "scratch"},
+        {0x0010D100u, fn(gp_table), "table"},
+    };
+    static const openrac_fn_entry level_fns[] = {
+        {0x001C0000u, fn(gp_scratch), "scratch"},
+        {0x001C0100u, fn(gp_table), "table"},
+    };
+    openrac_guest_register(OPENRAC_OVERLAY_EXE, exe_fns, 2);
+    openrac_guest_register(11, level_fns, 2);
+    openrac_guest_set_relocation(
+        0x00140000u,
+        0x00170000u,
+        0x00158000u,
+        exe.data(),
+        0x0010D000u,
+        static_cast<std::uint32_t>(exe.size())
+    );
+    openrac_guest_set_overlay(11);
+    CHECK(OPENRAC_DATA(0x00158010u) == 0x00158020u);  // read through $gp before the write
+    CHECK(OPENRAC_DATA(0x00157FF0u) == 0x00157F80u);  // the table's own pair, not gp - 0x10's
+    openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
+    openrac_guest_set_relocation(0, 0, 0, exe.data(), 0, 0);
+}
+
 int main() {
     Memory::create();
     ee_float_mode();
     memory_map();
     frames_and_strings();
+    guest_allocation_generation();
+    snapshots_keep_new_guest_allocations();
+    cold_snapshot_rebinds_generated_static_sites();
     functions();
+    copied_calls_keep_register_banks();
     code_in_copy_jal();
     folded_address();
     relocation_with_folded_copies();
+    port_function_past_ram();
+    relocation_between_pairs();
+    relocation_gp_as_work_register();
+    level_data_in_the_executable();
     elf();
     reach_report_updates();
     host_stack();
+    level_call_follows_the_copy();
+    relocation_end_pointer_gives_way();  // last: it turns on Going Commando's pairing rules
     return openrac::test::result();
 }

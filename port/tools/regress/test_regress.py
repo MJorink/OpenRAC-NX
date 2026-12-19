@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import struct
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,9 +19,12 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import compare
+import coverage
 import reach
 import routes
 import runner
+import regress
+import survey
 
 
 def tick(f, c, **kw):
@@ -61,6 +66,14 @@ class Compare(unittest.TestCase):
         self.assertEqual(n, 50)
         self.assertIsNone(first)
         self.assertEqual(note, "")
+
+    def test_a_kept_picture_is_not_compared(self):
+        # A frame that kept the last picture (k) repeats the last tick's values: left out.
+        a = trace(500, 50)
+        a.append(tick(550, 50, k=1, mb=7))
+        n, first, _ = compare.compare_ticks(a, trace(500, 51), list(compare.FIELDS), self.tol)
+        self.assertEqual(n, 50)
+        self.assertIsNone(first)
 
     def test_first_diverging_tick_and_field(self):
         def bend(c, t):
@@ -203,6 +216,49 @@ class Reach(unittest.TestCase):
             self.assertEqual([(g, lv) for g, lv, _ in reach.load_run(run)], [("rac1-ntsc", 3)])
 
 
+class Coverage(unittest.TestCase):
+    def program(self, entry, calls, drawn):
+        return {"command": "MSCAL", "entry": entry, "code": "00ff", "layout": "0:V4-32x1", "calls": calls,
+                "drawn": drawn, "ticks": 1, "ram": "0x1000", "alpha": "0x44", "test": "0x0", "tex0": "0x0",
+                "sample": ""}
+
+    def test_merge_keeps_the_undrawn_ranked_by_routes(self):
+        files = [
+            ("rac1-ntsc", 14, {"levels": {"14": {"ticks": 9, "programs": [
+                self.program("0x10", 50, 0), self.program("0x20", 5, 5), self.program("0x30", 3, 1)],
+                "particles": [{"type": 7, "update": "0x1 f", "drawn": 2, "left_out": {"lines": 4}},
+                              {"type": 8, "update": "0x2 g", "drawn": 6, "left_out": {}}]}}}),
+            ("rac1-ntsc", 3, {"levels": {"3": {"ticks": 9, "programs": [self.program("0x30", 2, 0)],
+                                               "particles": [{"type": 7, "update": "0x1 f", "drawn": 0,
+                                                              "left_out": {"lines": 1, "beyond": 2}}]}}}),
+        ]
+        programs, particles = coverage.merge(files)["rac1-ntsc"]
+        self.assertEqual([r.entry for r in programs], ["0x30", "0x10"])  # 0x20 was always drawn
+        self.assertEqual(programs[0].routes, {"14", "3"})
+        self.assertEqual((programs[0].calls, programs[0].undrawn), (5, 4))
+        self.assertEqual(programs[1].example["level"], "14")
+        self.assertEqual([r.type for r in particles], [7])
+        self.assertEqual(particles[0].left_out, {"lines": 5, "beyond": 2})
+        self.assertIn("0x30", coverage.table("rac1-ntsc", programs, particles, 10))
+
+    def test_a_programs_set_up_is_left_out(self):
+        setup = dict(self.program("0x0", 4, 0), code="d859b12145f6f10e")
+        files = [("g", 14, {"levels": {"14": {"programs": [setup]}}})]
+        self.assertNotIn("g", coverage.merge(files))
+
+    def test_states_count_each_level_once(self):
+        def st(alpha, drawn):
+            return {"entry": "0x10", "code": "c", "alpha": alpha, "test": "0x0", "tex": "0x0",
+                    "calls": 3, "drawn": drawn}
+        files = [("g", 14, {"levels": {"14": {"states": [st("0x44", 3), st("0x48", 0)]}}}),
+                 ("g", 15, {"levels": {"14": {"states": [st("0x44", 1)]}, "15": {"states": [st("0x44", 0)]}}})]
+        self.assertEqual(coverage.states(files)["g"], {"states": 3, "never_drawn": 2, "levels": 2})
+
+    def test_a_set_route_names_its_level(self):
+        files = [("g", "14-fire", {"levels": {"14": {"programs": [self.program("0x10", 1, 0)]}}})]
+        self.assertEqual(coverage.merge(files)["g"][0][0].routes, {"14-fire@14"})
+
+
 class Routes(unittest.TestCase):
     def test_every_level_of_both_versions_has_a_route(self):
         for game in routes.GAMES:
@@ -295,7 +351,7 @@ class RouteSets(unittest.TestCase):
             routes.set_routes("nope", "rac1-pal", self.data)
 
     def test_the_wide_set_resolves_for_both_versions(self):
-        for game in routes.GAMES:
+        for game in (g for g in routes.GAMES if g != "rac3-pal"):  # its hero's words are not mapped
             rs = routes.set_routes("wide", game)
             self.assertGreater(len(rs), 40)
             for r in rs:
@@ -395,6 +451,8 @@ class Outcome(unittest.TestCase):
         ticks = trace(10, 21)
         self.assertEqual(runner.classify(0, False, ticks, 20), "ok")
         self.assertEqual(runner.classify(0, False, ticks, 40), "exit")
+        # A run that ends on a kept picture still reaches its length (Gaspar).
+        self.assertEqual(runner.classify(0, False, trace(10, 19) + [tick(29, 19), tick(30, 20, k=1)], 20), "ok")
         self.assertEqual(runner.classify(0, False, [tick(1, None)], 20), "no-control")
         self.assertEqual(runner.classify(3, False, ticks, 20), "crash")
         self.assertEqual(runner.classify(-9, True, ticks, 20), "hang")
@@ -405,6 +463,112 @@ class Outcome(unittest.TestCase):
         self.assertEqual(runner.notes(lines), ["access (SIGBUS) at game address 0x43348F7B, which is not mapped",
                                                "in game_FUN_00210850 < game_FUN_L00_0024f7c8"])
         self.assertEqual(runner.notes(["a", "[error] b", "c"]), ["[error] b"])
+
+
+class KeyValue(unittest.TestCase):
+    def test_env_and_settings_split_at_the_first_equals(self):
+        self.assertEqual(regress.key_value("OPENRAC_SHOT=10:a=b"), ("OPENRAC_SHOT", "10:a=b"))
+        self.assertEqual(regress.key_value("OPENRAC_X="), ("OPENRAC_X", ""))
+
+    def test_a_word_without_equals_is_refused(self):
+        with self.assertRaises(SystemExit), patch("sys.stderr"):
+            regress.main(["run", "--game", "rac1-ntsc", "--env", "OPENRAC_X"])
+
+
+class Survey(unittest.TestCase):
+    def test_places_keep_each_height_of_a_cell(self):
+        # Four floor triangles make a place (fewer is a ledge); a place stands a unit above them.
+        low = [(10.0 + i, 10.0, 0.0) for i in range(4)]
+        high = [(10.0 + i, 11.0, 20.0) for i in range(4)]
+        self.assertEqual(sorted(p[2] for p in survey.places(low + high + [(30.0, 30.0, 9.0)], 5)), [1.0, 21.0])
+
+    def test_the_mask_keeps_the_pass_and_leaves_out_what_moves(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as d:
+            on, off, again = (Image.new("RGB", (4, 1), (0, 0, 0)) for _ in range(3))
+            on.putpixel((0, 0), (200, 200, 200))     # the pass: in both pictures with it
+            again.putpixel((0, 0), (200, 200, 200))
+            on.putpixel((1, 0), (200, 0, 0))         # rain: in one picture only
+            paths = []
+            for name, im in (("on", on), ("off", off), ("again", again)):
+                paths.append(Path(d) / f"{name}.png")
+                im.save(paths[-1])
+            mask = survey._mask(*paths, threshold=12)
+            self.assertEqual([mask.getpixel((x, 0)) for x in range(4)], [255, 0, 0, 0])
+
+    def test_a_place_needs_three_pictures_with_the_camera_still(self):
+        with tempfile.TemporaryDirectory() as d:
+            trace = Path(d) / "trace.jsonl"
+            ticks = [tick(f, f, cam=[1.0, 2.0, 3.0 + (0.0 if f >= 15 else f)]) for f in range(0, 61)]
+            trace.write_text("\n".join(json.dumps(t) for t in ticks))
+            for f in range(0, 61, survey.EVERY):
+                (Path(d) / f"s_{f}.png").write_bytes(b"")
+            pairs = survey._pairs(trace, f"{d}/s_")
+            self.assertEqual([v[0] for v in pairs.values()], [40])
+
+
+class Rac2(unittest.TestCase):
+    """Going Commando's routes and addresses."""
+
+    REPO = Path(__file__).resolve().parents[3]
+
+    def symbols(self) -> dict[str, int]:
+        table = self.REPO / "games/rac2/decomp/symbol_addrs/usa/symbol_addrs.txt"
+        found = re.findall(r"^(\w+) = 0x([0-9A-Fa-f]+);", table.read_text(), re.M)
+        return {name: int(value, 16) for name, value in found}
+
+    def test_the_host_addresses_are_the_symbol_tables(self):
+        symbols = self.symbols()
+        header = self.REPO / "port/game/rac2-ntsc/host/rac2_addresses.h"
+        pairs = re.findall(r"#define RAC2_(\w+) 0x([0-9A-Fa-f]+)u", header.read_text())
+        self.assertGreater(len(pairs), 10)
+        for name, value in pairs:
+            self.assertEqual(symbols.get(name), int(value, 16), name)
+
+    def test_the_routes_addresses_are_the_symbol_tables(self):
+        symbols = self.symbols()
+        a = routes.load()["addresses"]["rac2-ntsc"]
+        self.assertEqual(int(a["hero"], 16) + 0x80, symbols["g_heroPos"])
+        for key, name in (("owned", "g_inventoryOwned"), ("acquired", "g_inventoryNewFlag"), ("ammo", "g_weaponAmmo"),
+                          ("bolts", "g_boltCount")):
+            self.assertEqual(int(a[key], 16), symbols[name], key)
+
+    def test_the_tour_has_a_route_per_level_and_its_switches(self):
+        tour = routes.set_routes("rac2-tour", "rac2-ntsc")
+        self.assertEqual([r.level for r in tour], list(routes.RAC2_LEVELS))
+        env = tour[0].env()
+        self.assertEqual(env["OPENRAC_DIRECT"], "1")
+        self.assertEqual(env["OPENRAC_GIVE"], "all,bolts:500000")
+        self.assertEqual(env["OPENRAC_SOFT_FAULTS"], "1")
+
+    def test_reach_ranks_unmapped_accesses(self):
+        files = [("rac2-ntsc", 1, {"game": "rac2-ntsc", "sites": [], "faults": [
+            {"page": "0x02000000", "write": True, "name": "func_00288308", "hits": 7}]})]
+        row = reach.merge(files)["rac2-ntsc"][0]
+        self.assertEqual((row.name, row.kind, row.calls), ("func_00288308", "unmapped", 7))
+        self.assertEqual(row.details, {"write 0x02000000"})
+
+
+class Rac3(unittest.TestCase):
+    """Up Your Arsenal's tour."""
+
+    def test_the_tour_has_a_route_per_single_player_level(self):
+        tour = routes.set_routes("rac3-tour", "rac3-pal")
+        self.assertEqual([r.level for r in tour], list(routes.RAC3_LEVELS))
+        env = tour[0].env()
+        self.assertEqual(env["OPENRAC_DIRECT"], "1")
+        self.assertEqual(env["OPENRAC_INVINCIBLE"], "1")
+        self.assertNotIn("OPENRAC_GIVE", env)  # rac3's tools do not give items yet
+        self.assertEqual(routes.load()["addresses"]["rac3-pal"], {})
+
+    def test_the_routes_are_named_after_the_disc_s_levels(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "extractor"))
+        import games
+        names = games.LEVEL_NAMES["rac3"]
+        for r in routes.set_routes("rac3-tour", "rac3-pal"):
+            self.assertIn(r.level, names)
+            self.assertEqual(r.name, "".join(c if c.isalnum() else "_" for c in names[r.level].lower()).strip("_"))
 
 
 if __name__ == "__main__":

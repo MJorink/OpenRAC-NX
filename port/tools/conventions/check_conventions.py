@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 the OpenRAC contributors
 """
-Checks the port's C and C++ against the rules of port/docs/CODING_CONVENTIONS.md
+Checks the port's C and C++ against the rules of docs/CODING_CONVENTIONS.md
 that a program can count.
 
   check_conventions.py                      every file: the rules that hold everywhere
@@ -13,7 +13,8 @@ that a program can count.
 
 Three kinds of rule (CODING_CONVENTIONS.md, "What the machines check"):
 
-- every file in scope: the first line is an SPDX licence line; no tab; no em or en dash;
+- every file in scope: the first line is an SPDX licence line; no tab; no em or en dash; no issue or
+  pull request number; no std::jthread or std::stop_token in code;
   getenv, std::getenv or SDL_getenv reads no OPENRAC_ variable and no name that is not a
   literal outside common/env.cpp and runtime/host_env.cpp (section 16), except in the files
   GETENV_EXCEPTIONS names until their package moves the reads;
@@ -59,6 +60,11 @@ STATIC_AT_NAMESPACE = re.compile(r"^static\b(?!_assert)")
 RAW_NEW = re.compile(r"(?<![\w.>])new\b\s*(?:\(|\[|[A-Za-z_:])")
 RAW_DELETE = re.compile(r"(?<!=)(?<!= )\bdelete\b\s*(?:\[\s*\]\s*)?[A-Za-z_(]")
 C_ALLOCATION = re.compile(r"(?<![\w.>:])(?:std::|::)?(malloc|calloc|realloc|free)\s*\(")
+# libc++ 19 and older keep these behind an experimental switch (CODING_CONVENTIONS.md, 11.6).
+JTHREAD = re.compile(r"\bstd::(?:jthread|stop_token|stop_source|stop_callback)\b")
+# A pointer into the project's history (an issue or pull request number): a comment says what the
+# code does now, and the history lives in git.
+HISTORY_REFERENCE = re.compile(r"\b(?:issue|PR|pull request|upstream)\s*#\d+|\(#\d+\)", re.I)
 USING_NAMESPACE = re.compile(r"^\s*using\s+namespace\b")
 # Matched in code whose literals are blanked: `extern "C"` reads `extern ""` there.
 EXTERN_C = re.compile(r'\bextern\s+""')
@@ -79,18 +85,16 @@ GETENV_READERS = (
 # the table. When a package moves a file's reads, it removes the file's entry; an entry whose file
 # reads none any more is reported as stale, a warning, since other work removes reads meanwhile.
 GETENV_EXCEPTIONS = {
-    "port/game/rac1/host/boot.c": "P2-38 reads it through openrac/host_env.h",
-    "port/game/rac1/host/collision.c": "P2-38 reads it through openrac/host_env.h",
-    "port/game/rac1/host/hand.c": "P2-38 reads it through openrac/host_env.h",
-    "port/game/rac1/host/ui2d.c": "P2-38 reads it through openrac/host_env.h",
     "port/tests/vulkan_uniform_test.cpp": "a test that reads the switch to know what to expect",
 }
 
 
 # The files that may allocate raw memory, each with why it has to: a program that counts the heap
 # replaces operator new and delete, which cannot take their memory from the heap they count.
+# Allocation-rejection tests replace those same functions to fail any accidental heap use.
 ALLOCATION_EXCEPTIONS = {
     "port/tests/render_bench.cpp": "replaces operator new and delete to count a frame's allocations",
+    "port/tests/breadcrumbs_no_alloc_test.cpp": "replaces allocation functions to reject all heap use",
 }
 
 
@@ -233,6 +237,16 @@ def check_every_file(path, text):
         if DASHES.search(line):
             findings.append(
                 Finding(path, number, "dash", "no em or en dash: a comma, colon or parentheses")
+            )
+        if HISTORY_REFERENCE.search(line):
+            findings.append(
+                Finding(path, number, "history", "no issue number: say what the code does")
+            )
+
+    for number, line in enumerate(strip_comments_and_strings(text).splitlines(), 1):
+        if JTHREAD.search(line):
+            findings.append(
+                Finding(path, number, "jthread", "use JoiningThread (common/joining_thread.h)")
             )
 
     return findings
@@ -425,12 +439,75 @@ def clang_format_findings(root, clang_format, paths, gating):
             capture_output=True,
             text=True,
         )
-        if result.returncode != 0:
+        # The port's .clang-format is for C++ alone; clang-format refuses Objective-C under it.
+        if result.returncode != 0 and "support Objective-C" not in result.stderr:
             first = re.search(r":(\d+):\d+: (?:error|warning)", result.stderr)
             line = int(first.group(1)) if first else 1
             findings.append(
                 Finding(path, line, "format", "run clang-format -i on it", gating=gating)
             )
+    return findings
+
+
+def changed_line_ranges(root, since, paths):
+    """Returns `{path: [(start, end), ...]}` for added or modified hunks since `since`."""
+    if not paths:
+        return {}
+    result = subprocess.run(
+        ["git", "diff", "-U0", "--no-color", since, "--", *sorted(paths)],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        print(f"touched lines: git diff failed: {result.stderr.strip()}", file=sys.stderr)
+        return {}
+
+    ranges = {}
+    current = None
+    for line in result.stdout.splitlines():
+        if line.startswith("+++ "):
+            target = line[4:]
+            current = target[2:] if target.startswith("b/") else None
+        elif line.startswith("@@") and current:
+            match = re.search(r"\+(\d+)(?:,(\d+))?", line)
+            if not match:
+                continue
+            start = int(match.group(1))
+            count = int(match.group(2)) if match.group(2) is not None else 1
+            if count > 0:
+                ranges.setdefault(current, []).append((start, start + count - 1))
+    return ranges
+
+
+def touched_line_findings_via_lines(root, clang_format, since, paths, gating):
+    """Fallback when git-clang-format is absent: runs clang-format --lines on each changed hunk."""
+    findings = []
+    for path, hunks in sorted(changed_line_ranges(root, since, paths).items()):
+        line_args = [f"--lines={start}:{end}" for start, end in hunks]
+        result = subprocess.run(
+            [*clang_format, "--dry-run", "-Werror", *line_args, path],
+            cwd=root,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0 and "support Objective-C" not in result.stderr:
+            reported = [
+                int(m.group(1))
+                for m in re.finditer(r":(\d+):\d+: (?:error|warning)", result.stderr)
+            ]
+            seen = set()
+            lines = [ln for ln in (reported or [hunks[0][0]]) if not (ln in seen or seen.add(ln))]
+            for line in lines:
+                findings.append(
+                    Finding(
+                        path,
+                        line,
+                        "format",
+                        "clang-format would change this changed line",
+                        gating=gating,
+                    )
+                )
     return findings
 
 
@@ -443,8 +520,7 @@ def touched_line_findings(root, clang_format, since, paths, gating):
     binary = clang_format[-1]
     tool = shutil.which("git-clang-format") or str(Path(binary).with_name("git-clang-format"))
     if not Path(tool).exists():
-        print("touched lines: git-clang-format not found, skipped", file=sys.stderr)
-        return []
+        return touched_line_findings_via_lines(root, clang_format, since, paths, gating)
 
     command = [tool, "--binary", binary, "--diff", "--quiet", since, "--"] + sorted(paths)
     result = subprocess.run(command, cwd=root, capture_output=True, text=True)
@@ -560,7 +636,7 @@ def main(argv=None):
     advisories = len(findings) - len(failed)
     print(
         f"conventions: {len(failed)} to fix, {advisories} advisory "
-        "(port/docs/CODING_CONVENTIONS.md)",
+        "(docs/CODING_CONVENTIONS.md)",
         file=sys.stderr,
     )
     return 1 if failed else 0

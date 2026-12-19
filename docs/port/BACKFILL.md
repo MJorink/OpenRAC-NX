@@ -20,7 +20,7 @@ never counted as a match.
 | Counted in the progress report | yes | never |
 | Read by | the matching build and the port | the port only |
 
-`games/rac1` has this in place (321 functions listed on 2026-10-13); the
+`games/rac1/decomp` has this in place (321 functions listed on 2026-10-13); the
 port reads the list through `port/game/rac1-pal/hostgen.json` ("candidates").
 A decompilation without the list yet should add the same two paths, not a new
 scheme.
@@ -197,7 +197,7 @@ entry point inside another function). The log says what was renamed.
 The verdicts are kept in files OpenRAC owns, one per backfill table and keyed
 by function name, so the tables themselves (`functional.tsv` is synced from
 rac1-decomp, both are read by hostgen) are never changed:
-`port/game/rac1-pal/fcheck.tsv` for `nonmatching/functional.tsv` and
+`port/game/rac1-pal/checks/fcheck.tsv` for `nonmatching/functional.tsv` and
 `port/game/rac1-ntsc/hand/fcheck.tsv` for `hand/hand.tsv`. Columns, after
 `name`:
 
@@ -213,7 +213,26 @@ Only `same` counts as done. `differs` is a bug to fix. The rest are open: say
 so when you hand the function on, and never call it verified. A backfill row with no
 verdict has not been through the gate.
 
-Run it (OpenRAC built so that `build/runtime/openrac-fcheck` and
+**`same-run`: C the gate cannot run.** fcheck delivers no interrupts, frames or disc, so a function
+that waits on them is `unchecked`. Such a function can get a weaker verdict, `same-run`, kept apart in
+`port/game/rac2-ntsc/checks/fcheck_run.tsv`: a whole headless run with the function's calls sent to the C
+(`openrac-boot --swap`), whose main memory at a field (`--dump-ram`) equals a plain run's under the same
+script and `OPENRAC_CLOCK`, leaving out the C's code and the stack. It says less than `same`: it compares
+memory once, at that field, not the result, kept registers or device order of each call, and covers only
+what that route ran. A difference overwritten before the field goes unseen. **`same-run` is not `same`:
+it does not make a row done.** Compare memory, not the random state and the hero's place: a loader with
+its `resume` test inverted passed those, and memory caught it.
+
+A verdict needs its controls: two plain runs agree on `--digest` (a hash of memory each field), and the
+function's own retail bytes through `--swap` give no differing field. `--cover` says what the route ran;
+the note gives it. `--returns` compares each return, for a difference a later field overwrites. A difference on some fields needs reading, not waving away: code that takes other
+instruction counts moves counters and load progress (retail's bytes padded with 400 `nop`s differed on
+more fields than any candidate here), but the difference can also be a bug. Columns: `name`, `status`, `date`,
+`decomp` (the commit), `csum`, `route`, `field`, `calls`, `note`.
+
+The gate uses the test-only interpreter in `tools/interpreter/` (built on its own with `cmake -S tools/interpreter -B build/interpreter`); it is never part of the port, the launcher or any release, and is never used to play.
+
+Run it (the interpreter built so that `build/interpreter/openrac-fcheck` and
 `openrac-boot` exist; the PAL disc in place; a container runtime for the
 retail compiler; headless, it opens no window):
 
@@ -226,11 +245,132 @@ python3 tools/fcheck_gate.py us                        # the US table: unchecked
 python3 -m unittest tools/test_fcheck_gate.py
 ```
 
-`OPENRAC_ROOT` names the OpenRAC checkout with the runtime build and
-`OPENRAC_DECOMP` the rac1-decomp checkout (defaults: `~/Projects/RAC/OpenRAC`
-and `~/Projects/RAC/rac1-decomp`). Each log is kept in rac1-decomp's
+`OPENRAC_ROOT` names the OpenRAC checkout with the interpreter build
+(default: the checkout holding the script). `OPENRAC_DECOMP` names the
+rac1-decomp checkout; without it the gate uses `OPENRAC_SOURCE_RAC1_PAL`, else
+the `checkout` that `games/rac1/game.json` names for pal. Each log is kept in rac1-decomp's
 `build-sn/fcheck/gate/logs/`. The gate copies each C file into
 `build-sn/fcheck/gate/`, which is ignored; it edits nothing else there.
+
+**Going Commando (USA v1.01, SCUS_972.68).** The same gate, with rac2-decomp's
+own driver, `tools/fcheck.py` (same role as rac1-decomp's): it compiles the
+function's unit in `src/` with the unit's flags (`config/cflags.txt`), the
+candidate in place of the function's `INCLUDE_ASM` line or C (or, when that
+does not compile, the candidate on its own with the unit's flags), places the
+function's section at 0x000A0000 and resolves every relocation against
+retail: names as the boot build derived them (`build/boot/placed.json`), the
+unit's writable data where retail has it (one unit's `.data`/`.bss` is shared
+by its functions), read-only data (strings, switch jump tables) copied after
+the code with its entries pointing at the placed code, and `$gp`-relative
+references (-G8 units) only within `$gp`'s window (0x1AEFF0 +- 32 KB; a
+literal is taken where retail's `core.lit`/`.lit` hold the same bytes).
+`openrac-fcheck` gets the capture run's hooks table and disc (`--hooks`,
+`--disc`), so a hooked library function (the SIF, disc and card calls) answers
+as it did in the capture rather than running its body without its first
+word, and it runs every state on a fresh machine: a state holds the
+processors and memory, not what the kernel and the services remember
+(semaphore ids, handlers, DMA registers, the sound server's handles), so
+retail and candidate must start from the same of those. A word that holds an
+address inside the candidate's code compares equal to retail's when it is at
+the same distance from the entry (a label's address kept in memory), and a
+candidate gets eight times retail's instructions (at least 20 million) before
+it counts as not returning. A load or store of a halfword, word or doubleword
+at an address that is not a multiple of its size, which the console refuses
+with an address error and the interpreter performs, is counted, and a
+candidate that makes more of them than retail differs. Retail gets 40 million
+instructions per state; a call that needs more waits for an interrupt, a
+frame or the disc, which no fcheck run delivers, and its state is skipped.
+
+What it covers: **the boot executable and every level but 30**, from headless
+capture runs of the US disc: the boot, title and main menu with its Load,
+Options and New Game pages backed out of (`menu`), New Game up to the first
+level's load, stopped before the level runs (`newgame`), and New Game into each
+level, played to frame 7000 (`level00`, `level01`, ...: Cross through the intro,
+then running with the left stick (`openrac-boot --stick`), jumping, the wrench,
+the pause menu, weapons and the map). A level past 00 is reached by keeping the
+boot's next-level word (0x1B1680, RequestLevelExit's destination) at its number
+through New Game (`openrac-boot --write 900:1b1680:N:740`): no save and no
+play-through. Level 30 crashes on that load, so its functions stay `no-states`.
+Each run is cut into phases and takes two calls in each (one past level 00)
+(`openrac-boot --capture-phases`, `--capture-spread`), so a function called
+every frame has states from each part of the run. A capture line holds the
+function's first bytes and their CRC-32, so a level function's place is taken
+only once that level's program is loaded there. A function is captured in its
+own level and its lowest other places, three levels at most. A function with
+a place in a level's program (a `func_LNN_` row, or a boot or shared function
+with an `NN:` place in `config/levels/functions.tsv`) is checked there: its
+symbols resolve at that level's addresses (its function places, the values
+`tools/build.py level NN` derived, the boot's below 0x1A7C80, which stays
+resident, and boot data the level moved, read from the level's copies of boot
+functions, which are the same code), against that level's bytes. A boot
+function below 0x1A7C80 called in a level is checked as the boot's. A function
+with states from several programs is built once for each and must be SAME in
+all. Level states are about 16 MB each (the boot's about 5).
+
+```sh
+# rac2-decomp built (python3 tools/build.py all), its compiler reachable through
+# RAC2_LINUX (on a Mac: a container of rac2-build:latest mounting your home at the same path)
+docker run -d --name rac2-gate --platform linux/386 -v $HOME:$HOME rac2-build:latest sleep infinity
+export RAC2_LINUX="docker exec rac2-gate" OPENRAC_SOURCE_RAC2_NTSC=~/Projects/RAC/rac2-decomp
+python3 tools/fcheck_gate.py run --game rac2                 # every row of nonmatching/functional.tsv: capture, check, write fcheck.tsv
+python3 tools/fcheck_gate.py run --game rac2 --only func_00285030
+python3 tools/fcheck_gate.py report --game rac2
+python3 tools/fcheck_gate.py calibrate -j 16 --mutants 20    # the harness's own test (below)
+```
+
+The verdicts go to `port/game/rac2-ntsc/checks/fcheck.tsv` (same columns; `fcheck` is
+the rac2-decomp commit), known harness artefacts to
+`port/game/rac2-ntsc/checks/fcheck_artefacts.tsv`. States, test copies and logs are in
+the ignored `build/fcheck/rac2-ntsc/` (states are about 5 MB each, level 00's about 16). A single
+function can be checked from rac2-decomp directly:
+`RAC2_FCHECK_STATES=<OpenRAC>/build/fcheck/rac2-ntsc/states python3
+tools/fcheck.py check func_XXXXXXXX nonmatching/functional/func_XXXXXXXX.c`.
+
+**Calibration** is the acceptance test of the rac2 harness: every matched boot
+function (placed byte for byte by the boot build) that the capture runs call
+is checked from its own C in `src/`, which must give SAME (a DIFFERS there is a
+harness bug, not a verdict), then wrong variants of some of them (one constant,
+comparison, operator or return value changed) must give DIFFERS. A variant
+that still says SAME is one whose change the captured calls never exercise:
+the reason more states per function are taken. Results go to
+`build/fcheck/rac2-ntsc/calibration.tsv` and `mutants.tsv`.
+On 2026-10-27, 513 of the 2,074 matched boot functions were called in the two
+runs: 502 SAME, 0 differs, 11 unchecked (retail waits for a frame or the disc
+in every state); of 20 wrong variants 14 differed, and the 6 that did not
+change a branch, a comparison boundary or a constant the captured calls never
+reach. For level 00 (the same day), the 988 matched functions with level-00
+states (922 at their places in level 00's program, 66 resident boot ones; each
+also with its boot states, if any): 985 SAME, 0 differs, 3 unchecked (retail
+waits in every state). Getting there fixed the harness three times: the
+scratchpad is compared as memory is (a return address a callee saves on a
+stack it keeps there is the candidate's own code at the same distance from the
+entry), boot data a level moves is read from the level's copies of boot
+functions (the same code, so their references pair with the boot's) rather
+than guessed by alignment, and a boot function's own copy takes what its
+copy's code refers to (the level's own variant of a callback). Statically,
+all 2,394 functions level 00's build places, placed at their own addresses,
+give retail's bytes but for 23 jump-table addresses (the table is copied after
+the code). Of 20 wrong variants of level-placed functions 11 differed; the 9
+that did not change an index or offset that is 0 in the captured calls, a
+comparison whose two sides are equal there (one an equivalent `min`), or a
+branch whose two sides do the same in those calls. A function's own retail
+bytes, moved to 0x000A0000, can stand in for the C (`tools/fcheck.py check
+NAME --retail`): a DIFFERS on them is the harness's or the states', never the
+C's.
+
+**A translation through the gate.** A function hostgen translates from assembly has no row, but
+the same check answers for it: `hostgen.py --asm-console DIR --asm-console-names FILE` writes each
+named function in the console's form, and `tools/fcheck.py check NAME DIR/NAME.c` runs that
+against retail. `port/game/rac2-ntsc/checks/fcheck_asm.tsv` keeps those verdicts (columns: name, status,
+level, calls, note). It proves the console form: the host build is the same text with hostgen's
+host macros, which only play proves. Three things to know: a whole kernel needs
+`RAC2_FCHECK_OPT=-O1`, since cc1 runs out of address space at -O2, and the driver sends a branch
+out of the assembler's range through a jump of its own; the console form holds the addresses of
+the copy it was written from, so a boot function checked on a level's states needs that level's
+data and call addresses put in (rac2's level copies differ from the boot's in those words); and
+the translation's registers start at 0, so a word that only saves a caller's register (`sd ra`,
+`sq t8` into memory the callee reads back) differs at the gate and nowhere else. Such a
+difference is noted in the file, never counted as `same`.
 
 **How a worker reports.** A backfill worker hands a function on as one of:
 
@@ -246,7 +386,7 @@ and `~/Projects/RAC/rac1-decomp`). Each log is kept in rac1-decomp's
   in as the candidate (a top-level `__asm__` block); if that gets the same
   DIFFERS, the C is not the cause. Such a function, and one whose difference
   is the host having no hardware to act on (FlushCache), goes in
-  `port/game/rac1-pal/fcheck_artefacts.tsv` with the reason; the gate then
+  `port/game/rac1-pal/checks/fcheck_artefacts.tsv` with the reason; the gate then
   writes it as `unchecked` with that reason, never as `same`.
 
 A report line that says a backfill is finished without one of those is
@@ -267,6 +407,34 @@ check of what the PAL oracle cannot say. Until then a US function whose PAL
 counterpart the version map calls `same` has the PAL verdict as evidence (not
 a verdict of its own), and the rest stay unchecked.
 
+**Up Your Arsenal (PAL, SCES_524.56).** rac3-decomp's `tools/fcheck.py` is the
+same gate with what Going Commando taught built in from the start:
+
+- **Coverage is part of the verdict.** Each check reports retail's basic blocks
+  the states ran of all, and which were not run. A row whose states left blocks
+  unrun is `same-partial`, never `same`: it is done (`same-read`) only when those
+  blocks were read against retail's instructions and listed in the C's
+  `fcheck-read:` comment. On the first proof rows, reading unrun blocks found a
+  call that relied on a leftover `a0`.
+- **Names by symbol.** Every relocation takes the address its name has; a name
+  without one stops the build. The data addresses the C's code forms that
+  retail's never does are listed (`refs`), so a wrong `D_` name shows even in a
+  block no state ran.
+- **Memory at each call.** `openrac-fcheck --size` compares memory written so
+  far at every call the function makes, after the delay slot, not only at the
+  return; argument registers at those calls are notes.
+- **NaN.** A NaN or infinity the candidate writes where retail has a number is
+  named as such.
+
+The states are of the boot program (`boot_elf`: the engine core and its copy of
+the front end), headless through the boot, the title and the main menu's pages
+(`tools/fcheck.py capture`); `frontbin` is never in memory then, so a frontbin
+function is compiled as frontbin and checked at its boot_elf twin
+(`config/frontend_pairs.tsv`; the two programs' data have the same addresses).
+Levels have no states yet. The verdict is written into the `gate` column of
+rac3-decomp's `nonmatching/functional.tsv` (hostgen reads only the first two
+columns).
+
 ## Picking what to backfill first
 
 The port does not need every function at once: it needs the ones gameplay goes
@@ -277,7 +445,7 @@ analysis, from what hostgen already wrote, without running the game:
 cmake --build --preset release            # in port/: hostgen writes gen/report.json
 python3 port/tools/hostgen/priority.py --game port/game/rac1-pal/hostgen.json \
     --gen port/build/release/games/rac1-pal/gen \
-    --dump games/rac1/baserom/overlays --exe games/rac1/baserom/SCES_509.16 \
+    --dump games/rac1/decomp/baserom/overlays --exe games/rac1/decomp/baserom/SCES_509.16 \
     --out build/priority/rac1-pal.md
 python3 -m unittest port/tools/hostgen/test_priority.py   # its test (no Clang)
 ```
@@ -322,14 +490,14 @@ no tier left, or the port needs it now              -> functional C, with its co
 
 ## Where the pieces are
 
-| | Ratchet & Clank (PAL) | Going Commando |
-|---|---|---|
-| Near misses | `nonmatching/<area>/` | `nonmatching/<area>/` |
-| Functional C | `nonmatching/functional/`, `functional.tsv`; verdicts in OpenRAC's `port/game/rac1-pal/fcheck.tsv` | not set up yet: add the same two |
-| Pieces of one function | `config/overlays/joined.tsv` | the catalogue, `tools/levels.py` |
-| Handwritten | `ASM_FUNC`, counted as finished | `ASM_FUNC`, counted as finished |
-| Worker bound and protocol | `docs/QUEUE.md`, `docs/AGENT_WORKFLOW.md` | `docs/AGENT_WORKFLOW.md` |
+| | Ratchet & Clank (PAL) | Going Commando | Up Your Arsenal (PAL) |
+|---|---|---|---|
+| Near misses | `nonmatching/<area>/` | `nonmatching/<area>/` | `nonmatching/<program>/` |
+| Functional C | `nonmatching/functional/`, `functional.tsv`; verdicts in OpenRAC's `port/game/rac1-pal/checks/fcheck.tsv` | `nonmatching/functional/`, `functional.tsv`; verdicts in OpenRAC's `port/game/rac2-ntsc/checks/fcheck.tsv` | `nonmatching/functional/`, `functional.tsv` with the verdict in its `gate` column |
+| Pieces of one function | `config/overlays/joined.tsv` | the catalogue, `tools/levels.py` | linker remnants, `asm/<program>/remnants` |
+| Handwritten | `ASM_FUNC`, counted as finished | `ASM_FUNC`, counted as finished | `ASM_FUNC`, counted as finished |
+| Worker bound and protocol | `docs/QUEUE.md`, `docs/AGENT_WORKFLOW.md` | `docs/AGENT_WORKFLOW.md` | `nonmatching/functional/README.md` |
 
 The measurements behind this page are in the commit history of 2026-10-12
 (the compiler comparison, the small-function sweep and its joins) and in
-[games/rac1/docs/NONMATCHING.md](../../games/rac1/docs/NONMATCHING.md).
+[games/rac1/decomp/docs/NONMATCHING.md](../../games/rac1/decomp/docs/NONMATCHING.md).

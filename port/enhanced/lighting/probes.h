@@ -8,15 +8,31 @@
 #include <string>
 #include <vector>
 
+#include "enhanced/lighting/probe_texture.h"
+
 namespace openrac::lighting {
 
 using Float2 = std::array<float, 2>;
 using Float3 = std::array<float, 3>;
 
-// Only the current GPU-ready layout is accepted. Older assets must be rebaked.
-inline constexpr std::uint32_t kProbeFormatVersion = 3;
-inline constexpr std::uint32_t kProbeBakeVersion = 1;
+// Version six raw-depth assets remain readable; new files carry independent depth and colour tags.
+inline constexpr std::uint32_t kProbeFormatVersion = 10;
+inline constexpr std::uint32_t kProbeBakeVersion = 5;
 inline constexpr unsigned kProbeAtlasTilesX = 64;
+
+// Local roll, then pitch and world yaw; shared by GI and reflection boxes.
+struct ProbeFrame {
+    Float2 axis{1, 0};   // Cosine/sine of local X heading in world XY.
+    Float2 pitch{1, 0};  // Cosine/sine of local X elevation.
+    Float2 roll{1, 0};   // Cosine/sine of rotation around local X.
+    Float3 to_local(Float3 world) const;
+    Float3 to_world(Float3 local) const;
+    bool valid() const;
+    std::array<float, 4> quaternion() const;  // XYZ vector, W scalar; GPU layout.
+};
+
+// Deterministic minimum-volume box search, retaining world alignment when equally good.
+ProbeFrame fit_probe_frame(std::span<const Float3> points);
 
 // Baking and CPU reference sampling use linear E; files store fifth-root E.
 inline constexpr float kProbeIrradianceGamma = 5.0f;
@@ -27,6 +43,7 @@ float encode_probe_irradiance(float linear);
 struct ProbeGrid {
     std::uint32_t bake_version = kProbeBakeVersion;
     Float3 origin{};
+    ProbeFrame frame;
     Float3 spacing{16, 16, 16};
     std::array<std::uint32_t, 3> dimensions{2, 2, 2};
     std::uint32_t map_resolution = 6;  // interior; one gutter texel on every side
@@ -44,6 +61,15 @@ struct ProbeGrid {
 struct Probe {
     Float3 offset{};  // relocation from nominal grid position
     bool valid = false;
+    bool relocated = false;  // Individual relocation changed the shared aligned starting position.
+};
+
+// Stored depth layout; legacy assets retain their exact RG32F moments.
+enum class ProbeDepthFormat : std::uint32_t {
+    Moments = 0,
+    Astc4x4 = 1,
+    Rg8 = 2,  // Legacy normalized mean/spread bytes with per-probe FP32 decoding ranges.
+    Rg16 = 3  // Curved 16-bit UNORM mean/spread channels with per-probe FP32 decoding ranges.
 };
 
 struct ProbeVolume {
@@ -56,6 +82,15 @@ struct ProbeVolume {
     // Linear maps are only expanded by offline tools/reference tests.
     std::vector<std::uint8_t> gpu_bytes;
     std::size_t gpu_offset = 0;
+    ProbeTextureFormat colour_format =
+        ProbeTextureFormat::R11G11B10;  // Stored colour plane format.
+    // Encoded depth retains local mean/spread with FP32 per-probe decoding ranges.
+    ProbeDepthFormat depth_format = ProbeDepthFormat::Moments;
+    // encode_probe_irradiance of every irradiance texel, kept by offline decoding so CPU sampling
+    // need not recompute it per read; empty otherwise. Never stored.
+    std::vector<Float3> encoded_irradiance;
+    // Returns the bounded byte sizes of colour, depth, relocation, spread and ranges.
+    std::array<std::size_t, 5> plane_sizes() const;
     std::size_t atlas_rows() const;
     std::size_t atlas_capacity() const;
     std::span<const std::uint8_t> gpu_plane(unsigned plane) const;
@@ -77,6 +112,9 @@ struct ProbeSample {
     float confidence = 0;
     // Available normal-weighted support before visibility rejection.
     float coverage = 0;
+    // Local CPU sampler diagnostic: moment visibility after validity/receiver-plane weighting, before the
+    // low-support fade. Unlike confidence, this does not treat empty-space wrap as occlusion.
+    float visibility = 0;
 };
 
 // Empty means use original lighting. Biases are world-space offsets; view_offset
@@ -91,7 +129,11 @@ std::optional<ProbeSample> sample_probes(
     Float3 view_offset = {}
 );
 std::optional<ProbeSample> sample_local_probes(
-    const ProbeVolume& volume, Float3 position, Float3 normal
+    const ProbeVolume& volume,
+    Float3 position,
+    Float3 normal,
+    float normal_bias = 0.02f,
+    Float3 view_offset = {}
 );
 
 // Pair validation and fixed-local sampling. Camera-selected regions
@@ -100,6 +142,14 @@ std::optional<ProbeSample> sample_local_probes(
 // dark, with a smooth low-visibility fade rather than bright coarse fallback.
 void validate_probe_pair(const ProbeVolume& coarse, const ProbeVolume& dense);
 float probe_boundary_weight(const ProbeGrid& grid, Float3 position);
+// Call for points inside the grid. Measures normal-weighted valid support before occlusion.
+float probe_grid_support(
+    const ProbeVolume& volume, Float3 position, Float3 normal, float normal_bias, Float3 view_offset
+);
+
+inline float probe_support_weight(float support) {
+    return support * support * (3 - 2 * support);
+}
 std::optional<ProbeSample> sample_probe_volumes(
     const ProbeVolume& coarse,
     const ProbeVolume* dense,

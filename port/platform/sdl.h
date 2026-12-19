@@ -6,18 +6,34 @@
 // The Switch portlibs provide SDL2. Keep the frontend's small SDL3-facing
 // surface explicit, rather than pretending the two complete APIs are identical.
 #define SDL_Event SDL2_Event
+#define SDL_KeyboardEvent SDL2_KeyboardEvent
 #define SDL_GetWindowSize SDL2_GetWindowSize
 #define SDL_GetMouseState SDL2_GetMouseState
 #include <SDL2/SDL.h>
 #undef SDL_Event
+#undef SDL_KeyboardEvent
 #undef SDL_GetWindowSize
 #undef SDL_GetMouseState
 // Renaming the declarations must still link to SDL2's original C symbols.
 extern "C" void SDL2_GetWindowSize(SDL_Window*, int*, int*) __asm__("SDL_GetWindowSize");
 extern "C" Uint32 SDL2_GetMouseState(int*, int*) __asm__("SDL_GetMouseState");
+// SDL3's keyboard event, which the shared frontend reads (its scancode, keyboard and raw code too).
+struct SDL_KeyboardEvent {
+    Uint32 type;
+    Uint32 reserved;
+    Uint64 timestamp;
+    Uint32 windowID;
+    Uint32 which;
+    SDL_Scancode scancode;
+    SDL_Keycode key;
+    Uint16 mod;
+    Uint16 raw;
+    bool down;
+    bool repeat;
+};
 union SDL_Event {
     Uint32 type;
-    struct { Uint32 type; SDL_Keycode key; Uint16 mod; Uint8 repeat; } key;
+    SDL_KeyboardEvent key;
     struct { Uint32 type; int data1, data2; } window;
 };
 enum {
@@ -31,8 +47,24 @@ enum {
     SDL_EVENT_WINDOW_RESIZED,
     SDL_EVENT_WINDOW_FOCUS_LOST,
     SDL_EVENT_WINDOW_FOCUS_GAINED,
+    SDL_EVENT_DID_ENTER_FOREGROUND,       // never sent on the Switch
+    SDL_EVENT_WINDOW_HDR_STATE_CHANGED,   // never sent on the Switch
     SDL_KMOD_ALT = KMOD_ALT
 };
+inline constexpr SDL_Keymod SDL_KMOD_NONE = KMOD_NONE;
+inline constexpr Uint32 SDL_WINDOW_OCCLUDED = 0;  // SDL2 has no such flag
+using SDL_DisplayID = Uint32;
+// The one display, numbered from 1 as SDL3 numbers them (0 is none).
+inline SDL_DisplayID SDL_GetDisplayForWindow(SDL_Window*) { return 1; }
+inline const char* SDL_GetDisplayName(SDL_DisplayID) { return "Switch"; }
+inline Uint64 SDL_GetTicksNS() { return SDL_GetTicks64() * 1000000ull; }
+// Only the quit event crosses over to SDL2's queue (the exit menu's).
+inline bool SDL_PushEvent(SDL_Event* event) {
+    if (event == nullptr || event->type != SDL_EVENT_QUIT) return false;
+    SDL2_Event quit{};
+    quit.type = SDL_QUIT;
+    return SDL_PushEvent(&quit) >= 0;
+}
 inline bool SDL_GetWindowSize(SDL_Window* w, int* x, int* y) {
     SDL2_GetWindowSize(w, x, y); return true;
 }

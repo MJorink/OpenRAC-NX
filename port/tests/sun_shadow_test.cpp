@@ -2,18 +2,25 @@
 #include <cmath>
 #include <cstring>
 #include <numbers>
+#include <string_view>
 
 #include "common/stats.h"
 #include "enhanced/tests/gpu_probe_fixture.h"
 #include "enhanced/tests/probe_fixture.h"
 #include "enhanced/viewer/scene_lighting.h"
 #include "enhanced_viewer_shaders.h"
-#include "renderer/gl.h"
-#include "renderer/shadows.h"
+#include "renderer/effects/shadows.h"
+#include "renderer/gl/gl.h"
+#include "renderer/settings/render_opt.h"
+#if defined(OPENRAC_VULKAN)
+#include "renderer/vulkan/vkgl.h"
+#endif
 #include "scene/level_renderer.h"
 #include "scene/sun_shadow.h"
 #include "tests/check.h"
 #include "tests/gpu_draw_reference.h"
+#include "tests/graph_fixture.h"
+#include "tests/render_test_timing.h"
 #include "tests/renderer_gl_context.h"
 using namespace openrac;
 using namespace openrac::gl;
@@ -29,6 +36,24 @@ renderer::Camera camera(float height) {
 void cpu() {
     const auto c = camera(12);
     const auto cascades = scene::sun_cascades(c, {1, 0, -1}, {-100, -100, -10}, {100, 100, 200});
+    const auto space_sun = scene::sun_cascades(
+        c, {1, 0, -1}, {-100, -100, -10}, {100, 100, 200}, 256, renderer::ShadowQuality::High, 0, 2
+    );
+    const auto space_fill = scene::sun_cascades(
+        c,
+        {-1, 0, 1},
+        {-100, -100, -10},
+        {100, 100, 200},
+        128,
+        renderer::ShadowQuality::High,
+        0,
+        1,
+        2
+    );
+    CHECK(space_sun.ends[0] > space_sun.near_distance && space_sun.ends[0] < space_sun.ends[1]);
+    CHECK(std::abs(space_sun.ends[1] - 256.f) < 1e-3f && space_sun.ends[2] == 0);
+    CHECK(std::abs(space_fill.ends[0] - 128.f) < 1e-3f && space_fill.ends[1] == 0);
+    CHECK(space_fill.travel_direction[2] > 0);
     CHECK(std::abs(cascades.near_distance - .1f) < 1e-4f);
     CHECK(std::abs(cascades.ends.back() - 256) < 1e-3f);
     CHECK(cascades.ends[0] < 12);  // reserve the first cascade for nearby receivers
@@ -129,8 +154,8 @@ void caster_hulls() {
                     for (unsigned shift = 0; shift < volume.plane_count; ++shift) {
                         auto p = world;
                         for (unsigned k = 0; k < 3; ++k) {
-                            p[k] +=
-                                direction[k] * 5000 - volume.planes[shift][k] * (2 * texel + .025f);
+                            p[k] += direction[k] * 5000
+                                    - volume.planes[shift][k] * (3.8f * texel + .05f);
                         }
                         for (unsigned j = 0; j < volume.plane_count; ++j) {
                             const auto& plane = volume.planes[j];
@@ -209,7 +234,7 @@ void main() {
     glUniform1i(shader.uniform("sun_shadow_map0"), 7);
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     const auto rgba = frame.read_rgba();
     for (unsigned i = 0; i < 64; ++i) {
         const float expected = (i + .5f) / 64;
@@ -223,7 +248,7 @@ void main() {
     const float slope_depths[] = {.4f, 0, 0, 1, .6f, 0, 0, 1};
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 2, 1, GL_RGBA, GL_FLOAT, slope_depths);
     glUniform1i(shader.uniform("filter_mode"), 1);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     const auto plane = frame.read_rgba();
     for (unsigned i = 0; i < 64; ++i) {
         CHECK(plane[i * 4] >= 254);
@@ -239,9 +264,9 @@ void main() {
 
 // A far cascade's texels are tens of times the nearest's (kSunResolutions over a 256-unit range).
 // A receiver steeper to the light than the filter's slope clamp, sampled against a map that holds
-// its own depth at each texel centre, must not shadow itself there: with a bias and normal offset
-// fixed in world units it did, in speckles and stair steps on distant hills and foliage, while the
-// near cascade was clean.
+// its own depth at each texel centre, must not shadow itself there. A bias and normal offset fixed
+// in world units would leave speckles and stair steps on distant hills and foliage, while the near
+// cascade stays clean.
 void far_cascade_self_shadow_gpu() {
     renderer::FrameBuffer frame;
     renderer::Shader shader;
@@ -301,7 +326,7 @@ void main() {
     glUniform1f(shader.uniform("rise"), kRise);
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     const auto rgba = frame.read_rgba();
     int shadowed = 0;
     for (int i = 0; i < kSamples; ++i) {
@@ -417,7 +442,7 @@ void main() {
                 glUniform2f(shader.uniform("test_slope"), slope[0], slope[1]);
                 for (int tent = 0; tent < 2; ++tent) {
                     glUniform1i(shader.uniform("tent_kernel"), tent);
-                    glDrawArrays(GL_TRIANGLES, 0, 3);
+                    openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
                     const auto pixels = frame.read_rgba();
                     unsigned mismatches = 0;
                     for (std::size_t i = 0; i < pixels.size(); i += 4) {
@@ -477,6 +502,8 @@ void gpu() {
     level.indices = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7};
     level.materials.push_back({});
     scene::Model plane, block;
+    plane.name = "terrain.glb";
+    block.name = "tie_7.glb";
     plane.primitives.push_back({0, 6, 0});
     plane.min = {-300, -300, 0};
     plane.max = {300, 300, 0};
@@ -533,6 +560,7 @@ void gpu() {
         lighting::scene_lighting(scene)->set_probe_volume(openrac::test::gpu_probes(probes), error)
     );
     scene.set_probe_view(3);
+    scene.set_directional_light_controls(true, std::nullopt, std::nullopt, {1, 1});
     CHECK(test::shadow_probe_fixture(scene, error));
     CHECK(scene.enable_sun_shadow(true, error));
     CHECK(
@@ -545,6 +573,8 @@ void gpu() {
     renderer::FrameBuffer target;
     CHECK(target.create(size, size, error));
     renderer::FrameInput input;
+    // The cascade checks below sample a narrow shadow at fixed screen coordinates.
+    input.early_lighting_quality = renderer::EarlyLightingQuality::High;
     const renderer::RenderTarget rt{target.id(), size, size};
     // Modern shadows must skip stencil generation/compositing, even if the
     // game still submits valid retail proxy capsules.
@@ -1046,6 +1076,43 @@ void gpu() {
             static_cast<unsigned long long>(colour_reference_calls),
             static_cast<unsigned long long>(colour_batch_calls)
         );
+        // Empty animated scenery is submitted by both depth and colour passes.
+        // It must not evict static depth; actually removing casters still must.
+        renderer.add(std::make_unique<scene::LayerRenderer>(scene, scene::Layer::Animated), error);
+        renderer::render_opt::set(renderer::render_opt::Opt::ShadowStaticCache, true);
+        stats::set_enabled(stats::Client::Overlay, true);
+        auto cached_frame = [&](std::uint64_t frame) {
+            stats::begin_frame(stats::FrameKind::Tick, frame);
+            renderer.render(input, rt);
+            const auto pixels = target.read_rgba();
+            vkgl::present();
+            stats::begin_frame(stats::FrameKind::Tick, frame + 1);
+            return pixels;
+        };
+        const auto cached_pixels = cached_frame(10);
+        CHECK(cached_frame(12) == cached_pixels);
+        auto rerenders = [] {
+            const auto* frame = stats::history(0);
+            CHECK(frame != nullptr);
+            if (frame) {
+                for (const auto& [name, value] : frame->gauges) {
+                    if (name == "shadow_static_rerenders") {
+                        return value;
+                    }
+                }
+            }
+            CHECK(false);
+            return -1.0;
+        };
+        CHECK(rerenders() == 0);
+        scene.set_instances(scene::Layer::Ties, {});
+        const auto removed_pixels = cached_frame(14);
+        CHECK(rerenders() == scene::kSunCascades);
+        CHECK(cached_frame(16) == removed_pixels);
+        CHECK(rerenders() == 0);
+        renderer::render_opt::set(renderer::render_opt::Opt::ShadowStaticCache, false);
+        CHECK(cached_frame(18) == removed_pixels);
+        stats::set_enabled(stats::Client::Overlay, false);
         test::gpu_draw_reference(true);
 #endif
     }
@@ -1121,12 +1188,55 @@ void test_static_shadow_keys_follow_the_camera() {
     CHECK(same_key == 0);
 }
 
-int main(int argc, char**) {
+// A far cascade drawn with slack still covers the next frame's receivers after a small step of
+// the camera (shadow-far-alternate), but not after a large one.
+void test_far_cascades_fit_a_small_step() {
+    const auto step = [&](float distance) {
+        auto moved = camera(12);
+        moved.position[0] += distance;
+        moved.view = renderer::look_along(moved.position, {0, 0, -1}, {0, 1, 0});
+        return scene::sun_cascades(
+            moved,
+            {1, 0, -1},
+            {-100, -100, -10},
+            {100, 100, 200},
+            256,
+            renderer::ShadowQuality::High,
+            scene::kFarCascadeSlack
+        );
+    };
+    const auto drawn = step(0);
+    const auto near = step(0.05f);
+    const auto far = step(40);
+
+    // Each cascade the alternation may keep.
+    for (unsigned i = 1; i < scene::kSunCascades; ++i) {
+        CHECK(scene::receivers_inside(near.corners[i], drawn.casters[i], drawn.matrices[i]));
+        CHECK(!scene::receivers_inside(far.corners[i], drawn.casters[i], drawn.matrices[i]));
+        CHECK(!scene::receivers_inside(near.corners[i], {}, drawn.matrices[i]));
+    }
+}
+
+// Keeps every geometry/filter/scene check; fresh native objects remain selectable for comparisons.
+int main(int argc, char** argv) {
+    const bool fresh_programs = argc == 3 && std::string_view(argv[2]) == "--fresh-programs";
+    const bool reference_only = argc > 1 && std::string_view(argv[1]) == "--gpu-reference";
+    if (argc > 1
+        && ((!reference_only && std::string_view(argv[1]) != "--gpu")
+            || (argc != 2 && !fresh_programs))) {
+        std::fprintf(
+            stderr, "usage: sun_shadow_test [--gpu | --gpu-reference] [--fresh-programs]\n"
+        );
+        return 1;
+    }
     test::gpu_draw_reference(true);
     cpu();
     caster_hulls();
     test_static_shadow_keys();
     test_static_shadow_keys_follow_the_camera();
+    test_far_cascades_fit_a_small_step();
+    // The GPU checks count each cascade's draws every frame: none is kept from the last.
+    renderer::render_opt::set(renderer::render_opt::Opt::ShadowFarAlternate, false);
     if (argc > 1) {
         test::GlContext context;
         std::string why;
@@ -1134,10 +1244,32 @@ int main(int argc, char**) {
             std::printf("SKIP: %s\n", why.c_str());
             return test::kSkip;
         }
-        filter_gpu();
-        far_cascade_self_shadow_gpu();
-        unique_filter_gpu();
+        // Identical immutable objects may survive fresh scene links; uniforms still start empty.
+#if defined(OPENRAC_VULKAN)
+        if (gl::is_vulkan()) {
+            vkgl::test_reuse_programs(!fresh_programs);
+        }
+#endif
+        // Raw kernels compare both filters directly and do not read the production override.
+        test::RenderTestTiming timing("sun shadows");
+        if (!reference_only) {
+            filter_gpu();
+            far_cascade_self_shadow_gpu();
+            unique_filter_gpu();
+        }
+        timing.lap("filter comparisons");
         gpu();
+        timing.lap("scene comparisons");
+#if defined(OPENRAC_VULKAN)
+        // OpenGL has no native Vulkan object pool to validate.
+        if (!gl::is_vulkan()) {
+            return test::result();
+        }
+        const auto reused = vkgl::submission_counters().test_program_reuses;
+        CHECK(fresh_programs ? reused == 0 : reused > 0);
+        CHECK(vkgl::submission_counters().validation_errors == 0);
+        vkgl::test_reuse_programs(false);
+#endif
     }
     return test::result();
 }
