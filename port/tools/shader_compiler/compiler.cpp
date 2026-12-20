@@ -6,9 +6,12 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <exception>
+#include <fstream>
 #include <format>
 #include <locale>
+#include <sstream>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -76,6 +79,39 @@ bool has_colour_output(std::span<const std::uint32_t> code) {
 
 Compiler::Compiler(std::filesystem::path output) : m_output(std::move(output)) {}
 
+void Compiler::dump_gl_programs(std::filesystem::path directory, const std::filesystem::path& variants) {
+    if (!variants.empty()) {
+        std::ifstream in(variants);
+        if (!in) {
+            throw std::runtime_error("cannot read " + variants.string());
+        }
+        std::string line;
+        for (int number = 1; std::getline(in, line); ++number) {
+            std::istringstream words(line.substr(0, line.find('#')));
+            std::vector<std::pair<std::string, int>> set;
+            for (std::string word; words >> word;) {
+                const auto equals = word.find('=');
+                int value = 0;
+                const char* end = word.data() + word.size();
+                const auto parsed = equals == std::string::npos
+                                        ? std::from_chars_result{nullptr, std::errc::invalid_argument}
+                                        : std::from_chars(word.data() + equals + 1, end, value);
+                if (equals == 0 || parsed.ec != std::errc{} || parsed.ptr != end) {
+                    throw std::runtime_error(
+                        std::format("{}:{}: not name=value: {}", variants.string(), number, word)
+                    );
+                }
+                set.emplace_back(word.substr(0, equals), value);
+            }
+            if (!set.empty()) {
+                m_gl_variants.push_back(std::move(set));
+            }
+        }
+    }
+    std::filesystem::create_directories(directory);
+    m_gl_dump = std::move(directory);
+}
+
 void Compiler::graphics(
     Job& job,
     std::string_view name,
@@ -86,6 +122,10 @@ void Compiler::graphics(
 ) {
     auto& vertex = sources.vertex;
     auto& fragment = sources.fragment;
+    // OpenGL links a program for each set of mode values; deko3d's pack holds one for them all.
+    if (!m_gl_dump.empty() && !materials && clamp && !precision.half && precision.clip) {
+        gl_generic(name, vertex, fragment);
+    }
     auto modes = shader_transforms::mode_sources(vertex, fragment, materials);
 
     if (!modes.error.empty()) {
@@ -97,7 +137,10 @@ void Compiler::graphics(
         fragment = std::move(modes.fragment);
     }
 
-    const auto compiled = program(job, name, {vertex, fragment, {}}, precision);
+    // The other variants below, and those with materials or modes, are made by Vulkan alone
+    // (renderer/vulkan/pipelines/gl_program.cpp); OpenGL links the source as it is.
+    const bool gl_linked = !materials && clamp && modes.names.empty();
+    const auto compiled = program(job, name, {vertex, fragment, {}}, precision, gl_linked);
 
     if (clamp && has_colour_output(compiled.fragment)) {
         const auto clamped = shader_transforms::clamped_fragment_source(fragment);

@@ -14,11 +14,13 @@
 #include <format>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 #include "common/env_interval.h"
 #include "common/log.h"
 #include "renderer/dkgl/dkgl_internal.h"
+#include "renderer/dkgl/mode_template.h"
 
 namespace openrac::dkgl::detail {
 
@@ -479,7 +481,22 @@ void write_image_descriptor(Image& image) {
     g->descriptors_dirty = true;
 }
 
-ImagePtr make_image(DkImageFormat format, int width, int height, unsigned levels, bool render) {
+// Render targets with hardware (colour and depth) compression, which cuts their memory traffic. On
+// unless OPENRAC_DK_COMPRESSION=0 (on by default since 2026-12-20: a few percent of GPU time on
+// Veldin, the picture unchanged). deko3d decompresses a compressed swapchain image
+// before presenting; dkgl's are not compressed, so nothing outside the GPU's L2 reads one.
+bool compression_enabled() {
+    static const bool on = [] {
+        const char* v = std::getenv("OPENRAC_DK_COMPRESSION");
+        const bool set = v == nullptr || std::string_view(v) != "0";
+        log::info("dkgl: render-target compression {}", set ? "on (OPENRAC_DK_COMPRESSION=0 turns it off)"
+                                                             : "off (OPENRAC_DK_COMPRESSION=0)");
+        return set;
+    }();
+    return on;
+}
+
+ImagePtr make_image(DkImageFormat format, int width, int height, unsigned levels, bool render, bool compress) {
     if (width <= 0 || height <= 0) {
         return nullptr;
     }
@@ -498,12 +515,24 @@ ImagePtr make_image(DkImageFormat format, int width, int height, unsigned levels
     if (!image->depth) {
         maker.flags |= DkImageFlags_Usage2DEngine;
     }
+    image->compressed = compress && compression_enabled();
+    if (image->compressed) {
+        maker.flags |= DkImageFlags_HwCompression;
+    }
     maker.format = format;
     maker.dimensions[0] = std::uint32_t(width);
     maker.dimensions[1] = std::uint32_t(height);
     maker.mipLevels = image->levels;
     dkImageLayoutInitialize(&image->layout, &maker);
     const std::uint64_t size = dkImageLayoutGetSize(&image->layout);
+    if (image->compressed) {
+        static unsigned told = 0;
+        if (told < 24) {
+            ++told;
+            log::info("dkgl: compressed render target {}x{} format {} ({} KiB)", width, height, int(format),
+                      size >> 10);
+        }
+    }
     image->memory = allocate(g->image_heap, std::uint32_t(size), dkImageLayoutGetAlignment(&image->layout));
     if (!image->memory) {
         log::error("dkgl: no memory for a {}x{} image", width, height);
@@ -762,10 +791,26 @@ static const std::string& pack_dir() {
 bool load_program(Program& p, const std::string& vertex, const std::string& fragment) {
     ++p.link_revision;
     p.key = fnv(vertex, fragment);
-    const std::string base = std::format("{}/{:016x}", pack_dir(), p.key);
     std::vector<std::uint8_t> vs, fs, prog;
-    if (!read_file(base + ".vert.dksh", vs) || !read_file(base + ".frag.dksh", fs)
-        || !read_file(base + ".prog", prog)) {
+    const auto read_pack = [&](std::uint64_t key) {
+        const std::string base = std::format("{}/{:016x}", pack_dir(), key);
+        return read_file(base + ".vert.dksh", vs) && read_file(base + ".frag.dksh", fs)
+               && read_file(base + ".prog", prog);
+    };
+    // A feature-mode program the pack lacks with these values: the pack's one with the modes as
+    // uniforms, the values written into them below (renderer/dkgl/mode_template.h).
+    std::vector<ModeValue> modes;
+    std::uint64_t generic = 0;
+    bool found = read_pack(p.key);
+    if (!found) {
+        std::string v = vertex, f = fragment;
+        const auto names = mode_names(v, f);
+        if (zero_mode_constants(v, names, modes) | zero_mode_constants(f, names, modes)) {
+            generic = fnv(v, f + std::string(kGenericMarker));
+            found = read_pack(generic);
+        }
+    }
+    if (!found) {
         p.log = std::format("no precompiled deko3d program {:016x} (sources in dkgl-missing)", p.key);
         ++g->counters.missing_programs;
         write_missing(p.key, vertex, fragment);
@@ -809,6 +854,34 @@ bool load_program(Program& p, const std::string& vertex, const std::string& frag
     log::info("dkgl shader binary {:016x}: vertex {} bytes fnv {:016x}; fragment {} bytes fnv {:016x}",
         p.key,vs.size(),fingerprint(vs),fs.size(),fingerprint(fs));
     p.uniforms.assign(std::size_t(std::max(0, p.reflection.default_size)), 0);
+    if (generic != 0) {
+        // Each program once: the sets to add to renderer/dkgl/mode_variants.txt.
+        static std::unordered_set<std::uint64_t> told;
+        const bool tell = told.size() < 256 && told.insert(p.key).second;
+        std::string list;
+        for (const ModeValue& m : modes) {
+            // Every value: one the program does not read still makes the exact program's key.
+            if (tell && m.value != 0) {
+                list += std::format(" {}={}", m.name, m.value);
+            }
+            const auto u = std::find_if(p.reflection.uniforms.begin(), p.reflection.uniforms.end(),
+                                        [&](const Uniform& r) { return r.name == m.name; });
+            if (u == p.reflection.uniforms.end() || u->sampler || u->offset < 0
+                || std::size_t(u->offset) + 4 > p.uniforms.size()) {
+                continue;  // not read by this program: the compiler removed it
+            }
+            std::memcpy(p.uniforms.data() + u->offset, &m.value, 4);
+        }
+        if (tell) {
+            if (list.empty()) {
+                log::info("dkgl: program {:016x} is the generic {:016x} (modes as uniforms) with every mode 0: "
+                          "the pack is older than this shader (port/tools/deko3d)", p.key, generic);
+            } else {
+                log::info("dkgl: program {:016x} is the generic {:016x} (modes as uniforms); for an exact one, "
+                          "renderer/dkgl/mode_variants.txt needs the line:{}", p.key, generic, list);
+            }
+        }
+    }
     p.uniforms_dirty = true;
     p.units.fill(0);
     return true;
@@ -875,8 +948,11 @@ bool decode_reflection(const std::vector<std::uint8_t>& bytes, Reflection& out) 
         const std::uint32_t n = in.u32();
         for (std::uint32_t i = 0; in.ok && i < n; ++i) {
             in.text();
-            in.i32();
-            in.i32();
+            in.i32();  // binding
+            in.i32();  // size
+            if (list == 1) {
+                in.u32();  // read_only
+            }
         }
     }
     const std::uint32_t attributes = in.u32();
@@ -887,7 +963,8 @@ bool decode_reflection(const std::vector<std::uint8_t>& bytes, Reflection& out) 
         a.gl_type = in.u32();
         out.attributes.push_back(std::move(a));
     }
-    return in.ok;
+    // Every byte read: a program in another layout (renderer/vulkan/cache/spirv_cache_file.cpp) is refused.
+    return in.ok && in.at == bytes.size();
 }
 
 }  // namespace openrac::dkgl::detail

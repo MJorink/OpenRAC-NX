@@ -1345,8 +1345,10 @@ void OPENRAC_GLAPI tex_image_2d(GLenum, GLint level, GLint internal, GLsizei w, 
         if (!same) {
             // A new image: GL's levels beyond 0 of the old one go with it.
             const bool depth = f.dk == DkImageFormat_Z24S8 || f.dk == DkImageFormat_Z24X8 || f.dk == DkImageFormat_ZF32;
-            t->image = make_image(f.dk, w, h, 1, true);
-            (void)depth;
+            // Compressed (make_image): one made without pixels, the way render targets are, if depth or
+            // at least 256x256 (a compressed image takes whole 128 KiB pages).
+            const bool target = level == 0 && pixels == nullptr && (depth || std::int64_t(w) * h >= 256 * 256);
+            t->image = make_image(f.dk, w, h, 1, true, target);
             t->internal = GLenum(internal);
         }
     } else if (!t->image || level >= int(t->image->levels)) {
@@ -1626,6 +1628,26 @@ void OPENRAC_GLAPI buffer_sub_data(GLenum target, GLintptr offset, GLsizeiptr si
 void OPENRAC_GLAPI bind_buffer_base(GLenum, GLuint, GLuint) {}
 void OPENRAC_GLAPI tex_buffer(GLenum, GLenum, GLuint) {}
 
+// Block-compressed textures: the context names none of GL's compression extensions, so the renderer
+// (TexturePool::upload_blocks) never asks; one that does gets an error, and no texture, not a blank one.
+void compressed_unsupported(const char* what) {
+    static bool told = false;
+    if (!told) {
+        told = true;
+        log::error("dkgl: {} is not carried out (no compressed texture formats); the texture is left out", what);
+    }
+    fail(kGlInvalidEnum);
+}
+
+void OPENRAC_GLAPI compressed_tex_image_2d(GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void*) {
+    compressed_unsupported("glCompressedTexImage2D");
+}
+
+void OPENRAC_GLAPI compressed_tex_sub_image_2d(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLsizei,
+                                               const void*) {
+    compressed_unsupported("glCompressedTexSubImage2D");
+}
+
 // ---- GL: vertex arrays ----
 
 void OPENRAC_GLAPI gen_vertex_arrays(GLsizei n, GLuint* names) {
@@ -1707,14 +1729,19 @@ void OPENRAC_GLAPI vertex_attrib_divisor(GLuint index, GLuint divisor) {
 
 // ---- GL: draws ----
 
-void OPENRAC_GLAPI draw_arrays(GLenum mode, GLint first, GLsizei count) {
+void OPENRAC_GLAPI draw_arrays_instanced(GLenum mode, GLint first, GLsizei count, GLsizei instances) {
     Program* p = nullptr;
     Target t;
     DkCmdBuf c = nullptr;
-    if (count <= 0 || !prepare_draw(p, t, c)) {
+    if (count <= 0 || instances <= 0 || !prepare_draw(p, t, c)) {
         return;
     }
-    dkCmdBufDraw(c, primitive(mode), std::uint32_t(count), 1, std::uint32_t(std::max(first, 0)), 0);
+    dkCmdBufDraw(c, primitive(mode), std::uint32_t(count), std::uint32_t(instances),
+                 std::uint32_t(std::max(first, 0)), 0);
+}
+
+void OPENRAC_GLAPI draw_arrays(GLenum mode, GLint first, GLsizei count) {
+    draw_arrays_instanced(mode, first, count, 1);
 }
 
 // Bounded snapshots of real draw inputs, rather than more synthetic triangles.
@@ -2500,6 +2527,12 @@ void OPENRAC_GLAPI uniform_1i(GLint location, GLint v) {
     }
 }
 
+void OPENRAC_GLAPI uniform_1ui(GLint location, GLuint v) {
+    if (std::uint8_t* at = uniform_at(location, 4)) {
+        write_uniform(at, &v, 4);
+    }
+}
+
 void OPENRAC_GLAPI uniform_1f(GLint location, GLfloat v) {
     if (std::uint8_t* at = uniform_at(location, 4)) {
         write_uniform(at, &v, 4);
@@ -2651,7 +2684,7 @@ void OPENRAC_GLAPI renderbuffer_storage(GLenum, GLenum format, GLsizei w, GLsize
     if (r == nullptr || f.dk == DkImageFormat_None) {
         return;
     }
-    r->image = make_image(f.dk, w, h, 1, true);
+    r->image = make_image(f.dk, w, h, 1, true, true);
     g->target_bound = false;
 }
 
@@ -2825,6 +2858,8 @@ const Entry kEntries[] = {
     DKGL_ENTRY(glActiveTexture, active_texture),
     DKGL_ENTRY(glTexImage2D, tex_image_2d),
     DKGL_ENTRY(glTexSubImage2D, tex_sub_image_2d),
+    DKGL_ENTRY(glCompressedTexImage2D, compressed_tex_image_2d),
+    DKGL_ENTRY(glCompressedTexSubImage2D, compressed_tex_sub_image_2d),
     DKGL_ENTRY(glTexParameteri, tex_parameter_i),
     DKGL_ENTRY(glTexParameterf, tex_parameter_f),
     DKGL_ENTRY(glGenerateMipmap, generate_mipmap),
@@ -2845,6 +2880,7 @@ const Entry kEntries[] = {
     DKGL_ENTRY(glVertexAttribIPointer, vertex_attrib_i_pointer),
     DKGL_ENTRY(glVertexAttribDivisor, vertex_attrib_divisor),
     DKGL_ENTRY(glDrawArrays, draw_arrays),
+    DKGL_ENTRY(glDrawArraysInstanced, draw_arrays_instanced),
     DKGL_ENTRY(glDrawElements, draw_elements),
     DKGL_ENTRY(glDrawElementsInstanced, draw_elements_instanced),
     DKGL_ENTRY(glCreateShader, create_shader),
@@ -2863,6 +2899,7 @@ const Entry kEntries[] = {
     DKGL_ENTRY(glUseProgram, use_program),
     DKGL_ENTRY(glGetUniformLocation, get_uniform_location),
     DKGL_ENTRY(glUniform1i, uniform_1i),
+    DKGL_ENTRY(glUniform1ui, uniform_1ui),
     DKGL_ENTRY(glUniform1f, uniform_1f),
     DKGL_ENTRY(glUniform2f, uniform_2f),
     DKGL_ENTRY(glUniform3f, uniform_3f),

@@ -1,0 +1,30 @@
+# The feature-mode values the Switch's deko3d shader pack holds as exact programs (constants, as
+# OpenGL links them), beside every mode 0, which it always holds (renderer/dkgl/mode_template.h).
+# Another set of values is drawn with the generic program, its modes as uniforms: slower on the GPU.
+#
+# A line is one set: name=value pairs, the modes it does not name 0. It is made for every shader
+# that declares all the modes it names. dkgl's log names the sets it drew with the generic program
+# ("renderer/dkgl/mode_variants.txt needs the line: ..."). After a change, rebuild the pack
+# (port/tools/deko3d, openrac-shader-compiler --dkgl-programs ... --dkgl-variants this file).
+
+# Mesh (viewer/shaders/mesh.*): moby glow, effect and metal passes, translucent geometry.
+# Seen on the title, menus and Veldin, 2026-12-20.
+glow_pass=1 glow_split=1 opacity_split=1
+glow_pass=1 glow_split=1 opacity_split=-1
+glow_pass=1 glow_split=2
+glow_split=1 opacity_split=1 effect_pass=1
+glow_split=1 opacity_split=-1 effect_pass=1
+glow_split=2 effect_pass=1
+metal_pass=1
+translucent_pass=1
+
+# The moby passes with a mod's materials on (mod_materials, set while the level's mobys carry one).
+mod_materials=1
+mod_materials=1 glow_pass=1 glow_split=1 opacity_split=1
+mod_materials=1 glow_pass=1 glow_split=1 opacity_split=-1
+mod_materials=1 glow_pass=1 glow_split=2
+mod_materials=1 glow_split=1 opacity_split=1 effect_pass=1
+mod_materials=1 glow_split=1 opacity_split=-1 effect_pass=1
+mod_materials=1 glow_split=2 effect_pass=1
+mod_materials=1 metal_pass=1
+mod_materials=1 translucent_pass=1

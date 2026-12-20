@@ -129,7 +129,7 @@ bool separate_vulkan_thread() {
 bool dk_render_thread();
 
 bool threaded_rendering() {
-    // deko3d only with OPENRAC_DK_RENDER_THREAD=1 (dk_render_thread); OPENRAC_RENDER_THREAD=0 still
+    // deko3d unless OPENRAC_DK_RENDER_THREAD=0 (dk_render_thread); OPENRAC_RENDER_THREAD=0 also
     // keeps it on this thread.
     static const bool requested = env::flag(env::Var::RenderThread);
     return (gl::is_vulkan() && separate_vulkan_thread()) || (dk_render_thread() && requested);
@@ -935,23 +935,25 @@ void log_pacing(const FramePresentation& output) {
     }
 }
 
-// OPENRAC_DK_RENDER_THREAD=1 (experiment, off by default): deko3d records the world on the render
-// worker too, as Vulkan does (one owned snapshot in flight; finish_render hands graphics back
+// deko3d records the world on the render worker (OPENRAC_DK_RENDER_THREAD=0: on the game thread),
+// as Vulkan does (one owned snapshot in flight; finish_render hands graphics back
 // before the UI and the present). Without it every deko3d frame is drawn on the game thread
 // between the game's ticks: the game's code, reading the tick, recording it and presenting it run
 // one after another (sessions 39-40: about 12 ms of game code, 5 ms of recording and the rest of
-// a 28-33 ms tick on one thread while the GPU waited).
+// a 28-33 ms tick on one thread while the GPU waited). On by default since 2026-12-20: with the GPU
+// at 6-9 ms on Veldin, it held 60 fps where the game thread alone (game code, recording, sound) ran
+// past 16.7 ms.
 bool dk_render_thread() {
     static const bool on = [] {
         const char* v = std::getenv("OPENRAC_DK_RENDER_THREAD");
-        const bool set = v != nullptr && std::string_view(v) == "1";
-        if (set && gl::is_deko3d()) {
+        const bool set = v == nullptr || std::string_view(v) != "0";
+        if (gl::is_deko3d() && set) {
             log::info(
-                "frontend: EXPERIMENT OPENRAC_DK_RENDER_THREAD=1: the deko3d world is recorded on "
-                "the render worker while the game runs its next tick"
+                "frontend: the deko3d world is recorded on the render worker while the game runs its "
+                "next tick (OPENRAC_DK_RENDER_THREAD=0 records it on the game thread)"
             );
-        } else if (set) {
-            log::info("frontend: OPENRAC_DK_RENDER_THREAD=1 ignored: the renderer is not deko3d");
+        } else if (gl::is_deko3d()) {
+            log::info("frontend: OPENRAC_DK_RENDER_THREAD=0: the deko3d world is recorded on the game thread");
         }
         return set && gl::is_deko3d();
     }();

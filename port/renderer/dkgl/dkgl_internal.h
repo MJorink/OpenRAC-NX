@@ -106,6 +106,7 @@ struct Image {
     int width = 0, height = 0;
     unsigned levels = 1;
     bool depth = false, stencil = false;
+    bool compressed = false;  // DkImageFlags_HwCompression (make_image; OPENRAC_DK_COMPRESSION=0: never)
     std::uint32_t descriptor = 0;  // image descriptor index
     std::uint64_t written_frame = ~0ull;  // last frame rendered into (barrier before sampling)
     std::uint64_t sampled_epoch = 0;      // the barrier epoch a draw last sampled it in
@@ -475,7 +476,9 @@ struct RingSlice {
 };
 RingSlice ring(std::uint32_t bytes, std::uint32_t align = 256);
 // Images: made with a descriptor of their own.
-ImagePtr make_image(DkImageFormat format, int width, int height, unsigned levels, bool render);
+// `compress`: a render target, given hardware compression unless OPENRAC_DK_COMPRESSION=0.
+ImagePtr make_image(DkImageFormat format, int width, int height, unsigned levels, bool render,
+                    bool compress = false);
 std::uint32_t sampler_descriptor(const SamplerParams& p, unsigned levels);
 void write_image_descriptor(Image& image);
 // Submits what is recorded and waits for the GPU (glFinish, glReadPixels).

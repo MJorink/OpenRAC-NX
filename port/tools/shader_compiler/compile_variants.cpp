@@ -2,10 +2,14 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Compiles and caches unique programs while retaining their package entries and vertex aliases.
+#include <algorithm>
+#include <format>
 #include <stdexcept>
 #include <system_error>
 #include <utility>
 
+#include "renderer/dkgl/mode_template.h"
+#include "renderer/gl/shader_modes.h"
 #include "renderer/gl/shader_precision.h"
 #include "renderer/vulkan/pipelines/shader_backend.h"
 #include "tools/shader_compiler/compiler.h"
@@ -117,7 +121,7 @@ void Compiler::keep_stage(ShaderKey key) {
 }
 
 CompiledProgram Compiler::program(
-    Job& job, std::string_view name, ProgramSources sources, Precision precision
+    Job& job, std::string_view name, ProgramSources sources, Precision precision, bool gl_linked
 ) {
     auto& [vertex, fragment, compute] = sources;
     const auto [half, clip] = precision;
@@ -151,6 +155,11 @@ CompiledProgram Compiler::program(
         auto packed = compress_shader_blob(bytes);
         return Built{key, std::move(bytes), std::move(packed), cache_hit};
     });
+
+    // The program as OpenGL links it, for the Switch's deko3d shader pack.
+    if (gl_linked && !m_gl_dump.empty() && !half && clip) {
+        write_gl_program(vertex, fragment, built->raw);
+    }
 
     Request request{
         Request::Type::Program,
@@ -258,6 +267,102 @@ void Compiler::keep_vertex(ShaderKey key, const CompiledVariant& compiled) {
 
     m_results.emplace(key.key, CompiledVariant{key, {}, compiled.bytes, compiled.raw_size});
     ++m_report.vertex_fallback_records;
+}
+
+}  // namespace openrac::shader_compiler
+
+namespace openrac::shader_compiler {
+
+void Compiler::write_gl_program(
+    const std::string& vertex, const std::string& fragment, std::span<const char> program
+) {
+    // dkgl's key: FNV-1a 64 over "vertex\0fragment\0" of the sources glShaderSource was given.
+    std::uint64_t key = 0xcbf29ce484222325ull;
+    for (const std::string* text : {&vertex, &fragment}) {
+        for (const char c : *text) {
+            key = (key ^ static_cast<unsigned char>(c)) * 0x100000001b3ull;
+        }
+        key *= 0x100000001b3ull;  // the '\0' after each source: (h ^ 0) * prime
+    }
+    {
+        const std::lock_guard lock(m_mutex);
+        if (!m_gl_dumped.insert(key).second) {
+            return;
+        }
+    }
+    const auto base = (m_gl_dump / std::format("{:016x}", key)).string();
+    write_file(base + ".vert", vertex);
+    write_file(base + ".frag", fragment);
+    write_file(base + ".prog", program);
+}
+
+void Compiler::gl_generic(
+    std::string_view name, const std::string& vertex, const std::string& fragment
+) {
+    // OpenGL's stage sources (renderer/gl/shader.cpp, stage_source: FP32, clip distances kept).
+    const std::string vs = compiler_detail::vertex_clip_distance(
+        renderer::shader_precision_source(vertex, false), true
+    );
+    const std::string fs = renderer::shader_precision_source(fragment, false);
+    // Its feature modes (renderer/gl/shader.cpp, feature_modes).
+    std::vector<std::string> modes;
+    renderer::shader_modes::append_names(vs, modes);
+    renderer::shader_modes::append_names(fs, modes);
+    std::erase_if(modes, [&](const std::string& mode) {
+        return renderer::shader_modes::declaration(vs, mode).first == std::string::npos
+               && renderer::shader_modes::declaration(fs, mode).first == std::string::npos;
+    });
+    if (modes.empty()) {
+        return;
+    }
+    // One set of values as OpenGL links it (renderer/gl/shader_variants.cpp, specialise).
+    const auto specialise = [&](std::string source, const std::vector<int>& values) {
+        for (std::size_t n = 0; n < modes.size(); ++n) {
+            const auto [from, to] = renderer::shader_modes::declaration(source, modes[n]);
+            if (from != std::string::npos) {
+                source.replace(
+                    from,
+                    to - from,
+                    std::format(
+                        "const int {} = int(0x{:08x}u);", modes[n], static_cast<std::uint32_t>(values[n])
+                    )
+                );
+            }
+        }
+        return source;
+    };
+    const auto compile = [&](const std::string& v, const std::string& f, std::string_view what) {
+        CompiledProgram compiled;
+        std::string error;
+        if (!compiler_detail::compile_program_fresh(v, f, compiled, error)) {
+            throw std::runtime_error(std::format("{} (deko3d, {}): {}", name, what, error));
+        }
+        return encode_program(compiled);
+    };
+    const std::vector<int> zero(modes.size(), 0);
+    const std::string zero_vs = specialise(vs, zero), zero_fs = specialise(fs, zero);
+    // The generic program: the modes left as uniforms, which dkgl sets to the values of a set the
+    // pack lacks; its key is the zero sources' with renderer/dkgl/mode_template.h's marker.
+    write_gl_program(
+        zero_vs, zero_fs + std::string(dkgl::detail::kGenericMarker), compile(vs, fs, "modes as uniforms")
+    );
+    // Exact programs: every mode 0, and each set of mode_variants.txt this shader has all the modes of.
+    write_gl_program(zero_vs, zero_fs, compile(zero_vs, zero_fs, "every mode 0"));
+    for (const auto& set : m_gl_variants) {
+        std::vector<int> values = zero;
+        bool all = true;
+        for (const auto& [mode, value] : set) {
+            const auto at = std::find(modes.begin(), modes.end(), mode);
+            all = all && at != modes.end();
+            if (at != modes.end()) {
+                values[static_cast<std::size_t>(at - modes.begin())] = value;
+            }
+        }
+        if (all) {
+            const std::string v = specialise(vs, values), f = specialise(fs, values);
+            write_gl_program(v, f, compile(v, f, "exact modes"));
+        }
+    }
 }
 
 }  // namespace openrac::shader_compiler

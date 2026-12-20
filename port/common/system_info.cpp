@@ -141,6 +141,7 @@ std::string os() {
     }
     return std::format("{} ({})", name, uname_text());
 #endif
+}
 #else
 std::string os() {
     return "Nintendo Switch (Horizon)";
@@ -184,6 +185,7 @@ std::string cpu() {
         name = "unknown processor";
     }
     return std::format("{}, {} threads", name, std::thread::hardware_concurrency());
+}
 #else
 std::string cpu() {
     return "ARM Cortex-A57";
@@ -211,6 +213,7 @@ std::string memory() {
     }
 #endif
     return "unknown";
+}
 #else
 std::string memory() {
     return "1GB";  // Nintendo Switch typically has 1GB RAM

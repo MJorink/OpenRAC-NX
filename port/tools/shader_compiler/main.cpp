@@ -42,17 +42,36 @@ int run_compiler(int argc, char** argv) {
         return 0;
     }
 
+    // --dkgl-programs <directory> [--dkgl-variants <file>], last: the Switch deko3d shader pack's
+    // input (dump_gl_programs).
+    std::filesystem::path dkgl_programs, dkgl_variants;
+    while (argc >= 5) {
+        const std::string_view option = argv[argc - 2];
+        if (option == "--dkgl-programs") {
+            dkgl_programs = argv[argc - 1];
+        } else if (option == "--dkgl-variants") {
+            dkgl_variants = argv[argc - 1];
+        } else {
+            break;
+        }
+        argc -= 2;
+    }
+
     if ((argc != 3 && argc != 5) || std::string_view(argv[1]) != "--output"
         || (argc == 5 && std::string_view(argv[3]) != "--expect-fingerprint")) {
         std::fprintf(
             stderr,
-            "Usage: openrac-shader-compiler --output <directory> [--expect-fingerprint <hash>]\n"
+            "Usage: openrac-shader-compiler --output <directory> [--expect-fingerprint <hash>] "
+            "[--dkgl-programs <directory> [--dkgl-variants <file>]]\n"
         );
         return 2;
     }
 
     const std::filesystem::path output(argv[2]);
     Compiler compiler(output);
+    if (!dkgl_programs.empty()) {
+        compiler.dump_gl_programs(dkgl_programs, dkgl_variants);
+    }
 
     try {
         if (argc == 5 && std::string_view(argv[4]) != shader_package_fingerprint()) {

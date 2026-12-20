@@ -9,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -23,6 +24,12 @@ class Compiler {
 public:
     // Keeps the output directory and its compilation cache for a synchronous invocation.
     explicit Compiler(std::filesystem::path output);
+    // Also writes each graphics program as OpenGL and the Switch's deko3d build link it (FP32,
+    // clip distances) into `directory`: <key>.vert, <key>.frag and <key>.prog (the encoded
+    // program), the input of port/tools/deko3d/dk_pack.py. The key is dkgl's (renderer/dkgl/dkgl.h).
+    // `variants` (renderer/dkgl/mode_variants.txt; none if empty) names the feature-mode values made
+    // as exact programs; throws if it cannot be read or has a malformed line.
+    void dump_gl_programs(std::filesystem::path directory, const std::filesystem::path& variants);
     // Generates and publishes the package; errors leave partial counts for summary().
     void run();
     // Returns the current report, including partial work when compilation failed.
@@ -100,9 +107,22 @@ private:
     // Requests a stage marker for GL-style compile-status queries.
     static void stage(Job& job, std::string_view kind, const std::string& source);
     // Compiles or restores one complete program and retains its reflection with its bytecode.
+    // `gl_linked`: the program exactly as OpenGL links it (no Vulkan-only transform), which
+    // dump_gl_programs writes.
     vkgl::CompiledProgram program(
-        Job& job, std::string_view name, ProgramSources sources, Precision precision
+        Job& job,
+        std::string_view name,
+        ProgramSources sources,
+        Precision precision,
+        bool gl_linked = false
     );
+    // Writes a program for dump_gl_programs under dkgl's key of `vertex` and `fragment`, once.
+    void write_gl_program(
+        const std::string& vertex, const std::string& fragment, std::span<const char> program
+    );
+    // For dump_gl_programs: a program with feature modes, the modes left as uniforms, under the key of
+    // OpenGL's sources with every mode 0 (renderer/dkgl/mode_template.h).
+    void gl_generic(std::string_view name, const std::string& vertex, const std::string& fragment);
     // Compiles explicit native Vulkan bindings using the pinned embedded SDK includes.
     void native(Job& job, const renderer::ShaderRecipe& recipe);
     // Enumerates feature modes, colour clamps, material buffers and draw-uniform variants.
@@ -128,5 +148,8 @@ private:
     std::mutex m_mutex;  // Guards m_built and m_cache_used across workers.
     std::unordered_map<std::uint64_t, std::shared_future<std::shared_ptr<const Built>>> m_built;
     std::set<std::string> m_cache_used;  // Cache file names this run read or wrote.
+    std::filesystem::path m_gl_dump;      // dump_gl_programs' directory; empty: none.
+    std::set<std::uint64_t> m_gl_dumped;  // dkgl keys written there; guarded by m_mutex.
+    std::vector<std::vector<std::pair<std::string, int>>> m_gl_variants;  // dump_gl_programs' sets.
 };
 }  // namespace openrac::shader_compiler
