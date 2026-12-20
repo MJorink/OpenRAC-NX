@@ -2,9 +2,9 @@
 
 A native Nintendo Switch port of **Ratchet & Clank (2002)**, based on [OpenRAC](https://github.com/OpenRAC/OpenRAC).
 
-**An overclock and full application mode are required for playable performance.** The app does not apply an overclock automatically. Performance varies by scene, and a complete playthrough has not been verified.
+**An overclock and full application mode are required for full-speed play.** With the deko3d renderer, Veldin and Novalis hold 60 FPS at raised clocks (tested handheld at 720p, CPU 1963 MHz, GPU 998 MHz). The app does not apply an overclock automatically. Performance at stock clocks and a complete playthrough have not been verified.
 
-[Download releases](https://github.com/BIGGZ22/OpenRAC-NX/releases) · [Build guide](port/platform/switch/README.md) · [Credits](CREDITS.md)
+[Download releases](https://github.com/MJorink/OpenRAC-NX/releases) · [Build guide](port/platform/switch/README.md) · [Credits](CREDITS.md)
 
 ## Requirements
 
@@ -37,6 +37,17 @@ SD:/switch/openrac/
 - Button rebinding, stick deadzones and camera sensitivity options.
 - Third-person lock-strafe: hold **ZL** to strafe while aiming with the right stick.
 - Memory-card saves stored on the SD card.
+- Native deko3d renderer (the Switch's own GPU API); an OpenGL build is available as a fallback.
+- In-game Video page with Performance, Balanced and Quality presets.
+
+### v0.3.0
+
+- Rebased onto [OpenRAC launcher v1.2.0](https://github.com/OpenRAC/OpenRAC/releases/tag/launcher-v1.2.0), bringing upstream's Ratchet & Clank fixes since October.
+- deko3d is now the default renderer: Veldin and Novalis (including the enemy-group fight) hold 60 FPS at raised clocks, where OpenGL managed about 44 on Veldin.
+- The in-game Video page lists the display and gameplay settings, with Performance, Balanced and Quality presets.
+- Cheaper moby animation, no per-tick save routine, and fewer stalls on the memory allocator.
+- Fixed: a crash on the first launch after a played session, garbled models after loading a Novalis save from the title, noisy rings on the Gadgetron vendor hologram, and level caches that stored pointers.
+- Setup prepares the level data again on the first launch after updating.
 
 ### v0.2.0
 
@@ -67,7 +78,7 @@ Customize gameplay bindings on the **Controller** page.
 
 ## Updating and saves
 
-Back up your saves, then **replace only the NRO**. Keep your ISO, prepared data and settings.
+Back up your saves, then **replace only the NRO**. Keep your ISO, prepared data and settings. When an update changes the prepared data's format, Setup runs again on the first launch.
 
 - **Saves:** `SD:/switch/openrac/memcard/SCES_509.16/`
 - **Settings:** `SD:/switch/openrac/settings/rac1-pal.ini`
@@ -78,17 +89,18 @@ Save through the game's menu and wait for it to finish before exiting.
 
 - **Missing files or interrupted setup:** open the Setup page and select prepare/resume.
 - **Low performance:** check that your overclock is active and you launched in full application mode.
-- **Reporting a bug:** [open an issue](https://github.com/BIGGZ22/OpenRAC-NX/issues/new) with the build version, planet/scene and steps to reproduce it.
+- **Graphics problems:** try `OpenRAC-NX-OpenGL.nro` from the same release. It is slower, but uses a different renderer; mention in your report whether it shows the problem too.
+- **Reporting a bug:** [open an issue](https://github.com/MJorink/OpenRAC-NX/issues/new) with the build version, planet/scene and steps to reproduce it.
 - **Game log:** `SD:/switch/openrac/openrac-rac1-pal.log`
 - **Setup log:** `SD:/switch/openrac/data/setup.log`
 
 ## Building from source
 
-Use the `codex/switch-port` branch. See the [Switch build guide](port/platform/switch/README.md) for devkitPro dependencies and build commands.
+Use the `main` branch. See the [Switch build guide](port/platform/switch/README.md) for devkitPro dependencies and build commands.
 
 ## Credits and license
 
-Built on [OpenRAC](https://github.com/OpenRAC/OpenRAC) and its contributing decompilation projects. Lock-strafe is adapted from [OpenRAC/rac1-mods](https://github.com/OpenRAC/rac1-mods). Thanks to the devkitPro/libnx, SDL and Mesa contributors.
+Built on [OpenRAC](https://github.com/OpenRAC/OpenRAC) and its contributing decompilation projects. The Switch port was started by [BIGGZ22](https://github.com/BIGGZ22/OpenRAC-NX), whose v0.2.0 this fork continues. Lock-strafe is adapted from [OpenRAC/rac1-mods](https://github.com/OpenRAC/rac1-mods). Thanks to the devkitPro/libnx, SDL and Mesa contributors.
 
 See [CREDITS.md](CREDITS.md), [LICENSE.md](LICENSE.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "platform/switch/launcher_artwork.h"
+#include "platform/switch/version.h"
 #include "common/json.h"
 #include <algorithm>
 #include <atomic>
@@ -116,7 +117,7 @@ bool get(const std::string& url, const std::string& key, std::size_t limit,
     if (!key.empty()) headers = curl_slist_append(headers, ("Authorization: Bearer " + key).c_str());
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "OpenRAC-NX/0.2.0-alpha artwork");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "OpenRAC-NX/" OPENRAC_NX_VERSION " artwork");
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 8L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 25L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);

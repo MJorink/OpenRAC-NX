@@ -1,5 +1,12 @@
 # Deko3D experiment — source stage
 
+> **Status (v0.3.0, 2026-12-21):** this page records the October 2026 prototype. The game is now
+> drawn by `port/renderer/dkgl` (OpenGL calls translated to deko3d, shaders precompiled in
+> `renderer/dkgl/pack`), which is the default Switch build (`OPENRAC_SWITCH_DEKO3D=ON`) and holds
+> 60 fps on Veldin and Novalis at raised clocks. `-DOPENRAC_SWITCH_DEKO3D=OFF` builds the OpenGL
+> renderer as `openrac-rac1-pal-opengl.nro`. The tuning switches (`OPENRAC_DK_*`) are listed in
+> [DEBUGGING.md](DEBUGGING.md).
+
 This is a separate native graphics prototype, not a selectable game renderer.
 The user authorized test builds on 2026-10-28. The native probe NRO now builds
 with all six UAM shaders embedded in RomFS. There is still no Deko3D game NRO.

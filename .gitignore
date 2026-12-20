@@ -55,3 +55,6 @@ moby-picker.json
 
 # Switch logs copied from the console while testing (local only)
 /temp-logs/
+
+# Release packages (NROs, checksums, ELFs for crash symbolizing)
+/dist/
