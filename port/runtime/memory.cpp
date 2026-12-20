@@ -306,7 +306,7 @@ void Memory::map_all() {
 void Memory::map_all() {
     base_ = static_cast<std::uint8_t*>(std::aligned_alloc(0x1000, OPENRAC_COMPACT_SIZE));
     if (base_ == nullptr) {
-        log::fatal("could not allocate compact game memory (about 49 MB)");
+        log::fatal("could not allocate compact game memory (about 64 MB)");
     }
     aliases_ = true;
 }

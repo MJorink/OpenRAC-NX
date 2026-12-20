@@ -176,7 +176,9 @@ static inline gaddr openrac_guest_ram_address(gaddr address) {
 #define OPENRAC_COMPACT_REGS GUEST_RAM_SIZE
 #define OPENRAC_COMPACT_SCRATCH (OPENRAC_COMPACT_REGS + 0x22000u)
 #define OPENRAC_COMPACT_PORT (OPENRAC_COMPACT_SCRATCH + GUEST_SCRATCHPAD_SIZE)
-#define OPENRAC_COMPACT_SIZE (OPENRAC_COMPACT_PORT + GUEST_PORT_SIZE)
+#define OPENRAC_COMPACT_PORT_LOW (OPENRAC_COMPACT_PORT + GUEST_PORT_SIZE)
+#define OPENRAC_COMPACT_PORT_WORLDS (OPENRAC_COMPACT_PORT_LOW + GUEST_PORT_LOW_SIZE)
+#define OPENRAC_COMPACT_SIZE (OPENRAC_COMPACT_PORT_WORLDS + GUEST_PORT_WORLDS_SIZE)
 static inline uint32_t openrac_guest_offset(gaddr a) {
     if (a < GUEST_RAM_SIZE) return a;
     if (a >= GUEST_RAM_UNCACHED && a - GUEST_RAM_UNCACHED < GUEST_RAM_SIZE)
@@ -193,6 +195,10 @@ static inline uint32_t openrac_guest_offset(gaddr a) {
         return OPENRAC_COMPACT_SCRATCH + a - GUEST_SCRATCHPAD;
     if (a >= GUEST_PORT && a - GUEST_PORT < GUEST_PORT_SIZE)
         return OPENRAC_COMPACT_PORT + a - GUEST_PORT;
+    if (a >= GUEST_PORT_LOW && a - GUEST_PORT_LOW < GUEST_PORT_LOW_SIZE)
+        return OPENRAC_COMPACT_PORT_LOW + a - GUEST_PORT_LOW;
+    if (a >= GUEST_PORT_WORLDS && a - GUEST_PORT_WORLDS < GUEST_PORT_WORLDS_SIZE)
+        return OPENRAC_COMPACT_PORT_WORLDS + a - GUEST_PORT_WORLDS;
     __builtin_trap();
 }
 static inline gaddr openrac_guest_address(const void* p) {
@@ -206,8 +212,12 @@ static inline gaddr openrac_guest_address(const void* p) {
         return GUEST_GS_REGS + (gaddr)(offset - OPENRAC_COMPACT_REGS - 0x20000u);
     if (offset < OPENRAC_COMPACT_PORT)
         return GUEST_SCRATCHPAD + (gaddr)(offset - OPENRAC_COMPACT_SCRATCH);
-    if (offset < OPENRAC_COMPACT_SIZE)
+    if (offset < OPENRAC_COMPACT_PORT_LOW)
         return GUEST_PORT + (gaddr)(offset - OPENRAC_COMPACT_PORT);
+    if (offset < OPENRAC_COMPACT_PORT_WORLDS)
+        return GUEST_PORT_LOW + (gaddr)(offset - OPENRAC_COMPACT_PORT_LOW);
+    if (offset < OPENRAC_COMPACT_SIZE)
+        return GUEST_PORT_WORLDS + (gaddr)(offset - OPENRAC_COMPACT_PORT_WORLDS);
     __builtin_trap();
 }
 #define G(a) ((void*)(openrac_guest_base + openrac_guest_offset((gaddr)(a))))

@@ -38,6 +38,21 @@ bool number(std::string_view text, T& out) {
     return error == std::errc{} && end == text.data() + text.size();
 }
 
+#if defined(__SWITCH__)
+// Whether a map's path names a file by itself. The Switch's library calls only "/..." absolute:
+// a device path ("sdmc:/switch/openrac/game.iso") is one too, and joined to the folder it named
+// nothing (every disc read failed and the game waited on them forever, black screen).
+bool switch_absolute(const std::filesystem::path& path) {
+    if (path.is_absolute()) {
+        return true;
+    }
+    const std::string text = path.generic_string();
+    const std::size_t colon = text.find(':');
+    return colon != std::string::npos && colon > 0 && colon + 1 < text.size()
+           && text[colon + 1] == '/' && text.find('/') == colon + 1;
+}
+#endif
+
 class MapSource final : public ImageSource {
 public:
     explicit MapSource(SectorMap map) : m_map(std::move(map)) {}
@@ -111,7 +126,7 @@ SectorMap SectorMap::load(const std::filesystem::path& folder) {
 #if defined(__SWITCH__)
         // The Switch keeps the player's ISO where they put it: its map is one run over that
         // image by its absolute path (program::ensure_switch_sector_map).
-        if (relative.is_absolute()) {
+        if (switch_absolute(relative)) {
             run.file = relative;
             next = static_cast<u64>(run.first) + run.sectors;
             if (next > 0xFFFFFFFFull) {

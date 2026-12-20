@@ -442,7 +442,10 @@ int vsync() {
         const auto* ram = runtime::Memory::get().base();
         const std::span<const std::uint8_t> memory(ram, runtime::Memory::get().ram_size());
         // Imported moby classes live past RAM (rac1/host/foreign_class.c): poses read them there.
-        scene::set_moby_class_region({ram + GUEST_PORT_LOW, GUEST_PORT_LOW_SIZE}, GUEST_PORT_LOW);
+        // G(), not ram + address: Switch builds keep the region in compact backing (openrac/guest.h).
+        scene::set_moby_class_region(
+            {static_cast<const std::uint8_t*>(G(GUEST_PORT_LOW)), GUEST_PORT_LOW_SIZE}, GUEST_PORT_LOW
+        );
 
         // Only a completed handoff may present or begin the next graphics measurement frame.
         bool prepared = false;

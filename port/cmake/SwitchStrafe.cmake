@@ -49,6 +49,36 @@ foreach(file lock_strafe.cpp discs.h strafe.h)
       "#ifdef __SWITCH__\n    float value; std::memcpy(&value, G(at), sizeof(value)); return value;\n#else\n    return s_mod->memory().read<float>(at);\n#endif" text "${text}")
     string(REPLACE "s_mod->memory().write<float>(at, v);"
       "#ifdef __SWITCH__\n    std::memcpy(G(at), &v, sizeof(v));\n#else\n    s_mod->memory().write<float>(at, v);\n#endif" text "${text}")
+    # Linked into the program beside the built-in keyboard-mouse, this mod shares the SDK's
+    # statics with it, and both take FollowCamera_ApplyOverrides. Through the shared
+    # Hook<rac1::...> the second take's original was its own thunk, so the camera hook called
+    # itself until the stack ran out (level 0's first camera tick). Each hook point is taken
+    # through a type of this file's own, which gives the mod Hook statics of its own (the port
+    # chains it before keyboard-mouse's), and it loads as a built-in mod, which keeps the other
+    # built-in mods' hooks instead of letting go of them.
+    string(REGEX MATCHALL "(hook|original)<rac1::[A-Za-z0-9_]+>" points "${text}")
+    list(LENGTH points point_count)
+    if(NOT point_count EQUAL 7)
+      message(FATAL_ERROR "Switch lock-strafe: upstream hook points changed (${point_count}, expected 7)")
+    endif()
+    string(REGEX REPLACE "(hook|original)<rac1::([A-Za-z0-9_]+)>"
+      "\\1<switch_strafe_point<rac1::\\2>>" text "${text}")
+    string(PREPEND text "namespace {\n// A hook point of this mod's own: the same id, name, signature and fn, its own Hook statics.\ntemplate <class Point> struct switch_strafe_point : Point {};\n}\n")
+    set(mod_entry "OPENRAC_MOD_CPP(\"lock-strafe\", \"1.0.0\", load)")
+    string(FIND "${text}" "${mod_entry}" entry_found)
+    if(entry_found EQUAL -1)
+      message(FATAL_ERROR "Switch lock-strafe: upstream mod entry changed")
+    endif()
+    string(REPLACE "${mod_entry}"
+"extern \"C\" void openrac_mod_query(openrac_mod_info* info) {
+    info->api_major = OPENRAC_MOD_API_MAJOR;
+    info->api_minor = OPENRAC_MOD_TARGET_MINOR;
+    info->id = \"lock-strafe\";
+    info->version = \"1.0.0\";
+}
+extern \"C\" int openrac_mod_load(const openrac_api* api, openrac_mod* mod) {
+    return ::openrac::detail::load_built_in(api, mod, \"switch-lock-strafe\", load);
+}" text "${text}")
   endif()
   file(CONFIGURE OUTPUT "${strafe_dir}/${file}" CONTENT "${text}" @ONLY)
 endforeach()
