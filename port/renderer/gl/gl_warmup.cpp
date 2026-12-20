@@ -328,6 +328,15 @@ void write_file(const std::filesystem::path& file, const std::vector<State>& sta
         }
     }
     std::filesystem::rename(partial, file, ec);
+#if defined(__SWITCH__)
+    // The Switch's file system renames over no file (EEXIST): the old save goes first, or the
+    // cache kept its first states for ever.
+    if (ec == std::errc::file_exists) {
+        std::error_code removed;
+        std::filesystem::remove(file, removed);
+        std::filesystem::rename(partial, file, ec);
+    }
+#endif
     if (ec) {
         log::warn("OpenGL state warm-up: could not save {}: {}", file.string(), ec.message());
         std::filesystem::remove(partial, ec);

@@ -753,17 +753,53 @@ static uint32_t save_capture(uint8_t* out, uint32_t size) {
 /* The slot the game in progress saves into: the save it was loaded from or last saved to (lib/mc.c),
  * as long as it is still that game. A new game started after has played fewer seconds than that
  * save; at the title or while a level loads there is no game to compare, and none is said. */
+/* The mods' loader asks after every tick (mods.cpp follow_saves), and the answer takes the game's
+ * whole save routine (save_capture): about 1.5 ms a tick on the Switch. So the answer is kept for
+ * the same save in use and the same level load (the game in progress cannot change without one).
+ * A slot said holds while they last, as the game's seconds played only grow; "none" (a newer game
+ * than that save's) is asked again once a second, as it could become the slot. */
+#define SAVE_SLOT_RETRY_TICKS 60
+static struct {
+    int valid;
+    int slot;
+    int32_t seconds;
+    uint32_t loads;
+    int answer;
+    int retry;
+} save_slot_kept;
+
 static int save_slot_current(void) {
     static uint8_t now[SAVE_ROOM];
     int32_t level = -1, bolts, gold, seconds = 0;
     if (openrac_game_save_in_use < 0 || phase(&level) == OPENRAC_GAME_PHASE_FRONT_END) {
+        save_slot_kept.valid = 0;
         return -1;
+    }
+    const uint32_t generation = loads();
+    if (save_slot_kept.valid && save_slot_kept.slot == openrac_game_save_in_use
+        && save_slot_kept.seconds == openrac_game_save_in_use_seconds
+        && save_slot_kept.loads == generation) {
+        if (save_slot_kept.answer >= 0) {
+            return save_slot_kept.answer;
+        }
+        if (save_slot_kept.retry > 0) {
+            --save_slot_kept.retry;
+            return -1;
+        }
     }
     const uint32_t size = save_capture(now, sizeof now);
     if (size == 0 || !save_info(now, size, &level, &bolts, &gold, &seconds)) {
+        save_slot_kept.valid = 0;  /* nothing to read now (a load): asked again next time */
         return -1;
     }
-    return seconds >= openrac_game_save_in_use_seconds ? openrac_game_save_in_use : -1;
+    const int answer = seconds >= openrac_game_save_in_use_seconds ? openrac_game_save_in_use : -1;
+    save_slot_kept.valid = 1;
+    save_slot_kept.slot = openrac_game_save_in_use;
+    save_slot_kept.seconds = openrac_game_save_in_use_seconds;
+    save_slot_kept.loads = generation;
+    save_slot_kept.answer = answer;
+    save_slot_kept.retry = SAVE_SLOT_RETRY_TICKS - 1;
+    return answer;
 }
 
 /* A unit test that compiles this file for its statics alone (play_card_test.c) leaves the table
