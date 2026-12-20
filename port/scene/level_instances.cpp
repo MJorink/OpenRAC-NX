@@ -530,6 +530,9 @@ void LevelScene::set_instances(Layer layer, const std::vector<Instance>& source)
 #else
     const auto& instances = source;
 #endif
+    m_mod_materials[static_cast<std::size_t>(layer)] = std::any_of(
+        instances.begin(), instances.end(), [](const Instance& i) { return i.mod_material != 0; }
+    );
     // The animated-scenery pass submits an empty layer even in levels without
     // animated scenery. No casters changed when that layer was already empty.
     // Removing a nonempty layer must still rebuild it and invalidate cached depth.

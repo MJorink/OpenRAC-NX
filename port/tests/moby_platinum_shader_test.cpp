@@ -123,6 +123,7 @@ public:
         glUniform1i(m_shader.uniform("test_material"), material);
         glUniform1i(m_shader.uniform("test_glow"), glow);
         glUniform1i(m_shader.uniform("glow_pass"), glow);
+        glUniform1i(m_shader.uniform("mod_materials"), 1);  // a draw with mod materials (mesh.frag)
         glUniform4f(m_shader.uniform("material_colour"), 1, 1, 1, 1);
         glUniform1f(m_shader.uniform("material_diffuse_scale"), 1);
         glUniform1i(m_shader.uniform("textured"), 1);

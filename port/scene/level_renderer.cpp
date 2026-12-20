@@ -1652,6 +1652,7 @@ void LevelScene::draw_visible_layer(
             glUniform1i(shader.uniform("tex_T0"), 0);
             return;
         }
+        glUniform1i(shader.uniform("mod_materials"), m_mod_materials[index] ? 1 : 0);
         glUniform1i(shader.uniform("gtao_enabled"), state.gtao_visibility != 0 ? 1 : 0);
         glUniform1i(shader.uniform("gtao_visibility"), 11);
         if (state.gtao_visibility != 0) {

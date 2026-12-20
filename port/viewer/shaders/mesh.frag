@@ -68,6 +68,12 @@ uniform int material_fallback;
 uniform sampler2D gtao_visibility;
 #endif
 
+// openrac_mode: mod_materials
+// 1 for a draw whose mobys may carry a mod's material (v_mod_material: scene::Instance::mod_material),
+// 0 for every other: its code (platinum, obsidian, energy, paint) is then left out. A pixel pays for
+// it even where no material is set (2026-12-20, Switch deko3d: 4.5 ms of an 11.5 ms frame).
+uniform int mod_materials;
+
 #ifdef OPENRAC_HERO_WETNESS
 in float v_hero_wetness;
 // openrac_mode: hero_wetness_enabled
@@ -366,14 +372,23 @@ vec3 paint_shine(vec3 rgb) {
 // A mod's material on the texel, the colour and the lit colour: platinum's, obsidian's, energy's
 // or paint's, the value as it is for a moby with none.
 vec4 mod_texel(vec4 texel) {
+    if (mod_materials == 0) {
+        return texel;
+    }
     return paint_texel(obsidian_texel(platinum_texel(texel)));
 }
 
 vec4 mod_colour(vec4 c) {
+    if (mod_materials == 0) {
+        return c;
+    }
     return paint_colour(energy_colour(obsidian_colour(platinum_colour(c))));
 }
 
 vec3 mod_shine(vec3 rgb) {
+    if (mod_materials == 0) {
+        return rgb;
+    }
     return paint_shine(energy_shine(obsidian_shine(platinum_shine(rgb))));
 }
 

@@ -805,6 +805,9 @@ private:
 
     // Instance updates invalidate their layer; a new recording or view rebuilds its batches.
     std::array<CameraVisibility, kLayerCount> m_camera_visibility{};
+    // Whether a layer's instances carry a mod's material (Instance::mod_material, set_instances): its
+    // draws' mod_materials mode (mesh.frag), which leaves that code out of every other draw.
+    std::array<bool, kLayerCount> m_mod_materials{};
     std::vector<InstanceData> m_pvs_survivors;
 
     struct PvsModel {
