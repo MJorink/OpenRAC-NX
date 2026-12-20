@@ -68,6 +68,7 @@ inline constexpr Source kSources[] = {
     {"env-applied.log", false},  {"deko3d-startup.log", false}, {"vulkan-startup.log", false},
     {"overlay-status.log", true}, {"dkgl-driver.log", true},     {"deko3d-runtime.log", true},
     {"vulkan-runtime.log", true},
+    {"pc-samples.txt", false},
 };
 
 struct Run {

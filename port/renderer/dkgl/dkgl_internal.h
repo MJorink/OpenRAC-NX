@@ -289,6 +289,7 @@ struct Slot {
     // before present() acquires the screen image.
     DkMemBlock timing = nullptr;
     bool timing_started=false,timing_pending=false;
+    bool scene_end_marked=false;  // 48 written already, by submit() at the render job's end
     // OPENRAC_DK_PASS_TIMING: the reports, and which pairs of them bracket which named pass.
     struct PassPair { std::uint16_t name, depth, begin, end; };
     DkMemBlock pass = nullptr;

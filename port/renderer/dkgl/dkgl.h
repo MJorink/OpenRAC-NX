@@ -47,6 +47,10 @@ Proc get_proc(const char* name);
 
 // Ends the frame: the default framebuffer to the screen, the frame's commands to the GPU.
 void present();
+// The commands recorded so far to the GPU now, without presenting: the render worker's scene at the
+// end of its job, so that the GPU starts it while the game thread runs the next tick, rather than when
+// that thread presents (after the next tick's game code). OPENRAC_DK_WORKER_SUBMIT=0: nothing.
+void submit();
 // Accepted presents so far, and the sticky error that stopped presenting (empty while fine).
 std::uint64_t accepted_presents();
 const std::string& presentation_error();
@@ -72,7 +76,7 @@ struct Counters {
     std::uint64_t frames = 0, draws = 0, uniform_uploads = 0, ring_bytes = 0, texture_uploads = 0,
                   barriers = 0, target_changes = 0, flushes = 0, missing_programs = 0, diagnostic_omissions = 0,
                   full_barriers = 0, engine_copies = 0, texture_invalidations = 0,
-                  sampler_rebinds = 0;
+                  sampler_rebinds = 0, scene_submits = 0;
 };
 Counters counters();
 

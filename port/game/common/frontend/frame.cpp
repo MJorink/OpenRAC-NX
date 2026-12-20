@@ -60,6 +60,7 @@
 #include "game/common/frontend/scenery_capture.h"
 #include "game/common/frontend/image_sends.h"
 #include "game/common/frontend/state.h"
+#include "game/common/frontend/tick_phases.h"
 #include "game/common/frontend/view_mobys.h"
 #include "game/common/frontend/water_interactions.h"
 #include "game/common/moby_proc.h"
@@ -1932,6 +1933,8 @@ TickMobys pose_mobys(
     bool debug
 ) {
     const profiling::Zone trace("Pose mobys");
+    // OPENRAC_TICK_PHASES parts: its stretches, one after another.
+    std::optional<tick_phases::Part> stage(std::in_place, "mobys: views");
     // Draw distance (settings.h) for MobyProc's distance test (host::moby_proc_distance_fade).
     if (state.moby_view) {
         state.moby_view->scale = settings::get().draw_distance_scale();
@@ -1952,6 +1955,7 @@ TickMobys pose_mobys(
     }
     // Active distance at Match: the mobys the game leaves asleep loop their animation in the
     // picture (frontend/sleeping_mobys.h). Read from the game's memory, never written to it.
+    stage.emplace("mobys: sleeping");
     const bool animate_sleeping = !settings::get().original_active_distance;
     if (g->sleeping_level != g->loaded || !animate_sleeping) {
         g->sleeping_mobys.reset();
@@ -1976,6 +1980,7 @@ TickMobys pose_mobys(
     // The live mobys, by class, each in the pose its animation fields give (scene/moby_pose.h):
     // its joint palette goes to the scene, which skins the class's mesh with it. OPENRAC_ANIM=0
     // draws every moby in its bind pose.
+    stage.emplace("mobys: setup");
     static const bool animate = env::flag(env::Var::Anim);
     auto replacements = mods::moby_visuals();
     // Read before the mobys the game drew but did not list are added below.
@@ -2178,6 +2183,7 @@ TickMobys pose_mobys(
             class_overrides.emplace(std::make_pair(draw.oclass, draw.scope), &draw);
         }
     }
+    stage.emplace("mobys: loop and props");
     for (std::size_t index = 0; index < state.mobys.size(); ++index) {
         bool light_only = false;
         const host::LiveMoby& m = state.mobys[index];
@@ -3268,6 +3274,7 @@ TickMobys pose_mobys(
     // per pool thread (scene::moby_palette_into): no allocation a moby, so the pool's threads do
     // not queue for the allocator's one lock (newlib's on the Switch). Only the first
     // pose_jobs.size() entries are this tick's; each is rewritten before it is read.
+    stage.emplace("mobys: pose eval");
     std::vector<std::optional<scene::AnimKeys>> sleeping_keys(pose_jobs.size());
     if (animate_sleeping) {
         for (std::size_t i = 0; i < pose_jobs.size(); ++i) {
@@ -3308,6 +3315,7 @@ TickMobys pose_mobys(
             log::info("pose verify: {} poses checked, {} differ", checked, differ);
         }
     }
+    stage.emplace("mobys: after poses");
     for (std::size_t k = 0; k < pose_jobs.size(); ++k) {
         const PoseJob& job = pose_jobs[k];
         const auto& pose = poses[k];
@@ -4730,6 +4738,7 @@ bool finish_tick(
     choose_repeat_frame(level, debug);
     {
         const stats::Scope part("effects read");
+        const tick_phases::Part phase_part("capture: effects read");
         keep_effects(ram, state, named_quads);
     }
     report_tick(ram, level);
@@ -4795,7 +4804,10 @@ bool prepare_frame(std::span<const std::uint8_t> ram) try {
     const auto started = std::chrono::steady_clock::now();
     PreparedTick prepared;
     prepared.level = g->loaded;
-    prepared.state = g->render.profile->read_state(ram, level);
+    {
+        const tick_phases::Part part("prepare: read state");
+        prepared.state = g->render.profile->read_state(ram, level);
+    }
     static bool noting = false;  // the profile's diagnostics run (the game's thread, at its vsync)
     if (const bool recording = effects_dump::armed(); recording || noting) {
         const host::DiagnosticsInput diagnostics{
@@ -4815,7 +4827,11 @@ bool prepare_frame(std::span<const std::uint8_t> ram) try {
     const bool under_menu = world_ran && g->world_under_menu;
     copy_world_camera(prepared.state);
     const bool debug = stats::probe("OPENRAC_DEBUG", "the game's state each 100 ticks, in the log");
-    prepared.mobys = pose_mobys(ram, prepared.state, world_ran, only_own_camera, under_menu, debug);
+    {
+        const tick_phases::Part part("prepare: pose mobys");
+        prepared.mobys =
+            pose_mobys(ram, prepared.state, world_ran, only_own_camera, under_menu, debug);
+    }
     prepared.seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
     g->prepared_tick = std::move(prepared);
@@ -4853,11 +4869,14 @@ bool frame(
     // [debug tools] Reading the tick from the game's memory, in parts: the "scene" row of the
     // overlay and of a performance capture (debug_overlay::begin times what is left of it).
     std::optional<stats::Scope> scene(std::in_place, "scene");
+    // OPENRAC_TICK_PHASES parts: the same stretches.
+    std::optional<tick_phases::Part> cap(std::in_place, "capture: begin");
 
     // The level program loaded now (-1: the boot program, title and menus), as the port knows it.
     const int level = openrac_game_loaded_overlay();
     use_world(ram, level);
     auto prepared = std::exchange(g->prepared_tick, std::nullopt);
+    cap.emplace("capture: game state");
     std::optional<stats::Scope> part(std::in_place, "game state");
     host::GameState state = captured_state(ram, level, prepared);
     part.reset();
@@ -4871,6 +4890,7 @@ bool frame(
     const bool only_own_camera = !world_ran && !g->moby_cameras.empty();
     const bool under_menu = world_ran && g->world_under_menu;
     take_world_camera(state);
+    cap.emplace("capture: camera, route, logs");
     log_camera(state, world_ran);
     follow_route(ram, level);
     trace_tick(state, draws);
@@ -4888,6 +4908,7 @@ bool frame(
         log_tick_state(ram, state, level, draws);
     }
     log_mobys_near_hero(ram, state);
+    cap.emplace("capture: 2d path");
     auto packets = capture_2d_path(ram, chain, earlier, level, draws, debug);
     // OPENRAC_NO_RENDER: no picture is ever drawn, so the tick ends here as a skipped one does,
     // with the list walked (draw coverage, the list stream) but no mobys posed. Game logic poses
@@ -4921,6 +4942,7 @@ bool frame(
         return true;
     }
     part.emplace("moby poses");
+    cap.emplace("capture: moby poses");
     TickMobys mobys = prepared
                           ? std::move(prepared->mobys)
                           : pose_mobys(ram, state, world_ran, only_own_camera, under_menu, debug);
@@ -4928,10 +4950,12 @@ bool frame(
     g->view_states = {};
     stats::gauge("render preparation ms", prepared ? prepared->seconds * 1000.0 : 0.0);
     part.emplace("lights");
+    cap.emplace("capture: lights");
     light_scene(ram, state);
     g->render.scene.set_moby_point_lights(mobys.point_lit);
     g->render.scene.set_terrain_point_lights(g->render.profile->terrain_takes_point_lights());
     part.emplace("tick kept");
+    cap.emplace("capture: keep tick");
     keep_tick(ram, state, draws, std::move(mobys));
     g->kept->world_under_menu = under_menu;
     g->kept->overlay_phase = mods::overlay_phase();
@@ -4963,6 +4987,7 @@ bool frame(
     g->kept->splices = std::move(packets.splices);
     g->kept->views = std::move(packets.views);
     part.reset();
+    cap.emplace("capture: finish tick (render, present nested)");
     return finish_tick(ram, state, packets.named_quads, level, debug, scene);
 }
 

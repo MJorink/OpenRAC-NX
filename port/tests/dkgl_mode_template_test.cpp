@@ -2,7 +2,7 @@
 // renderer/dkgl/mode_template.h. With two arguments (a program's .vert and .frag, as dkgl wrote them
 // to dkgl-missing), prints the keys of the shader pack programs dkgl looks for in their place.
 #include "renderer/dkgl/mode_template.h"
-#include <cassert>
+#include "tests/check.h"
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
@@ -44,26 +44,27 @@ int main(int argc, char** argv) {
                                  "// openrac_mode: split\nconst int metal_pass = int(0x0000000au);\n"
                                  "const int split = int(0xffffffffu);\nconst int not_split = int(0x00000003u);\n";
     auto names = mode_names(vertex, fragment);
-    assert((names == std::vector<std::string>{"glow_pass", "metal_pass", "split"}));
+    CHECK((names == std::vector<std::string>{"glow_pass", "metal_pass", "split"}));
     std::string v = vertex, f = fragment;
     std::vector<ModeValue> values;
-    assert(zero_mode_constants(v, names, values));
-    assert(zero_mode_constants(f, names, values));
-    assert(v.find("const int glow_pass = int(0x00000000u);") != std::string::npos);
-    assert(f.find("const int metal_pass = int(0x00000000u);") != std::string::npos);
-    assert(f.find("const int split = int(0x00000000u);") != std::string::npos);
-    assert(f.find("const int not_split = int(0x00000003u);") != std::string::npos);  // not a mode
-    assert(values.size() == 3);
-    assert(values[0].name == "glow_pass" && values[0].value == 1);
-    assert(values[1].name == "metal_pass" && values[1].value == 10);
-    assert(values[2].name == "split" && values[2].value == -1);
+    CHECK(zero_mode_constants(v, names, values));
+    CHECK(zero_mode_constants(f, names, values));
+    CHECK(v.find("const int glow_pass = int(0x00000000u);") != std::string::npos);
+    CHECK(f.find("const int metal_pass = int(0x00000000u);") != std::string::npos);
+    CHECK(f.find("const int split = int(0x00000000u);") != std::string::npos);
+    CHECK(f.find("const int not_split = int(0x00000003u);") != std::string::npos);  // not a mode
+    CHECK(values.size() == 3);
+    CHECK(values[0].name == "glow_pass" && values[0].value == 1);
+    CHECK(values[1].name == "metal_pass" && values[1].value == 10);
+    CHECK(values[2].name == "split" && values[2].value == -1);
     // Zeroing again changes nothing; a source without modes has none.
     const std::string zeroed = v;
     std::vector<ModeValue> again;
     zero_mode_constants(v, names, again);
-    assert(v == zeroed && again.size() == 1 && again[0].value == 0);
+    CHECK(v == zeroed && again.size() == 1 && again[0].value == 0);
     std::string plain = "void main() {}\n";
     std::vector<ModeValue> none;
-    assert(!zero_mode_constants(plain, mode_names(plain, plain), none) && none.empty());
+    CHECK(!zero_mode_constants(plain, mode_names(plain, plain), none) && none.empty());
     std::puts("PASS: mode constants found, values read, sources zeroed, other constants kept");
+    return openrac::test::result();
 }

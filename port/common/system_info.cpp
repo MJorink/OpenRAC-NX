@@ -33,6 +33,9 @@
 #if defined(__linux__)
 #include <vector>
 #endif
+#if defined(__SWITCH__)
+#include <switch.h>
+#endif
 
 namespace openrac::system_info {
 namespace {
@@ -216,7 +219,15 @@ std::string memory() {
 }
 #else
 std::string memory() {
-    return "1GB";  // Nintendo Switch typically has 1GB RAM
+    // What the system gives this process (InfoType_TotalMemorySize): about 3.2 GB when run as an
+    // application (a title's override), far less in applet mode (from the album), out of the
+    // console's 4 GB. The figure a player's log needs: applet mode is the usual cause of running
+    // out of memory.
+    u64 total = 0;
+    if (R_SUCCEEDED(svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0)) && total != 0) {
+        return gigabytes(total);
+    }
+    return "unknown";
 }
 #endif
 

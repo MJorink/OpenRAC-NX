@@ -315,6 +315,9 @@ openrac_add_test(tick_pacing INCLUDES .)
 # Diagnostic intervals from the environment (common/env_interval.h): unset, empty, 0, negative and
 # non-numbers off, a positive N kept (OPENRAC_DK_COUNTERS=0 used to mean every frame).
 openrac_add_test(env_interval INCLUDES .)
+# The dkgl shader pack's feature-mode keys (renderer/dkgl/mode_template.h): mode names read from
+# both stages, their constants zeroed for the all-zero key and their values kept for the uniforms.
+openrac_add_test(dkgl_mode_template INCLUDES .)
 # The game thread's tick phases (game/common/frontend/tick_phases.h): off, and on every 30 ticks.
 openrac_add_test(tick_phases INCLUDES . LIBS openrac_common)
 if(TARGET tick_phases_test)

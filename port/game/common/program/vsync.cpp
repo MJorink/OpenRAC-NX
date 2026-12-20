@@ -46,10 +46,11 @@
 #include "platform/switch/launcher.h"
 #endif
 
+#include "game/common/frontend/tick_phases.h"
+
 #ifdef OPENRAC_FRONTEND
 #include "debug_overlay.h"
 #include "frontend.h"
-#include "game/common/frontend/tick_phases.h"
 #include "platform/performance_hint.h"
 #include "scene/moby_pose.h"
 #endif
@@ -401,6 +402,8 @@ int vsync() {
     // reads a tick when set, nothing otherwise.
     const frontend::tick_phases::Vsync tick_phase_scope;
 #endif
+    // OPENRAC_TICK_PHASES parts: what "other" holds, stretch by stretch.
+    std::optional<frontend::tick_phases::Part> other_part(std::in_place, "other: before prepare");
 #ifdef __SWITCH__
     // The system asked the program to end (the HOME menu's close): the same orderly shutdown as
     // L+R+Minus below and the window's close (leave: sound, then rendering and the GPU context,
@@ -447,6 +450,7 @@ int vsync() {
             {static_cast<const std::uint8_t*>(G(GUEST_PORT_LOW)), GUEST_PORT_LOW_SIZE}, GUEST_PORT_LOW
         );
 
+        other_part.reset();
         // Only a completed handoff may present or begin the next graphics measurement frame.
         bool prepared = false;
         {
@@ -463,6 +467,7 @@ int vsync() {
         ~Resume() { stats::game_resumed(); }
     } resume;
 
+    other_part.emplace("other: frame setup (stall, lists, tick time, sound watch)");
     stats::begin_frame(stats::FrameKind::Tick, static_cast<std::uint64_t>(g_frame));
     // A blank with no display list sent since the last one: the game drew nothing new into the
     // chip, and the console's screen shows the picture it showed. Waiting on a load the game sends
@@ -525,6 +530,7 @@ int vsync() {
         // Before the frame's measurements go to the render thread: the sound's health is a gauge of
         // this frame.
         watch_sound();
+        other_part.reset();
 
         if (within_picture) {
             // The picture goes on: the window keeps what it shows until the blank that ends it.
@@ -532,19 +538,28 @@ int vsync() {
             if (!frontend::keep_picture()) {
                 leave();
             }
-        } else if (!keep
-                   && !frontend::frame(
-                       std::span<const std::uint8_t>(ram, runtime::Memory::get().ram_size()),
-                       g_chain,
-                       earlier,
-                       draws
-                   )) {
-            leave();
+        } else if (!keep) {
+            bool framed = true;
+            {
+                // OPENRAC_TICK_PHASES: frontend::frame less the render, worker wait and present in it.
+                const frontend::tick_phases::Span phase(frontend::tick_phases::Capture);
+                framed = frontend::frame(
+                    std::span<const std::uint8_t>(ram, runtime::Memory::get().ram_size()),
+                    g_chain,
+                    earlier,
+                    draws
+                );
+            }
+            if (!framed) {
+                leave();
+            }
         }
     }
 #endif
     g_frame++;
+    other_part.emplace("other: audio tick");
     audio_tick();
+    other_part.emplace("other: state, mods, controls");
     sample_state();
     crash_test();
     mods::frame();
@@ -574,6 +589,7 @@ int vsync() {
         }
     }
 
+    other_part.emplace("other: game hook, tools, dumps");
     if (openrac_game_on_frame != nullptr) {
         openrac_game_on_frame(static_cast<unsigned>(g_frame));
     }
@@ -595,6 +611,7 @@ int vsync() {
         std::exit(0);  // finish() runs at exit
     }
 
+    other_part.emplace("other: counters, watches");
     using namespace std::chrono;
     const auto now = steady_clock::now();
     // OPENRAC_FPS: the frames per second over each 300 frames, in the log. OPENRAC_UNCAPPED: no
@@ -713,6 +730,7 @@ int vsync() {
         return static_cast<int>(g_frame & 1);
     }
 
+    other_part.reset();  // between and sleep are phases of their own
     // The schedule (tick_pacing.h): a period after the last tick was due; from now after a stall of
     // more than 100 ms or a new tick rate (the game's time base changed).
     const bool rate_changed = refresh_tick_rate();
@@ -752,6 +770,7 @@ int vsync() {
         precise_wait::until(g_next_frame);
     }
 #ifdef OPENRAC_FRONTEND
+    other_part.emplace("other: after sleep (pads, hold)");
     openrac::platform::
         work_resumed();  // the next tick's work counts from here (performance_hint.h)
 
@@ -765,6 +784,7 @@ int vsync() {
         frontend::refresh_pads();
     }
 #endif
+    other_part.reset();
     g_tick_resumed = steady_clock::now();
     crash::breadcrumb(
         crash::BreadcrumbThread::Main, "game tick resumed", g_frame, crash::BreadcrumbValue::Tick

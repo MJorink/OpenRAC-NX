@@ -237,6 +237,7 @@ void begin_slot() {
     collect();
     s.frame = g->frame;
     s.timing_started=false;
+    s.scene_end_marked=false;
     if(s.timing) std::memset(dkMemBlockGetCpuAddr(s.timing),0xff,64);
     // A pass still open across a present (none should be) is not timed: its end is ignored.
     g->pass_unbalanced+=g->pass_stack.size();
@@ -1208,6 +1209,44 @@ Proc get_proc(const char* name) {
     return name != nullptr ? gl_proc(name) : nullptr;
 }
 
+// OPENRAC_DK_WORKER_SUBMIT=0 turns submit() into nothing (on by default since 2026-12-20).
+static bool worker_submit_enabled() {
+    static const bool on = [] {
+        const char* v = std::getenv("OPENRAC_DK_WORKER_SUBMIT");
+        const bool set = v == nullptr || std::string_view(v) != "0";
+        log::info("dkgl: the scene goes to the GPU {}", set
+            ? "when the render job ends (OPENRAC_DK_WORKER_SUBMIT=0: at present)"
+            : "at present (OPENRAC_DK_WORKER_SUBMIT=0)");
+        return set;
+    }();
+    return on;
+}
+
+void submit() {
+    if (g == nullptr || !g->error.empty() || !g->list_open || !worker_submit_enabled()) {
+        return;
+    }
+    if (dkQueueIsInErrorState(g->queue)) {
+        g->error = "deko3d: the GPU queue is in an error state";
+        return;
+    }
+    Slot& s = slot();
+    if (g->timing_every && s.timing && s.timing_started) {
+        dkCmdBufReportCounter(s.cmd, DkCounter_Timestamp, dkMemBlockGetGpuAddr(s.timing) + 48);
+        s.scene_end_marked = true;
+    }
+    // As a long list's parts go (barrier()): the GPU runs them in order, the slot's fence still
+    // follows present()'s list, and the next command opens a list with the per-list setup.
+    transfer_fence();  // the copy engine's last write is ordered before the list ends
+    DkCmdList list = dkCmdBufFinishList(s.cmd);
+    dkQueueSubmitCommands(g->queue, list);
+    dkQueueFlush(g->queue);
+    g->list_open = false;
+    g->list_breaks = 0;
+    reset_bound_state();
+    ++g->counters.scene_submits;
+}
+
 void present() {
     if (g == nullptr || !g->error.empty()) {
         return;
@@ -1230,8 +1269,9 @@ void present() {
             : "before the frame is submitted (default; OPENRAC_DK_LATE_ACQUIRE=1 submits the scene first)");
         return on;
     }();
-    // The scene's end, for the pacing line (OPENRAC_DK_TIMING): before the screen image is waited for.
-    if(g->timing_every && slot().timing && slot().timing_started) {
+    // The scene's end, for the pacing line (OPENRAC_DK_TIMING): before the screen image is waited for
+    // (or where submit() sent the scene, at the render job's end).
+    if(g->timing_every && slot().timing && slot().timing_started && !slot().scene_end_marked) {
         dkCmdBufReportCounter(cmd(),DkCounter_Timestamp,dkMemBlockGetGpuAddr(slot().timing)+48);
     }
     if (late_acquire && g->list_open) {
@@ -1292,14 +1332,15 @@ void present() {
         const auto per = [f](std::uint64_t now, std::uint64_t before) { return static_cast<double>(now - before) / f; };
         log::info(
             "dk frame avg over {}: draws {:.0f}, uniform uploads {:.0f}, ring {:.0f} KiB, texture uploads {:.1f}, "
-            "barriers {:.1f} (full {:.1f}, texture cache {:.1f}), sampler set rebinds {:.1f}, engine copies {:.1f}, target changes {:.1f}, flushes {:.2f}; vertex setup hits {:.0f} misses {:.0f}; missing programs {}, diagnostic omissions {}",
+            "barriers {:.1f} (full {:.1f}, texture cache {:.1f}), sampler set rebinds {:.1f}, engine copies {:.1f}, target changes {:.1f}, flushes {:.2f}, scene submits {:.2f}; vertex setup hits {:.0f} misses {:.0f}; missing programs {}, diagnostic omissions {}",
             n.frames - last.frames, per(n.draws, last.draws), per(n.uniform_uploads, last.uniform_uploads),
             per(n.ring_bytes, last.ring_bytes) / 1024.0, per(n.texture_uploads, last.texture_uploads),
             per(n.barriers, last.barriers), per(n.full_barriers, last.full_barriers),
             per(n.texture_invalidations, last.texture_invalidations),
             per(n.sampler_rebinds, last.sampler_rebinds),
             per(n.engine_copies, last.engine_copies), per(n.target_changes, last.target_changes),
-            per(n.flushes, last.flushes),per(n.vertex_setup_hits,last.vertex_setup_hits),
+            per(n.flushes, last.flushes), per(n.scene_submits, last.scene_submits),
+            per(n.vertex_setup_hits,last.vertex_setup_hits),
             per(n.vertex_setup_misses,last.vertex_setup_misses),n.missing_programs, n.diagnostic_omissions
         );
         last = n;

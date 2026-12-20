@@ -951,6 +951,8 @@ bool Window::focused() const {
     return (SDL_GetWindowFlags(m_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
 }
 
+void Window::submit_drawn() {}
+
 void Window::swap() {
 #if defined(OPENRAC_VULKAN)
     if (m_vulkan) {

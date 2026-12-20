@@ -20,6 +20,7 @@
 
 #include "common/joining_thread.h"
 #include "common/log.h"
+#include "common/sampler.h"
 #ifdef __SWITCH__
 #include <switch.h>
 #endif
@@ -157,6 +158,9 @@ public:
             const int core = i < plan.cores.size() ? plan.cores[i] : -1;
             m_threads.emplace_back([this, core] {
                 move_to_core(core);
+#ifdef __SWITCH__
+                sampler::note_thread("pool");  // OPENRAC_PC_SAMPLES (common/sampler.h)
+#endif
                 work();
             });
         }

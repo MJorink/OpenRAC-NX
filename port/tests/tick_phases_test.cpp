@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <string>
+#include <thread>
 
 #include "game/common/frontend/tick_phases.h"
 #include "tests/check.h"
@@ -34,6 +35,7 @@ void tick() {
     const phases::Vsync vsync;
     {
         const phases::Timer prepare(phases::Prepare);
+        const phases::Part part("test: prepare");  // a part: inside the prepare phase
         work(1.0);
     }
     {
@@ -96,6 +98,16 @@ int main() {
     CHECK(t.samples[phases::Game].mean() >= 2.9 && t.samples[phases::Game].mean() < 4.5);
     CHECK(t.samples[phases::Other].mean() >= 0.4 && t.samples[phases::Other].mean() < 1.5);
     CHECK(t.presents.mean() == 1.0);
+
+    // The part: its own samples, one a counted tick; a part on another thread is not timed.
+    CHECK(t.parts == 1);
+    CHECK(t.part_samples[0].values.size() == 29);
+    CHECK(t.part_samples[0].mean() >= 0.9 && t.part_samples[0].mean() < 2.0);
+    std::thread([] { const phases::Part other("test: another thread"); }).join();
+    CHECK(t.parts == 1);
+    const std::string parts = phases::parts_line(t);
+    CHECK(parts.find("; test: prepare ") != std::string::npos);
+    CHECK(t.part_samples[0].values.empty());
 
     const std::string line = phases::report_line(t);
     CHECK(line.find("tick phases over 29 ticks") != std::string::npos);

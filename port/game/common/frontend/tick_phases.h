@@ -18,6 +18,10 @@
 //   other        the rest of vsync (sound, mods, counters)
 // The phases add up to the whole tick. Only the game thread records: render_scene on the render
 // worker is not timed here (OPENRAC_CPU_TIMING has it), and the GPU's time is not CPU time.
+//
+// Parts: narrower probes inside the phases (tick_phases::Part, named "phase: what"), each a tick's
+// sum, logged on a second line after each report. They overlap the phases and each other as their
+// code nests, so they need not add up to anything; a part that did not run in a tick counts 0.
 
 #pragma once
 
@@ -28,6 +32,7 @@
 #include <cstdlib>
 #include <format>
 #include <string>
+#include <thread>
 
 #include "common/log.h"
 #include "common/timing_samples.h"
@@ -71,6 +76,9 @@ inline int every() {
     return n;
 }
 
+// The most parts a run names; any after these are not timed.
+inline constexpr int kMostParts = 40;
+
 struct Tally {
     std::array<double, kPhases> tick{};  // this tick's milliseconds, by phase
     std::array<TimingSamples, kPhases> samples;
@@ -79,6 +87,12 @@ struct Tally {
     unsigned tick_presents = 0;
     Clock::time_point entered{};  // vsync's start this tick
     Clock::time_point left{};     // vsync's return last tick
+    std::thread::id game{};       // the thread that runs vsync: the only one that records
+    // Parts, in the order first timed: name (a string literal), this tick's sum, the samples.
+    std::array<const char*, kMostParts> part_names{};
+    std::array<double, kMostParts> part_tick{};
+    std::array<TimingSamples, kMostParts> part_samples;
+    int parts = 0;
 };
 
 // Game thread only.
@@ -156,6 +170,61 @@ private:
     Clock::time_point m_start{};
 };
 
+// A part's slot, found by its name's address (a string literal: one address a name), or -1 when
+// the run already named kMostParts. Game thread only.
+inline int part_slot(const char* name) {
+    Tally& t = tally();
+    for (int i = 0; i < t.parts; ++i) {
+        if (t.part_names[static_cast<std::size_t>(i)] == name) {
+            return i;
+        }
+    }
+    if (t.parts == kMostParts) {
+        return -1;
+    }
+    t.part_names[static_cast<std::size_t>(t.parts)] = name;
+    return t.parts++;
+}
+
+// Times one part (see the top of this file) on the game thread; on another thread, nothing.
+// `name` must be a string literal.
+class Part {
+public:
+    explicit Part(const char* name)
+        : m_slot(every() != 0 && std::this_thread::get_id() == tally().game ? part_slot(name) : -1) {
+        if (m_slot >= 0) {
+            m_start = Clock::now();
+        }
+    }
+    ~Part() {
+        if (m_slot >= 0) {
+            tally().part_tick[static_cast<std::size_t>(m_slot)] += ms(Clock::now() - m_start);
+        }
+    }
+    Part(const Part&) = delete;
+    Part& operator=(const Part&) = delete;
+
+private:
+    int m_slot;
+    Clock::time_point m_start{};
+};
+
+// The parts' report line for the ticks tallied so far, then cleared; empty without parts.
+inline std::string parts_line(Tally& t) {
+    if (t.parts == 0) {
+        return {};
+    }
+    std::string line = "tick parts (game thread, ms a tick mean/p95; they nest, see tick_phases.h)";
+    for (int i = 0; i < t.parts; ++i) {
+        auto& s = t.part_samples[static_cast<std::size_t>(i)];
+        line += std::format(
+            "; {} {:.3f}/{:.3f}", t.part_names[static_cast<std::size_t>(i)], s.mean(), s.p95()
+        );
+        s.clear();
+    }
+    return line;
+}
+
 // The report line for the ticks tallied so far, then cleared.
 inline std::string report_line(Tally& t) {
     const double whole = t.whole.mean();
@@ -197,6 +266,7 @@ inline void enter() {
         t.tick[Game] += ms(now - t.left);
     }
     t.entered = now;
+    t.game = std::this_thread::get_id();
 }
 
 // vsync's return: the tick is complete. What vsync spent outside the measured phases is "other".
@@ -222,13 +292,22 @@ inline void leave() {
             }
             t.whole.add(t.tick[Game] + inside);
             t.presents.add(static_cast<double>(t.tick_presents));
+            for (int i = 0; i < t.parts; ++i) {
+                t.part_samples[static_cast<std::size_t>(i)].add(
+                    t.part_tick[static_cast<std::size_t>(i)]
+                );
+            }
         }
     }
     t.tick.fill(0.0);
     t.tick_presents = 0;
+    t.part_tick.fill(0.0);
     t.left = now;
     if (t.whole.values.size() >= static_cast<std::size_t>(every())) {
         log::info("{}", report_line(t));
+        if (const std::string parts = parts_line(t); !parts.empty()) {
+            log::info("{}", parts);
+        }
     }
 }
 

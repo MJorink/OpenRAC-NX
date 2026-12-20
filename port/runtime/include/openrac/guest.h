@@ -179,27 +179,52 @@ static inline gaddr openrac_guest_ram_address(gaddr address) {
 #define OPENRAC_COMPACT_PORT_LOW (OPENRAC_COMPACT_PORT + GUEST_PORT_SIZE)
 #define OPENRAC_COMPACT_PORT_WORLDS (OPENRAC_COMPACT_PORT_LOW + GUEST_PORT_LOW_SIZE)
 #define OPENRAC_COMPACT_SIZE (OPENRAC_COMPACT_PORT_WORLDS + GUEST_PORT_WORLDS_SIZE)
-static inline uint32_t openrac_guest_offset(gaddr a) {
-    if (a < GUEST_RAM_SIZE) return a;
-    if (a >= GUEST_RAM_UNCACHED && a - GUEST_RAM_UNCACHED < GUEST_RAM_SIZE)
+/* An address past RAM: its region by its top byte (each region lies inside one top byte), so a
+ * scratchpad or uncached access is a jump, not the dozen compares it was in a row (Switch PC
+ * samples, Dec 2026: 2.3% of the game thread). An address in no region traps. */
+static inline uint32_t openrac_guest_offset_far(gaddr a) {
+    switch (a >> 24) {
+    case GUEST_RAM_UNCACHED >> 24:
+    case (GUEST_RAM_UNCACHED >> 24) + 1:
         return a - GUEST_RAM_UNCACHED;
-    if (a >= GUEST_RAM_UNCACHED_ACCEL && a - GUEST_RAM_UNCACHED_ACCEL < GUEST_RAM_SIZE)
+    case GUEST_RAM_UNCACHED_ACCEL >> 24:
+    case (GUEST_RAM_UNCACHED_ACCEL >> 24) + 1:
         return a - GUEST_RAM_UNCACHED_ACCEL;
-    if (a >= GUEST_EE_REGS && a - GUEST_EE_REGS < GUEST_EE_REGS_SIZE)
-        return OPENRAC_COMPACT_REGS + a - GUEST_EE_REGS;
-    if (a >= GUEST_VU_MEM && a - GUEST_VU_MEM < GUEST_VU_MEM_SIZE)
-        return OPENRAC_COMPACT_REGS + 0x10000u + a - GUEST_VU_MEM;
-    if (a >= GUEST_GS_REGS && a - GUEST_GS_REGS < GUEST_GS_REGS_SIZE)
-        return OPENRAC_COMPACT_REGS + 0x20000u + a - GUEST_GS_REGS;
-    if (a >= GUEST_SCRATCHPAD && a - GUEST_SCRATCHPAD < GUEST_SCRATCHPAD_SIZE)
-        return OPENRAC_COMPACT_SCRATCH + a - GUEST_SCRATCHPAD;
-    if (a >= GUEST_PORT && a - GUEST_PORT < GUEST_PORT_SIZE)
-        return OPENRAC_COMPACT_PORT + a - GUEST_PORT;
-    if (a >= GUEST_PORT_LOW && a - GUEST_PORT_LOW < GUEST_PORT_LOW_SIZE)
-        return OPENRAC_COMPACT_PORT_LOW + a - GUEST_PORT_LOW;
-    if (a >= GUEST_PORT_WORLDS && a - GUEST_PORT_WORLDS < GUEST_PORT_WORLDS_SIZE)
-        return OPENRAC_COMPACT_PORT_WORLDS + a - GUEST_PORT_WORLDS;
+    case GUEST_EE_REGS >> 24:
+        if (a - GUEST_EE_REGS < GUEST_EE_REGS_SIZE) return OPENRAC_COMPACT_REGS + a - GUEST_EE_REGS;
+        break;
+    case GUEST_VU_MEM >> 24:
+        if (a - GUEST_VU_MEM < GUEST_VU_MEM_SIZE)
+            return OPENRAC_COMPACT_REGS + 0x10000u + a - GUEST_VU_MEM;
+        break;
+    case GUEST_GS_REGS >> 24:
+        if (a - GUEST_GS_REGS < GUEST_GS_REGS_SIZE)
+            return OPENRAC_COMPACT_REGS + 0x20000u + a - GUEST_GS_REGS;
+        break;
+    case GUEST_SCRATCHPAD >> 24:
+        if (a - GUEST_SCRATCHPAD < GUEST_SCRATCHPAD_SIZE)
+            return OPENRAC_COMPACT_SCRATCH + a - GUEST_SCRATCHPAD;
+        break;
+    case GUEST_PORT >> 24:
+        if (a - GUEST_PORT < GUEST_PORT_SIZE) return OPENRAC_COMPACT_PORT + a - GUEST_PORT;
+        break;
+    case GUEST_PORT_LOW >> 24:
+        if (a - GUEST_PORT_LOW < GUEST_PORT_LOW_SIZE)
+            return OPENRAC_COMPACT_PORT_LOW + a - GUEST_PORT_LOW;
+        break;
+    case GUEST_PORT_WORLDS >> 24:
+        if (a - GUEST_PORT_WORLDS < GUEST_PORT_WORLDS_SIZE)
+            return OPENRAC_COMPACT_PORT_WORLDS + a - GUEST_PORT_WORLDS;
+        break;
+    default:
+        break;
+    }
     __builtin_trap();
+}
+/* Inlined at every access: RAM is one compare. */
+__attribute__((always_inline)) static inline uint32_t openrac_guest_offset(gaddr a) {
+    if (__builtin_expect(a < GUEST_RAM_SIZE, 1)) return a;
+    return openrac_guest_offset_far(a);
 }
 static inline gaddr openrac_guest_address(const void* p) {
     const uintptr_t offset = (uintptr_t)p - (uintptr_t)openrac_guest_base;

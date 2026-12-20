@@ -68,20 +68,21 @@ inline std::array<f32, 4> to_floats(const V4& v) {
 }
 
 // The pieces mul() and add() share, defined here so the hot callers (the animation evaluator, the
-// lighting) can inline them.
+// lighting) can inline them. Forced inline with add, sub and mul: GCC kept add out of line, and the
+// Switch PC samples (Dec 2026) had the moby poses' mat3 and add at ~7% of the game thread.
 namespace detail {
 
-inline int exponent(u32 x) {
+[[gnu::always_inline]] inline int exponent(u32 x) {
     return static_cast<int>((x >> 23) & 0xff);
 }
 
-inline u64 mantissa(u32 x) {
+[[gnu::always_inline]] inline u64 mantissa(u32 x) {
     return (x & 0x7f'ffff) | 0x80'0000;
 }
 
 // Packs sign * mag * 2^lsb_exp (mag > 0; lsb_exp is the biased exponent of
 // mag's bit 23), truncating to 24 significant bits.
-inline u32 pack(u32 sign, u64 mag, int lsb_exp) {
+[[gnu::always_inline]] inline u32 pack(u32 sign, u64 mag, int lsb_exp) {
     const int k = 63 - std::countl_zero(mag);
     const int e = lsb_exp + (k - 23);
     const u64 m = k >= 23 ? mag >> (k - 23) : mag << (23 - k);
@@ -97,7 +98,7 @@ inline u32 pack(u32 sign, u64 mag, int lsb_exp) {
 }  // namespace detail
 
 // Returns a * b as the multiplier gives it: the product truncated toward zero.
-inline u32 mul(u32 a, u32 b) {
+[[gnu::always_inline]] inline u32 mul(u32 a, u32 b) {
     using detail::exponent, detail::mantissa;
     const u32 sign = (a ^ b) & kSign;
     if (exponent(a) == 0 || exponent(b) == 0) {
@@ -110,7 +111,7 @@ inline u32 mul(u32 a, u32 b) {
 
 // Returns a + b as the adder gives it: the smaller operand's bits more than one place below the
 // larger one's last bit dropped first, then the sum truncated toward zero.
-inline u32 add(u32 a, u32 b) {
+[[gnu::always_inline]] inline u32 add(u32 a, u32 b) {
     using detail::exponent, detail::mantissa;
     const int ea = exponent(a);
     const int eb = exponent(b);
@@ -144,7 +145,7 @@ inline u32 add(u32 a, u32 b) {
 }
 
 // Returns a - b: the sum with b's sign turned, as the adder forms it.
-inline u32 sub(u32 a, u32 b) {
+[[gnu::always_inline]] inline u32 sub(u32 a, u32 b) {
     return add(a, b ^ kSign);
 }
 

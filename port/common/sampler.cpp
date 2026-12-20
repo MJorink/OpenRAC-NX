@@ -36,6 +36,24 @@
 #define sigev_notify_thread_id _sigev_un._tid
 #endif
 #endif
+#if defined(__SWITCH__) && !defined(OPENRAC_SAMPLER)
+#include <switch.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <format>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "common/log.h"
+#endif
 
 namespace openrac::sampler {
 
@@ -288,6 +306,334 @@ std::string stop() {
         out += "```\n";
     }
     return out;
+}
+
+#elif defined(__SWITCH__)
+
+// The Switch: OPENRAC_PC_SAMPLES=SECONDS (5..30; off by default). A thread of its own pauses each
+// thread that called note_thread once a millisecond of wall time, reads where it was
+// (svcGetThreadContext3) and lets it go on at once. Every SECONDS each thread's counts are added
+// to sdmc:/switch/openrac/pc-samples.txt (copied with the run's logs, game/common/test_logs.h) by
+// address in the executable: the ELF's own addresses, for nm or addr2line on openrac-*.elf. Wall
+// time, not processor time: a thread that waits is counted at the system call it waits in. Not
+// symbolised here (the executable carries no symbol table) and not part of a capture: start() and
+// stop() do nothing, available() is false.
+
+}  // namespace openrac::sampler
+
+// The executable's code (libnx's switch.ld; hidden, so visible only from inside the module).
+extern "C" char __code_start[];
+extern "C" char __rodata_start[];
+
+namespace openrac::sampler {
+
+namespace {
+
+constexpr std::size_t kThreads = 4;            // threads sampled, at most
+constexpr std::uint32_t kTable = 1u << 15;     // distinct addresses a thread's window holds
+constexpr std::int64_t kIntervalNs = 1'000'000;  // one sample a millisecond
+
+// Counts by address, open addressing; no allocation once made (the sampler takes no lock a paused
+// thread could hold).
+struct Table {
+    std::unique_ptr<std::uint32_t[]> key{new std::uint32_t[kTable]()};  // address + 1; 0 empty
+    std::unique_ptr<std::uint32_t[]> count{new std::uint32_t[kTable]()};
+    std::uint32_t dropped = 0;  // samples a full table had no room for
+    void add(std::uint32_t address) {
+        const std::uint32_t k = address + 1;
+        for (std::uint32_t i = (k * 2654435761u) & (kTable - 1), n = 0; n < kTable / 2;
+             i = (i + 1) & (kTable - 1), ++n) {
+            if (key[i] == k) {
+                ++count[i];
+                return;
+            }
+            if (key[i] == 0) {
+                key[i] = k;
+                count[i] = 1;
+                return;
+            }
+        }
+        ++dropped;
+    }
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> sorted() const {
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> out;
+        for (std::uint32_t i = 0; i < kTable; ++i) {
+            if (key[i] != 0) {
+                out.emplace_back(key[i] - 1, count[i]);
+            }
+        }
+        std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
+            return a.second > b.second;
+        });
+        return out;
+    }
+    void clear() {
+        std::fill(key.get(), key.get() + kTable, 0u);
+        dropped = 0;
+    }
+};
+
+// Call stacks by their return addresses (kDepth, the innermost first; 0 past the chain's end),
+// taken only where a thread waits on a contended lock (svcArbitrateLock): who takes the locks the
+// threads wait on. Open addressing as Table, no allocation once made.
+constexpr std::size_t kDepth = 8;
+constexpr std::uint32_t kStacks = 1u << 12;
+struct StackTable {
+    using Key = std::array<std::uint32_t, kDepth>;
+    std::unique_ptr<Key[]> key{new Key[kStacks]()};
+    std::unique_ptr<std::uint32_t[]> count{new std::uint32_t[kStacks]()};  // 0 empty
+    std::uint32_t dropped = 0;
+    void add(const Key& k) {
+        std::uint32_t h = 2166136261u;
+        for (const std::uint32_t a : k) {
+            h = (h ^ a) * 16777619u;
+        }
+        for (std::uint32_t i = h & (kStacks - 1), n = 0; n < kStacks / 2;
+             i = (i + 1) & (kStacks - 1), ++n) {
+            if (count[i] == 0) {
+                key[i] = k;
+                count[i] = 1;
+                return;
+            }
+            if (key[i] == k) {
+                ++count[i];
+                return;
+            }
+        }
+        ++dropped;
+    }
+    void clear() {
+        std::fill(count.get(), count.get() + kStacks, 0u);
+        dropped = 0;
+    }
+};
+
+struct Slot {
+    std::atomic<bool> ready{false};
+    const char* name = nullptr;
+    Handle handle = INVALID_HANDLE;
+    Table pcs, returns;  // where it was; its return address register (the caller, for a leaf)
+    StackTable waits;    // the call stacks of its samples in svcArbitrateLock
+    std::uint32_t samples = 0, failed = 0, outside = 0;
+};
+
+std::array<std::unique_ptr<Slot>, kThreads>& g_slots =
+    *new std::array<std::unique_ptr<Slot>, kThreads>;
+std::atomic<std::size_t> g_noted{0};
+std::mutex g_mutex;  // noting a thread, starting and stopping the sampler thread
+Thread g_thread;
+bool g_started = false;
+std::atomic<bool> g_stopping{false};
+thread_local bool t_noted = false;
+
+int window_seconds() {
+    static const int s = [] {
+        const char* v = std::getenv("OPENRAC_PC_SAMPLES");
+        const int asked = v != nullptr ? std::atoi(v) : 0;
+        return asked > 0 ? std::clamp(asked, 5, 30) : 0;
+    }();
+    return s;
+}
+
+// `say`: false for the last window, written at exit after the log may be gone.
+void write_window(unsigned window, double seconds, bool say = true) {
+    const auto code = reinterpret_cast<std::uintptr_t>(__code_start);
+    std::FILE* out = std::fopen("sdmc:/switch/openrac/pc-samples.txt", window == 0 ? "w" : "a");
+    std::string line;
+    const std::size_t noted = g_noted.load(std::memory_order_acquire);
+    for (std::size_t s = 0; s < noted; ++s) {
+        Slot& slot = *g_slots[s];
+        line += std::format(" {} {}/{} failed/{} outside", slot.name, slot.samples, slot.failed,
+                            slot.outside);
+        if (out != nullptr) {
+            std::fprintf(out,
+                         "window %u thread %s seconds %.1f samples %u failed %u outside %u "
+                         "dropped %u code_start %#lx\n",
+                         window, slot.name, seconds, slot.samples, slot.failed, slot.outside,
+                         slot.pcs.dropped + slot.returns.dropped, static_cast<unsigned long>(code));
+            for (const auto& [address, n] : slot.pcs.sorted()) {
+                std::fprintf(out, "pc %x %u\n", address, n);
+            }
+            for (const auto& [address, n] : slot.returns.sorted()) {
+                if (n >= 2) {
+                    std::fprintf(out, "lr %x %u\n", address, n);
+                }
+            }
+            // Waits on a lock: "stack COUNT" and the return addresses, innermost first.
+            for (std::uint32_t i = 0; i < kStacks; ++i) {
+                if (slot.waits.count[i] == 0) {
+                    continue;
+                }
+                std::fprintf(out, "stack %u", slot.waits.count[i]);
+                for (const std::uint32_t a : slot.waits.key[i]) {
+                    std::fprintf(out, " %x", a);
+                }
+                std::fprintf(out, "\n");
+            }
+        }
+        slot.pcs.clear();
+        slot.returns.clear();
+        slot.waits.clear();
+        slot.samples = slot.failed = slot.outside = 0;
+    }
+    if (out != nullptr) {
+        std::fclose(out);
+    }
+    if (say) log::info("pc samples window {} ({:.1f} s) written to sdmc:/switch/openrac/pc-samples.txt:{}",
+              window, seconds, line);
+}
+
+void run(void*) {
+    const auto code = reinterpret_cast<std::uintptr_t>(__code_start);
+    const auto code_end = reinterpret_cast<std::uintptr_t>(__rodata_start);
+    const auto wait_at = reinterpret_cast<std::uintptr_t>(&svcArbitrateLock);
+    const u64 ticks_a_window = armNsToTicks(static_cast<u64>(window_seconds()) * 1'000'000'000ull);
+    u64 window_start = armGetSystemTick();
+    unsigned window = 0;
+    while (!g_stopping.load(std::memory_order_acquire)) {
+        svcSleepThread(kIntervalNs);
+        const std::size_t noted = g_noted.load(std::memory_order_acquire);
+        for (std::size_t s = 0; s < noted; ++s) {
+            Slot& slot = *g_slots[s];
+            ThreadContext context;
+            if (R_FAILED(svcSetThreadActivity(slot.handle, ThreadActivity_Paused))) {
+                ++slot.failed;
+                continue;
+            }
+            const Result read = svcGetThreadContext3(&context, slot.handle);
+            if (R_FAILED(read)) {
+                svcSetThreadActivity(slot.handle, ThreadActivity_Runnable);
+                ++slot.failed;
+                continue;
+            }
+            ++slot.samples;
+            const std::uintptr_t pc = context.pc.x;
+            if (pc < code || pc >= code_end) {
+                ++slot.outside;
+            } else {
+                slot.pcs.add(static_cast<std::uint32_t>(pc - code));
+            }
+            const std::uintptr_t lr = context.lr;
+            if (lr >= code && lr < code_end) {
+                slot.returns.add(static_cast<std::uint32_t>(lr - code));
+            }
+            // In a contended lock's wait: the chain of frame records from fp (GCC keeps one in
+            // every function that calls another), read while the thread is still paused. Each fp
+            // must lie above the last, within a megabyte of the thread's sp, and be 16-aligned.
+            if (pc >= wait_at && pc < wait_at + 16 && lr >= code && lr < code_end) {
+                StackTable::Key key{};
+                key[0] = static_cast<std::uint32_t>(lr - code);
+                std::uintptr_t fp = context.fp, last = context.sp;
+                for (std::size_t d = 1; d < kDepth; ++d) {
+                    if ((fp & 15) != 0 || fp < last || fp >= context.sp + (1u << 20)) {
+                        break;
+                    }
+                    const auto* record = reinterpret_cast<const std::uintptr_t*>(fp);
+                    const std::uintptr_t ret = record[1];
+                    if (ret < code || ret >= code_end) {
+                        break;
+                    }
+                    key[d] = static_cast<std::uint32_t>(ret - code);
+                    last = fp + 16;
+                    fp = record[0];
+                }
+                slot.waits.add(key);
+            }
+            svcSetThreadActivity(slot.handle, ThreadActivity_Runnable);
+        }
+        if (const u64 now = armGetSystemTick(); now - window_start >= ticks_a_window) {
+            write_window(window++, static_cast<double>(armTicksToNs(now - window_start)) / 1e9);
+            window_start = armGetSystemTick();
+        }
+    }
+    // The last stretch, cut short by the exit: written too when a second or more (dk-25: the
+    // fight that ended a run fell in it and was lost). It ends with the shutdown's own samples.
+    if (const u64 last = armGetSystemTick() - window_start; last >= armNsToTicks(1'000'000'000ull)) {
+        write_window(window, static_cast<double>(armTicksToNs(last)) / 1e9, false);
+    }
+}
+
+// Joined before the program ends, as the pool's helpers are (common/parallel.cpp: a thread never
+// closed leaves its stack mapped away for the next program the loader runs in this process).
+// Registered during static initialisation, while newlib's exit table has room.
+void stop_at_exit() {
+    const std::lock_guard lock(g_mutex);
+    if (g_started) {
+        g_stopping.store(true, std::memory_order_release);
+        threadWaitForExit(&g_thread);
+        threadClose(&g_thread);
+        g_started = false;
+    }
+}
+const bool g_stop_at_exit = std::atexit(stop_at_exit) == 0;
+
+void start_sampler() {
+    if (!g_stop_at_exit) {
+        log::warn("pc samples: no room to stop the sampler at exit; not started");
+        return;
+    }
+    // The highest core the process may use (the pool's helper's: idle but for the poses).
+    u64 allowed = 0;
+    int core = -2;
+    if (R_SUCCEEDED(svcGetInfo(&allowed, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0))) {
+        for (int c = 31; c >= 0; --c) {
+            if ((allowed & (1ull << c)) != 0) {
+                core = c;
+                break;
+            }
+        }
+    }
+    // Above the game's threads, so that a paused thread is let go at once.
+    Result made = threadCreate(&g_thread, run, nullptr, nullptr, 0x10000, 0x20, core);
+    if (R_FAILED(made)) {
+        made = threadCreate(&g_thread, run, nullptr, nullptr, 0x10000, 0x2B, core);
+    }
+    if (R_FAILED(made) || R_FAILED(threadStart(&g_thread))) {
+        log::warn("pc samples: cannot start the sampler thread (result {:#x})", made);
+        if (R_SUCCEEDED(made)) {
+            threadClose(&g_thread);
+        }
+        return;
+    }
+    g_started = true;
+    log::info("pc samples: every {} s to sdmc:/switch/openrac/pc-samples.txt (OPENRAC_PC_SAMPLES, "
+              "1 kHz wall time, core {}; code at {:#x})",
+              window_seconds(), core, reinterpret_cast<std::uintptr_t>(__code_start));
+}
+
+}  // namespace
+
+bool available() {
+    return false;
+}
+
+void start() {}
+
+void note_thread(const char* name) {
+    if (t_noted || window_seconds() == 0) {
+        return;
+    }
+    t_noted = true;
+    const std::lock_guard lock(g_mutex);
+    const std::size_t n = g_noted.load(std::memory_order_relaxed);
+    if (n == kThreads) {
+        return;
+    }
+    auto slot = std::make_unique<Slot>();
+    slot->name = name;
+    slot->handle = threadGetCurHandle();
+    g_slots[n] = std::move(slot);
+    g_noted.store(n + 1, std::memory_order_release);
+    log::info("pc samples: thread {} noted", name);
+    if (!g_started && !g_stopping.load(std::memory_order_acquire)) {
+        start_sampler();
+    }
+}
+
+void leave_out(bool) {}
+
+std::string stop() {
+    return {};
 }
 
 #else

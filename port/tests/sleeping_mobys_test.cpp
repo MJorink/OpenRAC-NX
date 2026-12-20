@@ -264,5 +264,28 @@ int main() {
         k = near.keys(snap, kAsleep);
         CHECK(k && k->a == kFrames[1] && k->t == 0.0f);
     }
+
+    // The clocks are kept from tick to tick in place: a moby that leaves the list loses its clock
+    // (back, it has no last tick to compare with), and one listed twice steps once.
+    {
+        auto ram = level();
+        SleepingMobys once(fake_gap), twice(fake_gap);
+        const std::vector<std::uint32_t> doubled{kAsleep, kAwake, kAsleep, kGrouped, kGroupDrawn};
+        once.tick(ram, mobys, kEye, kFields, true);
+        twice.tick(ram, doubled, kEye, kFields, true);
+        for (int i = 0; i < 3; ++i) {
+            run_awake(ram);
+            once.tick(ram, mobys, kEye, kFields, true);
+            twice.tick(ram, doubled, kEye, kFields, true);
+        }
+        const auto a = once.keys(ram, kAsleep), b = twice.keys(ram, kAsleep);
+        CHECK(a && b && a->a == b->a && a->b == b->b && a->t == b->t);
+        run_awake(ram);
+        once.tick(ram, {kAwake, kGrouped, kGroupDrawn}, kEye, kFields, true);
+        CHECK(!once.keys(ram, kAsleep));
+        run_awake(ram);
+        once.tick(ram, mobys, kEye, kFields, true);
+        CHECK(!once.keys(ram, kAsleep));  // no last tick to compare with yet
+    }
     return openrac::test::result();
 }

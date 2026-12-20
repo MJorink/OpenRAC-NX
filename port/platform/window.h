@@ -216,6 +216,10 @@ public:
     void swap();
     // Vulkan presentation can use a drawable size captured on the window thread.
     void swap(int drawable_width, int drawable_height);
+    // What the render thread drew so far to the GPU now, without presenting (the end of a render
+    // job): deko3d (dkgl::submit); nothing elsewhere, whose backends send their work at the swap.
+    // Called on the thread that draws.
+    void submit_drawn();
 #if defined(OPENRAC_IOS)
     // Recovers a lost surface on the game thread before worker presentation.
     void restore_vulkan_surface();

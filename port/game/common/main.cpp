@@ -49,6 +49,7 @@
 #include <vector>
 #ifdef __SWITCH__
 #include <unistd.h>  // environ
+#include <malloc.h>  // mallopt
 #endif
 
 #include "assets/disc/sector_map.h"
@@ -761,6 +762,13 @@ int main(int argc, char** argv) {
     profiling::thread_name("Game");
 #ifdef __SWITCH__
     openrac::env::load_switch_file();  // env.txt, if a static constructor has not loaded it yet
+    // No heap trim: the heap is the process's fixed share of memory, so a trim gives nothing back,
+    // and newlib runs it inside free while holding its one malloc lock. In a fight on Novalis
+    // (dk-26) the game thread and the render worker each waited ~10% of their time on that lock,
+    // with the trim among its holders. OPENRAC_MALLOC_TRIM=1 keeps newlib's default.
+    if (const char* trim = std::getenv("OPENRAC_MALLOC_TRIM"); trim == nullptr || std::string_view(trim) != "1") {
+        mallopt(M_TRIM_THRESHOLD, 0x7FFFFFFF);
+    }
     openrac::test_logs::prepare(); // keep this run's overlay/launcher startup messages
 #endif
 #ifdef __SWITCH__

@@ -999,6 +999,7 @@ void queue_frame(const std::shared_ptr<FramePresentation>& output, bool views_be
     auto& worker = graphics_worker();
     const auto snapshot_started = std::chrono::steady_clock::now();
     std::function<void()> job = [owner = &g->render,
+                                 window = g->window.get(),
                                  scene = std::shared_ptr<const Kept>(g->kept),
                                  graphics = settings::get(),
                                  output,
@@ -1008,6 +1009,9 @@ void queue_frame(const std::shared_ptr<FramePresentation>& output, bool views_be
         platform::add_this_thread();
         renderer::g_dump_draws = output->dump_draws;
         render_scene(*owner, *scene, graphics, *output, views_begun);
+        // The scene to the GPU now (deko3d): it starts while the game thread runs the next tick,
+        // rather than when that thread presents, after the next tick's game code.
+        window->submit_drawn();
         sampler::note_thread("render");
         {
             const stats::Scope slow("simulated slow cpu");

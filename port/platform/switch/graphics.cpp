@@ -205,6 +205,11 @@ SwapInterval Window::set_swap_interval(SwapInterval interval) {
 float Window::refresh_rate() const { return 60.0f; }
 bool Window::focused() const { return true; }
 void Window::set_icon(const unsigned char*, int, int) {}
+void Window::submit_drawn() {
+#if defined(OPENRAC_DKGL)
+    if (m_deko3d) dkgl::submit();
+#endif
+}
 void Window::swap() {
 #if defined(OPENRAC_DKGL)
     if (m_deko3d) {

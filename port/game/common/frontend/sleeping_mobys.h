@@ -39,7 +39,6 @@
 #include <optional>
 #include <span>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 #include "scene/moby_pose.h"
@@ -71,18 +70,21 @@ public:
         bool world_ran,
         std::uint32_t update = 0
     ) {
-        // The groups an active moby wakes.
-        std::unordered_set<int> awake_groups;
+        // The groups an active moby wakes (a group is 0..127; a negative byte is none).
+        std::array<bool, 128> awake_groups{};
         for (const std::uint32_t m : mobys) {
             if (inside(ram, m, 0x100) && runs_itself(ram.data() + m, eye)) {
                 const auto group = static_cast<std::int8_t>(ram[m + 0x21]);
                 if (group >= 0) {
-                    awake_groups.insert(group);
+                    awake_groups[static_cast<std::size_t>(group)] = true;
                 }
             }
         }
-        std::unordered_map<std::uint32_t, Clock> next;
-        next.reserve(mobys.size());
+        // The clocks are updated where they are, not built again each tick: in a fight on Novalis
+        // the map built anew (a node a moby, and the last tick's all freed) made most of the game
+        // thread's waits on the malloc lock it shares with the render worker (dk-29). Each clock
+        // read this tick is stamped with it; the others (mobys gone) are dropped at the end.
+        const std::uint32_t now = ++tick_;
         bool world_moved = false;
         for (const std::uint32_t m : mobys) {
             if (!inside(ram, m, 0x100) || !inside(ram, m + fields, 0x20)) {
@@ -100,13 +102,17 @@ public:
             // Mode 2: not run by the moby loop (the hero, his items, figures); 0x40: animation
             // not advanced. Their poses are someone else's.
             const bool asleep = (mode & 0x42) == 0 && !runs_itself(b, eye)
-                                && !(group >= 0 && awake_groups.contains(group));
+                                && !(group >= 0 && awake_groups[static_cast<std::size_t>(group)]);
             // A moby with no update of its own (a fan, a light) only plays its loop. Once the port
             // poses it, it keeps the port's clock awake too: else each wake jumps to the frame the
             // game held while it slept, and each sleep starts again from the game's.
             const bool plain =
                 update != 0 && (mode & 0x42) == 0 && read<std::uint32_t>(ram, m + update) == 0;
             const auto last = clocks_.find(m);
+            // A moby listed twice keeps its first reading, as the map built anew did.
+            if (last != clocks_.end() && last->second.tick == now) {
+                continue;
+            }
             const bool same = last != clocks_.end() && last->second.cls == clock.cls;
             const bool same_sequence = same && last->second.seen[2] == clock.seen[2]
                                        && last->second.seen[3] == clock.seen[3];
@@ -132,16 +138,21 @@ public:
                     clock.asleep = clock.playable && loops(ram, clock);
                 }
             }
-            next.emplace(m, clock);
+            clock.tick = now;
+            if (last != clocks_.end()) {
+                last->second = clock;
+            } else {
+                clocks_.emplace(m, clock);
+            }
         }
+        std::erase_if(clocks_, [now](const auto& entry) { return entry.second.tick != now; });
         if (world_ran && world_moved) {
-            for (auto& entry : next) {
+            for (auto& entry : clocks_) {
                 if (entry.second.asleep) {
                     step(ram, entry.second);
                 }
             }
         }
-        clocks_ = std::move(next);
     }
 
     // The keys to pose `moby` with: none for a moby that is not asleep or does not loop.
@@ -192,6 +203,7 @@ private:
         float rate = 0.0f;
         bool asleep = false;
         bool playable = true;  // false once its clock could not step (kept until the game moves it)
+        std::uint32_t tick = 0;  // the tick that last read it (tick_)
     };
 
     struct Frames {
@@ -341,6 +353,7 @@ private:
     KeyGapFn gap_;
     std::unordered_map<std::uint32_t, Clock> clocks_;
     std::unordered_map<std::uint64_t, bool> loops_;
+    std::uint32_t tick_ = 0;  // ticks counted, to stamp the clocks read
 };
 
 }  // namespace openrac::frontend
