@@ -4,6 +4,7 @@
 #include "scene/moby_pose.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <array>
 #include <cstdlib>
@@ -30,6 +31,10 @@ constexpr std::size_t kMaxListSteps = 64;
 std::mutex g_extra_lock;
 // Each moby's own joint modifiers of the port's (set_extra_joint_modifiers), by its address.
 std::unordered_map<std::uint32_t, std::vector<rac1::JointModifier>> g_extra_mods;
+// How many mobys g_extra_mods holds, written under g_extra_lock: moby_palette_into takes the lock
+// only when some are set (none, unless a mod sets them), so the pose threads do not pass one
+// lock's cache line between them for every moby.
+std::atomic<std::size_t> g_extra_count{0};
 
 std::uint32_t ram_address(std::uint32_t address, std::size_t size) {
     constexpr std::uint32_t uncached = 0x20000000u;
@@ -448,6 +453,7 @@ void set_extra_joint_modifiers(std::uint32_t moby, std::vector<rac1::JointModifi
     } else {
         g_extra_mods[moby] = std::move(mods);
     }
+    g_extra_count.store(g_extra_mods.size(), std::memory_order_release);
 }
 
 std::vector<rac1::JointModifier> extra_joint_modifiers(std::uint32_t moby) {
@@ -459,14 +465,346 @@ std::vector<rac1::JointModifier> extra_joint_modifiers(std::uint32_t moby) {
     return extra->second;
 }
 
+namespace {
+
+// The bytes [address, address + bytes) as one block, when every at<> read inside them reads the
+// same memory at the same offset from the block's start: the block lies in one memory (locate's
+// choice for its first byte), no memory locate tries first claims any of its addresses, and in
+// RAM its last byte maps where its first does plus the distance. Else null: read them one by one.
+const std::uint8_t* block_at(std::span<const std::uint8_t> ram, std::uint32_t address, std::size_t bytes) {
+    const auto where = locate(ram, address, bytes);
+    if (!where || bytes == 0) {
+        return nullptr;
+    }
+    const std::uint64_t lo = address;
+    const std::uint64_t hi = lo + bytes;  // one past
+    const auto overlaps = [&](std::uint32_t base, std::size_t size) {
+        return size != 0 && lo < std::uint64_t{base} + size && std::uint64_t{base} < hi;
+    };
+    // locate's own choice for the first byte, by its rules.
+    const bool in_region =
+        !g_region.empty() && address >= g_region_at && address - g_region_at < g_region.size();
+    const bool in_port = !in_region && !g_port.empty() && address >= g_port_base
+                         && address - g_port_base < g_port.size();
+    if (!in_region && overlaps(g_region_at, g_region.size())) {
+        return nullptr;
+    }
+    if (!in_region && !in_port) {
+        if (overlaps(g_port_base, g_port.size()) || hi - 1 > 0xFFFFFFFFu
+            || ram_address(static_cast<std::uint32_t>(hi - 1), ram.size()) != where->second + bytes - 1) {
+            return nullptr;
+        }
+    }
+    return where->first.data() + where->second;
+}
+
+// The temporaries of one evaluation (moby_palette_into), their storage kept from call to call:
+// the class's arrays, the two keys, up to 6 pose layers and their 12 keys, the modifier list and
+// evaluate_keys_into's scratch. Every field one evaluation reads it writes first; nothing in it
+// carries from one moby or tick to the next. A key or list grown past kKeepBytes is let go after
+// the call (trim), so one odd frame is not held.
+struct PoseScratch {
+    rac1::MobyAnimClass anim;
+    std::vector<rac1::JointModifier> mods;
+    std::array<rac1::MobyFrame, 2> keys;
+    std::array<rac1::MobyFrame, 12> layer_keys;
+    std::array<rac1::PoseLayer, 6> layers;
+    rac1::EvalScratch eval;
+    bool busy = false;
+
+    static constexpr std::size_t kKeepBytes = 16 * 1024;
+
+    template <typename T>
+    static void trim(std::vector<T>& v) {
+        if (v.capacity() * sizeof(T) > kKeepBytes) {
+            std::vector<T>().swap(v);
+        }
+    }
+
+    static void trim(rac1::MobyFrame& f) {
+        trim(f.quats);
+        trim(f.scales);
+        trim(f.trans);
+        trim(f.payload);
+    }
+
+    void trim() {
+        for (auto& f : keys) {
+            trim(f);
+        }
+        for (auto& f : layer_keys) {
+            trim(f);
+        }
+        for (auto& l : layers) {
+            trim(l.records);
+        }
+        trim(eval.post_list);
+        trim(eval.post_a_order);
+        trim(eval.post_b_order);
+    }
+};
+
+// key_at into `f`: whether a key is there (when not, `f` holds nothing to use).
+bool key_into(
+    std::span<const std::uint8_t> ram, std::uint32_t address, std::size_t joints, rac1::MobyFrame& f
+) {
+    if (!inside(ram, address, 0x10)) {
+        return false;
+    }
+    const auto where = locate(ram, address, 0x10);
+    try {
+        rac1::parse_frame_into(assets::ByteView(where->first), where->second, f);
+        return !(f.header.quat_bytes == 0 || f.header.quat_bytes > 8 * kMaxJoints || joints == 0);
+    } catch (const assets::AssetError&) {
+        return false;
+    }
+}
+
+// evaluate_moby with `s` for its temporaries, into `out` (empty when evaluate_moby's would be):
+// the same reads from the same memories, the same checks and bounds, the same arithmetic
+// (evaluate_keys_into). Kept in step with evaluate_moby; tests/moby_pose_test.cpp compares the two.
+void evaluate_moby_into(
+    std::span<const std::uint8_t> ram, std::uint32_t moby, bool bind, const AnimKeys* keys,
+    PoseScratch& s, std::vector<rac1::JointMatrix>& out
+) {
+    out.clear();
+    const auto cls = at<std::uint32_t>(ram, moby + 0x24);
+    if (!inside(ram, cls, 0x48)) {
+        return;
+    }
+    const std::size_t joints = at<std::uint8_t>(ram, cls + 0x08);
+    const auto skeleton = at<std::uint32_t>(ram, cls + 0x14);
+    const auto common_trans = at<std::uint32_t>(ram, cls + 0x18);
+    if (joints == 0 || joints > kMaxJoints || !inside(ram, skeleton, 0x40 * joints)
+        || !inside(ram, common_trans, 0x10 * joints)) {
+        return;
+    }
+
+    const std::uint32_t fields = moby + g_anim_fields;
+    const auto frame_a = at<std::uint8_t>(ram, fields);
+    const auto frame_b = at<std::uint8_t>(ram, fields + 1);
+    const auto seq_a = at<std::uint8_t>(ram, fields + 2);
+    const auto seq_b = at<std::uint8_t>(ram, fields + 3);
+    float t = at<float>(ram, fields + 4);
+    const rac1::MobyFrame* a =
+        key_into(ram, keys ? keys->a : at<std::uint32_t>(ram, fields + 0x18), joints, s.keys[0])
+            ? &s.keys[0]
+            : nullptr;
+    const rac1::MobyFrame* b =
+        key_into(ram, keys ? keys->b : at<std::uint32_t>(ram, fields + 0x1C), joints, s.keys[1])
+            ? &s.keys[1]
+            : nullptr;
+    const bool plain = keys ? keys->plain : seq_a == seq_b && frame_b == frame_a + 1;
+    if (keys) {
+        t = keys->t;
+    }
+    if (a == nullptr && b != nullptr) {
+        a = b;
+        b = nullptr;
+        t = 0.0f;
+    } else if (a != nullptr && b == nullptr) {
+        t = 0.0f;
+    }
+    if (a == nullptr) {
+        return;
+    }
+    if (!(t > 0.0f && t <= 1.0f)) {
+        t = 0.0f;
+    }
+
+    // The class: each joint's 64-byte inverse bind matrix and 16-byte rest record read whole where
+    // that reads the bytes at<> would (block_at), else value by value as evaluate_moby does.
+    rac1::MobyAnimClass& anim = s.anim;
+    anim.joint_count = joints;
+    anim.skeleton.resize(joints);
+    anim.rest.resize(joints);
+    anim.parent_word.resize(joints);
+    static_assert(sizeof(rac1::JointMatrix) == 0x40);
+    const std::uint8_t* skeleton_block = bind ? block_at(ram, skeleton, 0x40 * joints) : nullptr;
+    const std::uint8_t* rest_block = block_at(ram, common_trans, 0x10 * joints);
+    for (std::size_t j = 0; j < joints; ++j) {
+        if (!bind) {
+            anim.skeleton[j] = rac1::kIdentityJoint;
+        } else if (skeleton_block != nullptr) {
+            std::memcpy(anim.skeleton[j].data(), skeleton_block + 0x40 * j, 0x40);
+        } else {
+            for (std::size_t r = 0; r < 4; ++r) {
+                for (std::size_t c = 0; c < 4; ++c) {
+                    anim.skeleton[j][r][c] = at<float>(
+                        ram, skeleton + static_cast<std::uint32_t>(0x40 * j + 0x10 * r + 4 * c)
+                    );
+                }
+            }
+        }
+        if (rest_block != nullptr) {
+            const std::uint8_t* rec = rest_block + 0x10 * j;
+            std::memcpy(anim.rest[j].data(), rec, 12);
+            std::memcpy(&anim.parent_word[j], rec + 0xC, 4);
+        } else {
+            const auto rec = common_trans + static_cast<std::uint32_t>(0x10 * j);
+            anim.rest[j] = {at<float>(ram, rec), at<float>(ram, rec + 4), at<float>(ram, rec + 8)};
+            anim.parent_word[j] = at<std::uint32_t>(ram, rec + 0xC);
+        }
+    }
+
+    std::vector<rac1::JointModifier>& mods = s.mods;
+    mods.clear();
+    std::size_t steps = 0;
+    for (std::uint32_t node = at<std::uint32_t>(ram, fields + 0x14);
+         inside(ram, node, 0x40) && mods.size() < 32 && steps++ < kMaxListSteps;
+         node = at<std::uint32_t>(ram, node + 8)) {
+        const std::uint32_t record = at<std::uint32_t>(ram, node + 4);
+        if (record < 0x70000000u || ((record - 0x70000000u) & 0x3F) != 0) {
+            continue;
+        }
+        rac1::JointModifier m;
+        m.joint = static_cast<std::uint8_t>((record - 0x70000000u) / 0x40);
+        m.mode = at<std::uint8_t>(ram, node + 3);
+        m.weight = at<float>(ram, node + 0xC);
+        for (std::size_t k = 0; k < 4; ++k) {
+            m.quat[k] = at<float>(ram, node + 0x10 + static_cast<std::uint32_t>(4 * k));
+        }
+        for (std::size_t k = 0; k < 3; ++k) {
+            m.scale[k] = at<float>(ram, node + 0x20 + static_cast<std::uint32_t>(4 * k));
+            m.trans[k] = at<float>(ram, node + 0x30 + static_cast<std::uint32_t>(4 * k));
+        }
+        mods.push_back(m);
+    }
+
+    // The pose layers: a layer is filled in its slot and kept (count + 1) only where evaluate_moby
+    // pushes it; a kept layer's keys take the next free key slots, as evaluate_moby's go to the
+    // back of its list.
+    std::size_t layer_count = 0;
+    std::size_t key_count = 0;
+    steps = 0;
+    for (std::uint32_t node = at<std::uint32_t>(ram, fields + 0x10);
+         inside(ram, node, 0x40) && layer_count < s.layers.size() && steps++ < kMaxListSteps;
+         node = at<std::uint32_t>(ram, node + 0x1C)) {
+        const auto count = at<std::uint16_t>(ram, node + 2);
+        const auto list = at<std::uint32_t>(ram, node + 0x0C);
+        if (count == 0 || count > kMaxJoints || !inside(ram, list, count)) {
+            continue;
+        }
+        rac1::PoseLayer& l = s.layers[layer_count];
+        const auto joints_at = locate(ram, list, count);
+        l.joints.assign(
+            joints_at->first.begin() + joints_at->second,
+            joints_at->first.begin() + joints_at->second + count
+        );
+        l.weight = at<float>(ram, node + 0x08);
+        l.a = nullptr;
+        l.b = nullptr;
+        l.t = 0.0f;
+        l.plain = false;
+        if (g_layer_records) {
+            const auto buffer = at<std::uint32_t>(ram, node + 0x10);
+            if (!inside(ram, buffer, 0x30u * count)) {
+                continue;
+            }
+            l.records.resize(count);
+            for (std::uint32_t i = 0; i < count; ++i) {
+                rac1::PoseRecord& r = l.records[i];
+                const std::uint32_t record = buffer + 0x30 * i;
+                for (std::uint32_t k = 0; k < 4; ++k) {
+                    r.quat[k] = at<std::uint32_t>(ram, record + 4 * k);
+                    r.scale[k] = at<std::uint32_t>(ram, record + 0x10 + 4 * k);
+                    r.trans[k] = at<std::uint32_t>(ram, record + 0x20 + 4 * k);
+                }
+                r.joint = l.joints[i];
+            }
+            ++layer_count;
+            continue;
+        }
+        l.records.clear();
+        l.t = at<float>(ram, node + 0x24);
+        if (!(l.t > 0.0f && l.t <= 1.0f)) {
+            l.t = 0.0f;
+        }
+        l.plain = at<std::uint8_t>(ram, node + 0x22) == at<std::uint8_t>(ram, node + 0x23)
+                  && at<std::uint8_t>(ram, node + 0x21) == at<std::uint8_t>(ram, node + 0x20) + 1;
+        rac1::MobyFrame& ka = s.layer_keys[key_count];
+        rac1::MobyFrame& kb = s.layer_keys[key_count + 1];
+        const bool has_a = key_into(ram, at<std::uint32_t>(ram, node + 0x38), joints, ka);
+        const bool has_b =
+            l.t != 0.0f && key_into(ram, at<std::uint32_t>(ram, node + 0x3C), joints, kb);
+        if (!has_a || (l.t != 0.0f && !has_b)) {
+            continue;
+        }
+        l.a = &ka;
+        l.b = has_b ? &kb : nullptr;
+        key_count += has_b ? 2 : 1;
+        ++layer_count;
+    }
+    if (g_extra_count.load(std::memory_order_acquire) != 0) {
+        const std::lock_guard<std::mutex> lock(g_extra_lock);
+        const auto extra = g_extra_mods.find(moby);
+        if (extra != g_extra_mods.end()) {
+            mods.insert(mods.end(), extra->second.begin(), extra->second.end());
+        }
+    }
+    rac1::evaluate_keys_into(
+        anim, a, b, t, plain, mods,
+        std::span<const rac1::PoseLayer>(s.layers.data(), layer_count), s.eval, out
+    );
+    for (const rac1::JointMatrix& joint : out) {
+        for (const auto& row : joint) {
+            for (const float x : row) {
+                if (!std::isfinite(x)) {
+                    out.clear();
+                    return;
+                }
+            }
+        }
+    }
+}
+
+// moby_palette_into's body, with or without keys of the port's.
+bool palette_into(
+    std::span<const std::uint8_t> ram, std::uint32_t moby, const AnimKeys* keys,
+    std::vector<rac1::JointMatrix>& out
+) {
+    if (pose_reference()) {
+        out = evaluate_moby(ram, moby, true, keys);
+        return !out.empty();
+    }
+    // This thread's temporaries (made on its first evaluation, freed when it ends).
+    static thread_local std::unique_ptr<PoseScratch> mine;
+    if (!mine) {
+        mine = std::make_unique<PoseScratch>();
+    }
+    if (mine->busy) {
+        // Already evaluating on this thread: temporaries of this call's own.
+        const auto own = std::make_unique<PoseScratch>();
+        evaluate_moby_into(ram, moby, true, keys, *own, out);
+        return !out.empty();
+    }
+    struct Busy {
+        PoseScratch& s;
+        explicit Busy(PoseScratch& scratch) : s(scratch) { s.busy = true; }
+        ~Busy() {
+            s.trim();
+            s.busy = false;
+        }
+        Busy(const Busy&) = delete;
+        Busy& operator=(const Busy&) = delete;
+    } busy(*mine);
+    evaluate_moby_into(ram, moby, true, keys, *mine, out);
+    return !out.empty();
+}
+
+}  // namespace
+
 bool moby_palette_into(
     std::span<const std::uint8_t> ram, std::uint32_t moby, std::vector<rac1::JointMatrix>& out
 ) {
-    // The evaluation with reused temporaries (Switch v0.2.0) followed the evaluator before its
-    // port-memory, layer-record and extra-modifier reads; until it is ported again this is
-    // moby_palette itself, into `out`.
-    out = evaluate_moby(ram, moby, true, nullptr);
-    return !out.empty();
+    return palette_into(ram, moby, nullptr, out);
+}
+
+bool moby_palette_into(
+    std::span<const std::uint8_t> ram, std::uint32_t moby, const AnimKeys& keys,
+    std::vector<rac1::JointMatrix>& out
+) {
+    return palette_into(ram, moby, &keys, out);
 }
 
 }  // namespace openrac::scene

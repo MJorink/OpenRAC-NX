@@ -63,16 +63,20 @@ double ms_between(std::chrono::steady_clock::time_point a, std::chrono::steady_c
 }
 
 // How many helper threads the pool keeps, and the core of each (-1: where the system starts it).
-//  - OPENRAC_POOL_CORES=N (Switch, experiment, off by default; N 1..3, "1" the usual choice): N
-//    helpers, on the cores the process may use other than the creating thread's, highest first.
-//    A new Switch thread starts on its creator's core and stays there, so without this the pool's
-//    threads would only take turns with the game's. The render worker (OPENRAC_DK_RENDER_THREAD)
-//    takes the lowest such core, so one helper takes the core it leaves free (mask 0x7: game 0 ->
-//    worker 1, helper 2; game 1 -> worker 0, helper 2); a second shares the worker's core.
+//  - Switch: one helper by default, on its own core (OPENRAC_POOL_CORES=1). With the poses
+//    allocation-free (scene::moby_palette_into) it halves the pose call: on Veldin at 1963 MHz
+//    about 0.8 ms a tick against 1.6 ms alone (Dec 2026). Before, the two threads queued for
+//    newlib's one malloc lock and each piece took twice as long, so a helper gave nothing.
+//  - OPENRAC_POOL_CORES=N (Switch; N 0..3, 0 for none): N helpers, on the cores the process may
+//    use other than the creating thread's, highest first. A new Switch thread starts on its
+//    creator's core and stays there, so without this the pool's threads would only take turns
+//    with the game's. The render worker (OPENRAC_DK_RENDER_THREAD) takes the lowest such core, so
+//    one helper takes the core it leaves free (mask 0x7: game 0 -> worker 1, helper 2; game 1 ->
+//    worker 0, helper 2); a second shares the worker's core.
 //  - OPENRAC_POOL_THREADS=N (0..3, any platform): N helpers wherever the system starts them, in
-//    place of the hardware count; for tests on small hosts and for comparing.
-//  - Neither: two fewer than the hardware threads reported, at most three (session 44, Switch:
-//    0 reported, so 0 helpers).
+//    place of the hardware count (on the Switch, in place of the default helper, unless
+//    OPENRAC_POOL_CORES is set too); for tests on small hosts and for comparing.
+//  - Elsewhere, neither: two fewer than the hardware threads reported, at most three.
 struct PoolPlan {
     std::size_t threads = 0;
     std::vector<int> cores;  // one per thread, or empty
@@ -89,18 +93,25 @@ int env_count(const char* v) {
 PoolPlan pool_plan(unsigned hardware) {
     PoolPlan plan;
     plan.threads = hardware > 2 ? std::min<std::size_t>(hardware - 2, 3) : 0;
-    if (const int asked = env_count(std::getenv("OPENRAC_POOL_THREADS")); asked >= 0) {
-        plan.threads = static_cast<std::size_t>(asked);
-        log::info("parallel: OPENRAC_POOL_THREADS={}: {} helper thread(s)", asked, asked);
+    const int threads_asked = env_count(std::getenv("OPENRAC_POOL_THREADS"));
+    if (threads_asked >= 0) {
+        plan.threads = static_cast<std::size_t>(threads_asked);
+        log::info("parallel: OPENRAC_POOL_THREADS={}: {} helper thread(s)", threads_asked, threads_asked);
     }
 #ifdef __SWITCH__
-    const int helpers = env_count(std::getenv("OPENRAC_POOL_CORES"));
-    if (helpers <= 0) {
+    const int cores_asked = env_count(std::getenv("OPENRAC_POOL_CORES"));
+    if (cores_asked < 0 && threads_asked >= 0) {
+        return plan;  // OPENRAC_POOL_THREADS alone: as it asks
+    }
+    const int helpers = cores_asked < 0 ? 1 : cores_asked;
+    if (helpers == 0) {
+        plan.threads = 0;
+        log::info("parallel: OPENRAC_POOL_CORES=0: no helper; the poses on the calling thread alone");
         return plan;
     }
     u64 allowed = 0;
     if (R_FAILED(svcGetInfo(&allowed, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0))) {
-        log::warn("parallel: the process's cores are unknown; OPENRAC_POOL_CORES ignored");
+        log::warn("parallel: the process's cores are unknown; no helper on a core of its own");
         return plan;
     }
     const int creator = static_cast<int>(svcGetCurrentProcessorNumber());
@@ -114,8 +125,11 @@ PoolPlan pool_plan(unsigned hardware) {
     for (const int c : plan.cores) {
         list += std::format("{}{}", list.empty() ? "" : ",", c);
     }
-    log::info("parallel: EXPERIMENT OPENRAC_POOL_CORES={}: {} helper(s) on core(s) {} (mask {:#x}, "
-              "creating thread on core {})", helpers, plan.cores.size(), list, allowed, creator);
+    log::info("parallel: {} helper(s) on core(s) {} ({}; mask {:#x}, creating thread on core {})",
+              plan.cores.size(), list,
+              cores_asked < 0 ? std::string("the Switch default")
+                              : std::format("OPENRAC_POOL_CORES={}", cores_asked),
+              allowed, creator);
 #endif
     return plan;
 }

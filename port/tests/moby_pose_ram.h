@@ -32,6 +32,12 @@ public:
     // Only readable keys from here on (no missing, empty or malformed ones).
     void valid_keys_only() { m_valid_keys = true; }
 
+    // Where a moby's animation fields start (scene::set_moby_anim_fields; Ratchet & Clank 0x50).
+    void set_fields(std::uint32_t first) { m_fields = first; }
+
+    // Pose layers with records (scene::set_moby_layer_records): a buffer of 0x30 bytes a joint.
+    void layer_records(bool on) { m_layer_records = on; }
+
     std::uint32_t alloc(std::size_t size) {
         m_next = (m_next + 15u) & ~15u;
         const std::uint32_t at = m_next;
@@ -195,6 +201,9 @@ public:
             put<std::uint32_t>(node + 4, not_a_record ? 0x12345678u : 0x70000000u + 0x40u * joint);
             put<float>(node + 0xC, f(0, 1));
             float q[4] = {f(-1, 1), f(-1, 1), f(-1, 1), f(-1, 1)};
+            if (chance(2)) {
+                q[u(0, 3)] = std::numeric_limits<float>::quiet_NaN();  // a pose that goes NaN
+            }
             for (int k = 0; k < 4; ++k) {
                 put<float>(node + 0x10 + 4 * static_cast<std::uint32_t>(k), q[k]);
             }
@@ -241,12 +250,29 @@ public:
             put<float>(node + 0x24, t_value());
             put<std::uint32_t>(node + 0x38, key(joints));
             put<std::uint32_t>(node + 0x3C, key(joints));
+            if (m_layer_records && !chance(5)) {
+                const std::uint32_t buffer = alloc(0x30u * (n == 0 ? 1 : n));
+                for (std::uint32_t k = 0; k < n; ++k) {
+                    const std::uint32_t rec = buffer + 0x30 * k;
+                    float q[4] = {f(-1, 1), f(-1, 1), f(-1, 1), f(-1, 1)};
+                    for (std::uint32_t e = 0; e < 4; ++e) {
+                        put<float>(rec + 4 * e, q[e]);
+                        put<float>(rec + 0x10 + 4 * e, chance(70) ? 1.0f : f(0.5f, 2.0f));
+                        put<float>(rec + 0x20 + 4 * e, f(-100, 100));
+                    }
+                }
+                put<std::uint32_t>(node + 0x10, buffer);
+            }
             if (prev != 0) {
                 put<std::uint32_t>(prev + 0x1C, node);
             } else {
                 head = node;
             }
             prev = node;
+        }
+        // A list that loops back (the reader stops after its steps).
+        if (prev != 0 && chance(10)) {
+            put<std::uint32_t>(prev + 0x1C, head);
         }
         return head;
     }
@@ -262,16 +288,17 @@ public:
     void animate(std::uint32_t m, std::uint32_t cls, std::size_t joints) {
         put<std::uint32_t>(m + 0x24, cls);
         const std::uint8_t fr = static_cast<std::uint8_t>(u(0, 8));
-        put<std::uint8_t>(m + 0x50, fr);
-        put<std::uint8_t>(m + 0x51, static_cast<std::uint8_t>(chance(60) ? fr + 1 : u(0, 8)));
+        const std::uint32_t a = m + m_fields;  // the animation fields
+        put<std::uint8_t>(a, fr);
+        put<std::uint8_t>(a + 1, static_cast<std::uint8_t>(chance(60) ? fr + 1 : u(0, 8)));
         const std::uint8_t sq = static_cast<std::uint8_t>(u(0, 4));
-        put<std::uint8_t>(m + 0x52, sq);
-        put<std::uint8_t>(m + 0x53, static_cast<std::uint8_t>(chance(70) ? sq : u(0, 4)));
-        put<float>(m + 0x54, t_value());
-        put<std::uint32_t>(m + 0x60, chance(25) ? layers(joints, u(1, 8)) : 0);
-        put<std::uint32_t>(m + 0x64, chance(30) ? modifiers(joints, u(1, 6)) : 0);
-        put<std::uint32_t>(m + 0x68, key(joints));
-        put<std::uint32_t>(m + 0x6c, key(joints));
+        put<std::uint8_t>(a + 2, sq);
+        put<std::uint8_t>(a + 3, static_cast<std::uint8_t>(chance(70) ? sq : u(0, 4)));
+        put<float>(a + 4, t_value());
+        put<std::uint32_t>(a + 0x10, chance(25) ? layers(joints, u(1, 8)) : 0);
+        put<std::uint32_t>(a + 0x14, chance(30) ? modifiers(joints, u(1, 6)) : 0);
+        put<std::uint32_t>(a + 0x18, key(joints));
+        put<std::uint32_t>(a + 0x1C, key(joints));
     }
 
 private:
@@ -279,6 +306,8 @@ private:
     std::mt19937 m_rng;
     std::uint32_t m_next = 0x1000;
     bool m_valid_keys = false;
+    std::uint32_t m_fields = 0x50;
+    bool m_layer_records = false;
 };
 
 }  // namespace openrac::test::pose_ram

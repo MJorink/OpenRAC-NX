@@ -4,7 +4,8 @@
 // Independent pieces of one job run on a few threads kept for it: the mobys' poses of a tick, each
 // a pure function of the game's memory, which on a phone's slow cores cost milliseconds one after
 // another. The calling thread works too and waits for the rest; the results are the same as one
-// thread's, only sooner. A machine with two threads or fewer runs everything on the caller.
+// thread's, only sooner. A machine with two threads or fewer runs everything on the caller; the
+// Switch, which reports none, keeps one helper on a core of its own (parallel.cpp, pool_plan).
 
 #pragma once
 
@@ -20,7 +21,7 @@ namespace openrac::parallel {
 void for_each(std::size_t count, const std::function<void(std::size_t)>& body);
 
 // The threads beside the caller: up to three, two fewer than the machine has (the game's and the
-// render thread's own), 0 on two threads or fewer.
+// render thread's own), 0 on two threads or fewer; on the Switch one, on a core of its own.
 std::size_t workers();
 
 }  // namespace openrac::parallel

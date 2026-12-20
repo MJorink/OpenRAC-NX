@@ -3263,19 +3263,51 @@ TickMobys pose_mobys(
     }
     // The poses: each a pure function of the game's memory, evaluated in parallel (the costliest
     // part of reading the scene, about 1.5 ms a tick for 180 mobys on a phone's fast core), then
-    // given palette slots in the loop's order, as one thread gave them.
+    // given palette slots in the loop's order, as one thread gave them. Each pose is evaluated
+    // into this thread's palettes kept from tick to tick, with the evaluation's temporaries kept
+    // per pool thread (scene::moby_palette_into): no allocation a moby, so the pool's threads do
+    // not queue for the allocator's one lock (newlib's on the Switch). Only the first
+    // pose_jobs.size() entries are this tick's; each is rewritten before it is read.
     std::vector<std::optional<scene::AnimKeys>> sleeping_keys(pose_jobs.size());
     if (animate_sleeping) {
         for (std::size_t i = 0; i < pose_jobs.size(); ++i) {
             sleeping_keys[i] = g->sleeping_mobys.keys(ram, pose_jobs[i].address);
         }
     }
-    std::vector<std::vector<assets::rac1::JointMatrix>> poses(pose_jobs.size());
+    static thread_local std::vector<std::vector<assets::rac1::JointMatrix>> kept_poses;
+    // This thread's: the body below runs on the pool's threads too, where the name kept_poses
+    // would be each one's own (empty) vector, so it uses this reference, captured.
+    std::vector<std::vector<assets::rac1::JointMatrix>>& poses = kept_poses;
+    if (poses.size() < pose_jobs.size()) {
+        poses.resize(pose_jobs.size());
+    }
     parallel::for_each(pose_jobs.size(), [&](std::size_t i) {
-        poses[i] = sleeping_keys[i]
-                       ? scene::moby_palette(ram, pose_jobs[i].address, *sleeping_keys[i])
-                       : scene::moby_palette(ram, pose_jobs[i].address);
+        if (sleeping_keys[i]) {
+            scene::moby_palette_into(ram, pose_jobs[i].address, *sleeping_keys[i], poses[i]);
+        } else {
+            scene::moby_palette_into(ram, pose_jobs[i].address, poses[i]);
+        }
     });
+    // OPENRAC_POSE_VERIFY=N (diagnostic): every Nth call, each pose against the evaluation with new
+    // temporaries (scene::moby_palette), byte for byte; the running totals logged each time.
+    if (const int every = scene::pose_verify_every(); every != 0) {
+        static std::uint64_t calls = 0, checked = 0, differ = 0;
+        if (++calls % static_cast<std::uint64_t>(every) == 0) {
+            for (std::size_t i = 0; i < pose_jobs.size(); ++i) {
+                const auto want = sleeping_keys[i]
+                                      ? scene::moby_palette(ram, pose_jobs[i].address, *sleeping_keys[i])
+                                      : scene::moby_palette(ram, pose_jobs[i].address);
+                const auto& got = poses[i];
+                ++checked;
+                if (want.size() != got.size()
+                    || (!want.empty()
+                        && std::memcmp(want.data(), got.data(), want.size() * sizeof(want[0])) != 0)) {
+                    ++differ;
+                }
+            }
+            log::info("pose verify: {} poses checked, {} differ", checked, differ);
+        }
+    }
     for (std::size_t k = 0; k < pose_jobs.size(); ++k) {
         const PoseJob& job = pose_jobs[k];
         const auto& pose = poses[k];

@@ -150,6 +150,12 @@ bool moby_palette_into(
     std::span<const std::uint8_t> ram, std::uint32_t moby, std::vector<assets::rac1::JointMatrix>& out
 );
 
+/** moby_palette with `keys` (a sleeping moby's pose), into `out` as above. */
+bool moby_palette_into(
+    std::span<const std::uint8_t> ram, std::uint32_t moby, const AnimKeys& keys,
+    std::vector<assets::rac1::JointMatrix>& out
+);
+
 /** moby_palette as it was before the reused temporaries, whatever OPENRAC_POSE_REFERENCE says. */
 std::vector<assets::rac1::JointMatrix> moby_palette_reference(
     std::span<const std::uint8_t> ram, std::uint32_t moby
