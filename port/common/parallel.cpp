@@ -165,6 +165,19 @@ public:
 
     std::size_t size() const { return m_threads.size(); }
 
+#ifdef __SWITCH__
+    // Joins the helpers now (at exit: see stop_at_exit); a later call runs on its caller alone.
+    void stop() {
+        const std::lock_guard call(m_call);
+        {
+            const std::lock_guard lock(m_mutex);
+            m_stopping = true;
+        }
+        m_wake.notify_all();
+        m_threads.clear();  // joins them
+    }
+#endif
+
     void run(std::size_t count, const std::function<void(std::size_t)>& body) {
         auto job = std::make_shared<Job>();
         job->body = &body;
@@ -315,8 +328,35 @@ private:
     std::vector<JoiningThread> m_threads;  // last: joined first, while the rest still exists
 };
 
+#ifdef __SWITCH__
+// The helpers must be joined before the program ends: the homebrew loader runs the next program
+// in this same process, and a thread never closed keeps its stack (a block of the heap) mapped
+// away, a hole that program's malloc grows into and faults on (Dec 2026: the "first boot" crash
+// in LevelScene::upload). The Pool's destructor cannot be relied on for it: newlib's exit table
+// holds 32 handlers and refuses later ones (a function-local static registers on first use, by
+// when the table is full), and nothing runs .fini_array. So this handler is registered during
+// static initialisation, while there is room; registered first, it runs last.
+std::atomic<Pool*> g_pool{nullptr};
+void stop_at_exit() {
+    if (Pool* const made = g_pool.load(std::memory_order_acquire)) {
+        made->stop();
+    }
+}
+const bool g_stop_at_exit = std::atexit(stop_at_exit) == 0;
+#endif
+
 Pool& pool() {
     static Pool instance;
+#ifdef __SWITCH__
+    static const bool known = [] {
+        g_pool.store(&instance, std::memory_order_release);
+        if (!g_stop_at_exit) {
+            log::warn("parallel: no room to stop the pool at exit; its helpers stay mapped after it");
+        }
+        return true;
+    }();
+    (void)known;
+#endif
     return instance;
 }
 
