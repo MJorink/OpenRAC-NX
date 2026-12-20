@@ -21,6 +21,9 @@
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "pause_options.h"
+#if defined(__SWITCH__)
+#include "platform/switch/video_page.h"
+#endif
 #include "platform/window.h"
 #include "renderer/gl/framebuffer.h"
 #include "renderer/gl/gl.h"
@@ -1084,6 +1087,25 @@ void step(int row, int by) {
     step_value(row, by);
 }
 
+#if defined(__SWITCH__)
+// The Switch build has no desktop in-game menu (its debug_overlay is a stub): the game's Video
+// pages show the Switch's own rows (platform/switch/video_page.h), as the launcher's Display page.
+int page_rows() {
+    return ::openrac::platform::switch_video_page::rows();
+}
+
+std::string page_label(int row) {
+    return ::openrac::platform::switch_video_page::label(row);
+}
+
+std::string page_value(int row) {
+    return ::openrac::platform::switch_video_page::value(row);
+}
+
+void page_step(int row, int by) {
+    ::openrac::platform::switch_video_page::step(row, by);
+}
+#else
 namespace {
 
 // The game pages' rows: the in-game menu's entries marked for them.
@@ -1116,6 +1138,7 @@ void page_step(int row, int by) {
         debug_overlay::game_page_step(*id, by);
     }
 }
+#endif
 
 bool update(int loaded_overlay) {
     const openrac_front_end* fe = front_end();

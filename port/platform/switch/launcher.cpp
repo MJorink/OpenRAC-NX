@@ -797,6 +797,12 @@ bool draw(int tab, int selected, bool pages_focus, const Data& data) {
 #endif
 }  // namespace
 
+#ifdef OPENRAC_FRONTEND
+void switch_launcher_change(int tab, int row, int by) {
+    change(tab, row, by);
+}
+#endif
+
 int switch_launcher() {
 #ifndef OPENRAC_FRONTEND
     return 0;

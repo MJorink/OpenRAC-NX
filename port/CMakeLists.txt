@@ -549,6 +549,7 @@ openrac_add_c_test(guest_format INCLUDES . runtime/include game/common/include L
 openrac_add_c_test(mc_shared_card INCLUDES runtime/include game/common/include LIBS openrac_runtime)
 openrac_add_c_test(compact_guest INCLUDES runtime/include DEFINITIONS OPENRAC_COMPACT_GUEST_MEMORY)
 openrac_add_test(switch_resolution INCLUDES .)
+openrac_add_c_test(switch_video_preset INCLUDES .)
 openrac_add_test(switch_overlay_stats INCLUDES .)
 openrac_add_test(switch_camera_ui INCLUDES .)
 openrac_add_test(particle_cpu INCLUDES .)

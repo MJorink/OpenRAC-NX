@@ -41,8 +41,8 @@ void notify(Notification n) {
     if (!n.title.empty()) log::info("{}{}{}", n.title, n.text.empty() ? "" : ": ", n.text);
 }
 void dismiss(std::string_view) {}
-// The in-game menu's pages (debug/menu_items.cpp, a desktop source): none; the Switch launcher
-// holds the video settings.
+// The in-game menu's pages (debug/menu_items.cpp, a desktop source): none. The game's own Video
+// pages take the Switch's rows instead (options_menu.cpp, platform/switch/video_page.cpp).
 std::vector<menu::Id> game_page_entries() { return {}; }
 std::string game_page_label(menu::Id) { return {}; }
 std::string game_page_value(menu::Id) { return {}; }
