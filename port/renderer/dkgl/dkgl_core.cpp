@@ -425,6 +425,34 @@ void retire(const Allocation& a) {
     }
 }
 
+bool fit_tile_size(DkImageLayoutMaker& maker, int height) {
+    static const bool on = [] {
+        const char* v = std::getenv("OPENRAC_DK_TILE_FIT");
+        const bool set = v == nullptr || std::string_view(v) != "0";
+        log::info("dkgl: image tile heights {}", set ? "fitted to the image (OPENRAC_DK_TILE_FIT=0: deko3d's choice)"
+                                                     : "as deko3d picks them (OPENRAC_DK_TILE_FIT=0)");
+        return set;
+    }();
+    if (!on || height <= 0 || (maker.flags & (DkImageFlags_PitchLinear | DkImageFlags_CustomTileSize)) != 0
+        || (maker.flags & DkImageFlags_UsageVideo) != 0) {
+        return false;
+    }
+    // deko3d's pick: the GOBs (8 rows) of 1.5 times the height, as a power of two up to 16.
+    const std::uint32_t gobs = (std::uint32_t(height) + std::uint32_t(height) / 2 + 7) / 8;
+    unsigned picked = gobs >= 16 ? 4 : gobs >= 8 ? 3 : gobs >= 4 ? 2 : gobs >= 2 ? 1 : 0;
+    // The tile its size computation uses: halved while half of it still covers the height.
+    unsigned fitted = picked;
+    while (fitted > 0 && (8u << (fitted - 1)) >= std::uint32_t(height)) {
+        --fitted;
+    }
+    if (fitted == picked) {
+        return false;
+    }
+    maker.flags |= DkImageFlags_CustomTileSize;
+    maker.tileSize = DkTileSize(fitted);
+    return true;
+}
+
 DkMemBlock make_block(std::uint32_t size, std::uint32_t flags) {
     DkMemBlockMaker maker;
     dkMemBlockMakerDefaults(&maker, g->device, std::uint32_t(align_up(size, DK_MEMBLOCK_ALIGNMENT)));
@@ -524,6 +552,7 @@ ImagePtr make_image(DkImageFormat format, int width, int height, unsigned levels
     maker.dimensions[0] = std::uint32_t(width);
     maker.dimensions[1] = std::uint32_t(height);
     maker.mipLevels = image->levels;
+    fit_tile_size(maker, height);
     dkImageLayoutInitialize(&image->layout, &maker);
     const std::uint64_t size = dkImageLayoutGetSize(&image->layout);
     if (image->compressed) {

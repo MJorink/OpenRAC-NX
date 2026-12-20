@@ -465,6 +465,14 @@ inline void touch(Image* image) {
 }
 
 // ---- dkgl_core.cpp ----
+// deko3d (dkImageLayoutInitialize) picks a block-linear image's tile height for 1.5 times its
+// height: two GOBs (16 rows) for an image 6 to 8 rows high. It sizes the image with the tile cut to
+// the height (one GOB), but a view of level 0 keeps the taller tile (fromImageView), so every engine
+// and the texture unit address twice the memory the layout holds: the rest is the next image's.
+// The Novalis joint palette (1024x8 RGBA32F) lost its right half to the 128x128 texture after it
+// (the garbled models after loading the save), the Gadgetron hologram's rings likewise. Sets the tile height that fits instead,
+// unless OPENRAC_DK_TILE_FIT=0. Returns whether it changed deko3d's choice.
+bool fit_tile_size(DkImageLayoutMaker& maker, int height);
 DkMemBlock make_block(std::uint32_t size, std::uint32_t flags);
 void retire(DkMemBlock block);
 void retire_descriptor(std::uint32_t index);
