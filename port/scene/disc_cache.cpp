@@ -4,6 +4,7 @@
 #include <fstream>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <type_traits>
 #ifdef __SWITCH__
@@ -16,7 +17,7 @@ constexpr std::uint64_t kMaximum = 768ull << 20;
 struct Header {
     char magic[8] = {'O','R','N','X','C','A','C','H'};
     unsigned version = kDiscCacheVersion;
-    unsigned vertex = sizeof(Vertex), material = sizeof(Material), primitive = sizeof(Primitive), instance = sizeof(Instance);
+    unsigned vertex = sizeof(Vertex), primitive = sizeof(Primitive), instance = sizeof(Instance);
 };
 struct Writer {
     std::ofstream out;
@@ -30,8 +31,23 @@ struct Writer {
         hash.update(std::span(static_cast<const std::uint8_t*>(p), n));
     }
     template<class T> void pod(const T& t) { static_assert(std::is_trivially_copyable_v<T>); bytes(&t, sizeof t); }
-    template<class T> void vec(const std::vector<T>& v) { pod(static_cast<std::uint32_t>(v.size())); bytes(v.data(), v.size() * sizeof(T)); }
+    template<class T> void vec(const std::vector<T>& v) {
+        static_assert(std::is_trivially_copyable_v<T>, "a cached array's element is copied as bytes");
+        pod(static_cast<std::uint32_t>(v.size())); bytes(v.data(), v.size() * sizeof(T)); }
     void str(const std::string& s) { pod(static_cast<std::uint32_t>(s.size())); bytes(s.data(), s.size()); }
+    template<class T> void opt(const std::optional<T>& o) { pod(static_cast<std::uint8_t>(o.has_value())); if (o) pod(*o); }
+    // A material holds its name and optionals, not plain bytes: field by field, in the order the
+    // Reader's materials() reads them back.
+    void materials(const std::vector<Material>& all) {
+        pod(static_cast<std::uint32_t>(all.size()));
+        for (const Material& m : all) {
+            pod(m.image); pod(m.metal); pod(m.cutout); pod(m.blend); pod(m.clamp_s); pod(m.clamp_t);
+            pod(m.colour); pod(m.emission); pod(m.authored_emission); opt(m.bake_intensity);
+            opt(m.bake_mesh_rgb); pod(m.bake_use_cutout); opt(m.source_slot); pod(m.emission_image);
+            pod(m.emission_vertex_colour); pod(m.average_emission_for_bake); pod(m.emission_contrast);
+            pod(m.diffuse_scale); str(m.name);
+        }
+    }
 };
 struct Reader {
     std::ifstream in;
@@ -47,8 +63,26 @@ struct Reader {
         if (n > limit || n > remaining / width) throw std::runtime_error("Invalid cache array size");
         return n;
     }
-    template<class T> void vec(std::vector<T>& v) { v.resize(count(sizeof(T), 12'000'000)); bytes(v.data(), v.size() * sizeof(T)); }
+    template<class T> void vec(std::vector<T>& v) {
+        static_assert(std::is_trivially_copyable_v<T>, "a cached array's element is copied as bytes");
+        v.resize(count(sizeof(T), 12'000'000)); bytes(v.data(), v.size() * sizeof(T)); }
     void str(std::string& s) { s.resize(count(1, 4096)); bytes(s.data(), s.size()); }
+    template<class T> void opt(std::optional<T>& o) {
+        std::uint8_t has; pod(has);
+        if (has > 1) throw std::runtime_error("Invalid cached optional");
+        o.reset();
+        if (has) { T v; pod(v); o = v; }
+    }
+    void materials(std::vector<Material>& all) {
+        all.resize(count(sizeof(int), 1'000'000));
+        for (Material& m : all) {
+            pod(m.image); pod(m.metal); pod(m.cutout); pod(m.blend); pod(m.clamp_s); pod(m.clamp_t);
+            pod(m.colour); pod(m.emission); pod(m.authored_emission); opt(m.bake_intensity);
+            opt(m.bake_mesh_rgb); pod(m.bake_use_cutout); opt(m.source_slot); pod(m.emission_image);
+            pod(m.emission_vertex_colour); pod(m.average_emission_for_bake); pod(m.emission_contrast);
+            pod(m.diffuse_scale); str(m.name);
+        }
+    }
 };
 }
 void write_disc_cache(const std::filesystem::path& file, const LevelData& l) {
@@ -56,7 +90,7 @@ void write_disc_cache(const std::filesystem::path& file, const LevelData& l) {
     std::filesystem::create_directories(file.parent_path());
     Writer w(partial);
     w.pod(Header{}); w.pod(l.level); w.pod(l.background); w.pod(l.bounds_min); w.pod(l.bounds_max);
-    w.vec(l.vertices); w.vec(l.indices); w.vec(l.materials);
+    w.vec(l.vertices); w.vec(l.indices); w.materials(l.materials);
     w.pod(static_cast<std::uint32_t>(l.models.size()));
     for (const auto& m : l.models) { w.str(m.name); w.vec(m.primitives); w.pod(m.min); w.pod(m.max); w.pod(m.joints); }
     w.pod(static_cast<std::uint32_t>(l.images.size()));
@@ -103,7 +137,7 @@ bool read_disc_cache(const std::filesystem::path& file, LevelData& level, std::s
         LevelData l;
         l.dir = file.parent_path();
         r.pod(l.level); r.pod(l.background); r.pod(l.bounds_min); r.pod(l.bounds_max);
-        r.vec(l.vertices); r.vec(l.indices); r.vec(l.materials);
+        r.vec(l.vertices); r.vec(l.indices); r.materials(l.materials);
         l.models.resize(r.count(1, 10000));
         for (auto& m : l.models) { r.str(m.name); r.vec(m.primitives); r.pod(m.min); r.pod(m.max); r.pod(m.joints); }
         const auto images = r.count(1, 10000);
