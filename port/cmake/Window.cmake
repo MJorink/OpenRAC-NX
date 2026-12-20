@@ -268,11 +268,11 @@ if(OPENRAC_VULKAN)
       OPENRAC_SWITCH_VULKAN_FALLBACK=$<BOOL:${OPENRAC_SWITCH_VULKAN_FALLBACK}>)
   endif()
 endif()
-# Switch deko3d test builds: the GL calls on deko3d (renderer/dkgl/dkgl.h), with no fallback.
+# Switch deko3d builds (the default): the GL calls on deko3d (renderer/dkgl/dkgl.h), with no fallback.
 if(SWITCH AND OPENRAC_SWITCH_DEKO3D)
-  # Bring-up: deko3d's debug library checks every command and reports through dkgl's callback
-  # (dkgl-driver.log). Turn off for performance measurements.
-  option(OPENRAC_DKGL_DEBUG "Link deko3d's checking debug library (deko3dd)" ON)
+  # deko3d's debug library checks every command and reports through dkgl's callback
+  # (dkgl-driver.log), at a cost in speed: for debugging, off in the default build.
+  option(OPENRAC_DKGL_DEBUG "Link deko3d's checking debug library (deko3dd)" OFF)
   find_library(OPENRAC_DKGL_DEKO3D_RELEASE_LIBRARY NAMES deko3d REQUIRED)
   find_library(OPENRAC_DKGL_DEKO3D_DEBUG_LIBRARY NAMES deko3dd REQUIRED)
   if(OPENRAC_DKGL_DEBUG)

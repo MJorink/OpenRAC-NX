@@ -152,7 +152,7 @@ ELF headers; complete disc validation happens in the PC extractor.
 From `port/`, with devkitPro's Switch toolchain installed:
 
 ```sh
-pacman -S --needed switch-sdl2 switch-mesa
+pacman -S --needed switch-sdl2 switch-mesa deko3d
 cmake -B build-switch \
   -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake \
   -DSWITCH=ON -DOPENRAC_PORT_WINDOW=ON -DOPENRAC_GAME_IDS=rac1-pal \
@@ -163,6 +163,10 @@ cmake --build build-switch --target openrac-rac1-pal_nro -j8
 Copy `build-switch/openrac-rac1-pal.nro` to the location above and select it
 in Homebrew Menu. The dashboard opens even before disc files are copied.
 Use the NRO output; an ELF alone is not a Homebrew Menu application.
+
+The game draws with deko3d, the Switch's own GPU API (`renderer/dkgl`, its shaders
+precompiled in `renderer/dkgl/pack`). `-DOPENRAC_SWITCH_DEKO3D=OFF` builds the OpenGL
+(Mesa) renderer instead, as `openrac-rac1-pal-opengl.nro`.
 
 Compilation and packaging have been checked, and basic gameplay has been
 reported working on a Switch. Broader testing of display, controller behavior,

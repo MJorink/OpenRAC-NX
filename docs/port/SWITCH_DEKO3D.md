@@ -164,7 +164,7 @@ destination factors. It cannot yet express every game blend faithfully.
 
 The full native game renderer remains unfinished, and this document does not
 claim otherwise. No success-returning GL replacement functions or OpenGL fallback
-have been installed as a substitute. OpenGL remains the working game path.
+have been installed as a substitute. OpenGL remained the working game path then. (Since 2026-12-21 the deko3d game renderer, renderer/dkgl, is the default Switch build; OPENRAC_SWITCH_DEKO3D=OFF builds OpenGL.)
 
 ## Test build produced 2026-10-28
 

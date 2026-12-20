@@ -101,11 +101,12 @@ if(SWITCH AND OPENRAC_PORT_WINDOW)
     # The NVK patches (port/patches/switch-vulkan, presentation on a native NWindow) were made for
     # the Vulkan backend before upstream's render graph (launcher-v1.2.0) and are not ported yet.
     message(FATAL_ERROR "OPENRAC_SWITCH_VULKAN is not ported to the current Vulkan backend yet; "
-                        "build the OpenGL (default) or deko3d (OPENRAC_SWITCH_DEKO3D=ON) renderer")
+                        "build the deko3d (default) or OpenGL (OPENRAC_SWITCH_DEKO3D=OFF) renderer")
   endif()
   set(OPENRAC_VULKAN OFF CACHE BOOL "Build the Vulkan renderer" FORCE)
-  # The deko3d game renderer (renderer/dkgl): GL carried out on the Switch's native GPU API.
-  option(OPENRAC_SWITCH_DEKO3D "Experimental Switch deko3d game renderer (renderer/dkgl)" OFF)
+  # The deko3d game renderer (renderer/dkgl): GL carried out on the Switch's native GPU API. The
+  # default since 2026-12-21; OFF builds the OpenGL renderer (Mesa) instead.
+  option(OPENRAC_SWITCH_DEKO3D "Switch deko3d game renderer (renderer/dkgl); OFF: OpenGL" ON)
   if(OPENRAC_SWITCH_DEKO3D AND OPENRAC_SWITCH_VULKAN)
     message(FATAL_ERROR "OPENRAC_SWITCH_DEKO3D and OPENRAC_SWITCH_VULKAN are separate builds: choose one")
   endif()
