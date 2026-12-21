@@ -1690,6 +1690,16 @@ int between(std::chrono::steady_clock::time_point next_tick) {
     const bool first = pacing.first_pending;
     pacing.first_pending = false;
     pacing.between_since_tick = !first;
+    // A tick frame the frame cap held back (draw_tick_frame) is drawn here: it counts as the
+    // tick's frame, not as a frame between ticks.
+    if (pacing_counts_every() != 0) {
+        if (first) {
+            ++pacing_counts.deferred_drawn;
+            ++pacing_counts.tick_frames;
+        } else {
+            ++pacing_counts.between;
+        }
+    }
     {
         const profiling::Zone trace("Queue interpolated frame");
         g_latency_slept = slept;

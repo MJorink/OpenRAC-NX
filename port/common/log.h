@@ -124,6 +124,10 @@ void error(std::format_string<Args...> fmt, Args&&... args) {
 // folder for them, and ends the program.
 [[noreturn]] void fatal(std::string_view message);
 
+// Writes the lines still queued for the session file (the Switch writes them on a thread of its
+// own; elsewhere they are written at once and this does nothing). Before the file is copied.
+void flush();
+
 template <typename... Args>
 [[noreturn]] void fatalf(std::format_string<Args...> fmt, Args&&... args) {
     fatal(std::format(fmt, std::forward<Args>(args)...));

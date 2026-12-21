@@ -390,6 +390,7 @@ void test_debugging_md_documents_the_table() {
         {"OPENRAC_DK_LATE_ACQUIRE", "port/renderer/dkgl/dkgl_core.cpp"},
         {"OPENRAC_DK_PASS_STATS", "port/renderer/dkgl/dkgl_core.cpp"},
         {"OPENRAC_DK_PASS_TIMING", "port/renderer/dkgl/dkgl_core.cpp"},
+        {"OPENRAC_DK_TIMING", "port/renderer/dkgl/dkgl_core.cpp"},
         {"OPENRAC_DK_PVS", "port/scene/level_renderer.cpp"},
         {"OPENRAC_STATIC_FRONT_TO_BACK", "port/scene/level_renderer.cpp"},
         {"OPENRAC_TERRAIN_BATCH", "port/scene/level_renderer.cpp"},

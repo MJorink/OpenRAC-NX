@@ -19,6 +19,14 @@
 #include <android/log.h>
 #endif
 
+#if defined(__SWITCH__)
+#include <atomic>
+#include <condition_variable>
+#include <thread>
+
+#include <switch.h>
+#endif
+
 namespace openrac::log {
 namespace {
 
@@ -92,7 +100,117 @@ const char* prefix(Level level) {
     return "?";
 }
 
+#if defined(__SWITCH__)
+// The Switch: a thread of its own writes the lines. Each line's write and flush is a file-system
+// request to the SD card that took milliseconds; on the game thread or the render worker a burst
+// of them was a hitch (dk-52: the 26 lines of the dk pass report every 10 s held the render worker
+// 60-90 ms, a dropped frame each time). The callers only append to `g_pending`.
+//
+// Locks, always taken in this order: g_lock (callers), g_io (whoever writes or swaps the file),
+// g_pending_lock (the queue). The writer never takes g_lock. close_file and open_file run under
+// g_lock and g_io, so the writer's batch in progress lands in the file it was meant for first.
+std::mutex g_io;
+std::mutex g_pending_lock;
+std::condition_variable g_pending_wake;
+std::string g_pending;
+bool g_writer_stopping = false;
+std::thread g_writer;
+std::atomic<bool> g_writer_stopped{false};
+
+// Writes what is queued to the file. Holds g_io.
+void write_pending() {
+    std::string batch;
+    {
+        const std::lock_guard queue(g_pending_lock);
+        batch.swap(g_pending);
+    }
+    if (g_file != nullptr && !batch.empty()) {
+        std::fwrite(batch.data(), 1, batch.size(), g_file);
+        std::fflush(g_file);
+    }
+}
+
+void writer_loop() {
+    // Off the game thread's and the render worker's cores: the highest core the process has.
+    u64 allowed = 0;
+    if (R_SUCCEEDED(svcGetInfo(&allowed, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0))) {
+        for (int core = 3; core >= 0; --core) {
+            if (((allowed >> core) & 1) != 0) {
+                svcSetThreadCoreMask(CUR_THREAD_HANDLE, core, static_cast<u32>(1u << core));
+                break;
+            }
+        }
+    }
+    for (;;) {
+        bool stopping = false;
+        {
+            std::unique_lock queue(g_pending_lock);
+            g_pending_wake.wait(queue, [] { return g_writer_stopping || !g_pending.empty(); });
+            stopping = g_writer_stopping;
+        }
+        {
+            const std::lock_guard io(g_io);
+            write_pending();
+        }
+        if (stopping) {
+            return;
+        }
+    }
+}
+
+// The writer must be joined before the program ends: the homebrew loader runs the next program in
+// this same process, and a thread never closed keeps its stack mapped (common/parallel.cpp's
+// stop_at_exit tells why). Registered during static initialisation, while newlib's 32-handler exit
+// table has room.
+void stop_writer() {
+    // Under the callers' lock: none of them looks at g_writer while it is joined.
+    const std::scoped_lock hold(g_lock);
+    if (g_writer_stopped.exchange(true)) {
+        return;
+    }
+    {
+        const std::lock_guard queue(g_pending_lock);
+        g_writer_stopping = true;
+    }
+    g_pending_wake.notify_all();
+    if (g_writer.joinable()) {
+        g_writer.join();  // it writes what is queued first
+    }
+}
+const bool g_stop_writer_at_exit = std::atexit(stop_writer) == 0;
+
+// Queues a line; the first one starts the writer. Under g_lock.
+void queue_line(std::string_view line) {
+    if (!g_writer.joinable() && !g_writer_stopped.load()) {
+        const std::lock_guard queue(g_pending_lock);
+        if (g_stop_writer_at_exit) {
+            g_pending += "[info] log: the lines go to this file from a thread of their own\n";
+            g_writer = std::thread(writer_loop);
+        } else {
+            // No way to join it at exit: written on the caller, as before.
+            g_pending += "[warning] log: no room to stop a log writer at exit; lines are written by their callers\n";
+            g_writer_stopped = true;
+        }
+    }
+    {
+        const std::lock_guard queue(g_pending_lock);
+        g_pending.append(line);
+        g_pending += '\n';
+    }
+    if (g_writer.joinable() && !g_writer_stopped.load()) {
+        g_pending_wake.notify_one();
+    } else {
+        const std::lock_guard io(g_io);
+        write_pending();
+    }
+}
+#endif
+
 void close_file() {
+#if defined(__SWITCH__)
+    const std::lock_guard io(g_io);
+    write_pending();  // the lines queued for this file
+#endif
     if (g_file != nullptr) {
         std::fclose(g_file);
         g_file = nullptr;
@@ -105,6 +223,9 @@ void open_file(const char* path, const char* mode) {
     g_written = 0;
     g_limit_told = false;
     if (path != nullptr && path[0] != '\0') {
+#if defined(__SWITCH__)
+        const std::lock_guard io(g_io);
+#endif
         g_file = std::fopen(path, mode);
 #if !defined(__SWITCH__)
         g_fd = g_file != nullptr ? fileno(g_file) : -1;
@@ -118,9 +239,13 @@ void to_file(std::string_view line) {
     if (g_file == nullptr) {
         return;
     }
+#if defined(__SWITCH__)
+    queue_line(line);
+#else
     std::fwrite(line.data(), 1, line.size(), g_file);
     std::fputc('\n', g_file);
     std::fflush(g_file);
+#endif
     g_written += line.size() + 1;
 }
 
@@ -237,6 +362,14 @@ void write(Level level, std::string_view message) {
         return;
     }
     to_file(line);
+}
+
+void flush() {
+#if defined(__SWITCH__)
+    const std::scoped_lock hold(g_lock);
+    const std::lock_guard io(g_io);
+    write_pending();
+#endif
 }
 
 void fatal(std::string_view message) {

@@ -17,6 +17,8 @@ struct TimingSamples {
         std::nth_element(sorted.begin(),sorted.begin()+index,sorted.end());
         return sorted[index];
     }
+    // How many samples are over a bound, such as present intervals over 1.5 refreshes.
+    std::size_t over(double ms) const { return std::count_if(values.begin(),values.end(),[ms](double v) { return v>ms; }); }
     void clear() { values.clear(); }
 };
 }

@@ -61,6 +61,7 @@ private:
     std::function<void()> m_job;        // The queued job owns its snapshot.
     std::int64_t m_frame = -1;          // Frame of the queued job, guarded by m_mutex.
     std::source_location m_submitted_at;
+    std::chrono::steady_clock::time_point m_queued;  // When the queued job was handed over.
     bool m_busy = false;                // Includes queued and executing work.
     bool m_stopping = false;            // Set only after the final job completes.
     std::optional<std::string> m_failure;  // A worker failure, reported by finish/submit.

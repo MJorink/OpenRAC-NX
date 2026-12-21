@@ -125,12 +125,15 @@ void report_timing() {
     if(!g->timing_every || g->slot_wait.values.size()<unsigned(g->timing_every)) return;
     log::info("dk timing {} frames: GPU command span top->end avg {:.3f} p95 {:.3f} max {:.3f} ms ({} samples); "
               "eop->end avg {:.3f} p95 {:.3f} ms ({} samples); CPU slot-fence wait avg {:.3f} p95 {:.3f}; "
-              "acquire avg {:.3f}; CPU present-to-present avg {:.3f} p95 {:.3f} ms; rejected {} "
-              "(spans are not GPU busy time; present interval is measured at acquire, not scanout)",
+              "acquire avg {:.3f}; CPU present-to-present avg {:.3f} p95 {:.3f} max {:.3f} ms, over 25 ms {}, "
+              "over 41.7 ms {}; rejected {} "
+              "(spans are not GPU busy time; present interval is measured at acquire, not scanout; over 25 ms "
+              "= a refresh missed, over 41.7 ms = two or more)",
         g->slot_wait.values.size(),g->gpu_span.mean(),g->gpu_span.p95(),g->gpu_span.maximum(),g->gpu_span.values.size(),
         g->gpu_span_eop.mean(),g->gpu_span_eop.p95(),g->gpu_span_eop.values.size(),
         g->slot_wait.mean(),g->slot_wait.p95(),g->acquire_wait.mean(),g->present_interval.mean(),
-        g->present_interval.p95(),g->timing_rejected);
+        g->present_interval.p95(),g->present_interval.maximum(),g->present_interval.over(25.0),
+        g->present_interval.over(41.7),g->timing_rejected);
     log::info("dk timing pacing: GPU gap end->next top avg {:.3f} p95 {:.3f} max {:.3f} ms ({} samples, {} overlapped); "
               "scene top->scene end avg {:.3f} p95 {:.3f}; present tail scene end->end avg {:.3f} p95 {:.3f} ms "
               "(the gap holds what the queue waited for between frames, such as a screen image; "

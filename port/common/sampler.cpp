@@ -439,6 +439,13 @@ int window_seconds() {
 void write_window(unsigned window, double seconds, bool say = true) {
     const auto code = reinterpret_cast<std::uintptr_t>(__code_start);
     std::FILE* out = std::fopen("sdmc:/switch/openrac/pc-samples.txt", window == 0 ? "w" : "a");
+    // One write a window: with newlib's 1 KiB buffer a window was over a hundred SD writes, and in
+    // dk-51 every window was followed by 2-4 undrawn ticks (the game thread's log writes wait on
+    // the same file system).
+    static std::vector<char> buffer(1u << 20);
+    if (out != nullptr) {
+        std::setvbuf(out, buffer.data(), _IOFBF, buffer.size());
+    }
     std::string line;
     const std::size_t noted = g_noted.load(std::memory_order_acquire);
     for (std::size_t s = 0; s < noted; ++s) {

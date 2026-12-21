@@ -15,6 +15,8 @@
 #include "common/crash.h"
 #include "common/profiler.h"
 #include "common/log.h"
+#include "common/timing_samples.h"
+#include "game/common/frontend/tick_phases.h"
 #ifdef __SWITCH__
 #include <switch.h>
 #endif
@@ -123,6 +125,32 @@ void move_to_core(int core) {
 #endif
 }
 
+// OPENRAC_TICK_PHASES: the worker's side, on the worker. Every N render jobs one line: how long a
+// job waited after it was handed over, how long it ran, and handed over to done; how many took
+// longer than a tick (the game thread then waits for them, or a tick's frame is left out).
+void note_job(std::chrono::steady_clock::time_point queued, std::chrono::steady_clock::time_point started,
+              std::chrono::steady_clock::time_point done) {
+    const int every = tick_phases::every();
+    if (every == 0) {
+        return;
+    }
+    static TimingSamples wait, run, total;
+    const auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
+    wait.add(ms(started - queued));
+    run.add(ms(done - started));
+    total.add(ms(done - queued));
+    if (run.values.size() < static_cast<std::size_t>(every)) {
+        return;
+    }
+    log::info("render worker over {} jobs (ms mean/p95/max): start wait {:.3f}/{:.3f}/{:.3f}; recording {:.3f}/{:.3f}/{:.3f}, "
+              "over 16.7 ms {}; handed over to done {:.3f}/{:.3f}/{:.3f}, over 16.7 ms {}",
+              run.values.size(), wait.mean(), wait.p95(), wait.maximum(), run.mean(), run.p95(), run.maximum(),
+              run.over(16.7), total.mean(), total.p95(), total.maximum(), total.over(16.7));
+    wait.clear();
+    run.clear();
+    total.clear();
+}
+
 }  // namespace
 
 RenderWorker::RenderWorker() : RenderWorker(Placement{}) {}
@@ -167,6 +195,7 @@ bool RenderWorker::submit(
     m_job = std::move(job);
     m_frame = frame;
     m_submitted_at = submitted_at;
+    m_queued = std::chrono::steady_clock::now();
     m_busy = true;
     crash::breadcrumb(crash::BreadcrumbThread::Main, "render job queued", frame);
     lock.unlock();
@@ -211,6 +240,7 @@ void RenderWorker::run() {
         auto job = std::exchange(m_job, {});
         const auto frame = m_frame;
         const auto submitted_at = m_submitted_at;
+        const auto queued = m_queued;
         lock.unlock();
         std::optional<std::string> failure;
         const crash::BreadcrumbScope breadcrumbs(crash::BreadcrumbThread::Render, frame);
@@ -224,7 +254,9 @@ void RenderWorker::run() {
             }
 
             const profiling::Zone trace("Render snapshot");
+            const auto started = std::chrono::steady_clock::now();
             job();
+            note_job(queued, started, std::chrono::steady_clock::now());
         } catch (const std::exception& exception) {
             failure =
                 report_failure(frame, submitted_at, typeid(exception).name(), exception.what());

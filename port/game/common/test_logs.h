@@ -29,6 +29,8 @@
 #include <system_error>
 #include <vector>
 
+#include "common/log.h"
+
 namespace openrac::test_logs {
 
 namespace fs = std::filesystem;
@@ -169,6 +171,7 @@ inline void archive() {
     if (!r.active) {
         return;
     }
+    openrac::log::flush();  // the lines still queued (the Switch writes them on a thread of their own)
     copy_run(r.game_log, r.dir, r.start);
     std::error_code ec;
     std::ofstream(r.dir / "COMPLETE") << "copied at the end of the run\n";
