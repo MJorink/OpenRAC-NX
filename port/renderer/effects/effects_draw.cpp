@@ -352,7 +352,10 @@ void EffectRenderer::draw_prepared(
 
     // The pool textures of the tick's native images (FrameInput::effect_images), made the first
     // time a quad samples one: the pixels are the capture's own, never game memory.
-    std::vector<TextureHandle> native_images(input.effect_images.size());
+    // Scratch storage reused frame to frame, here and below (the render worker's malloc contended
+    // with the game thread's: dk-29); the contents are this call's alone.
+    static thread_local std::vector<TextureHandle> native_images;
+    native_images.assign(input.effect_images.size(), 0);
     const auto native_image_of = [&](bool untextured, std::uint32_t index) -> TextureHandle {
         // An untextured draw, or an index the capture did not give, samples nothing.
         if (untextured || index == 0 || index > native_images.size()) {
@@ -548,7 +551,8 @@ void EffectRenderer::draw_prepared(
     // an earlier one at the same block is replaced before anything samples it, and the last ones
     // keep their order. A field of quads paging two textures through one block in turn sent
     // (copied and hashed) one texture a quad, a thousand a frame.
-    std::vector<std::size_t> quad_uploads;
+    static thread_local std::vector<std::size_t> quad_uploads;
+    quad_uploads.clear();
     for (const EffectQuad& q :
          quads&& m_part != EffectPart::Opaque ? input.effects : std::span<const EffectQuad>{}) {
         // A complete texture/palette pair must exist before either is uploaded.
@@ -558,10 +562,20 @@ void EffectRenderer::draw_prepared(
             quad_uploads.push_back(static_cast<std::size_t>(q.uploads) + 1);
         }
     }
-    std::vector<bool> superseded(quad_uploads.size());
-    std::unordered_set<std::uint32_t> later_blocks;
-    for (std::size_t i = quad_uploads.size(); i-- > 0;) {
-        superseded[i] = !later_blocks.insert(input.effect_uploads[quad_uploads[i]].dbp).second;
+    // An upload is superseded when a later one goes to the same block: sorted by block, then by
+    // position, the last of each block's run is the one sent.
+    static thread_local std::vector<bool> superseded;
+    static thread_local std::vector<std::pair<std::uint32_t, std::size_t>> by_block;
+    superseded.assign(quad_uploads.size(), true);
+    by_block.clear();
+    for (std::size_t i = 0; i < quad_uploads.size(); ++i) {
+        by_block.emplace_back(input.effect_uploads[quad_uploads[i]].dbp, i);
+    }
+    std::ranges::sort(by_block);
+    for (std::size_t k = 0; k < by_block.size(); ++k) {
+        if (k + 1 == by_block.size() || by_block[k + 1].first != by_block[k].first) {
+            superseded[by_block[k].second] = false;
+        }
     }
     for (std::size_t i = 0; i < quad_uploads.size(); ++i) {
         if (!superseded[i]) {
@@ -684,8 +698,19 @@ void EffectRenderer::draw_prepared(
     // Quad uploads are finished, so the texture set stays stable through every blend and TEST batch.
     if (quads_from < m_vertices.size() && !m_material && !enhanced_rendering_available()
         && !texture_pack::dumping()) {
-        std::vector<RasterTexture> textures;
-        std::set<std::tuple<std::uint64_t, std::uint32_t, std::uint32_t>> sources;
+        static thread_local std::vector<RasterTexture> textures;
+        static thread_local std::vector<std::tuple<std::uint64_t, std::uint32_t, std::uint32_t>> sources;
+        textures.clear();
+        sources.clear();
+        // The first quad of each source declares it (a frame has a few dozen sources).
+        const auto first_of_source = [](const EffectQuad& quad) {
+            const std::tuple key{quad.tex0, quad.tbp, quad.cbp};
+            if (std::ranges::find(sources, key) != sources.end()) {
+                return false;
+            }
+            sources.push_back(key);
+            return true;
+        };
         for (const EffectQuad& quad : input.effects) {
             // A native quad's image is declared by its own texture, not by its zero words.
             if (quad.native) {
@@ -703,8 +728,7 @@ void EffectRenderer::draw_prepared(
                 }
                 continue;
             }
-            if (!draws(quad, input) || quad.untextured
-                || !sources.emplace(quad.tex0, quad.tbp, quad.cbp).second) {
+            if (!draws(quad, input) || quad.untextured || !first_of_source(quad)) {
                 continue;
             }
             if (const unsigned panel = offscreen_texture(quad.tex0, quad.tbp)) {

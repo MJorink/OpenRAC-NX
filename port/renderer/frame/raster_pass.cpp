@@ -5,6 +5,7 @@
 #include "renderer/frame/raster_pass.h"
 
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -88,7 +89,28 @@ void record_gl(
     RasterInputs inputs,
     const std::function<void()>& record
 ) {
-    graph::Graph graph;
+    // One graph and plan a thread, cleared and refilled for each pass: a fresh pair each call took
+    // malloc for every declaration and compile, several times a frame for each effect batch (the
+    // Switch's render worker waited on the malloc lock in import_image and compile_into, dk-29). A
+    // pass recorded inside another's callback takes a pair of its own: the outer one is no longer
+    // read once its scope has begun, but one of their own keeps the two plainly apart.
+    thread_local graph::Graph shared_graph;
+    thread_local graph::Plan shared_plan;
+    thread_local unsigned depth = 0;
+    std::optional<graph::Graph> own_graph;
+    std::optional<graph::Plan> own_plan;
+    if (depth != 0) {
+        own_graph.emplace();
+        own_plan.emplace();
+    }
+    graph::Graph& graph = own_graph ? *own_graph : shared_graph;
+    graph::Plan& plan = own_plan ? *own_plan : shared_plan;
+    graph.clear();
+    struct Nesting {
+        unsigned& depth;
+        explicit Nesting(unsigned& d) : depth(d) { ++depth; }
+        ~Nesting() { --depth; }
+    } nesting{depth};
     auto pass = graph.make_pass(name);
     const bool overwrite = inputs.attachments == ColourAttachments::ColourOverwrite;
     append_attachment(
@@ -122,11 +144,10 @@ void record_gl(
     }
     append_inputs(graph, pass, inputs);
     graph.add_pass(std::move(pass));
-    const auto plan = graph.compile();
-    if (!plan) {
-        throw std::runtime_error(plan.error().message);
+    if (const auto compiled = graph.compile_into(plan, graph::DeclarationRetention::Discard); !compiled) {
+        throw std::runtime_error(compiled.error().message);
     }
-    const graph::RecordingScope scope{plan->passes.front()};
+    const graph::RecordingScope scope{plan.passes.front()};
     record();
 }
 

@@ -1814,11 +1814,28 @@ void particle_quads(std::span<const std::uint8_t> ram, const host::GameState& st
     }
     stats::gauge("particle texture resolves", double(texture_resolves));
     stats::gauge("particle texture reuse", reuse_textures ? 1 : 0);
-    std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
-        return a.depth > b.depth;
+    // Farthest first, equal depths in the order read: as a stable sort of the items, but of small
+    // keys in reused storage (stable_sort took a buffer from malloc each tick and moved whole quads).
+    struct Key {
+        float depth;
+        std::uint32_t index;
+    };
+    static thread_local std::vector<Key> keys;
+    keys.clear();
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        // A NaN depth would break std::sort's ordering: it sorts as 0.
+        const float depth = std::isnan(items[i].depth) ? 0.0f : items[i].depth;
+        keys.push_back({depth, static_cast<std::uint32_t>(i)});
+    }
+    std::sort(keys.begin(), keys.end(), [](const Key& a, const Key& b) {
+        if (a.depth > b.depth) {
+            return true;
+        }
+        return !(b.depth > a.depth) && a.index < b.index;
     });
-    for (const Item& it : items) {
-        g->effects.push_back(it.quad);
+    g->effects.reserve(g->effects.size() + keys.size());
+    for (const Key& key : keys) {
+        g->effects.push_back(items[key.index].quad);
     }
     g->particles.clear();
     g->sky_sprites.clear();
