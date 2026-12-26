@@ -5,6 +5,7 @@
 #include <cmath>
 #include <switch.h>
 
+#include "common/log.h"
 #include "platform/switch/controller_profile.h"
 #include "platform/switch/input.h"
 #ifdef OPENRAC_FRONTEND
@@ -78,5 +79,19 @@ int switch_read_pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
     stick_bytes(axis(axes[2]), axis(axes[3]), right_gate, analog[0], analog[1]);
     stick_bytes(axis(axes[0]), axis(axes[1]), left_gate, analog[2], analog[3]);
     return 1;
+}
+
+void switch_stay_awake() {
+    static std::uint64_t next = 0;
+    const std::uint64_t now = armGetSystemTick();
+    if (now < next) {
+        return;
+    }
+    next = now + armGetSystemTickFreq() * 10;
+    static bool warned = false;
+    if (const Result r = appletReportUserIsActive(); R_FAILED(r) && !warned) {
+        warned = true;
+        log::warn("scripted pad: the console may dim and sleep (result {:#x})", r);
+    }
 }
 }  // namespace openrac::platform

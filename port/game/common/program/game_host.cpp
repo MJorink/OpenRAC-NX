@@ -1022,6 +1022,9 @@ int openrac_game_pad(int port, uint16_t* buttons, uint8_t analog[4]) {
         static const bool scripted = env::value(env::Var::Press) || env::value(env::Var::Replay)
                                      || env::value(env::Var::Walk);
         if (g_window && port == 0 && (read != 0 || scripted)) {
+            if (scripted) {
+                platform::switch_stay_awake();
+            }
             frontend::script_pad(port, buttons, analog);
             return 1;
         }
