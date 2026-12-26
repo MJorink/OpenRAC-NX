@@ -3,7 +3,9 @@
 
 #include "scene/screenshot.h"
 
+#include <atomic>
 #include <condition_variable>
+#include <cstdlib>
 #include <deque>
 #include <functional>
 #include <mutex>
@@ -24,7 +26,14 @@ struct Writer {
     bool closing = false;
     std::thread thread{[this] { run(); }};
 
-    ~Writer() {
+    ~Writer() { stop(); }
+
+    // Writes what waits and ends the thread; once.
+    void stop() {
+        if (!thread.joinable()) {
+            return;
+        }
+
         {
             const std::lock_guard held(lock);
             closing = true;
@@ -52,6 +61,20 @@ struct Writer {
     }
 };
 
+#ifdef __SWITCH__
+// The thread must end with the program: the homebrew loader unmaps the program's code, and a PNG
+// still being encoded then crashed the console's loader (2026-12-26, a shot on a run's last tick).
+// The Writer's destructor does not run there: newlib's exit table is full by its first use
+// (common/parallel.cpp), so this is registered during static initialisation.
+std::atomic<Writer*> g_writer{nullptr};
+void stop_at_exit() {
+    if (Writer* const made = g_writer.load(std::memory_order_acquire)) {
+        made->stop();
+    }
+}
+[[maybe_unused]] const bool g_stop_at_exit = std::atexit(stop_at_exit) == 0;
+#endif
+
 }  // namespace
 
 bool write_png(
@@ -64,6 +87,9 @@ void write_png_later(
     std::string path, int width, int height, std::vector<std::uint8_t> rgba, std::string written
 ) {
     static Writer writer;
+#ifdef __SWITCH__
+    g_writer.store(&writer, std::memory_order_release);
+#endif
     {
         const std::lock_guard held(writer.lock);
         writer.jobs.emplace_back([=, rgba = std::move(rgba)] {
