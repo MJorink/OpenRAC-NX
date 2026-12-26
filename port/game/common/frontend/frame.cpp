@@ -1940,6 +1940,32 @@ struct PoseWork {
 
 PoseWork g_pose_work;
 
+// The storage of the tick's lists of mobys that keep_tick replaced, for the next pose_mobys: grown
+// anew every tick, they were some 200 KB of allocations and copies. The game thread's; empty lists.
+struct SpareLists {
+    std::vector<scene::Instance> live;
+    std::vector<std::uint32_t> addresses;
+    std::vector<int> joints;
+    std::vector<scene::LevelScene::JointColumns> palette;
+
+    // `spare`'s storage, taken from it.
+    template <typename T>
+    static std::vector<T> take(std::vector<T>& spare) {
+        std::vector<T> list = std::exchange(spare, {});
+        list.clear();
+        return list;
+    }
+
+    // `now` becomes `next`; the list it was goes to `spare`.
+    template <typename T>
+    static void replace(std::vector<T>& now, std::vector<T>& next, std::vector<T>& spare) {
+        now.swap(next);
+        spare = std::move(next);
+    }
+};
+
+SpareLists g_spare_lists;
+
 // Whether the poses may be evaluated while the game thread goes on (OPENRAC_POSE_ASYNC=0: never).
 // They read the game's memory until finish_poses, and the game is stopped at its vsync all that
 // time; what else could write there meanwhile is left out here:
@@ -2209,10 +2235,10 @@ TickMobys pose_mobys(
             );
         }
     }
-    std::vector<scene::Instance> live;
-    std::vector<std::uint32_t> live_addresses;
-    std::vector<int> live_joints;
-    std::vector<scene::LevelScene::JointColumns> palette;
+    std::vector<scene::Instance> live = SpareLists::take(g_spare_lists.live);
+    std::vector<std::uint32_t> live_addresses = SpareLists::take(g_spare_lists.addresses);
+    std::vector<int> live_joints = SpareLists::take(g_spare_lists.joints);
+    std::vector<scene::LevelScene::JointColumns> palette = SpareLists::take(g_spare_lists.palette);
     std::vector<renderer::ShadowCapsule> shadows;
     std::uint32_t shadow_moby = 0;
     scene::MobyShadowState shadow_state;
@@ -3747,7 +3773,7 @@ void keep_tick(
     if (adjacent && k.has_state) {
         water_projectile_impulses(*g->render.profile, state.mobys, k.state.mobys, k.water_impulses);
     }
-    k.prev_palette = std::move(k.palette);
+    k.prev_palette.swap(k.palette);  // the one before it goes to the spare lists below
     k.prev_shadows = std::move(k.shadows);
     k.prev_shadow_moby = k.shadow_moby;
     k.prev_shadow_sets = std::move(k.shadow_sets);
@@ -3793,13 +3819,13 @@ void keep_tick(
         has_mode && (mode == 0 || (quick_select_mode && mode == *quick_select_mode));
     k.state = state;
     k.has_state = true;
-    k.live = std::move(mobys.live);
+    SpareLists::replace(k.live, mobys.live, g_spare_lists.live);
     k.live_views = std::move(mobys.live_views);
     k.target_mobys = std::move(mobys.target_mobys);
     k.texture_variant = g->render.profile->texture_variant(ram);
-    k.addresses = std::move(mobys.addresses);
-    k.joints = std::move(mobys.joints);
-    k.palette = std::move(mobys.palette);
+    SpareLists::replace(k.addresses, mobys.addresses, g_spare_lists.addresses);
+    SpareLists::replace(k.joints, mobys.joints, g_spare_lists.joints);
+    SpareLists::replace(k.palette, mobys.palette, g_spare_lists.palette);
     k.draws = draws;
     // Movie transitions can leave a tick without world layers. The portable
     // Infobot presentation keeps its current level visible on both sides.
