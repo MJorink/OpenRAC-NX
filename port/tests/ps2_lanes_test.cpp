@@ -30,13 +30,13 @@ void every_exponent_pair() {
     std::uint64_t wrong_mul = 0, wrong_add = 0, wrong_range = 0;
     const lanes::CutRounding rounding;
     for (u32 ea = 0; ea < 256; ++ea) {
-        const bool in = ea == 0 || (ea >= lanes::kLow && ea <= lanes::kHigh);
+        const bool in = ea <= lanes::kHigh;
         wrong_range += lanes::any(lanes::outside(lanes::load({0, 0, 0, ea << 23 | 5}))) == in;
         // Products of what the lanes take; sums of what those products and sums can be.
-        const bool summed = ea == 0 || (ea >= 18 && ea <= 218);
+        const bool summed = ea <= 219;
         for (u32 eb = 0; eb < 256; ++eb) {
-            const bool factor = in && (eb == 0 || (eb >= lanes::kLow && eb <= lanes::kHigh));
-            const bool term = summed && (eb == 0 || (eb >= 18 && eb <= 218));
+            const bool factor = in && eb <= lanes::kHigh;
+            const bool term = summed && eb <= 219;
             for (const u32 ma : kMantissas) {
                 for (const u32 mb : kMantissas) {
                     const u32 a = ea << 23 | ma, b = eb << 23 | mb;
@@ -45,11 +45,8 @@ void every_exponent_pair() {
                     ps2::V4 product, sum;
                     both(x, y, product, sum);
                     for (std::size_t k = 0; k < 4; ++k) {
-                        // An exponent of 0 with a mantissa is an operand the sums never see: the
-                        // processor's products and the evaluator's inputs give zeros there.
                         wrong_mul += factor && product[k] != ps2::mul(x[k], y[k]);
-                        wrong_add += term && sum[k] != ps2::add(x[k], y[k])
-                                     && !((ea == 0 && ma != 0) || (eb == 0 && mb != 0));
+                        wrong_add += term && sum[k] != ps2::add(x[k], y[k]);
                     }
                 }
             }

@@ -4,14 +4,13 @@
 // common/ps2_float.h's arithmetic on four lanes at once, bit for bit the same, for the animation
 // evaluator's matrices and blends (most of a pose's time on the Switch).
 //
-// While every operand's exponent is 0 or in kLow to kHigh, no product or sum of the few in a row
-// here reaches the exponents where the console differs from IEEE floats (0, 255), and what is left
-// to match is:
-//  - every result cut toward zero: the processor's own rounding mode (CutRounding), with
-//    denormals as zero, as an exponent of 0 is;
+// While no operand's exponent is above kHigh, no product or sum of the few in a row here reaches 255,
+// where the console's floats go on and IEEE's end, and what is left to match is:
+//  - every result cut toward zero: the processor's own rounding mode (CutRounding), with denormals
+//    as zero, as an exponent of 0 is; a result too small is a zero of its sign on both;
 //  - the adder, which first drops the smaller operand's bits more than one place below the larger
 //    one's last bit: masked off here before the processor adds.
-// Operands outside that range go through ps2_float.h. The code is the compiler's vector extension,
+// Larger operands go through ps2_float.h. The code is the compiler's vector extension,
 // the same on every computer: the host's test (tests/ps2_lanes_test.cpp) checks what the Switch
 // runs, and OPENRAC_POSE_VERIFY checks it there.
 
@@ -84,9 +83,7 @@ using U4 = std::uint32_t __attribute__((vector_size(16)));
 using S4 = std::int32_t __attribute__((vector_size(16)));
 using F4 = float __attribute__((vector_size(16)));
 
-// The exponents the lanes take: a product of two has 41 to 215, a sum that cancels to its last bit
-// at least 18, three such sums at most 218.
-constexpr u32 kLow = 84;
+// The largest exponent the lanes take: a product of two has at most 216, three such sums at most 219.
 constexpr u32 kHigh = 171;
 
 [[gnu::always_inline]] inline U4 load(const V4& v) {
@@ -105,11 +102,9 @@ constexpr u32 kHigh = 171;
     return U4{x, x, x, x};
 }
 
-// Lanes with an exponent that is neither 0 nor in kLow to kHigh, as nonzero bits.
+// Lanes with an exponent above kHigh, as nonzero bits.
 [[gnu::always_inline]] inline U4 outside(U4 x) {
-    const U4 exponent = (x << 1) >> 24;
-    return reinterpret_cast<U4>(exponent - kLow > kHigh - kLow)
-           & reinterpret_cast<U4>(exponent != 0);
+    return reinterpret_cast<U4>((x << 1) > (kHigh << 24 | 0xFF'FFFF));
 }
 
 [[gnu::always_inline]] inline bool any(U4 x) {
@@ -294,9 +289,8 @@ inline std::size_t differences(std::size_t count, std::uint64_t seed) {
     for (std::size_t n = 0; n < count; ++n) {
         const std::uint64_t kind = next();
         // The exponents of a case: all of them, the lanes' range, or a few close together in it.
-        const u32 width = kind % 4 == 0 ? 255 : kind % 4 == 1 ? kHigh - kLow : kind % 4 == 2 ? 26 : 3;
-        const u32 low = kind % 4 == 0 ? 0
-                                      : kLow + static_cast<u32>((kind >> 8) % (kHigh - kLow - width + 1));
+        const u32 width = kind % 4 == 0 ? 255 : kind % 4 == 1 ? kHigh : kind % 4 == 2 ? 26 : 3;
+        const u32 low = kind % 4 == 0 ? 0 : static_cast<u32>((kind >> 8) % (kHigh - width + 1));
         const bool edges = kind % 4 == 0 || (kind >> 4) % 16 == 0;
         const auto value = [&] {
             const std::uint64_t r = next();
@@ -308,7 +302,7 @@ inline std::size_t differences(std::size_t count, std::uint64_t seed) {
             }
             u32 exponent = low + static_cast<u32>((r >> 40) % (width + 1));
             if ((r >> 56) % 16 == 0) {
-                constexpr std::array<u32, 6> kEdges{1, 254, 255, kLow - 1, kHigh + 1, 0};
+                constexpr std::array<u32, 6> kEdges{1, 254, 255, 2, kHigh + 1, 0};
                 exponent = edges ? kEdges[(r >> 60) % 6] : 0;
             }
             return static_cast<u32>(r >> 63) << 31 | (exponent & 0xFF) << 23 | mantissa;
