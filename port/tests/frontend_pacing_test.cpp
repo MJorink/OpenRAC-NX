@@ -359,6 +359,34 @@ void test_session54_tick_frames_held_back_and_lost() {
     }
 }
 
+// One stall of any length, then even ticks with time to spare: the frames are even again half a second
+// later. Left the phase the stall gave it, the cap's schedule stood half a step from the ticks after
+// some of them, and drew and held back their frames in turn (dk-69 on Veldin, ticks 1151 to 1294).
+void test_the_cap_comes_back_to_the_ticks_after_a_stall() {
+    int uneven_before = 0;
+    for (int stall_us = 17000; stall_us <= 120000; stall_us += 500) {
+        for (const bool pull : {false, true}) {
+            pm::Config c;
+            c.pull = pull;
+            auto work = std::make_shared<pm::Lcg>(static_cast<std::uint32_t>(stall_us));
+            c.work = [work, stall_us](int i) {
+                return i == 75 ? steady_clock::duration(std::chrono::microseconds(stall_us)) : work->us(3000, 4500);
+            };
+            const pm::Result r = pm::run(c, 400);
+            const std::vector<double> gaps = r.gaps(120, true);
+            const bool even = pm::maximum(gaps) < 19.0 && pm::minimum(gaps) > 14.0;
+            if (pull) {
+                CHECK(even);
+                CHECK(most_starts_in_a_second(r) <= 62);
+            } else if (!even) {
+                ++uneven_before;
+            }
+        }
+    }
+    std::printf("one stall: uneven after it without cap_pull for %d of 207 lengths\n", uneven_before);
+    CHECK(uneven_before > 0);
+}
+
 // Without hitches, every tick frame is drawn at once, render thread or not, and the game runs at
 // 60 ticks a second.
 void test_cap_60_ticks_60_every_frame_drawn() {
@@ -494,6 +522,7 @@ int main() {
     test_the_tick_waits_for_a_frame_no_longer_than_its_work_allows();
     test_the_tick_frame_tolerance();
     test_session54_tick_frames_held_back_and_lost();
+    test_the_cap_comes_back_to_the_ticks_after_a_stall();
     test_cap_60_ticks_60_every_frame_drawn();
     test_cap_60_ticks_50();
     test_cap_30_ticks_60();

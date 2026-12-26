@@ -103,4 +103,13 @@ bool tick_frame_may_start(
            || now + tick_frame_tolerance(cap, tick_period, after_between) >= due;
 }
 
+steady_clock::duration cap_pull(double cap, duration<double> tick_period, steady_clock::duration early) {
+    if (cap <= 0.0 || early <= steady_clock::duration::zero()
+        || std::abs(1.0 / cap - tick_period.count()) > 0.00025) {
+        return steady_clock::duration::zero();
+    }
+    const auto step = duration_cast<steady_clock::duration>(duration<double>(1.0 / cap));
+    return std::clamp((early - step / 4) / 4, steady_clock::duration::zero(), step / 16);
+}
+
 }  // namespace openrac::frontend

@@ -544,6 +544,9 @@ struct Pacing {
     bool first_pending = false;
     // A frame between ticks was drawn since the last tick's own frame (tick_frame_tolerance).
     bool between_since_tick = false;
+    // How long before the cap's time the last tick had its own frame ready, until a swap takes it
+    // (cap_pull).
+    std::chrono::steady_clock::duration tick_early{};
 };
 
 // When frames reach the display, for the window's whole life. Only the thread that opened the

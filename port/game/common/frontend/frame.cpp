@@ -4981,6 +4981,7 @@ bool draw_tick_frame() {
     const auto now = std::chrono::steady_clock::now();
     const bool reference = tick_frame_pacing_reference_on();
     const bool due = tick_frame_due(now);
+    pacing.tick_early = pacing.due > now ? pacing.due - now : std::chrono::steady_clock::duration{};
     if (!due && (reference || wants_between()) && retain_tick_uploads()) {
         pacing.first_pending = true;
         if (pacing_counts_every_on()) {

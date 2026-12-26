@@ -4,7 +4,7 @@
 // A model of the game thread's tick and its frames (program/vsync.cpp with frontend frame.cpp
 // draw_tick_frame, interpolation.cpp between/swapped/finish_render and the render worker), over a
 // simulated clock, for tests/frontend_pacing_test.cpp. It calls the real pacing functions
-// (frame_pacing::next_due, frame_may_start, tick_frame_may_start, tick_pacing::next_due); the rest
+// (frame_pacing::next_due, cap_pull, frame_may_start, tick_frame_may_start, tick_pacing::next_due); the rest
 // is the order of the real code, written out. Frames between ticks are left out (declined), as in
 // the clean configuration (OPENRAC_NO_BETWEEN_WHEN_BEHIND=1, the 60 Hz tick at a cap of 60), so
 // every picture is a tick's own.
@@ -36,6 +36,7 @@ struct Config {
     bool behind_experiment = true;         // OPENRAC_NO_BETWEEN_WHEN_BEHIND=1
     bool reference = false;                // OPENRAC_TICK_FRAME_PACING_REFERENCE=1: the old order
     bool even_present = false;             // OPENRAC_EVEN_PRESENT=1: a finished frame's swap held to a tick after the last
+    bool pull = true;                      // cap_pull; false: the cap's schedule keeps the phase a stall gave it
     std::function<int(int)> rate = [](int) { return 60; };              // tick rate of tick i
     std::function<Clock::duration(int)> work = [](int) { return milliseconds(5); };  // tick i's game work
     std::function<Clock::duration(int)> render = [](int) { return milliseconds(4); };  // its frame's render job
@@ -72,6 +73,7 @@ inline Result run(const Config& c, int ticks) {
     struct Pending { Clock::time_point started, done; int tick; };
     std::optional<Pending> pending;
     bool first_pending = false;
+    Clock::duration early{};       // Pacing::tick_early: the last tick's frame, before the cap's time
     int last_rate = 0;
 
     const auto present = [&](Clock::time_point started, int tick) {
@@ -80,6 +82,10 @@ inline Result run(const Config& c, int ticks) {
         if (c.cap > 0.0) {
             const auto step = duration_cast<Clock::duration>(duration<double>(1.0 / c.cap));
             cap_due = fp::next_due(cap_due, started, now, step);
+            if (c.pull && !c.reference) {
+                cap_due -= openrac::frontend::cap_pull(c.cap, tp::period_of(last_rate), early);
+                early = {};
+            }
         } else {
             cap_due = {};
         }
@@ -120,6 +126,7 @@ inline Result run(const Config& c, int ticks) {
                                 ? duration<double>(now - tick_due) : duration<double>(0.0);
         ++r.ticks;
         // draw_tick_frame
+        early = std::max(Clock::duration{}, cap_due - now);
         const bool may = c.reference
             ? openrac::frontend::frame_may_start(c.cap, cap_due, now)
             : openrac::frontend::tick_frame_may_start(c.cap, cap_due, now, period, false);

@@ -109,8 +109,8 @@ std::chrono::steady_clock::time_point cap_start(
 // ticks since the last tick's frame (`after_between` false): half a step, so that only a frame
 // sooner than half a cap's frame after the last is held back (a tick run at once after a late
 // one). Otherwise, the 1 ms: a cap under the tick rate chooses ticks by it, and a frame between
-// ticks has taken the cap's slot. The schedule stays the cap's (previous due plus a step), so the
-// rate over time is never above the cap.
+// ticks has taken the cap's slot. The schedule stays the cap's (previous due plus a step, but for
+// cap_pull), so the rate over time is not above the cap.
 std::chrono::steady_clock::duration tick_frame_tolerance(
     double cap, std::chrono::duration<double> tick_period, bool after_between
 );
@@ -123,6 +123,20 @@ bool tick_frame_may_start(
     std::chrono::steady_clock::time_point now,
     std::chrono::duration<double> tick_period,
     bool after_between
+);
+
+// How much sooner than a step after the last the cap's next frame is due, given how long before the
+// cap's time (`early`) the last tick had its own frame ready. With a cap of one frame a tick (step
+// and period alike within 0.25 ms) nothing else brings the two together again: after a stall the
+// schedule stood as far from the ticks as the stall left it, and about half a step away it drew and
+// held back the ticks' frames in turn, for seconds (swaps 9, 24 and 33 ms apart on Veldin). A
+// quarter of what `early` is over a quarter of a step, at most a sixteenth of a step: well clear of
+// that edge within half a second, no two frames noticeably closer, and the ticks' usual unevenness
+// left alone. None under any other cap.
+std::chrono::steady_clock::duration cap_pull(
+    double cap,
+    std::chrono::duration<double> tick_period,
+    std::chrono::steady_clock::duration early
 );
 
 }  // namespace openrac::frontend

@@ -447,6 +447,10 @@ void swapped(std::chrono::steady_clock::time_point started, std::int64_t frame) 
         const auto now = steady_clock::now();
         pacing.due =
             frame_pacing::next_due(pacing.due, held_to_show ? swap_started : started, now, step);
+        // With a frame a tick, back to the ticks after a stall put the two out of step.
+        if (!held_to_show && !tick_frame_pacing_reference()) {
+            pacing.due -= cap_pull(cap, pacing.period, std::exchange(pacing.tick_early, {}));
+        }
     } else {
         pacing.due = {};
     }
