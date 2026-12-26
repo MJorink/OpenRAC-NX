@@ -356,6 +356,15 @@ std::int64_t us_of(std::chrono::duration<double> d) {
 // The frame being swapped's render-thread record and GPU times, for the ring (present_frame).
 std::int64_t ring_record_us = 0, ring_gpu_us = 0;
 
+// The player's frame counter; OPENRAC_FRAME_GRAPH=1 shows its graph whatever the setting says.
+settings::FrameCounter frame_counter() {
+    static const bool graph = [] {
+        const char* v = std::getenv("OPENRAC_FRAME_GRAPH");
+        return v != nullptr && std::string_view(v) == "1";
+    }();
+    return graph ? settings::FrameCounter::Graph : settings::get().show_fps;
+}
+
 // Swaps the window's buffers for the frame begun at `started`, and keeps what the swap tells the
 // pacing: what a frame costs, the display's refresh interval when it is to be read again, the
 // last swap that waited for a refresh, and when the frame cap lets the next frame start.
@@ -405,7 +414,7 @@ void swapped(std::chrono::steady_clock::time_point started, std::int64_t frame) 
     }
     pacing.last_present = after;
     renderer::ui::fps_counter::frame_drawn(
-        after, duration<double>(after - swap_started).count(), settings::get().show_fps
+        after, duration<double>(after - swap_started).count(), frame_counter()
     );
     if (pacing.interval_stale) {
         const float rate = g->window->refresh_rate();
@@ -1122,7 +1131,7 @@ void present_frame(FramePresentation& output) {
         run_graphics(
             [&] {
                 mod_menu::draw(shown, width, height);
-                if (settings::get().show_fps != settings::FrameCounter::Off) {
+                if (frame_counter() != settings::FrameCounter::Off) {
                     const ui_colors::Colors& colors = ui_colors::launcher();
                     renderer::ui::fps_counter::draw(
                         shown,
@@ -1453,6 +1462,29 @@ void report_pacing_counts() {
         pacing.present_period * 1000.0, pacing.cost * 1000.0, c.deferred_lost_next_tick,
         c.deferred_lost_worker, c.deferred_lost_late, c.deferred_lost_behind, c.tolerance_admitted
     );
+    // The debug overlay's frame plot over the same ticks: how flat it was.
+    {
+        static std::uint64_t seen = 0;
+        static TimingSamples plot;
+        const std::uint64_t closed = stats::interval_count();
+        plot.clear();
+        for (std::uint64_t back = std::min<std::uint64_t>(closed - seen, stats::kIntervals); back > 0;) {
+            plot.add(stats::interval(static_cast<std::size_t>(--back)));
+        }
+        seen = closed;
+        if (!plot.values.empty()) {
+            double off = 0.0;
+            for (const double v : plot.values) {
+                off += std::abs(v - pacing.period.count() * 1000.0);
+            }
+            log::info(
+                "frame plot over {} frames (start to start, ms): avg {:.3f} p95 {:.3f} max {:.3f}; "
+                "off the tick's {:.3f} by {:.3f} on average; over 18 ms {}, over 20 ms {}, over 25 ms {}",
+                plot.values.size(), plot.mean(), plot.p95(), plot.maximum(), pacing.period.count() * 1000.0,
+                off / static_cast<double>(plot.values.size()), plot.over(18.0), plot.over(20.0), plot.over(25.0)
+            );
+        }
+    }
     // The image sends of the late ticks kept because of them, the most frequent first.
     if (!c.image_sends.empty()) {
         std::vector<std::pair<std::array<std::uint32_t, 4>, std::uint32_t>> sends(

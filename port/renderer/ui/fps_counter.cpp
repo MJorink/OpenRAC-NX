@@ -72,9 +72,18 @@ struct State {
     int capacity = 0;  // the texture's width: it only grows, so a new text rarely makes a new image
     unsigned texture = 0;
     unsigned framebuffer = 0;
+    // The graph's picture, drawn again each frame into the same storage.
+    std::vector<std::uint8_t> graph;
+    unsigned graph_texture = 0;
+    unsigned graph_framebuffer = 0;
 };
 
 State s;
+
+// The graph: a column for each of the last frame times, newest right, from 0 to twice kGraphTick.
+constexpr int kGraphWidth = 240;
+constexpr int kGraphHeight = 67;  // rows of half a millisecond
+constexpr float kGraphTick = 1000.0f / 60.0f;
 
 // The text's width in pixels, its box included.
 int text_width(const std::string& text) {
@@ -111,6 +120,39 @@ std::vector<std::uint8_t> picture(
     return rgba;
 }
 
+// The row (0 on top) a frame time is drawn at.
+int graph_row(float ms) {
+    const float up = ms / (2.0f * kGraphTick) * static_cast<float>(kGraphHeight - 1);
+    return kGraphHeight - 1 - std::clamp(static_cast<int>(up + 0.5f), 0, kGraphHeight - 1);
+}
+
+// Draws the frame times as one line, over a line at a tick's 16.7 ms.
+void draw_graph(std::uint32_t ink, std::uint32_t paper) {
+    s.graph.resize(static_cast<std::size_t>(kGraphWidth) * kGraphHeight * 4);
+    // The guide: half way from the paper to the ink, channel by channel.
+    const std::uint32_t guide =
+        ((ink & 0xFEFEFEFEu) >> 1) + ((paper & 0xFEFEFEFEu) >> 1);
+    const int guide_row = graph_row(kGraphTick);
+    const auto put = [](int x, int y, std::uint32_t colour) {
+        std::memcpy(&s.graph[(static_cast<std::size_t>(y) * kGraphWidth + x) * 4], &colour, 4);
+    };
+    for (int y = 0; y < kGraphHeight; ++y) {
+        for (int x = 0; x < kGraphWidth; ++x) {
+            put(x, y, y == guide_row ? guide : paper);
+        }
+    }
+    const int n = static_cast<int>(std::min<std::uint64_t>(stats::interval_count(), kGraphWidth));
+    int last = -1;
+    for (int i = 0; i < n; ++i) {
+        const int row = graph_row(stats::interval(static_cast<std::size_t>(n - 1 - i)));
+        const int from = last < 0 ? row : last;
+        for (int y = std::min(from, row); y <= std::max(from, row); ++y) {
+            put(kGraphWidth - n + i, y, ink);
+        }
+        last = row;
+    }
+}
+
 // Consumes completed frames once; pending GPU queries remain asynchronous.
 void sample_timings() {
     std::size_t back = 0;
@@ -143,7 +185,7 @@ void sample_timings() {
 void update_text() {
     const double fps = s.sample.fps();
     // FPS and whole-frame milliseconds come from the same displayed intervals.
-    if (s.mode == Mode::Basic) {
+    if (s.mode != Mode::Timings) {
         s.text = std::format("{:.0f} FPS {:.1f} MS", fps, s.sample.frame_ms());
     } else {
         const std::string gpu =
@@ -239,6 +281,35 @@ void draw(
         framebuffer,
         {{0, 0}, {w, h}, {x0, y1}, {x0 + w * scale, y1 - h * scale}}
     );
+    if (s.mode != Mode::Graph) {
+        return;
+    }
+    if (s.graph_texture == 0) {
+        glGenTextures(1, &s.graph_texture);
+        glGenFramebuffers(1, &s.graph_framebuffer);
+    }
+    draw_graph(ink, paper);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, s.graph_framebuffer);
+    upload_rgba8(s.graph_texture, kGraphWidth, kGraphHeight, s.graph);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, static_cast<GLint>(GL_NEAREST));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, static_cast<GLint>(GL_NEAREST));
+    glFramebufferTexture2D(
+        GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s.graph_texture, 0
+    );
+    glBindTexture(GL_TEXTURE_2D, 0);
+    // Half the text's scale, on the text's side towards the picture's middle.
+    const int size = std::max(1, scale / 2);
+    const int gx = right ? width - 4 * scale - kGraphWidth * size : 4 * scale;
+    const int gy = bottom ? y1 + (2 + kGraphHeight) * size : y1 - h * scale - 2 * size;
+    blit_colour(
+        "frame graph",
+        s.graph_framebuffer,
+        framebuffer,
+        {{0, 0},
+         {kGraphWidth, kGraphHeight},
+         {gx, gy},
+         {gx + kGraphWidth * size, gy - kGraphHeight * size}}
+    );
 }
 
 void release() {
@@ -246,6 +317,10 @@ void release() {
     if (s.texture != 0) {
         glDeleteTextures(1, &s.texture);
         glDeleteFramebuffers(1, &s.framebuffer);
+    }
+    if (s.graph_texture != 0) {
+        glDeleteTextures(1, &s.graph_texture);
+        glDeleteFramebuffers(1, &s.graph_framebuffer);
     }
     s = State{};
 }

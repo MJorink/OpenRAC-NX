@@ -18,6 +18,7 @@ enum class Mode {
     Off,
     Basic,
     Timings,
+    Graph,  // FPS and whole-frame time over the debug overlay's frame plot (stats::interval)
     Count
 };
 

@@ -693,6 +693,8 @@ void load(const std::filesystem::path& file) {
             // Existing files also accept boolean words for the original counter.
             if (value == "2") {
                 s.show_fps = FrameCounter::Timings;
+            } else if (value == "3") {
+                s.show_fps = FrameCounter::Graph;
             } else if (parse_bool(value, enabled)) {
                 s.show_fps = enabled ? FrameCounter::Basic : FrameCounter::Off;
             } else {
@@ -1181,7 +1183,7 @@ void step_frame_counter(int by) {
 }
 
 const char* name(FrameCounter mode) {
-    constexpr const char* kNames[] = {"Off", "On", "CPU / GPU"};
+    constexpr const char* kNames[] = {"Off", "On", "CPU / GPU", "Graph"};
     return kNames[std::clamp(static_cast<int>(mode), 0, static_cast<int>(FrameCounter::Count) - 1)];
 }
 

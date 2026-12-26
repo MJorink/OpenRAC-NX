@@ -228,6 +228,14 @@ void flush_dump(bool all) {
     }
 }
 
+// The frame times (interval), without the rest of the history.
+struct Intervals {
+    std::array<float, kIntervals> ms{};
+    std::uint64_t count = 0;
+    Clock::time_point last{};
+};
+Intervals g_intervals;
+
 void close_open(Clock::time_point now) {
     State& s = state();
     if (s.open == nullptr) {
@@ -401,8 +409,25 @@ double Frame::gpu_ms() const {
     return any ? total : -1.0;
 }
 
+float interval(std::size_t back) {
+    const Intervals& i = g_intervals;
+    return back < std::min<std::uint64_t>(i.count, kIntervals)
+               ? i.ms[(i.count - 1 - back) % kIntervals]
+               : 0.0f;
+}
+
+std::uint64_t interval_count() {
+    return g_intervals.count;
+}
+
 void begin_frame(FrameKind kind, std::uint64_t tick, float alpha) {
     State& s = state();
+    const auto now = Clock::now();
+    if (g_intervals.last.time_since_epoch().count() != 0) {
+        g_intervals.ms[g_intervals.count++ % kIntervals] =
+            static_cast<float>(ms_between(g_intervals.last, now));
+    }
+    g_intervals.last = now;
     if (!g_enabled) {
         g_counters.fill(0);
         if (kind == FrameKind::Tick) {
@@ -410,7 +435,6 @@ void begin_frame(FrameKind kind, std::uint64_t tick, float alpha) {
         }
         return;
     }
-    const auto now = Clock::now();
     if (s.origin.time_since_epoch().count() == 0) {
         s.origin = now;
     }

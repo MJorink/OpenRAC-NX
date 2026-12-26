@@ -240,6 +240,14 @@ inline constexpr std::size_t kHistory = 512;
 const Frame* history(std::size_t back);
 std::size_t history_size();
 
+// The frame times alone (Frame::interval_ms: a frame's start to the next one's), kept for every frame
+// whether or not enabled(): the counter's graph and the pacing counts read them where the overlay is
+// not running. interval(0) is the last one closed, in milliseconds; 0 past the end. The number
+// closed so far tells which are new. On the thread that begins frames.
+inline constexpr std::size_t kIntervals = 4096;
+float interval(std::size_t back);
+std::uint64_t interval_count();
+
 // ---- GPU timers: installed by the renderer (renderer/gl/gl_stats.h) ----
 
 struct GpuHooks {

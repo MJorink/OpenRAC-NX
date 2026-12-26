@@ -466,7 +466,7 @@ void test_frame_counter_modes(const std::filesystem::path& file) {
     namespace settings = openrac::settings;
     using settings::FrameCounter;
     settings::get().show_fps = FrameCounter::Off;
-    for (const auto expected : {FrameCounter::Basic, FrameCounter::Timings, FrameCounter::Off}) {
+    for (const auto expected : {FrameCounter::Basic, FrameCounter::Timings, FrameCounter::Graph, FrameCounter::Off}) {
         settings::step_frame_counter(1);
         CHECK(settings::get().show_fps == expected);
         settings::save();
@@ -474,14 +474,15 @@ void test_frame_counter_modes(const std::filesystem::path& file) {
         CHECK(settings::get().show_fps == expected);
     }
     settings::step_frame_counter(-1);
-    CHECK(settings::get().show_fps == FrameCounter::Timings);
+    CHECK(settings::get().show_fps == FrameCounter::Graph);
+    CHECK(std::string(settings::name(FrameCounter::Graph)) == "Graph");
     CHECK(std::string(settings::name(FrameCounter::Timings)) == "CPU / GPU");
     for (const char* value : {"1", "on", "true", "yes"}) {
         std::ofstream(file) << "show_fps = " << value << "\n";
         settings::load(file);
         CHECK(settings::get().show_fps == FrameCounter::Basic);
     }
-    for (const char* value : {"0", "off", "3", "-1", "invalid"}) {
+    for (const char* value : {"0", "off", "4", "-1", "invalid"}) {
         std::ofstream(file) << "show_fps = " << value << "\n";
         settings::load(file);
         CHECK(settings::get().show_fps == FrameCounter::Off);
