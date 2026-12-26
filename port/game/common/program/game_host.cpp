@@ -37,6 +37,7 @@
 
 #include "common/c_boundary.h"
 #include "common/crash.h"
+#include "common/env.h"
 #include "common/log.h"
 #include "mod_play.h"
 #include "mods.h"
@@ -1015,7 +1016,17 @@ void openrac_game_set_motors(int port, int small_motor, int large_motor) {
 int openrac_game_pad(int port, uint16_t* buttons, uint8_t analog[4]) {
     return c_boundary::call("openrac_game_pad", 0, [&]() -> int {
 #ifdef __SWITCH__
-        return platform::switch_read_pad(port, buttons, analog);
+        const int read = platform::switch_read_pad(port, buttons, analog);
+#ifdef OPENRAC_FRONTEND
+        // A script plays on when no controller is connected (one that fell asleep in a long run).
+        static const bool scripted = env::value(env::Var::Press) || env::value(env::Var::Replay)
+                                     || env::value(env::Var::Walk);
+        if (g_window && port == 0 && (read != 0 || scripted)) {
+            frontend::script_pad(port, buttons, analog);
+            return 1;
+        }
+#endif
+        return read;
 #endif
 #ifdef OPENRAC_FRONTEND
         if (g_window && frontend::pad(port, buttons, analog)) {

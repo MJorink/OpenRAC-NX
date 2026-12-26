@@ -316,6 +316,8 @@ std::string walk_state();
 // The pad of a port as the game's pad library reads it: buttons active low, then the right and
 // left sticks (x, y each).
 bool pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]);
+// The scripts' part of it alone (OPENRAC_PRESS, _RECORD, _REPLAY, _WALK), for the Switch's own reader.
+void script_pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]);
 
 // The game's motor commands for a port's pad (openrac_game_set_motors), for the input to play.
 void set_motors(int port, bool small, std::uint8_t large);

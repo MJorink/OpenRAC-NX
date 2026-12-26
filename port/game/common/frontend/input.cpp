@@ -411,23 +411,11 @@ void refresh_pads() {
     }
 }
 
-bool pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
-    if (!g || port < 0 || port >= platform::kPadPorts) {
-        return false;
-    }
-    if (port == 0) {
-        debug_overlay::camera_pad_chord();  // before the read: its toggle holds the chord back
-        debug_overlay::menu_pad_chord();
-    }
-    const platform::Pad& p = g->input.pad(port);
-    *buttons = p.buttons;
-    analog[0] = p.right_x;
-    analog[1] = p.right_y;
-    analog[2] = p.left_x;
-    analog[3] = p.left_y;
-    g->input.taps_read(port);
-    if (port == 0) {
-        input_latency::pad_read(*buttons, g->index);  // [debug tools] OPENRAC_INPUT_LATENCY
+// What a script does to a pad just read: OPENRAC_PRESS and _PRESS2, _RECORD, _REPLAY and _WALK, and
+// --control. The Switch reads its pads past pad() (game_host.cpp) and calls this itself.
+void script_pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
+    if (!g) {
+        return;
     }
     // OPENRAC_PRESS=FRAME:MASK:FRAMES[:LX:LY[:RX:RY]],... holds buttons (mask bits as the pad reports
     // them, 0x4000 cross, 0x8 start) and optionally the left and right sticks (0-255, 128 centred; 0
@@ -508,6 +496,27 @@ bool pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
         scripted_pad(*buttons, analog);  // [debug tools] OPENRAC_RECORD, _REPLAY and _WALK
         program::control::pad(*buttons, analog);  // --control's step and wait
     }
+}
+
+bool pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
+    if (!g || port < 0 || port >= platform::kPadPorts) {
+        return false;
+    }
+    if (port == 0) {
+        debug_overlay::camera_pad_chord();  // before the read: its toggle holds the chord back
+        debug_overlay::menu_pad_chord();
+    }
+    const platform::Pad& p = g->input.pad(port);
+    *buttons = p.buttons;
+    analog[0] = p.right_x;
+    analog[1] = p.right_y;
+    analog[2] = p.left_x;
+    analog[3] = p.left_y;
+    g->input.taps_read(port);
+    if (port == 0) {
+        input_latency::pad_read(*buttons, g->index);  // [debug tools] OPENRAC_INPUT_LATENCY
+    }
+    script_pad(port, buttons, analog);
     if (port == 0) {
         // Scripted and replayed sticks turn at normal speed.
         openrac_game_camera_speed = analog[0] == p.right_x ? p.camera_speed : 1.0f;
