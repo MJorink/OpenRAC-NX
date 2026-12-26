@@ -27,6 +27,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -1807,9 +1808,61 @@ std::optional<std::array<float, 8>> moby_point_light(
     return out;
 }
 
-// The live mobys of one tick, as pose_mobys reads them for keep_tick: each one drawn and its
-// address and joints, the joint palette they index, the hero's shadow, and the mobys the game
-// drew into a texture.
+// A moby to pose: its address and joints, and its instance (in target_mobys or in live).
+struct PoseJob {
+    std::uint32_t address = 0;
+    int joints = 0;
+    bool target = false;
+    std::size_t index = 0;
+};
+
+// The poses of one pose_mobys call, from their start to finish_poses: what the evaluation reads and
+// writes, on the pool's threads too. The game thread's, one call at a time, its storage reused: the
+// next call begins only once the last one's evaluation is joined or dropped (TickMobys::poses).
+struct PoseWork {
+    std::span<const std::uint8_t> ram;
+    std::vector<PoseJob> jobs;
+    std::vector<std::optional<scene::AnimKeys>> sleeping_keys;
+    // Only the first jobs.size() entries are this call's; each is rewritten before it is read.
+    std::vector<std::vector<assets::rac1::JointMatrix>> poses;
+    std::uint64_t call = 0;
+
+    void evaluate(std::size_t i) {
+        if (sleeping_keys[i]) {
+            scene::moby_palette_into(ram, jobs[i].address, *sleeping_keys[i], poses[i]);
+        } else {
+            scene::moby_palette_into(ram, jobs[i].address, poses[i]);
+        }
+    }
+};
+
+PoseWork g_pose_work;
+
+// Whether the poses may be evaluated while the game thread goes on (OPENRAC_POSE_ASYNC=0: never).
+// They read the game's memory until finish_poses, and the game is stopped at its vsync all that
+// time; what else could write there meanwhile is left out here:
+//  - a mod that is not the port's own, whose callbacks run while the last frame is presented
+//    (mod_overlay::draw, the views) and as the window's events are read (mods::play_update);
+//  - the menus' updates as those events are read (options_menu, debug_menu, mod_menu, mod_ui): in
+//    the title's they set frame mobys' animation times, in a level's menu pages a mod may be
+//    called. In play they write only the menus' own widgets.
+bool poses_may_overlap() {
+    static const bool on = [] {
+        const char* v = std::getenv("OPENRAC_POSE_ASYNC");
+        const bool off = v != nullptr && v[0] == '0' && v[1] == '\0';
+        if (off) {
+            log::info("frontend: poses evaluated before the game thread goes on (OPENRAC_POSE_ASYNC=0)");
+        }
+        return !off;
+    }();
+    if (!on || mods::outside_loaded() || openrac_game_play_host == nullptr
+        || openrac_game_play_host->phase == nullptr) {
+        return false;
+    }
+    std::int32_t level = -1;
+    const int phase = openrac_game_play_host->phase(&level);
+    return phase == OPENRAC_GAME_PHASE_PLAYING || phase == OPENRAC_GAME_PHASE_SCENE;
+}
 
 // "Draw distance: Original": ShrubProc's choice for the tick, from the camera the game's world
 // renderers drew with (`world_ran`, not under a menu; read then, State::world_shrubs); none to
@@ -2045,15 +2098,11 @@ TickMobys pose_mobys(
     constexpr std::size_t kPointLitMobys = 32;
     const gaddr point_bank = g->render.profile->mobys_take_point_lights() ? light_bank_in_ram() : 0;
 
-    // A moby to pose: its address and joints, and its instance (in target_mobys or in live).
-    struct PoseJob {
-        std::uint32_t address = 0;
-        int joints = 0;
-        bool target = false;
-        std::size_t index = 0;
-    };
-
-    std::vector<PoseJob> pose_jobs;
+    if (parallel::started()) {
+        throw std::logic_error("mobys posed again before the last poses were joined or dropped");
+    }
+    std::vector<PoseJob>& pose_jobs = g_pose_work.jobs;
+    pose_jobs.clear();
     std::array<std::optional<renderer::Vec3>, 2> water_hands{};
     // Mobys the game drew into a texture, and the ones it drew that are not in its list. The game
     // renders some mobys into a target the 2D layer then copies onto the screen: the vendor's item
@@ -3269,84 +3318,32 @@ TickMobys pose_mobys(
     }
     // The poses: each a pure function of the game's memory, evaluated in parallel (the costliest
     // part of reading the scene, about 1.5 ms a tick for 180 mobys on a phone's fast core), then
-    // given palette slots in the loop's order, as one thread gave them. Each pose is evaluated
-    // into this thread's palettes kept from tick to tick, with the evaluation's temporaries kept
-    // per pool thread (scene::moby_palette_into): no allocation a moby, so the pool's threads do
-    // not queue for the allocator's one lock (newlib's on the Switch). Only the first
-    // pose_jobs.size() entries are this tick's; each is rewritten before it is read.
+    // given palette slots in the loop's order, as one thread gave them (finish_poses). Each pose is
+    // evaluated into palettes kept from tick to tick, with the evaluation's temporaries kept per
+    // pool thread (scene::moby_palette_into): no allocation a moby, so the pool's threads do not
+    // queue for the allocator's one lock (newlib's on the Switch). The pool's threads begin here
+    // and this thread goes on with the tick, or waits for them where that is not safe.
     stage.emplace("mobys: pose eval");
-    std::vector<std::optional<scene::AnimKeys>> sleeping_keys(pose_jobs.size());
+    PoseWork& work = g_pose_work;
+    work.ram = ram;
+    ++work.call;
+    work.sleeping_keys.assign(pose_jobs.size(), std::nullopt);
     if (animate_sleeping) {
         for (std::size_t i = 0; i < pose_jobs.size(); ++i) {
-            sleeping_keys[i] = g->sleeping_mobys.keys(ram, pose_jobs[i].address);
+            work.sleeping_keys[i] = g->sleeping_mobys.keys(ram, pose_jobs[i].address);
         }
     }
-    static thread_local std::vector<std::vector<assets::rac1::JointMatrix>> kept_poses;
-    // This thread's: the body below runs on the pool's threads too, where the name kept_poses
-    // would be each one's own (empty) vector, so it uses this reference, captured.
-    std::vector<std::vector<assets::rac1::JointMatrix>>& poses = kept_poses;
-    if (poses.size() < pose_jobs.size()) {
-        poses.resize(pose_jobs.size());
+    if (work.poses.size() < pose_jobs.size()) {
+        work.poses.resize(pose_jobs.size());
     }
-    parallel::for_each(pose_jobs.size(), [&](std::size_t i) {
-        if (sleeping_keys[i]) {
-            scene::moby_palette_into(ram, pose_jobs[i].address, *sleeping_keys[i], poses[i]);
-        } else {
-            scene::moby_palette_into(ram, pose_jobs[i].address, poses[i]);
-        }
-    });
-    // OPENRAC_POSE_VERIFY=N (diagnostic): every Nth call, each pose against the evaluation with new
-    // temporaries (scene::moby_palette), byte for byte; the running totals logged each time.
-    if (const int every = scene::pose_verify_every(); every != 0) {
-        static std::uint64_t calls = 0, checked = 0, differ = 0;
-        if (++calls % static_cast<std::uint64_t>(every) == 0) {
-            for (std::size_t i = 0; i < pose_jobs.size(); ++i) {
-                const auto want = sleeping_keys[i]
-                                      ? scene::moby_palette(ram, pose_jobs[i].address, *sleeping_keys[i])
-                                      : scene::moby_palette(ram, pose_jobs[i].address);
-                const auto& got = poses[i];
-                ++checked;
-                if (want.size() != got.size()
-                    || (!want.empty()
-                        && std::memcmp(want.data(), got.data(), want.size() * sizeof(want[0])) != 0)) {
-                    ++differ;
-                }
-            }
-            log::info("pose verify: {} poses checked, {} differ", checked, differ);
-        }
+    const auto evaluate = [](std::size_t i) { g_pose_work.evaluate(i); };
+    parallel::Pending evaluation;
+    if (poses_may_overlap()) {
+        evaluation = parallel::start(pose_jobs.size(), evaluate);
+    } else {
+        parallel::for_each(pose_jobs.size(), evaluate);
     }
-    stage.emplace("mobys: after poses");
-    for (std::size_t k = 0; k < pose_jobs.size(); ++k) {
-        const PoseJob& job = pose_jobs[k];
-        const auto& pose = poses[k];
-        if (pose.empty()) {
-            continue;
-        }
-        scene::Instance& instance = job.target ? target_mobys[job.index].instance : live[job.index];
-        instance.palette = static_cast<int>(palette.size());
-        if (!job.target) {
-            live_joints[job.index] = job.joints;
-        }
-        for (int j = 0; j < job.joints; ++j) {
-            // Columns: the images of the axes, then the translation, which the palette has in
-            // packed units (the mesh is in packed units / 1024).
-            scene::LevelScene::JointColumns c{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-            if (static_cast<std::size_t>(j) < pose.size()) {
-                const auto& f = pose[static_cast<std::size_t>(j)];
-                for (int i = 0; i < 3; ++i) {
-                    c[4 * i + 0] = f[i][0];
-                    c[4 * i + 1] = f[i][1];
-                    c[4 * i + 2] = f[i][2];
-                    c[4 * i + 3] = 0.0f;
-                }
-                c[12] = f[3][0] / 1024.0f;
-                c[13] = f[3][1] / 1024.0f;
-                c[14] = f[3][2] / 1024.0f;
-                c[15] = 1.0f;
-            }
-            palette.push_back(c);
-        }
-    }
+    stage.emplace("mobys: after start");
     if (per_view) {
         live_views.resize(live.size(), kEveryView);
     }
@@ -3377,8 +3374,76 @@ TickMobys pose_mobys(
         std::move(point_lit),
         shrub_draws(ram, world_ran && !under_menu),
         scenery_matrices(ram, world_ran && !under_menu, state),
-        std::move(live_views)
+        std::move(live_views),
+        std::move(evaluation),
+        work.call
     };
+}
+
+// Joins the evaluation pose_mobys started and gives the kept tick its joints: `mobys` is the
+// TickMobys keep_tick took the instances from, in the same order. Before anything reads the tick's
+// poses, and before the game goes on.
+void finish_poses(Kept& k, TickMobys& mobys) {
+    PoseWork& work = g_pose_work;
+    if (mobys.pose_call != work.call) {
+        throw std::logic_error("another call's poses for this tick");
+    }
+    {
+        const tick_phases::Part part("mobys: pose join wait");
+        parallel::join(mobys.poses);
+    }
+    // OPENRAC_POSE_VERIFY=N (diagnostic): every Nth call, each pose against the evaluation with new
+    // temporaries (scene::moby_palette), byte for byte; the running totals logged each time.
+    if (const int every = scene::pose_verify_every(); every != 0) {
+        static std::uint64_t calls = 0, checked = 0, differ = 0;
+        if (++calls % static_cast<std::uint64_t>(every) == 0) {
+            for (std::size_t i = 0; i < work.jobs.size(); ++i) {
+                const auto want = work.sleeping_keys[i]
+                                      ? scene::moby_palette(work.ram, work.jobs[i].address, *work.sleeping_keys[i])
+                                      : scene::moby_palette(work.ram, work.jobs[i].address);
+                const auto& got = work.poses[i];
+                ++checked;
+                if (want.size() != got.size()
+                    || (!want.empty()
+                        && std::memcmp(want.data(), got.data(), want.size() * sizeof(want[0])) != 0)) {
+                    ++differ;
+                }
+            }
+            log::info("pose verify: {} poses checked, {} differ", checked, differ);
+        }
+    }
+    const tick_phases::Part part("mobys: after poses");
+    for (std::size_t n = 0; n < work.jobs.size(); ++n) {
+        const PoseJob& job = work.jobs[n];
+        const auto& pose = work.poses[n];
+        if (pose.empty()) {
+            continue;
+        }
+        scene::Instance& instance = job.target ? k.target_mobys[job.index].instance : k.live[job.index];
+        instance.palette = static_cast<int>(k.palette.size());
+        if (!job.target) {
+            k.joints[job.index] = job.joints;
+        }
+        for (int j = 0; j < job.joints; ++j) {
+            // Columns: the images of the axes, then the translation, which the palette has in
+            // packed units (the mesh is in packed units / 1024).
+            scene::LevelScene::JointColumns c{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+            if (static_cast<std::size_t>(j) < pose.size()) {
+                const auto& f = pose[static_cast<std::size_t>(j)];
+                for (int i = 0; i < 3; ++i) {
+                    c[4 * i + 0] = f[i][0];
+                    c[4 * i + 1] = f[i][1];
+                    c[4 * i + 2] = f[i][2];
+                    c[4 * i + 3] = 0.0f;
+                }
+                c[12] = f[3][0] / 1024.0f;
+                c[13] = f[3][1] / 1024.0f;
+                c[14] = f[3][2] / 1024.0f;
+                c[15] = 1.0f;
+            }
+            k.palette.push_back(c);
+        }
+    }
 }
 
 // Gives the scene this tick's fog and the lights as the game holds them.
@@ -4727,13 +4792,15 @@ bool draw_tick_frame() {
 
 // Keeps effects and schedules the committed tick unless pacing leaves it out.
 // `scene`: the measurement of reading the tick (common/stats.h), ended before the frame is drawn.
+// `mobys`: what keep_tick left of the tick's mobys, their poses still to be joined.
 bool finish_tick(
     std::span<const std::uint8_t> ram,
     const host::GameState& state,
     const std::vector<renderer::UiQuad>* named_quads,
     int level,
     bool debug,
-    std::optional<stats::Scope>& scene
+    std::optional<stats::Scope>& scene,
+    TickMobys& mobys
 ) {
     choose_repeat_frame(level, debug);
     {
@@ -4742,6 +4809,14 @@ bool finish_tick(
         keep_effects(ram, state, named_quads);
     }
     report_tick(ram, level);
+    // As late as can be: from here the kept tick is drawn, now or between ticks, or the game goes on.
+    try {
+        finish_poses(*g->kept, mobys);
+    } catch (const std::exception& failure) {
+        g->render_failed = true;
+        log::error("cannot pose the mobys: {}", failure.what());
+        return false;
+    }
     scene.reset();
 
     // A late simulation tick may deliberately leave its displayed frame out.
@@ -4774,6 +4849,12 @@ void image_sends_drawn() {
         g_drawn_sends.uploads.clear();
     }
     g_tick_sends.reset();
+}
+
+void drop_prepared() {
+    if (g) {
+        g->prepared_tick.reset();
+    }
 }
 
 bool prepare_frame(std::span<const std::uint8_t> ram) try {
@@ -4908,15 +4989,26 @@ bool frame(
         log_tick_state(ram, state, level, draws);
     }
     log_mobys_near_hero(ram, state);
-    cap.emplace("capture: 2d path");
-    auto packets = capture_2d_path(ram, chain, earlier, level, draws, debug);
-    // OPENRAC_NO_RENDER: no picture is ever drawn, so the tick ends here as a skipped one does,
+    // OPENRAC_NO_RENDER: no picture is ever drawn, so the tick ends below as a skipped one does,
     // with the list walked (draw coverage, the list stream) but no mobys posed. Game logic poses
     // the mobys it needs itself (openrac_game_moby_chain), so its memory stays the same.
     static const bool no_render = env::flag(env::Var::NoRender);
+    // Late enough that the tick may be left out once its list is walked (catch_up below).
+    const bool may_skip = pacing.late > pacing.period && g->skipped < kMostSkipped && g->index > 1;
+    // A tick not prepared (no render job was out) poses its mobys here when it is sure to be drawn,
+    // before the list is walked, as a prepared one does: the pool's threads evaluate the poses
+    // meanwhile. A tick with mobys drawn by cameras of their own waits for the list, which says
+    // which of them go into a texture (State::texture_mobys).
+    std::optional<TickMobys> early;
+    if (!prepared && !no_render && !may_skip && g->moby_cameras.empty() && poses_may_overlap()) {
+        const stats::Scope posing("moby poses");
+        cap.emplace("capture: moby poses early");
+        early = pose_mobys(ram, state, world_ran, only_own_camera, under_menu, debug);
+    }
+    cap.emplace("capture: 2d path");
+    auto packets = capture_2d_path(ram, chain, earlier, level, draws, debug);
     // Catch up before posing hundreds of objects for a picture that will never be displayed.
-    const bool catch_up = pacing.late > pacing.period && g->skipped < kMostSkipped && g->index > 1
-                          && world_ran && (draws & OPENRAC_DRAW_TERRAIN) != 0 && g->hud
+    const bool catch_up = may_skip && world_ran && (draws & OPENRAC_DRAW_TERRAIN) != 0 && g->hud
                           && g->hud->retain_uploads(packets.packets);
 
     // Either way no picture is drawn this tick, so the poses wait.
@@ -4943,8 +5035,9 @@ bool frame(
     }
     part.emplace("moby poses");
     cap.emplace("capture: moby poses");
-    TickMobys mobys = prepared
-                          ? std::move(prepared->mobys)
+    TickMobys mobys = prepared ? std::move(prepared->mobys)
+                      : early
+                          ? std::move(*early)
                           : pose_mobys(ram, state, world_ran, only_own_camera, under_menu, debug);
     g->moby_cameras.clear();
     g->view_states = {};
@@ -4988,7 +5081,7 @@ bool frame(
     g->kept->views = std::move(packets.views);
     part.reset();
     cap.emplace("capture: finish tick (render, present nested)");
-    return finish_tick(ram, state, packets.named_quads, level, debug, scene);
+    return finish_tick(ram, state, packets.named_quads, level, debug, scene, mobys);
 }
 
 bool keep_picture() {

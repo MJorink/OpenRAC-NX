@@ -409,6 +409,7 @@ void test_debugging_md_documents_the_table() {
         {"OPENRAC_POOL_STATS", "port/common/parallel.cpp"},
         {"OPENRAC_PC_SAMPLES", "port/common/sampler.cpp"},
         {"OPENRAC_MALLOC_TRIM", "port/game/common/main.cpp"},
+        {"OPENRAC_POSE_ASYNC", "port/game/common/frontend/frame.cpp"},
         {"OPENRAC_POSE_REFERENCE", "port/scene/moby_pose.cpp"},
         {"OPENRAC_POSE_VERIFY", "port/scene/moby_pose.cpp"},
         {"OPENRAC_IMAGE_OWNER_TRACE", "port/game/common/frontend/frame.cpp"},

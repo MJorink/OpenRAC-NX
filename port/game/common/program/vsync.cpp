@@ -555,6 +555,8 @@ int vsync() {
             }
         }
     }
+    // From here on the sound, the mods, the tools and then the game may write the game's memory.
+    frontend::drop_prepared();
 #endif
     g_frame++;
     other_part.emplace("other: audio tick");

@@ -2127,6 +2127,12 @@ int loaded_count() {
     return static_cast<int>(g_loaded.size());
 }
 
+bool outside_loaded() {
+    return std::any_of(g_loaded.begin(), g_loaded.end(), [](const auto& mod) {
+        return mod != nullptr && !mod->built_in && mod->id != "switch-lock-strafe";
+    });
+}
+
 bool loaded(std::string_view id) {
     return std::any_of(g_loaded.begin(), g_loaded.end(), [&](const auto& mod) {
         return mod != nullptr && mod->id == id;

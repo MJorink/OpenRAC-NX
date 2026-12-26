@@ -214,6 +214,11 @@ bool frame(
 // The game thread calls this with stable RAM before finish_render(); false on capture failure.
 [[nodiscard]] bool prepare_frame(std::span<const std::uint8_t> ram);
 
+// Drops a tick prepare_frame prepared and frame() did not take (a picture kept, or a blank inside
+// one), with its poses still being evaluated: called before anything after the frame can write the
+// game's memory.
+void drop_prepared();
+
 // Completes a pending render and presents it on the window thread. False on render failure.
 [[nodiscard]] bool finish_render();
 // True while a submitted snapshot has not yet been presented; queried only by the game thread.

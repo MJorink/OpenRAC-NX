@@ -13,9 +13,11 @@
 #include <format>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "common/joining_thread.h"
@@ -232,7 +234,79 @@ public:
         }
     }
 
+    // parallel::start: the threads take the job's pieces from here on.
+    void start(std::size_t count, std::function<void(std::size_t)> body) {
+        {
+            const std::lock_guard lock(m_mutex);
+            if (m_async.active) {
+                throw std::logic_error("parallel: a job was started before the last one was joined");
+            }
+            // No thread holds the job (finish_async waited for its users): its fields are free.
+            Job& job = m_async.job;
+            m_async.body = std::move(body);
+            job.body = &m_async.body;
+            job.count = count;
+            job.done.store(0);
+            job.error = nullptr;
+            job.helper_items.store(0);
+            job.helper_busy_ns.store(0);
+            job.helper_start_ns.store(-1);
+            job.published = pool_stats_every() != 0 ? std::chrono::steady_clock::now()
+                                                    : std::chrono::steady_clock::time_point{};
+            job.next.store(0);
+            m_async.active = true;
+        }
+        m_wake.notify_all();
+    }
+
+    bool async_active() {
+        const std::lock_guard lock(m_mutex);
+        return m_async.active;
+    }
+
+    // Ends the asynchronous job: its pieces left over run here (`run`) or are left out, and no
+    // thread is in it any more on return. The first exception a piece threw, or none.
+    std::exception_ptr finish_async(bool run) {
+        Job& job = m_async.job;
+        const bool stats = run && pool_stats_every() != 0;
+        const auto now = [&] {
+            return stats ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+        };
+        const auto joined = now();
+        std::size_t own = 0;
+        if (run) {
+            own = drain(job, false);
+        } else {
+            job.next.store(job.count);
+        }
+        const auto drained = now();
+        std::exception_ptr error;
+        {
+            std::unique_lock lock(m_mutex);
+            m_finished.wait(lock, [&] { return m_async.users == 0; });
+            m_async.active = false;
+            error = std::exchange(job.error, nullptr);
+            m_async.body = nullptr;
+        }
+        if (stats) {
+            note_async_stats(job, own, joined, drained, now());
+        }
+        return error;
+    }
+
 private:
+    // The one asynchronous job (start), its storage reused. `users`: the threads in it, counted
+    // under m_mutex, so that the next start never rewrites a job one still reads.
+    struct Async {
+        std::function<void(std::size_t)> body;
+        Job job;
+        bool active = false;
+        std::size_t users = 0;
+    } m_async;
+
+    // Under m_mutex: the asynchronous job has pieces nobody took.
+    bool async_waiting() const { return m_async.active && m_async.job.next.load() < m_async.job.count; }
+
     // Runs pieces of `job` until none is left; returns how many this thread ran. `helper`: a
     // pool thread, whose share is recorded for OPENRAC_POOL_STATS.
     std::size_t drain(Job& job, bool helper) {
@@ -277,17 +351,33 @@ private:
         std::uint64_t seen = 0;
         for (;;) {
             std::shared_ptr<Job> job;
+            bool async = false;
             {
                 std::unique_lock lock(m_mutex);
-                m_wake.wait(lock, [&] { return m_stopping || m_generation != seen; });
+                m_wake.wait(lock, [&] {
+                    return m_stopping || m_generation != seen || async_waiting();
+                });
                 if (m_stopping) {
                     return;
                 }
-                seen = m_generation;
-                job = m_job;
+                // A for_each first: its caller waits for it.
+                if (m_generation != seen) {
+                    seen = m_generation;
+                    job = m_job;
+                } else {
+                    async = true;
+                    ++m_async.users;
+                }
             }
             if (job) {
                 drain(*job, true);
+            }
+            if (async) {
+                drain(m_async.job, true);
+                const std::lock_guard lock(m_mutex);
+                if (--m_async.users == 0) {
+                    m_finished.notify_all();
+                }
             }
         }
     }
@@ -332,6 +422,47 @@ private:
             s.wait_ms / n, s.helper_busy_ms / n,
             s.helper_items != 0 ? s.helper_busy_ms * 1000.0 / static_cast<double>(s.helper_items) : 0.0,
             s.starts != 0 ? s.start_ms / static_cast<double>(s.starts) : 0.0
+        );
+        s = {};
+    }
+
+    // The same for the asynchronous jobs joined (the thread that joins them only).
+    struct AsyncStats {
+        std::size_t jobs = 0, items = 0, joiner_items = 0, helper_items = 0, late_jobs = 0;
+        double window_ms = 0, joiner_ms = 0, wait_ms = 0, helper_busy_ms = 0, start_ms = 0;
+        std::size_t starts = 0;
+    } m_async_stats;
+
+    void note_async_stats(const Job& job, std::size_t own, std::chrono::steady_clock::time_point joined,
+                          std::chrono::steady_clock::time_point drained, std::chrono::steady_clock::time_point ended) {
+        AsyncStats& s = m_async_stats;
+        ++s.jobs;
+        s.items += job.count;
+        s.joiner_items += own;
+        s.late_jobs += own != 0 ? 1 : 0;
+        s.helper_items += job.helper_items.load();
+        s.helper_busy_ms += static_cast<double>(job.helper_busy_ns.load()) / 1e6;
+        s.window_ms += ms_between(job.published, joined);
+        s.joiner_ms += ms_between(joined, drained);
+        s.wait_ms += ms_between(drained, ended);
+        if (const std::int64_t start = job.helper_start_ns.load(); start >= 0) {
+            s.start_ms += static_cast<double>(start) / 1e6;
+            ++s.starts;
+        }
+        if (s.jobs < static_cast<std::size_t>(pool_stats_every())) {
+            return;
+        }
+        const double n = static_cast<double>(s.jobs);
+        log::info(
+            "parallel async stats over {} jobs ({} helper(s)): {:.1f} pieces a job, helpers ran {:.1f}, "
+            "the join {:.1f} (some in {} jobs); start to join {:.3f} ms, helpers busy {:.3f} ms a job "
+            "({:.1f} us a piece), first piece {:.3f} ms after the start; the join ran pieces for "
+            "{:.3f} ms and waited {:.3f} ms",
+            s.jobs, m_threads.size(), static_cast<double>(s.items) / n,
+            static_cast<double>(s.helper_items) / n, static_cast<double>(s.joiner_items) / n, s.late_jobs,
+            s.window_ms / n, s.helper_busy_ms / n,
+            s.helper_items != 0 ? s.helper_busy_ms * 1000.0 / static_cast<double>(s.helper_items) : 0.0,
+            s.starts != 0 ? s.start_ms / static_cast<double>(s.starts) : 0.0, s.joiner_ms / n, s.wait_ms / n
         );
         s = {};
     }
@@ -382,6 +513,32 @@ Pool& pool() {
 
 void for_each(std::size_t count, const std::function<void(std::size_t)>& body) {
     pool().run(count, body);
+}
+
+Pending start(std::size_t count, std::function<void(std::size_t)> body) {
+    pool().start(count, std::move(body));
+    Pending pending;
+    pending.m_active = true;
+    return pending;
+}
+
+bool started() {
+    return pool().async_active();
+}
+
+void join(Pending& pending) {
+    if (!std::exchange(pending.m_active, false)) {
+        return;
+    }
+    if (const std::exception_ptr error = pool().finish_async(true)) {
+        std::rethrow_exception(error);
+    }
+}
+
+void Pending::cancel() noexcept {
+    if (std::exchange(m_active, false)) {
+        pool().finish_async(false);
+    }
 }
 
 std::size_t workers() {

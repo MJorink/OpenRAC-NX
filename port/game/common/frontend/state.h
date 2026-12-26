@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/parallel.h"
 #include "enhanced/fsr3/fsr3.h"
 #include "enhanced/game/scripted_moby_colour.h"
 #include "enhanced/renderer/agx.h"
@@ -206,6 +207,12 @@ struct TickMobys {
     std::optional<scene::GameScenery> scenery;
     // The views that draw each instance of `live` (Kept::live_views); empty: every view.
     std::vector<std::uint8_t> live_views;
+    // The mobys' poses, evaluated on the pool's threads from the game's memory meanwhile (none when
+    // they were evaluated at once), and which pose_mobys call they are of (frame.cpp, PoseWork).
+    // finish_poses joins them and gives `palette` and the instances their joints; a tick dropped
+    // before that ends the evaluation with it, so none outlives the game's stop at its vsync.
+    parallel::Pending poses;
+    std::uint64_t pose_call = 0;
 };
 
 // The producer's next scene while the worker owns the previous rendered snapshot.

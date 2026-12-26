@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <utility>
 
 namespace openrac::parallel {
 
@@ -19,6 +20,49 @@ namespace openrac::parallel {
 // once all have finished. Any thread may call it: while one call has the pool, another (from a
 // second thread, or from inside a body) runs its pieces on its own caller.
 void for_each(std::size_t count, const std::function<void(std::size_t)>& body);
+
+// One asynchronous job (start): the pool's threads run its pieces while its owner does other work.
+// Move-only, for one thread: the one that started it joins or drops it. Dropped without a join, it
+// is cancelled: the pieces nobody took are left out, the ones being run are waited for, and what
+// they threw is lost; after that nothing of the job's runs or reads any more.
+class Pending {
+public:
+    Pending() = default;
+    Pending(Pending&& other) noexcept : m_active(std::exchange(other.m_active, false)) {}
+    Pending& operator=(Pending&& other) noexcept {
+        if (this != &other) {
+            cancel();
+            m_active = std::exchange(other.m_active, false);
+        }
+        return *this;
+    }
+    Pending(const Pending&) = delete;
+    Pending& operator=(const Pending&) = delete;
+    ~Pending() { cancel(); }
+
+    // Whether the job is still to be joined.
+    explicit operator bool() const { return m_active; }
+    void cancel() noexcept;
+
+private:
+    friend Pending start(std::size_t count, std::function<void(std::size_t)> body);
+    friend void join(Pending& pending);
+    bool m_active = false;
+};
+
+// Hands body(i) for each i in [0, count) to the pool's threads and returns at once; the caller runs
+// none of them before join. One such job at a time: a second start before the first is joined or
+// dropped throws std::logic_error. for_each goes on working beside it (the threads take its pieces
+// when they are free). Allocates nothing when `body` fits std::function's own storage.
+[[nodiscard]] Pending start(std::size_t count, std::function<void(std::size_t)> body);
+
+// Whether a started job is still to be joined or dropped.
+bool started();
+
+// Runs the pieces no thread has taken yet on the caller, waits for the ones being run, and throws
+// the first exception one threw. Without helper threads it runs them all. Nothing when `pending`
+// holds no job.
+void join(Pending& pending);
 
 // The threads beside the caller: up to three, two fewer than the machine has (the game's and the
 // render thread's own), 0 on two threads or fewer; on the Switch one, on a core of its own.

@@ -274,6 +274,10 @@ void set_developer_menu_value(openrac_mod* mod, std::uint32_t action, int value)
 
 // How many mods are loaded.
 int loaded_count();
+// Whether a mod that is not one of the port's own is loaded: its callbacks may write the game's
+// memory whenever they run, the ones called while a frame is presented too. The port's own
+// (built-in, and the Switch's lock-strafe) do so only in the game's tick.
+bool outside_loaded();
 // Whether the mod `id` is loaded (on, and its load went through).
 bool loaded(std::string_view id);
 // The table the mods are given, for the tests' direct calls.
