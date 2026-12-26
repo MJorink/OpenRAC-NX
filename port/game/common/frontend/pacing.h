@@ -139,4 +139,12 @@ std::chrono::steady_clock::duration cap_pull(
     std::chrono::steady_clock::duration early
 );
 
+// How long after its time the next tick may start to let the last tick's picture out first, when the
+// render thread is just short of done with it. The picture is swapped by the game thread: missed by a
+// fraction of a millisecond, it waited for the whole of the next tick's game code, and the swaps came
+// 24 and 8 ms apart in turn (Veldin's heavier stretches). 0.15 of a tick, 2.5 ms at 60 a second, and
+// only with a cap of one frame a tick (as for cap_pull); none otherwise. The ticks' schedule is
+// absolute, so a tick started late does not move the ones after it.
+std::chrono::steady_clock::duration picture_grace(double cap, std::chrono::duration<double> tick_period);
+
 }  // namespace openrac::frontend

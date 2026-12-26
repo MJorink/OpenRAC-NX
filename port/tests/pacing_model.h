@@ -37,6 +37,7 @@ struct Config {
     bool reference = false;                // OPENRAC_TICK_FRAME_PACING_REFERENCE=1: the old order
     bool even_present = false;             // OPENRAC_EVEN_PRESENT=1: a finished frame's swap held to a tick after the last
     bool pull = true;                      // cap_pull; false: the cap's schedule keeps the phase a stall gave it
+    bool grace = true;                     // picture_grace; false: a picture not done by the next tick waits it out
     std::function<int(int)> rate = [](int) { return 60; };              // tick rate of tick i
     std::function<Clock::duration(int)> work = [](int) { return milliseconds(5); };  // tick i's game work
     std::function<Clock::duration(int)> render = [](int) { return milliseconds(4); };  // its frame's render job
@@ -148,7 +149,10 @@ inline Result run(const Config& c, int ticks) {
                 return;
             }
             if (pending) {
-                if (pending->done > next_tick) {
+                const auto grace = c.grace && now < next_tick ? openrac::frontend::picture_grace(c.cap, period)
+                                                              : Clock::duration::zero();
+                if (pending->done > next_tick + grace) {
+                    now = std::max(now, next_tick + grace);  // the wait ran out
                     if (first_pending) ++r.lost_worker;
                     return;  // ready_until(next_tick) false
                 }

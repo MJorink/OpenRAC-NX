@@ -1616,7 +1616,12 @@ int between(std::chrono::steady_clock::time_point next_tick) {
     const bool asynchronous = threaded_rendering();
     // Present completed work while waiting for the tick; unfinished jobs may cross its boundary.
     if (render_pending()) {
-        if (!g->render_worker->ready_until(next_tick)) {
+        // On deko3d a picture just short of done may hold the tick up a little (picture_grace); not
+        // when the game thread is behind already, which needs the overlap.
+        const auto grace = gl::is_deko3d() && std::chrono::steady_clock::now() < next_tick
+                               ? picture_grace(frame_cap(), pacing.period)
+                               : std::chrono::steady_clock::duration::zero();
+        if (!g->render_worker->ready_until(next_tick + grace)) {
             g_between_stop = "render pending past the tick";
             return 0;
         }

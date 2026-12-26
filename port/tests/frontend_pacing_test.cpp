@@ -387,6 +387,37 @@ void test_the_cap_comes_back_to_the_ticks_after_a_stall() {
     CHECK(uneven_before > 0);
 }
 
+// Ticks whose picture is done a little before or after the next tick's time (Veldin's heavier
+// stretches: about 8.3 ms to the frame's start, 8.3 ms to record it): with the grace the swaps are even,
+// without it many wait out the next tick. The game's time stays the schedule's.
+void test_a_picture_just_late_is_shown_before_the_tick() {
+    CHECK(openrac::frontend::picture_grace(60.0, duration<double>(1.0 / 60)) == span(0.15 / 60));
+    CHECK(openrac::frontend::picture_grace(60.0, duration<double>(1.0 / 50)) == steady_clock::duration::zero());
+    CHECK(openrac::frontend::picture_grace(120.0, duration<double>(1.0 / 60)) == steady_clock::duration::zero());
+    CHECK(openrac::frontend::picture_grace(0.0, duration<double>(1.0 / 60)) == steady_clock::duration::zero());
+    const auto late = [](const std::vector<double>& gaps) {
+        return std::count_if(gaps.begin(), gaps.end(), [](double v) { return v > 20.0; });
+    };
+    for (const std::uint32_t seed : {1u, 2u, 3u}) {
+        pm::Result r[2];
+        for (const bool grace : {false, true}) {
+            pm::Config c;
+            c.grace = grace;
+            auto work = std::make_shared<pm::Lcg>(seed);
+            auto render = std::make_shared<pm::Lcg>(seed + 100);
+            c.work = [work](int) { return work->us(7800, 8600); };
+            c.render = [render](int) { return render->us(7800, 8800); };
+            r[grace] = pm::run(c, 3600);
+        }
+        const auto before = late(r[0].gaps(60)), after = late(r[1].gaps(60));
+        std::printf("pictures just late, seed %u: swaps over 20 ms %d -> %d\n", seed, int(before), int(after));
+        CHECK(before > 100);
+        CHECK(after <= 3);  // a rare one runs past the grace too
+        CHECK(r[1].drawn == 3600);
+        CHECK(std::abs(duration<double>(r[1].tick_starts.back() - r[0].tick_starts.back()).count()) < 0.003);
+    }
+}
+
 // Without hitches, every tick frame is drawn at once, render thread or not, and the game runs at
 // 60 ticks a second.
 void test_cap_60_ticks_60_every_frame_drawn() {
@@ -459,16 +490,20 @@ void test_50_then_60_ticks() {
 }
 
 // A load or a pause (a 500 ms stop): the tick schedule and the cap start again after it; no burst
-// of ticks or frames to catch up, and every frame after it drawn.
+// of ticks or frames to catch up, and every frame after it drawn. A tick that waited for a picture
+// (picture_grace) is followed by one that much sooner, no more.
 void test_a_stop_brings_no_burst() {
-    for (const bool reference : {false, true}) {
+    for (const auto& [reference, grace] : {std::pair{false, false}, {true, false}, {false, true}}) {
+        const auto sooner = grace ? openrac::frontend::picture_grace(60.0, duration<double>(1.0 / 60))
+                                  : steady_clock::duration::zero();
         pm::Config c = session54(reference, 19);
+        c.grace = grace;
         auto work = std::make_shared<pm::Lcg>(19);
         c.work = [work](int i) { return i == 600 ? steady_clock::duration(milliseconds(500)) : work->us(2500, 8000); };
         const pm::Result r = pm::run(c, 1200);
         CHECK(most_starts_in_a_second(r) <= 61);
         for (std::size_t i = 603; i < r.tick_starts.size(); ++i) {
-            CHECK(r.tick_starts[i] - r.tick_starts[i - 1] >= milliseconds(16));
+            CHECK(r.tick_starts[i] - r.tick_starts[i - 1] >= milliseconds(16) - sooner);
         }
         if (!reference) {
             CHECK(r.drawn == 1200);
@@ -523,6 +558,7 @@ int main() {
     test_the_tick_frame_tolerance();
     test_session54_tick_frames_held_back_and_lost();
     test_the_cap_comes_back_to_the_ticks_after_a_stall();
+    test_a_picture_just_late_is_shown_before_the_tick();
     test_cap_60_ticks_60_every_frame_drawn();
     test_cap_60_ticks_50();
     test_cap_30_ticks_60();

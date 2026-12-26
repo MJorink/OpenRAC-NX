@@ -103,6 +103,13 @@ bool tick_frame_may_start(
            || now + tick_frame_tolerance(cap, tick_period, after_between) >= due;
 }
 
+steady_clock::duration picture_grace(double cap, duration<double> tick_period) {
+    if (cap <= 0.0 || std::abs(1.0 / cap - tick_period.count()) > 0.00025) {
+        return steady_clock::duration::zero();
+    }
+    return duration_cast<steady_clock::duration>(tick_period * 0.15);
+}
+
 steady_clock::duration cap_pull(double cap, duration<double> tick_period, steady_clock::duration early) {
     if (cap <= 0.0 || early <= steady_clock::duration::zero()
         || std::abs(1.0 / cap - tick_period.count()) > 0.00025) {
