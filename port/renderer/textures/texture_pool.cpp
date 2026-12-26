@@ -526,6 +526,7 @@ bool TexturePool::repeat_upload(const ImageUpload& upload) {
     // Even unchanged transfers are ordering events. A later overlapping upload must not hide this
     // one, nor can a placement survive it.
     stored.sequence = ++m_sequence;
+    m_ranges[stored.range].sequence = stored.sequence;
     m_placed.erase(upload.dbp);
     return true;
 }
@@ -557,7 +558,13 @@ void TexturePool::upload(ImageUpload upload) {
     stored.end = upload.end_block();
     stored.upload = std::move(upload);
     const std::uint32_t dbp = stored.upload.dbp;
-    m_uploads[dbp] = std::move(stored);
+    const auto [at, added] = m_uploads.try_emplace(dbp);
+    stored.range = added ? m_ranges.size() : at->second.range;
+    if (added) {
+        m_ranges.emplace_back();
+    }
+    at->second = std::move(stored);
+    m_ranges[at->second.range] = {dbp, at->second.end, at->second.sequence, &at->second};
     // An upload replaces a texture placed at the same base pointer.
     m_placed.erase(dbp);
 }
@@ -591,7 +598,14 @@ void TexturePool::set_picture(
     std::copy_n(rgba.begin(), e.image.pixels.size(), e.image.pixels.begin());
     e.stale = e.gl != 0;
     // What the game uploaded there before is not what the memory holds now.
-    m_uploads.erase(block);
+    if (const auto gone = m_uploads.find(block); gone != m_uploads.end()) {
+        // The last range takes its place.
+        const std::size_t range = gone->second.range;
+        m_ranges[range] = m_ranges.back();
+        m_uploads.find(m_ranges[range].base)->second.range = range;
+        m_ranges.pop_back();
+        m_uploads.erase(gone);
+    }
     m_placed.erase(block);
 }
 
@@ -625,17 +639,18 @@ const TexturePool::Stored* TexturePool::upload_at(
     if (auto it = m_uploads.find(block); it != m_uploads.end()) {
         return &it->second;
     }
-    const Stored* best = nullptr;
-    for (const auto& [base, stored] : m_uploads) {
-        if (base < block && block < stored.end && base < 0x10000u
-            && (best == nullptr || stored.sequence > best->sequence)) {
-            best = &stored;
+    const Range* best = nullptr;
+    for (const Range& range : m_ranges) {
+        if (range.base < block && block < range.end && range.base < 0x10000u
+            && (best == nullptr || range.sequence > best->sequence)) {
+            best = &range;
         }
     }
-    if (best != nullptr) {
-        offset = block - best->upload.dbp;
+    if (best == nullptr) {
+        return nullptr;
     }
-    return best;
+    offset = block - best->base;
+    return best->stored;
 }
 
 std::vector<std::uint8_t> TexturePool::texture_raster(

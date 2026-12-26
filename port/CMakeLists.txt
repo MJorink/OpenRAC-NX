@@ -494,6 +494,9 @@ openrac_add_test(glyph_field
   SOURCES tests/glyph_field_test.cpp renderer/textures/glyph_field.cpp
   INCLUDES . LIBS openrac_common Threads::Threads)
 
+# dkgl's table of GL object names (renderer/dkgl/names.h), against a plain map.
+openrac_add_test(dkgl_names INCLUDES .)
+
 # The bindings the generator writes are what their tables give, and the tables' hook points the
 # hook rows of every disc's libraries.tsv.
 find_package(Python3 COMPONENTS Interpreter QUIET)

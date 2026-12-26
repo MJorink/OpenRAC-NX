@@ -346,6 +346,15 @@ private:
         std::uint64_t hash = 0;
         std::uint64_t sequence = 0;  // uploads in order: the later of two over one block is there
         std::uint32_t end = 0;       // past the last block its pages reach
+        std::size_t range = 0;       // its place in m_ranges
+    };
+
+    // What upload_at asks of every upload, side by side: a block inside a larger transfer is looked
+    // for many times a frame, and walking the map's nodes for it read a cache line or more each.
+    struct Range {
+        std::uint32_t base = 0, end = 0;
+        std::uint64_t sequence = 0;
+        const Stored* stored = nullptr;  // the map's node, which does not move
     };
 
     struct CropBlock {
@@ -469,6 +478,7 @@ private:
     float m_anisotropy = 1.0f;
     std::vector<TextureHandle> m_free;
     std::unordered_map<std::uint32_t, Stored> m_uploads;        // by base pointer
+    std::vector<Range> m_ranges;                                // one for each of m_uploads, in any order
     std::unordered_map<std::uint32_t, Picture> m_pictures;      // set_picture's, by block
     std::uint64_t m_sequence = 0;
     std::unordered_map<std::uint32_t, Clut> m_cluts;            // loaded, by CBP (load_clut)

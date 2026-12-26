@@ -1155,13 +1155,13 @@ void OPENRAC_GLAPI delete_textures(GLsizei n, const GLuint* names) {
                 unit = 0;
             }
         }
-        g->textures.objects.erase(names[i]);  // its image retires with the last holder
+        g->textures.erase(names[i]);  // its image retires with the last holder
     }
 }
 
 void OPENRAC_GLAPI bind_texture(GLenum, GLuint name) {
     if (name != 0 && g->textures.find(name) == nullptr) {
-        g->textures.objects.emplace(name, Texture{});
+        g->textures.put(name, Texture{});
         g->textures.next = std::max(g->textures.next, name + 1);
     }
     g->state.textures[g->state.active_unit] = name;
@@ -1551,7 +1551,7 @@ void OPENRAC_GLAPI delete_samplers(GLsizei n, const GLuint* names) {
                 unit = 0;
             }
         }
-        g->samplers.objects.erase(names[i]);
+        g->samplers.erase(names[i]);
     }
 }
 
@@ -1582,7 +1582,7 @@ void OPENRAC_GLAPI delete_buffers(GLsizei n, const GLuint* names) {
         if (Buffer* b = g->buffers.find(names[i])) {
             retire(b->block);
         }
-        g->buffers.objects.erase(names[i]);
+        g->buffers.erase(names[i]);
         if (g->state.array_buffer == names[i]) {
             g->state.array_buffer = 0;
         }
@@ -1591,7 +1591,7 @@ void OPENRAC_GLAPI delete_buffers(GLsizei n, const GLuint* names) {
 
 void OPENRAC_GLAPI bind_buffer(GLenum target, GLuint name) {
     if (name != 0 && g->buffers.find(name) == nullptr) {
-        g->buffers.objects.emplace(name, Buffer{});
+        g->buffers.put(name, Buffer{});
         g->buffers.next = std::max(g->buffers.next, name + 1);
     }
     *buffer_binding(target) = name;
@@ -1659,7 +1659,7 @@ void OPENRAC_GLAPI gen_vertex_arrays(GLsizei n, GLuint* names) {
 void OPENRAC_GLAPI delete_vertex_arrays(GLsizei n, const GLuint* names) {
     g->vertex_setup.valid=false;
     for (GLsizei i = 0; i < n; ++i) {
-        g->vertex_arrays.objects.erase(names[i]);
+        g->vertex_arrays.erase(names[i]);
         if (g->state.vertex_array == names[i]) {
             g->state.vertex_array = 0;
         }
@@ -1668,7 +1668,7 @@ void OPENRAC_GLAPI delete_vertex_arrays(GLsizei n, const GLuint* names) {
 
 void OPENRAC_GLAPI bind_vertex_array(GLuint name) {
     if (name != 0 && g->vertex_arrays.find(name) == nullptr) {
-        g->vertex_arrays.objects.emplace(name, VertexArray{});
+        g->vertex_arrays.put(name, VertexArray{});
     }
     g->state.vertex_array = name;
 }
@@ -2339,7 +2339,7 @@ void OPENRAC_GLAPI draw_elements_instanced(GLenum mode, GLsizei count, GLenum ty
 
 GLuint OPENRAC_GLAPI create_shader(GLenum type) {
     const GLuint name = g->next_shader_name++;
-    g->shaders.objects.emplace(name, Shader{type, {}});
+    g->shaders.put(name, Shader{type, {}});
     return name;
 }
 
@@ -2379,12 +2379,12 @@ void OPENRAC_GLAPI get_shader_info_log(GLuint, GLsizei size, GLsizei* length, GL
 }
 
 void OPENRAC_GLAPI delete_shader(GLuint shader) {
-    g->shaders.objects.erase(shader);
+    g->shaders.erase(shader);
 }
 
 GLuint OPENRAC_GLAPI create_program() {
     const GLuint name = g->next_shader_name++;
-    g->programs.objects.emplace(name, Program{});
+    g->programs.put(name, Program{});
     return name;
 }
 
@@ -2445,7 +2445,7 @@ void OPENRAC_GLAPI delete_program(GLuint program) {
     if (Program* p = g->programs.find(program)) {
         retire(p->code);
     }
-    g->programs.objects.erase(program);
+    g->programs.erase(program);
     if (g->state.program == program) {
         g->state.program = 0;
     }
@@ -2605,7 +2605,7 @@ void OPENRAC_GLAPI gen_framebuffers(GLsizei n, GLuint* names) {
 
 void OPENRAC_GLAPI delete_framebuffers(GLsizei n, const GLuint* names) {
     for (GLsizei i = 0; i < n; ++i) {
-        g->framebuffers.objects.erase(names[i]);
+        g->framebuffers.erase(names[i]);
         if (g->state.draw_framebuffer == names[i]) {
             g->state.draw_framebuffer = 0;
         }
@@ -2618,7 +2618,7 @@ void OPENRAC_GLAPI delete_framebuffers(GLsizei n, const GLuint* names) {
 
 void OPENRAC_GLAPI bind_framebuffer(GLenum target, GLuint name) {
     if (name != 0 && g->framebuffers.find(name) == nullptr) {
-        g->framebuffers.objects.emplace(name, Framebuffer{});
+        g->framebuffers.put(name, Framebuffer{});
     }
     if (target == GL_FRAMEBUFFER || target == GL_DRAW_FRAMEBUFFER) {
         g->state.draw_framebuffer = name;
@@ -2666,14 +2666,14 @@ void OPENRAC_GLAPI gen_renderbuffers(GLsizei n, GLuint* names) {
 
 void OPENRAC_GLAPI delete_renderbuffers(GLsizei n, const GLuint* names) {
     for (GLsizei i = 0; i < n; ++i) {
-        g->renderbuffers.objects.erase(names[i]);
+        g->renderbuffers.erase(names[i]);
     }
     g->target_bound = false;
 }
 
 void OPENRAC_GLAPI bind_renderbuffer(GLenum, GLuint name) {
     if (name != 0 && g->renderbuffers.find(name) == nullptr) {
-        g->renderbuffers.objects.emplace(name, Renderbuffer{});
+        g->renderbuffers.put(name, Renderbuffer{});
     }
     g->state.renderbuffer = name;
 }

@@ -1179,17 +1179,17 @@ void close() {
         dkQueueWaitIdle(g->queue);
     }
     // Objects first (their images retire into the list), then the list, then the device.
-    g->textures.objects.clear();
-    g->renderbuffers.objects.clear();
+    g->textures.clear();
+    g->renderbuffers.clear();
     g->dummy.reset();
     g->default_colour.reset();
     g->default_depth.reset();
-    for (auto& [name, p] : g->programs.objects) {
+    for (auto& [name, p] : g->programs.objects()) {
         if (p.code != nullptr) {
             dkMemBlockDestroy(p.code);
         }
     }
-    g->buffers.objects.clear();
+    g->buffers.clear();
     g->completed = ~0ull;
     collect();
     for (Heap* heap : {&g->image_heap, &g->buffer_heap}) {

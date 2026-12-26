@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <cstdio>
 #include <filesystem>
 #include <format>
@@ -1290,6 +1291,80 @@ void removed_textures() {
     CHECK(textures.size() == before + 1);
 }
 
+// Which upload a block is in (TexturePool::upload_at): the one that starts there, else the latest
+// whose pages reach over it, through a long run of uploads over each other, the same ones again and
+// blocks a picture takes. Each upload is whole pages of a colour of its own.
+void overlapping_uploads() {
+    struct Sent {
+        std::uint32_t base, pages, colour;
+        int order;
+    };
+    TexturePool textures;
+    std::vector<Sent> model;
+    std::uint32_t seed = 7;
+    const auto random = [&seed](std::uint32_t n) {
+        seed = seed * 1664525u + 1013904223u;
+        return (seed >> 8) % n;
+    };
+    const auto send = [&](const Sent& s) {
+        std::vector<std::uint8_t> pixels(std::size_t{64} * 32 * s.pages * 4);
+        for (std::size_t i = 0; i < pixels.size(); i += 4) {
+            std::memcpy(&pixels[i], &s.colour, 4);
+        }
+        textures.upload(upload(s.base, gs::kPsmct32, 64, 32 * s.pages, std::move(pixels)));
+    };
+    const std::vector<std::uint8_t> picture(4 * 4 * 4, 0x55);
+    const gs::Texa texa{0, false, 0x80};
+    int found = 0, wrong = 0;
+    for (int i = 0; i < 4000; ++i) {
+        const std::uint32_t base = 0x1000 + 32 * random(24) + (random(3) == 0 ? 8 * random(4) : 0);
+        const std::uint32_t op = random(10);
+        const auto at = std::ranges::find(model, base, &Sent::base);
+        if (op == 0) {
+            textures.set_picture(base, 1, 4, 4, picture);
+            textures.forget_picture(base);
+            if (at != model.end()) {
+                model.erase(at);
+            }
+        } else if (op < 4 && at != model.end()) {
+            at->order = i;
+            send(*at);  // the same again: only its order changes
+        } else {
+            const Sent s{base, 1 + random(4), 0x80000000u | static_cast<std::uint32_t>(i * 4099 & 0x7F7F7F), i};
+            if (at != model.end()) {
+                *at = s;
+            } else {
+                model.push_back(s);
+            }
+            send(s);
+        }
+        const std::uint32_t block = 0x1000 + 8 * random(120);
+        const Sent* best = nullptr;
+        for (const Sent& s : model) {
+            if (s.base == block) {
+                best = &s;
+                break;
+            }
+            if (s.base < block && block < s.base + 32 * s.pages && (best == nullptr || s.order > best->order)) {
+                best = &s;
+            }
+        }
+        // A whole page's start is the only place a texture of a base off the pages' grid is sure to be.
+        if (best == nullptr || (block - best->base) % 32 != 0) {
+            continue;
+        }
+        ++found;
+        const std::uint32_t texel = textures.image(textures.resolve(tex0(block, gs::kPsmct32, 3, 3), texa)).texel(0, 0);
+        wrong += (texel & 0xFFFFFFu) != (best->colour & 0xFFFFFFu) ? 1 : 0;
+        textures.end_frame();
+    }
+    CHECK(found > 500);
+    CHECK(wrong == 0);
+    if (wrong != 0) {
+        std::printf("overlapping uploads: %d of %d wrong\n", wrong, found);
+    }
+}
+
 // Runs texture conversion, cache and dump regressions without a graphics context.
 int main() {
     pcsx2_texture_pack();
@@ -1311,5 +1386,6 @@ int main() {
     particle_pass_cache();
     pictures();
     removed_textures();
+    overlapping_uploads();
     return openrac::test::result();
 }

@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "renderer/dkgl/names.h"
 #include "renderer/dkgl/dkgl.h"
 #include "renderer/dkgl/diagnostics.h"
 #include "renderer/gl/gl.h"
@@ -212,21 +213,6 @@ struct Target {
     Image* depth = nullptr;
     int width = 0, height = 0;
     bool operator==(const Target& o) const { return colour == o.colour && depth == o.depth; }
-};
-
-template <typename T>
-struct Names {
-    std::unordered_map<GLuint, T> objects;
-    GLuint next = 1;
-    GLuint make() {
-        const GLuint name = next++;
-        objects.emplace(name, T{});
-        return name;
-    }
-    T* find(GLuint name) {
-        auto it = objects.find(name);
-        return it == objects.end() ? nullptr : &it->second;
-    }
 };
 
 // What GL's state machine holds.
