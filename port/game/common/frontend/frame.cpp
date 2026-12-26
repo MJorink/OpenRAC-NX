@@ -1828,25 +1828,113 @@ struct PoseJob {
     int joints = 0;
     bool target = false;
     std::size_t index = 0;
+    // Its pose's place in PoseWork's `late` or `first`.
+    bool late = false;
+    std::size_t place = 0;
+};
+
+// Mobys to evaluate, each once: their addresses, the port's keys of the ones the game leaves
+// asleep, and their poses. Storage kept from tick to tick: only the first addresses.size() entries
+// are this tick's, each rewritten before it is read.
+struct PoseList {
+    std::vector<std::uint32_t> addresses;
+    std::vector<std::optional<scene::AnimKeys>> keys;
+    std::vector<std::vector<assets::rac1::JointMatrix>> poses;
+
+    void clear() {
+        addresses.clear();
+        keys.clear();
+    }
+
+    void add(std::uint32_t address, const std::optional<scene::AnimKeys>& own) {
+        addresses.push_back(address);
+        keys.push_back(own);
+        if (poses.size() < addresses.size()) {
+            poses.emplace_back();
+        }
+    }
+
+    void evaluate(std::span<const std::uint8_t> ram, std::size_t i) {
+        if (keys[i]) {
+            scene::moby_palette_into(ram, addresses[i], *keys[i], poses[i]);
+        } else {
+            scene::moby_palette_into(ram, addresses[i], poses[i]);
+        }
+    }
 };
 
 // The poses of one pose_mobys call, from their start to finish_poses: what the evaluation reads and
 // writes, on the pool's threads too. The game thread's, one call at a time, its storage reused: the
 // next call begins only once the last one's evaluation is joined or dropped (TickMobys::poses).
+//
+// `first` is what the pool is given: where the poses may overlap, the mobys the last call posed that
+// are still listed, before this call has gone through the mobys and knows which it draws. A pose is
+// a function of the game's memory and the port's keys, neither of which change until finish_poses,
+// so it is the same whenever it is evaluated. A moby drawn now and not then goes to `late`,
+// evaluated once `first` is done; one posed and not drawn is left.
 struct PoseWork {
     std::span<const std::uint8_t> ram;
     std::vector<PoseJob> jobs;
-    std::vector<std::optional<scene::AnimKeys>> sleeping_keys;
-    // Only the first jobs.size() entries are this call's; each is rewritten before it is read.
-    std::vector<std::vector<assets::rac1::JointMatrix>> poses;
+    std::vector<std::uint32_t> last;  // the last call's jobs' addresses, and the level they are of
+    int last_level = -1000;
+    PoseList first, late;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> places;  // address, place in `first`
+    std::vector<std::uint32_t> listed;                            // scratch of guess()
     std::uint64_t call = 0;
+    std::uint64_t ahead = 0, unused = 0, after = 0;  // totals, for OPENRAC_POSE_VERIFY
 
-    void evaluate(std::size_t i) {
-        if (sleeping_keys[i]) {
-            scene::moby_palette_into(ram, jobs[i].address, *sleeping_keys[i], poses[i]);
-        } else {
-            scene::moby_palette_into(ram, jobs[i].address, poses[i]);
+    // `first` as the mobys the last call posed that `mobys` still lists, each once.
+    template <typename Keys>
+    void guess(const std::vector<host::LiveMoby>& mobys, int level, Keys&& keys) {
+        first.clear();
+        places.clear();
+        if (level != last_level) {
+            return;
         }
+        listed.clear();
+        for (const host::LiveMoby& m : mobys) {
+            listed.push_back(m.address);
+        }
+        std::sort(listed.begin(), listed.end());
+        std::sort(last.begin(), last.end());
+        last.erase(std::unique(last.begin(), last.end()), last.end());
+        for (const std::uint32_t address : last) {
+            if (std::binary_search(listed.begin(), listed.end(), address)) {
+                places.emplace_back(address, static_cast<std::uint32_t>(first.addresses.size()));
+                first.add(address, keys(address));
+            }
+        }
+    }
+
+    // Gives every job its place, in `first` where it was guessed (`places`, by address), else in
+    // `late`; what the next call guesses from is kept.
+    template <typename Keys>
+    void place(int level, Keys&& keys) {
+        late.clear();
+        last.clear();
+        last_level = level;
+        for (PoseJob& job : jobs) {
+            const auto at = std::lower_bound(
+                places.begin(), places.end(), std::pair{job.address, std::uint32_t{0}}
+            );
+            job.late = at == places.end() || at->first != job.address;
+            job.place = job.late ? late.addresses.size() : at->second;
+            if (job.late) {
+                late.add(job.address, keys(job.address));
+            }
+            last.push_back(job.address);
+        }
+        ahead += first.addresses.size();
+        unused += first.addresses.size() - std::min(first.addresses.size(), jobs.size() - late.addresses.size());
+        after += late.addresses.size();
+    }
+
+    const std::vector<assets::rac1::JointMatrix>& pose(const PoseJob& job) const {
+        return (job.late ? late : first).poses[job.place];
+    }
+
+    const std::optional<scene::AnimKeys>& keys(const PoseJob& job) const {
+        return (job.late ? late : first).keys[job.place];
     }
 };
 
@@ -2044,6 +2132,31 @@ TickMobys pose_mobys(
         );
     }
 
+    // The poses' evaluation begins here on the pool's threads, with the mobys the last tick posed,
+    // while this thread goes through the mobys (PoseWork).
+    if (parallel::started()) {
+        throw std::logic_error("mobys posed again before the last poses were joined or dropped");
+    }
+    PoseWork& work = g_pose_work;
+    work.ram = ram;
+    ++work.call;
+    const auto sleeping_keys = [&](std::uint32_t address) -> std::optional<scene::AnimKeys> {
+        return animate_sleeping ? g->sleeping_mobys.keys(ram, address) : std::nullopt;
+    };
+    const auto evaluate_first = [](std::size_t i) {
+        g_pose_work.first.evaluate(g_pose_work.ram, i);
+    };
+    const bool overlap = poses_may_overlap();
+    work.first.clear();
+    work.places.clear();
+    parallel::Pending evaluation;
+    if (overlap) {
+        work.guess(state.mobys, g->loaded, sleeping_keys);
+        if (!work.first.addresses.empty()) {
+            evaluation = parallel::start(work.first.addresses.size(), evaluate_first);
+        }
+    }
+
     // The live mobys, by class, each in the pose its animation fields give (scene/moby_pose.h):
     // its joint palette goes to the scene, which skins the class's mesh with it. OPENRAC_ANIM=0
     // draws every moby in its bind pose.
@@ -2112,10 +2225,7 @@ TickMobys pose_mobys(
     constexpr std::size_t kPointLitMobys = 32;
     const gaddr point_bank = g->render.profile->mobys_take_point_lights() ? light_bank_in_ram() : 0;
 
-    if (parallel::started()) {
-        throw std::logic_error("mobys posed again before the last poses were joined or dropped");
-    }
-    std::vector<PoseJob>& pose_jobs = g_pose_work.jobs;
+    std::vector<PoseJob>& pose_jobs = work.jobs;
     pose_jobs.clear();
     std::array<std::optional<renderer::Vec3>, 2> water_hands{};
     // Mobys the game drew into a texture, and the ones it drew that are not in its list. The game
@@ -3335,27 +3445,21 @@ TickMobys pose_mobys(
     // given palette slots in the loop's order, as one thread gave them (finish_poses). Each pose is
     // evaluated into palettes kept from tick to tick, with the evaluation's temporaries kept per
     // pool thread (scene::moby_palette_into): no allocation a moby, so the pool's threads do not
-    // queue for the allocator's one lock (newlib's on the Switch). The pool's threads begin here
-    // and this thread goes on with the tick, or waits for them where that is not safe.
+    // queue for the allocator's one lock (newlib's on the Switch). The pool's threads began before
+    // the loop with the mobys the last tick posed; the ones new this tick are left to finish_poses.
+    // Without a last tick they all begin here, or are waited for where going on is not safe.
     stage.emplace("mobys: pose eval");
-    PoseWork& work = g_pose_work;
-    work.ram = ram;
-    ++work.call;
-    work.sleeping_keys.assign(pose_jobs.size(), std::nullopt);
-    if (animate_sleeping) {
-        for (std::size_t i = 0; i < pose_jobs.size(); ++i) {
-            work.sleeping_keys[i] = g->sleeping_mobys.keys(ram, pose_jobs[i].address);
+    work.place(g->loaded, sleeping_keys);
+    if (work.first.addresses.empty()) {
+        std::swap(work.first, work.late);
+        for (PoseJob& job : pose_jobs) {
+            job.late = false;
         }
-    }
-    if (work.poses.size() < pose_jobs.size()) {
-        work.poses.resize(pose_jobs.size());
-    }
-    const auto evaluate = [](std::size_t i) { g_pose_work.evaluate(i); };
-    parallel::Pending evaluation;
-    if (poses_may_overlap()) {
-        evaluation = parallel::start(pose_jobs.size(), evaluate);
-    } else {
-        parallel::for_each(pose_jobs.size(), evaluate);
+        if (overlap) {
+            evaluation = parallel::start(work.first.addresses.size(), evaluate_first);
+        } else {
+            parallel::for_each(work.first.addresses.size(), evaluate_first);
+        }
     }
     stage.emplace("mobys: after start");
     if (per_view) {
@@ -3444,6 +3548,9 @@ void finish_poses(Kept& k, TickMobys& mobys) {
     {
         const tick_phases::Part part("mobys: pose join wait");
         parallel::join(mobys.poses);
+        parallel::for_each(work.late.addresses.size(), [](std::size_t i) {
+            g_pose_work.late.evaluate(g_pose_work.ram, i);
+        });
     }
     // OPENRAC_POSE_VERIFY=N (diagnostic): every Nth call, each pose against the evaluation with new
     // temporaries (scene::moby_palette), byte for byte; the running totals logged each time.
@@ -3454,10 +3561,11 @@ void finish_poses(Kept& k, TickMobys& mobys) {
         }
         if (++calls % static_cast<std::uint64_t>(every) == 0) {
             for (std::size_t i = 0; i < work.jobs.size(); ++i) {
-                const auto want = work.sleeping_keys[i]
-                                      ? scene::moby_palette(work.ram, work.jobs[i].address, *work.sleeping_keys[i])
-                                      : scene::moby_palette(work.ram, work.jobs[i].address);
-                const auto& got = work.poses[i];
+                const PoseJob& job = work.jobs[i];
+                const auto keys = work.keys(job);
+                const auto want = keys ? scene::moby_palette(work.ram, job.address, *keys)
+                                       : scene::moby_palette(work.ram, job.address);
+                const auto& got = work.pose(job);
                 ++checked;
                 if (want.size() != got.size()
                     || (!want.empty()
@@ -3465,13 +3573,20 @@ void finish_poses(Kept& k, TickMobys& mobys) {
                     ++differ;
                 }
             }
+            log::info(
+                "pose verify: {} poses evaluated before the mobys were gone through ({} not drawn), "
+                "{} after",
+                work.ahead,
+                work.unused,
+                work.after
+            );
             log::info("pose verify: {} poses checked, {} differ", checked, differ);
         }
     }
     const tick_phases::Part part("mobys: after poses");
     for (std::size_t n = 0; n < work.jobs.size(); ++n) {
         const PoseJob& job = work.jobs[n];
-        const auto& pose = work.poses[n];
+        const auto& pose = work.pose(job);
         if (pose.empty()) {
             continue;
         }
