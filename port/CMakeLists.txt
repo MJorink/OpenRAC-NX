@@ -489,6 +489,10 @@ openrac_add_test(mod_material LIBS openrac_mods)
 # The 2D layer's sharper cells of several owners (renderer/textures/sharp_cells.h): the built-ins'
 # and each mod's pages kept apart and drawn together.
 openrac_add_test(sharp_cells LIBS openrac_sharp_cells)
+# A glyph page's distance field (renderer/textures/glyph_field.h), against the plain way to make it.
+openrac_add_test(glyph_field
+  SOURCES tests/glyph_field_test.cpp renderer/textures/glyph_field.cpp
+  INCLUDES . LIBS openrac_common Threads::Threads)
 
 # The bindings the generator writes are what their tables give, and the tables' hook points the
 # hook rows of every disc's libraries.tsv.

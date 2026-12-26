@@ -344,6 +344,7 @@ add_library(openrac_renderer STATIC
   renderer/textures/texture_pack.cpp
   renderer/textures/pcsx2_pack.cpp
   renderer/textures/pcsx2_dds.cpp
+  renderer/textures/glyph_field.cpp
   renderer/textures/texture_pool.cpp
   renderer/textures/interface_run.cpp
 )
@@ -381,6 +382,11 @@ openrac_embed_shaders(openrac_renderer renderer openrac::renderer
   "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/screen_effect.vert"
   "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/screen_effect.frag"
 )
+# Its loops are written for vectors (a page's field is made in the frame that first shows it).
+if(NOT MSVC)
+  set_source_files_properties(renderer/textures/glyph_field.cpp PROPERTIES
+                              COMPILE_OPTIONS "-O3;-fno-trapping-math")
+endif()
 target_link_libraries(openrac_renderer PUBLIC openrac_common openrac_sharp_cells
                       PRIVATE openrac_renderer_graph)
 target_include_directories(openrac_renderer SYSTEM PRIVATE "${openrac_xxhash_SOURCE_DIR}")
