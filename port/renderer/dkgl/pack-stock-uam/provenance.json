@@ -10,7 +10,7 @@
     "--flip-vert-y"
   ],
   "source": "openrac-shader-compiler --dkgl-programs (port/tools/shader_compiler): every program OpenGL links (FP32, clip distances, enhanced rendering off), and for each feature-mode shader the generic program (modes as uniforms), every mode 0, and the sets in renderer/dkgl/mode_variants.txt (renderer/dkgl/mode_template.h), then port/tools/deko3d/dk_pack.py",
-  "note": "Rebuilt 2026-12-20 for launcher v1.2.0 sources; OPENRAC_DK_PACK=stock. Not faster on hardware than the patched pack (2026-12-20, Veldin GPU span 12.6 vs 12.2 ms).",
+  "note": "Rebuilt 2026-12-20 for launcher v1.2.0 sources; OPENRAC_DK_PACK=stock. Not faster on hardware than the patched pack (2026-12-20, Veldin GPU span 12.6 vs 12.2 ms). 2026-12-26: effect_quad.frag added (f5f1d640c8efa213), by the same tools; the others came out bit for bit.",
   "stages": [
     {
       "name": "00a91ad7d28b3402.frag.dksh",
@@ -1571,6 +1571,18 @@
       "spirv_sha256": "bd753643bbc871c12d6162a1e7646e9a248c1494c7ada5a233eea5a5ee858077",
       "glsl_sha256": "8015839cba9ef5fdfee547f2014131acf32ed7b3e33091f05932d3a91a9e20a9",
       "dksh_sha256": "bb77e2606e12cdf8a93b83d9f7652f18d73ad06e3c55710d3133cb8584adddc6"
+    },
+    {
+      "name": "f5f1d640c8efa213.frag.dksh",
+      "spirv_sha256": "9fcbbf6212651b7092a2cf57148c07465c23d8310eaba8550f97713bf7c5b13b",
+      "glsl_sha256": "f23187aa6faf83cdde35255a272cf5782e14119d3ab0f617553d332f72c7109a",
+      "dksh_sha256": "72f1b561bd73b41fd4c13e74c1249750f475ff123f9f7f3b7199b0749ef6b509"
+    },
+    {
+      "name": "f5f1d640c8efa213.vert.dksh",
+      "spirv_sha256": "2b04aa645f5a99334ec726f1efbbf3b6580868bbb7dc557ac6cdccaa88acbe59",
+      "glsl_sha256": "bfa2b9f03ae166e04960beb81f3eea0129fc33eaac21e56b13f1dd7c7c236765",
+      "dksh_sha256": "06eb497a9a74a7efdce4f66f52d81ef9d6a59b806bfc6ec4b0d1f1a0d1155f56"
     },
     {
       "name": "f96869afefe19628.frag.dksh",

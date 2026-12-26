@@ -386,6 +386,7 @@ sample_result[0]=vec4(light,valid?confidence:0.);})";
     CHECK(contains(why, "missing_position"));
     build("direct", renderer_src::direct_vert, renderer_src::direct_frag);
     build("effect", renderer_src::effect_vert, renderer_src::direct_frag);
+    build("effect plain quads", renderer_src::effect_vert, renderer_src::effect_quad_frag);
     const std::string mesh_fragment = openrac::lighting::probe_mesh_fragment(viewer_src::mesh_frag);
     build("mesh", viewer_src::mesh_vert, mesh_fragment.c_str());
     if (openrac::gl::enhanced_rendering_available()) {

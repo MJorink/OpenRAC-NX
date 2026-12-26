@@ -325,6 +325,9 @@ private:
     // The untextured quads (EffectQuad::untextured): the same fragment with `textured` a uniform
     // (0 here), not compiled to 1 as EffectStaticControls does for the textured shaders.
     Shader m_untextured_shader;
+    // Quads plain_quad accepts, where m_shader would draw them (effect_quad.frag); built on the
+    // Switch alone, without a material. Not built: m_shader draws them.
+    Shader m_plain_quad_shader;
     Shader* m_active_shader = nullptr;
     bool m_colour_reads_ready = false;  // Reset whenever the effect pass changes its shader.
     std::unique_ptr<EffectMaterial> m_material;

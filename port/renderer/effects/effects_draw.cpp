@@ -45,6 +45,19 @@ void normalize_quad_state(std::uint64_t& tex1, std::uint64_t& clamp, std::uint64
     alpha &= gs::Alpha::decode(alpha).c == 2 ? 0xFF000000FFull : 0xFFull;
 }
 
+// Whether effect_quad.frag draws the quad as direct.frag would: TFX modulate with TCC, and one of
+// the three blends that weigh Cs by its alpha in the shader (translate_blend).
+bool plain_quad(const EffectQuad& quad) {
+    if (quad.native || quad.untextured || quad.frame_copy) {
+        return false;
+    }
+
+    const gs::Tex0 tex0 = gs::Tex0::decode(quad.tex0);
+    const std::uint64_t blend = quad.alpha & 0xFF;
+    return tex0.tcc && static_cast<int>(tex0.tfx) == 0
+           && (blend == 0x44 || blend == 0x48 || blend == 0x42);
+}
+
 }  // namespace
 
 // ---- Ordered effect draws ----
@@ -594,6 +607,12 @@ void EffectRenderer::draw_prepared(
     }
     at = quad_indices ? 0 : static_cast<GLint>(quads_from);
     Shader* const quad_shader = m_active_shader;
+    // The upscaled colours (texture filter setting) are read by m_shader alone.
+    const bool plain_quads = m_plain_quad_shader.id() && quad_shader == &m_shader
+                             && m_part != EffectPart::Opaque
+                             && (input.texture_filter == TextureFilter::Normal
+                                 || !state.textures.has_upscaled_texture_colours());
+    unsigned plain_quads_drawn = 0;
     unsigned tested_quads = 0;
     unsigned texture_splits = 0, sampler_splits = 0, blend_splits = 0;
     unsigned paired_quads = 0;
@@ -654,6 +673,11 @@ void EffectRenderer::draw_prepared(
                 normalize_quad_state(wanted.tex1, wanted.clamp, wanted.alpha);
             }
             Shader* shader = q.untextured ? &m_untextured_shader : quad_shader;
+
+            if (plain_quads && plain_quad(q)) {
+                shader = &m_plain_quad_shader;
+                ++plain_quads_drawn;
+            }
 
             // Captured list registers override quad alpha testing and depth writes.
             if (q.registers && m_part != EffectPart::Opaque) {
@@ -773,6 +797,7 @@ void EffectRenderer::draw_prepared(
     // A native quad may have changed the comparison: the next renderer finds the pass's.
     set_depth_function(GL_GEQUAL);
     stats::gauge("effect quads alpha tested", tested_quads);
+    stats::gauge("effect quads by the plain shader", plain_quads_drawn);
     stats::gauge("effect quads on a pair's second texture", paired_quads);
     if (quads && gl::is_vulkan()) {
         stats::gauge("effect quad texture splits", texture_splits);

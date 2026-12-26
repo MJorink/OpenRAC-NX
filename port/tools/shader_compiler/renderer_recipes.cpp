@@ -58,6 +58,12 @@ void renderer_shader_recipes(ShaderRecipes& recipes, bool /*enhanced*/) {
     constexpr std::string_view pair = "#define OPENRAC_EFFECT_PAIR 1\n";
     recipes.graphics("effect pairs", define(shaders::effect_vert, pair), define(effect, pair));
     recipes.graphics("effect fixed pairs", define(shaders::effect_vert, pair), define(fixed, pair));
+    // The Switch's plain quads, with the pair runs too (EffectRenderer::plain_quad).
+    recipes.graphics(
+        "effect plain quads",
+        define(shaders::effect_vert, pair),
+        define(shaders::effect_quad_frag, pair)
+    );
     recipes.graphics(
         "effect untextured",
         shaders::effect_vert,

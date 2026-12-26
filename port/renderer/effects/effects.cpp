@@ -317,6 +317,7 @@ bool EffectRenderer::draws(const EffectQuad& quad, const FrameInput& input) cons
 bool EffectRenderer::init(RenderState& state, std::string& error) {
     (void)state;
     m_quad_shader.release();
+    m_plain_quad_shader.release();
     m_test_shader.release();
     m_untextured_shader.release();
     m_depth_shader.release();
@@ -375,6 +376,19 @@ bool EffectRenderer::init(RenderState& state, std::string& error) {
             }
         }
     }
+#if defined(__SWITCH__)
+    if (m_pair_shader
+        && !m_plain_quad_shader.build(
+            "effect plain quads",
+            effect_sources::with_define(shaders::effect_vert, "OPENRAC_EFFECT_PAIR"),
+            effect_sources::with_define(shaders::effect_quad_frag, "OPENRAC_EFFECT_PAIR"),
+            error
+        )) {
+        log::warn("Effect quads are drawn by the effect shader: {}", error);
+        m_plain_quad_shader.release();
+        error.clear();
+    }
+#endif
     // The quads with an alpha test from the list's TEST: as the quads are drawn otherwise (the
     // material's plain quad source, else its full one), with the test.
     {
@@ -1268,6 +1282,7 @@ void EffectRenderer::release() {
     m_shader.release();
     m_depth_shader.release();
     m_quad_shader.release();
+    m_plain_quad_shader.release();
     m_untextured_shader.release();
     m_active_shader = nullptr;
     if (m_quad_indices) {
