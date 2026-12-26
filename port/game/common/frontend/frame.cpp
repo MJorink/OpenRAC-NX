@@ -40,6 +40,8 @@
 #include "common/env.h"
 #include "common/log.h"
 #include "common/parallel.h"
+#include "common/ps2_lanes.h"
+#include "common/refill_map.h"
 #include "common/profiler.h"
 #include "common/stats.h"
 #include "debug_menu.h"
@@ -290,6 +292,9 @@ void note_recorder_drops(
     }
 }
 
+// The 2D path of the lists sent for a picture, as the direct renderer reads it, and what the window
+// draws itself of them. For the game's thread alone: the lists' data as walked is kept between
+// calls for its storage.
 std::vector<std::uint8_t> direct_packets(
     std::span<const std::uint8_t> ram,
     std::uint32_t chain,
@@ -308,7 +313,8 @@ std::vector<std::uint8_t> direct_packets(
     std::span<const std::uint32_t> earlier = {},
     std::vector<renderer::UiImage>* effect_images = nullptr
 ) {
-    std::vector<std::uint8_t> vif;
+    static std::vector<std::uint8_t> vif;
+    vif.clear();
     // The submitted root selects a producer-owned generation before any anchor is considered: the
     // root of the picture's last list.
     const std::uint32_t list_root =
@@ -354,11 +360,14 @@ std::vector<std::uint8_t> direct_packets(
     };
     // Every tag's address and where its data starts in `vif`: where the frame recorder's commands
     // anchored to it go (docs/port/FRAME_RECORDER.md, section 4).
-    std::vector<std::uint32_t> tag_addresses;
-    std::vector<std::size_t> tag_vif;
+    static std::vector<std::uint32_t> tag_addresses;
+    static std::vector<std::size_t> tag_vif;
+    tag_addresses.clear();
+    tag_vif.clear();
     // The lists of the picture sent before this one (program/picture_lists.h), then this one,
     // walked into one stream in that order: the tags of all of them place the recording's commands.
-    std::vector<std::uint32_t> roots(earlier.begin(), earlier.end());
+    static std::vector<std::uint32_t> roots;
+    roots.assign(earlier.begin(), earlier.end());
     roots.push_back(chain);
     for (const std::uint32_t root : roots) {
         std::uint32_t tag_at =
@@ -480,12 +489,16 @@ std::vector<std::uint8_t> direct_packets(
         list_stream::write(g->index, g->loaded, vif);
     }
 
+    // The caller keeps it: room at once for what the last one held, rather than growing to it.
+    static std::size_t last_gif = 0;
     std::vector<std::uint8_t> gif;
+    gif.reserve(last_gif + last_gif / 8);
 
     // The recording this list was built with, and where each of its commands goes in `vif`.
     const renderer::FrameRecording* recording =
         recorder != nullptr ? recorder->match(list_root, tag_addresses) : nullptr;
-    std::vector<std::size_t> command_vif;
+    static std::vector<std::size_t> command_vif;
+    command_vif.clear();
     if (recording != nullptr) {
         const std::vector<std::size_t> places = renderer::place_commands(*recording, tag_addresses);
         for (const std::size_t t : places) {
@@ -1096,6 +1109,7 @@ std::vector<std::uint8_t> direct_packets(
             }
         }
     }
+    last_gif = gif.size();
     return gif;
 }
 
@@ -3380,6 +3394,45 @@ TickMobys pose_mobys(
     };
 }
 
+// OPENRAC_POSE_VERIFY: the four-lane arithmetic both evaluations share, against the scalar model on
+// this processor, and what a matrix takes with each.
+void verify_lanes() {
+    constexpr std::size_t kMatrices = 100'000;
+    const std::size_t wrong = ps2::lanes::differences(kMatrices, 7);
+    std::array<ps2::V4, 4> m{}, rows{};
+    for (std::size_t i = 0; i < 4; ++i) {
+        m[i] = ps2::bits(std::array<float, 4>{0.3f, -0.7f, 0.2f, 1.1f});
+        rows[i] = ps2::bits(std::array<float, 4>{0.6f, 0.1f, -0.4f, 0.0f});
+    }
+    const auto time = [&](auto transform) {
+        const ps2::lanes::CutRounding rounding;
+        std::array<ps2::V4, 4> r = m;
+        const auto from = std::chrono::steady_clock::now();
+        for (std::size_t i = 0; i < kMatrices; ++i) {
+            r = transform(r, rows);
+            r[i % 4] = m[0];
+        }
+        const std::chrono::duration<double, std::nano> took =
+            std::chrono::steady_clock::now() - from;
+        return std::pair{took.count() / static_cast<double>(kMatrices), r};
+    };
+    const auto lanes = time([](const auto& by, const auto& of) {
+        std::array<ps2::V4, 4> out;
+        ps2::lanes::transform(by, of, out);
+        return out;
+    });
+    const auto scalar = time(ps2::lanes::transform_scalar);
+    log::info(
+        "pose verify: four-lane arithmetic: {} of {} cases differ from the scalar model, timed "
+        "runs {}; {:.0f} ns a matrix against {:.0f}",
+        wrong,
+        kMatrices,
+        lanes.second == scalar.second ? "alike" : "DIFFER",
+        lanes.first,
+        scalar.first
+    );
+}
+
 // Joins the evaluation pose_mobys started and gives the kept tick its joints: `mobys` is the
 // TickMobys keep_tick took the instances from, in the same order. Before anything reads the tick's
 // poses, and before the game goes on.
@@ -3396,6 +3449,9 @@ void finish_poses(Kept& k, TickMobys& mobys) {
     // temporaries (scene::moby_palette), byte for byte; the running totals logged each time.
     if (const int every = scene::pose_verify_every(); every != 0) {
         static std::uint64_t calls = 0, checked = 0, differ = 0;
+        if (calls == 0) {
+            verify_lanes();
+        }
         if (++calls % static_cast<std::uint64_t>(every) == 0) {
             for (std::size_t i = 0; i < work.jobs.size(); ++i) {
                 const auto want = work.sleeping_keys[i]
@@ -3534,13 +3590,22 @@ void keep_tick(
         const auto& p1 = k.state.camera_position;
         k.camera_pace = renderer::Vec3{p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]};
     }
-    k.prev_paces.clear();
+    // The maps by moby are filled anew every tick, their entries' storage kept.
+    static RefillMap<decltype(k.prev_paces)> paces;
+    static RefillMap<decltype(k.prev_matrices)> matrices;
+    static RefillMap<decltype(k.prev_spheres)> spheres;
+    static RefillMap<decltype(k.prev_poses)> poses;
+    paces.clear(k.prev_paces);
     for (std::size_t i = 0; adjacent && i < k.live.size() && i < k.addresses.size(); ++i) {
         const auto before = k.prev_matrices.find(k.addresses[i]);
         if (before != k.prev_matrices.end()) {
             const auto& m0 = before->second;
             const auto& m1 = k.live[i].matrix;
-            k.prev_paces[k.addresses[i]] = {m1[12] - m0[12], m1[13] - m0[13], m1[14] - m0[14]};
+            paces.put(
+                k.prev_paces,
+                k.addresses[i],
+                {m1[12] - m0[12], m1[13] - m0[13], m1[14] - m0[14]}
+            );
         }
     }
     // World -2 (the flight between planets) keeps its pose at the tick (world_pose_alpha): the
@@ -3548,15 +3613,18 @@ void keep_tick(
     k.world = world_to_draw(ram, openrac_game_loaded_overlay());
     k.prev_state = k.state;
     k.has_prev_state = k.has_state && adjacent;
-    k.prev_matrices.clear();
-    k.prev_spheres.clear();
-    k.prev_poses.clear();
+    matrices.clear(k.prev_matrices);
+    spheres.clear(k.prev_spheres);
+    poses.clear(k.prev_poses);
     for (std::size_t i = 0; adjacent && i < k.live.size() && i < k.addresses.size(); ++i) {
-        k.prev_matrices[k.addresses[i]] = k.live[i].matrix;
-        k.prev_spheres[k.addresses[i]] = k.live[i].world_sphere;
+        matrices.put(k.prev_matrices, k.addresses[i], k.live[i].matrix);
+        spheres.put(k.prev_spheres, k.addresses[i], k.live[i].world_sphere);
         if (i < k.joints.size() && k.joints[i] > 0 && k.live[i].palette >= 0) {
-            k.prev_poses[pose_key(k.addresses[i], k.live[i].model)] =
-                {k.live[i].palette, k.joints[i]};
+            poses.put(
+                k.prev_poses,
+                pose_key(k.addresses[i], k.live[i].model),
+                {k.live[i].palette, k.joints[i]}
+            );
         }
     }
     k.water_impulses.swap(g->water_impulses);

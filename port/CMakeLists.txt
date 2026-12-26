@@ -211,6 +211,8 @@ openrac_add_test(stats LIBS openrac_common)
 openrac_add_test(perf_capture LIBS openrac_common)
 openrac_add_test(zip_writer LIBS openrac_common)
 openrac_add_test(parallel LIBS openrac_common Threads::Threads)
+openrac_add_test(ps2_lanes LIBS openrac_common)
+openrac_add_test(refill_map LIBS openrac_common)
 if(NOT SWITCH)
   # The test measures per-thread CPU time, which libnx does not expose.
   openrac_add_test(slow_cpu LIBS openrac_common)

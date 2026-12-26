@@ -20,6 +20,8 @@
 #include <string_view>
 #include <type_traits>
 
+#include "common/ps2_lanes.h"
+
 namespace openrac::assets::rac1 {
 
 namespace {
@@ -124,34 +126,64 @@ V4 lanes_lerp(const V4& a, const V4& b, u32 u, u32 t, std::size_t n, const V4& k
     return r;
 }
 
-// vmulax ACC, m0, v.x; vmadday ACC, m1, v.y; vmaddz r, m2, v.z (all lanes).
-V4 mat3(const V4& m0, const V4& m1, const V4& m2, const V4& v) {
-    V4 r{};
+// The matrices and blends of evaluate_keys_into, within a CutRounding: four lanes at once where the
+// computer has them, else one by one (common/ps2_lanes.h: the same bits).
+constexpr bool kLanes = ps2::lanes::kAvailable;
 
-    // The same multiply-add is done on each of the four lanes.
-    for (std::size_t k = 0; k < 4; ++k) {
-        r[k] =
-            ps2::add(ps2::add(ps2::mul(m0[k], v[0]), ps2::mul(m1[k], v[1])), ps2::mul(m2[k], v[2]));
+// Three directions and a point through a matrix: vmulax ACC, m0, v.x; vmadday ACC, m1, v.y;
+// vmaddz r, m2, v.z (all lanes), and for the point then vmaddw r, m3, vf0.w.
+void transform(
+    const std::array<V4, 4>& m, const std::array<V4, 4>& rows, std::array<V4, 4>& out
+) {
+    if constexpr (kLanes) {
+        ps2::lanes::transform(m, rows, out);
+    } else {
+        out = ps2::lanes::transform_scalar(m, rows);
     }
-
-    return r;
 }
 
-// ... then vmaddw r, m3, vf0.w.
-V4 mat4_point(const std::array<V4, 4>& m, const V4& v) {
-    V4 r{};
-
-    // The same multiply-add is done on each of the four lanes.
-    for (std::size_t k = 0; k < 4; ++k) {
-        r[k] = ps2::add(
-            ps2::add(
-                ps2::add(ps2::mul(m[0][k], v[0]), ps2::mul(m[1][k], v[1])), ps2::mul(m[2][k], v[2])
-            ),
-            ps2::mul(m[3][k], kOne)
-        );
+// quat_rows.
+std::array<V4, 3> rotation(const V4& q) {
+    if constexpr (kLanes) {
+        std::array<V4, 3> rows;
+        ps2::lanes::rotation(q, rows);
+        return rows;
+    } else {
+        return ps2::lanes::rotation_scalar(q);
     }
+}
 
-    return r;
+// a * u + b * t on the first three lanes, `w` in the last; and on all four.
+V4 blend3(const V4& a, const V4& b, u32 u, u32 t, u32 w) {
+    if constexpr (kLanes) {
+        V4 r;
+        ps2::lanes::blend({a[0], a[1], a[2], 0}, {b[0], b[1], b[2], 0}, u, t, r);
+        r[3] = w;
+        return r;
+    } else {
+        return lanes_lerp(a, b, u, t, 3, V4{0, 0, 0, w});
+    }
+}
+
+V4 blend4(const V4& a, const V4& b, u32 u, u32 t) {
+    if constexpr (kLanes) {
+        V4 r;
+        ps2::lanes::blend(a, b, u, t, r);
+        return r;
+    } else {
+        return ps2::lanes::blend_scalar(a, b, u, t);
+    }
+}
+
+// nlerp_flip.
+V4 quaternion_blend(const V4& a, const V4& b, u32 u, u32 t) {
+    if constexpr (kLanes) {
+        V4 r;
+        ps2::lanes::quaternion_blend(a, b, u, t, r);
+        return r;
+    } else {
+        return ps2::lanes::quaternion_blend_scalar(a, b, u, t);
+    }
 }
 
 // A stored quaternion as float bit patterns.
@@ -622,60 +654,13 @@ void post_scale_list_into(std::span<const u8> a, std::span<const u8> b, std::vec
 
 // The rows of the rotation matrix of a quaternion, with the unit's operation order.
 std::array<V4, 3> quat_rows(const V4& q) {
-    using ps2::add;
-    using ps2::mul;
-    using ps2::sub;
-    const u32 x = q[0];
-    const u32 y = q[1];
-    const u32 z = q[2];
-    const u32 w = q[3];
-    // Every product is (q_a + q_a) * q_b.
-    const u32 x2 = add(x, x);
-    const u32 y2 = add(y, y);
-    const u32 z2 = add(z, z);
-    const u32 xw2 = mul(x2, w);
-    const u32 yw2 = mul(y2, w);
-    const u32 zw2 = mul(z2, w);
-    const u32 xx2 = mul(x2, x);
-    const u32 yx2 = mul(y2, x);
-    const u32 zx2 = mul(z2, x);
-    const u32 yy2 = mul(y2, y);
-    const u32 zy2 = mul(z2, y);
-    const u32 zz2 = mul(z2, z);
-    return {
-        V4{sub(sub(kOne, yy2), zz2), sub(yx2, zw2), add(zx2, yw2), 0},
-        V4{add(add(0, zw2), yx2), sub(sub(kOne, xx2), zz2), sub(zy2, xw2), 0},
-        V4{add(sub(0, yw2), zx2), add(add(0, xw2), zy2), sub(sub(kOne, xx2), yy2), 0},
-    };
+    return ps2::lanes::rotation_scalar(q);
 }
 
 // Lerps two quaternions, flipping b when the dot product is negative (the shorter way round),
 // then normalises.
 V4 nlerp_flip(const V4& a, const V4& b, u32 u, u32 t) {
-    using ps2::add;
-    using ps2::mul;
-    V4 p{};
-    V4 nb{};
-
-    // Per lane: the product with b for the dot product and the negated b for the flipped blend.
-    for (std::size_t k = 0; k < 4; ++k) {
-        p[k] = mul(a[k], b[k]);
-        nb[k] = mul(b[k], kNegOne);
-    }
-
-    const u32 d = add(add(add(p[1], p[0]), mul(kOne, p[2])), mul(kOne, p[3]));
-    const V4 q =
-        (d & ps2::kSign) == 0 ? lanes_lerp(a, b, u, t, 4, a) : lanes_lerp(a, nb, u, t, 4, a);
-    V4 sq{};
-
-    // Square each lane of the blended quaternion for its length.
-    for (std::size_t k = 0; k < 4; ++k) {
-        sq[k] = mul(q[k], q[k]);
-    }
-
-    const u32 n = add(add(add(sq[0], sq[1]), mul(kOne, sq[2])), mul(kOne, sq[3]));
-    const u32 qq = ps2::rsqrt(kOne, n);
-    return {mul(q[0], qq), mul(q[1], qq), mul(q[2], qq), mul(q[3], qq)};
+    return ps2::lanes::quaternion_blend_scalar(a, b, u, t);
 }
 
 // The joint palette of the state: key A, key B and t come from `s`. A missing key gives identity.
@@ -897,17 +882,19 @@ void evaluate_keys_into(
 
         post_scale_list_into(post_a_order, post_b_order, post_list);
 
+        const ps2::lanes::CutRounding rounding;
+
         // Inherited scale into [1] with w = 1; translation into [2], parent kept.
         // Interpolate only what a key actually set, since the rest value is already in place.
         for (std::size_t j = 0; j < n; ++j) {
             // Interpolate the inherited scale only if either key has one.
             if (inherited[j]) {
-                rec[j][1] = lanes_lerp(rec[j][0], rec[j][1], u, t, 3, V4{0, 0, 0, kOne});
+                rec[j][1] = blend3(rec[j][0], rec[j][1], u, t, kOne);
             }
 
             // Interpolate the translation only if either key moved the joint.
             if (translated[j]) {
-                rec[j][2] = lanes_lerp(rec[j][2], rec[j][3], u, t, 3, rec[j][2]);
+                rec[j][2] = blend3(rec[j][2], rec[j][3], u, t, rec[j][2][3]);
             }
         }
 
@@ -915,7 +902,7 @@ void evaluate_keys_into(
         for (std::size_t j = 0; j < n; ++j) {
             const V4 qa = quat_bits(fa->quat_at(j));
             const V4 qb = quat_bits(fb->quat_at(j));
-            rec[j][0] = plain ? lanes_lerp(qa, qb, u, t, 4, qa) : nlerp_flip(qa, qb, u, t);
+            rec[j][0] = plain ? blend4(qa, qb, u, t) : quaternion_blend(qa, qb, u, t);
         }
     }
 
@@ -1122,13 +1109,16 @@ void evaluate_keys_into(
         rec[j][2] = V4{b(nt[0]), b(nt[1]), b(nt[2]), rec[j][2][3]};
     }
 
+    // Nothing from here on is the host's own float arithmetic.
+    const ps2::lanes::CutRounding rounding;
+
     // Local matrices and the parent chain, joints in index order.
     // Build each joint's matrix after its parent's, so the parent chain is ready when needed.
     for (std::size_t j = 0; j < n; ++j) {
         const V4 q = rec[j][0];
         const V4 sc = rec[j][1];
         const V4 tr = rec[j][2];
-        std::array<V4, 3> rows = quat_rows(q);
+        std::array<V4, 3> rows = rotation(q);
 
         // A joint with a scale record scales its rotation rows.
         if (sc[3] != 0) {
@@ -1152,12 +1142,7 @@ void evaluate_keys_into(
         }
 
         const V4 r3 = {ps2::add(0, tr[0]), ps2::add(0, tr[1]), ps2::add(0, tr[2]), kOne};
-        rec[j] = {
-            mat3(pp[0], pp[1], pp[2], rows[0]),
-            mat3(pp[0], pp[1], pp[2], rows[1]),
-            mat3(pp[0], pp[1], pp[2], rows[2]),
-            mat4_point(pp, r3),
-        };
+        transform(pp, {rows[0], rows[1], rows[2], r3}, rec[j]);
     }
 
     // Post-scale, after the whole chain: children do not see it.
@@ -1196,12 +1181,8 @@ void evaluate_keys_into(
             sk[i] = ps2::bits(anim.skeleton[j][i]);
         }
 
-        const std::array<V4, 4> f = {
-            mat3(p[0], p[1], p[2], sk[0]),
-            mat3(p[0], p[1], p[2], sk[1]),
-            mat3(p[0], p[1], p[2], sk[2]),
-            mat4_point(p, sk[3]),
-        };
+        std::array<V4, 4> f;
+        transform(p, sk, f);
         JointMatrix m{};
 
         // Convert the four rows back to floats.
