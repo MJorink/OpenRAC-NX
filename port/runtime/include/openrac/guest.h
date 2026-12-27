@@ -181,8 +181,15 @@ static inline gaddr openrac_guest_ram_address(gaddr address) {
 #define OPENRAC_COMPACT_SIZE (OPENRAC_COMPACT_PORT_WORLDS + GUEST_PORT_WORLDS_SIZE)
 /* An address past RAM: its region by its top byte (each region lies inside one top byte), so a
  * scratchpad or uncached access is a jump, not the dozen compares it was in a row (Switch PC
- * samples, Dec 2026: 2.3% of the game thread). An address in no region traps. */
-static inline uint32_t openrac_guest_offset_far(gaddr a) {
+ * samples, Dec 2026: 2.3% of the game thread). An address in no region traps. The port's region
+ * comes first and the scratchpad next: the game stack is in the former, so every local whose
+ * address is taken comes here (4 to 7% of the game thread through the jump alone). Not inlined:
+ * the callers' code stays small. */
+__attribute__((noinline, unused)) static uint32_t openrac_guest_offset_far(gaddr a) {
+    if (__builtin_expect(a - GUEST_PORT < GUEST_PORT_SIZE, 1))
+        return OPENRAC_COMPACT_PORT + (a - GUEST_PORT);
+    if (__builtin_expect(a - GUEST_SCRATCHPAD < GUEST_SCRATCHPAD_SIZE, 1))
+        return OPENRAC_COMPACT_SCRATCH + (a - GUEST_SCRATCHPAD);
     switch (a >> 24) {
     case GUEST_RAM_UNCACHED >> 24:
     case (GUEST_RAM_UNCACHED >> 24) + 1:
@@ -200,13 +207,6 @@ static inline uint32_t openrac_guest_offset_far(gaddr a) {
     case GUEST_GS_REGS >> 24:
         if (a - GUEST_GS_REGS < GUEST_GS_REGS_SIZE)
             return OPENRAC_COMPACT_REGS + 0x20000u + a - GUEST_GS_REGS;
-        break;
-    case GUEST_SCRATCHPAD >> 24:
-        if (a - GUEST_SCRATCHPAD < GUEST_SCRATCHPAD_SIZE)
-            return OPENRAC_COMPACT_SCRATCH + a - GUEST_SCRATCHPAD;
-        break;
-    case GUEST_PORT >> 24:
-        if (a - GUEST_PORT < GUEST_PORT_SIZE) return OPENRAC_COMPACT_PORT + a - GUEST_PORT;
         break;
     case GUEST_PORT_LOW >> 24:
         if (a - GUEST_PORT_LOW < GUEST_PORT_LOW_SIZE)

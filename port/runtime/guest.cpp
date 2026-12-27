@@ -112,6 +112,67 @@ private:
     unsigned m_generation = 0;
 };
 
+// The same for the lookups asked most (a global's address; the function at an address), in one table
+// for all threads: a thread-local's address is a call or two on the Switch, and the key's hash and
+// compare were most of the rest. An answer and its key are one word (the answer's 32 bits, the
+// address' 25, the loaded program's 7), so a reader sees both or neither. What does not fit (an
+// address past 32 MiB, a program past 126, `from` past kFroms) is not kept here.
+class SharedAnswers {
+public:
+    // Where the answer for `address` with program `overlay` loaded would be; 0: it does not fit.
+    static std::uint64_t key(int overlay, gaddr address) {
+        const auto program = static_cast<std::uint32_t>(overlay + 1);
+        if (address >= 0x02000000u || address == 0 || program >= 0x7Fu) {
+            return 0;
+        }
+        return static_cast<std::uint64_t>(program) << 25 | address;
+    }
+
+    bool find(std::uint64_t key, std::uint32_t& answer) {
+        const unsigned generation = g_answer_generation.load(std::memory_order_relaxed);
+        if (m_generation.load(std::memory_order_acquire) != generation) {
+            return false;
+        }
+        const std::uint64_t e = m_entries[slot(key)].load(std::memory_order_relaxed);
+        answer = static_cast<std::uint32_t>(e);
+        return key != 0 && e >> 32 == key;
+    }
+
+    // Keeps an answer worked out since the generation was `asked`.
+    void keep(std::uint64_t key, std::uint32_t answer, unsigned asked) {
+        if (key == 0) {
+            return;
+        }
+        std::scoped_lock hold(m_lock);
+        if (g_answer_generation.load(std::memory_order_relaxed) != asked) {
+            return;
+        }
+        if (m_generation.load(std::memory_order_relaxed) != asked) {
+            for (auto& e : m_entries) {
+                e.store(0, std::memory_order_relaxed);
+            }
+            m_generation.store(asked, std::memory_order_release);
+        }
+        m_entries[slot(key)].store(key << 32 | answer, std::memory_order_relaxed);
+    }
+
+private:
+    static constexpr int kSlotBits = 11;
+
+    static std::size_t slot(std::uint64_t key) {
+        return static_cast<std::uint32_t>(key) * 0x9E3779B1u >> (32 - kSlotBits);
+    }
+
+    std::array<std::atomic<std::uint64_t>, std::size_t{1} << kSlotBits> m_entries{};
+    std::atomic<unsigned> m_generation{0};
+    std::mutex m_lock;
+};
+
+SharedAnswers g_data_answers;
+// By the program the address is of.
+constexpr int kFroms = 32;
+SharedAnswers g_level_data_answers[kFroms];
+
 // ---- String literals ----
 
 std::mutex g_allocations_lock;
@@ -1945,6 +2006,27 @@ gaddr relocate_data_slow(gaddr address, int overlay) {
     return address + static_cast<gaddr>(it->second);
 }
 
+// Apart, so that an answer kept costs no frame of its own.
+[[gnu::noinline]] gaddr relocate_data_kept(gaddr address, int overlay, std::uint64_t key) {
+    const unsigned asked = g_answer_generation.load(std::memory_order_relaxed);
+    const gaddr answer = relocate_data_slow(address, overlay);
+    g_data_answers.keep(key, answer, asked);
+    return answer;
+}
+
+[[gnu::noinline]] gaddr relocate_level_data_kept(int from, gaddr address, int overlay, std::uint64_t key) {
+    const unsigned asked = g_answer_generation.load(std::memory_order_relaxed);
+    gaddr answer = 0;
+    {
+        std::scoped_lock hold(g_relocate_lock);
+        answer = relocate_by(level_pair_map(from, overlay), address);
+    }
+    if (from >= 0 && from < kFroms) {
+        g_level_data_answers[from].keep(key, answer, asked);
+    }
+    return answer;
+}
+
 }  // namespace
 
 extern "C" {
@@ -1973,10 +2055,11 @@ gaddr openrac_relocate_data(gaddr address) {
     if (address == g_relocate_gp && address != 0) {
         return address;
     }
-    thread_local AnswerCache<int, gaddr> answers;
-    return answers.remember({overlay, address}, [&] {
-        return relocate_data_slow(address, overlay);
-    });
+    const std::uint64_t key = SharedAnswers::key(overlay, address);
+    if (std::uint32_t kept; g_data_answers.find(key, kept)) {
+        return kept;
+    }
+    return relocate_data_kept(address, overlay, key);
 }
 
 static gaddr relocate_code(gaddr address) {
@@ -2066,11 +2149,11 @@ gaddr openrac_relocate_level_data(int from, gaddr address) {
     if (overlay == from || address - g_level_low >= g_level_high - g_level_low) {
         return address;
     }
-    thread_local AnswerCache<int, int, gaddr> answers;
-    return answers.remember({from, overlay, address}, [&] {
-        std::scoped_lock hold(g_relocate_lock);
-        return relocate_by(level_pair_map(from, overlay), address);
-    });
+    const std::uint64_t key = SharedAnswers::key(overlay, address);
+    if (std::uint32_t kept; from >= 0 && from < kFroms && g_level_data_answers[from].find(key, kept)) {
+        return kept;
+    }
+    return relocate_level_data_kept(from, address, overlay, key);
 }
 
 gaddr openrac_guest_last_entry = 0;
