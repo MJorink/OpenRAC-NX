@@ -8,7 +8,9 @@
 # Compute programs (the Vulkan backend's own culling) are skipped.
 #
 #   dk_pack.py DUMP_DIR... --out PACK_DIR --spirv-cross PATH --uam PATH
-import argparse, os, shutil, struct, subprocess, sys
+# A vertex output the program's fragment shader does not read is made a plain variable: uam compiles
+# each stage alone, so it would keep it, and the world's vertices wrote 37 components for 8 to 20 read.
+import argparse, os, re, shutil, struct, subprocess, sys
 
 def fnv(*parts):
     h = 0xcbf29ce484222325
@@ -30,6 +32,15 @@ def spirv_words(blob):
 def run(cmd):
     r = subprocess.run(cmd, capture_output=True, text=True)
     return r.returncode, (r.stdout + r.stderr).strip()
+
+INTERFACE = re.compile(r"^layout\(location = (\d+)\)\s*(?:(?:flat|smooth|noperspective|centroid)\s+)*(in|out)\s+"
+                       r"(\w+ (\w+)(?:\[\d+\])?;)", re.M)
+
+def drop_unread_outputs(vert, frag):
+    """`vert` with the outputs `frag` (both SPIRV-Cross's GLSL) does not name past their declaration as globals."""
+    read = {m[1] for m in INTERFACE.finditer(frag)
+            if m[2] == "in" and len(re.findall(rf"\b{m[4]}\b", frag)) > 1}
+    return INTERFACE.sub(lambda m: m[3] if m[2] == "out" and m[1] not in read else m[0], vert)
 
 def main():
     ap = argparse.ArgumentParser()
@@ -60,6 +71,7 @@ def main():
             blob = open(base + ".prog", "rb").read()
             vs, fs, _ = spirv_words(blob)
             ok = True
+            glsl = {}
             for stage, spv in (("vert", vs), ("frag", fs)):
                 w = os.path.join(work, f"{key:016x}.{stage}")
                 open(w + ".spv", "wb").write(spv)
@@ -69,6 +81,12 @@ def main():
                     print(f"FAIL {key:016x} {stage} spirv-cross: {log}", file=sys.stderr)
                     ok = False
                     continue
+                glsl[stage] = open(w + ".glsl").read()
+            if ok:
+                vert_text = drop_unread_outputs(glsl["vert"], glsl["frag"])
+                open(os.path.join(work, f"{key:016x}.vert.glsl"), "w").write(vert_text)
+            for stage in ("vert", "frag") if ok else ():
+                w = os.path.join(work, f"{key:016x}.{stage}")
                 out = os.path.join(a.out, f"{key:016x}.{stage}.dksh")
                 rc, log = run([a.uam, "-s", stage, "-o", out, w + ".glsl"])
                 if rc != 0 or not os.path.exists(out):
