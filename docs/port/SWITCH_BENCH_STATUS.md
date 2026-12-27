@@ -4,38 +4,52 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
 
 ## Next step
 
-At stock the GPU is the first suspect: its span averages 19 to 20 ms, over the 16.7 ms tick, on both routes.
-
-1. Split the GPU's time by pass at stock, one run a route:
-   `bench run veldin --clocks stock --env OPENRAC_DK_PASS_TIMING=300`, and the same for `novalis`. The span is not
-   busy time, so check here that the GPU really is the limit. Begin with the largest pass.
-2. Then the game thread on novalis at stock (`OPENRAC_TICK_PHASES=300`).
+1. The game thread on novalis at stock (`OPENRAC_TICK_PHASES=300`): its p95 stayed at 63 ms when the GPU got
+   3 ms faster, so the longest swaps have another cause.
+2. The GPU at stock: still over the 16.7 ms tick in the heaviest stretches (worst window 22 to 24 ms). Most of
+   what is left does not scale with pixels (below): look at the draws and vertices of ties, mobys and shrubs.
 3. At raised, the few swaps over 1.25 ticks (below).
 
 ## Baseline
 
-Build of 6c71145ac, 2026-12-27, handheld, three runs each (the range where they differ). Folders in
-`temp-logs/bench`: `1227-*-baseline`. Compare new builds with these at the same clocks.
+The sampler refresh at a sampler's first read (below), 2026-12-27, handheld. Stock: three runs each (the range
+where they differ), folders `1227-*-rebind-first` in `temp-logs/bench`; raised: one run each.
 
 | | veldin raised | novalis raised | veldin stock | novalis stock |
 |---|---|---|---|---|
-| fps | 60.01 | 60.00 | 44.39-44.49 | 36.63-37.98 |
-| sd | 0.62-0.64 | 0.47 | 10.08-10.14 | 13.55-14.97 |
-| even | 96.5-96.7% | 98.8-98.9% | 55.9-56.5% | 46.4-47.9% |
-| p95 / p99 | 17.4 / 17.9 | 17.2 / 17.5 | 48.3-48.6 / 51.8 | 51.7-65.3 / 69.0 |
-| max ms | 29.7-29.9 | 28.0-28.3 | 67.1-68.2 | 72.6-74.2 |
-| over 1.25 | 10-11 | 8 | 1518-1525 | 1838-1889 |
-| over 1.5 | 4 | 1 | 1507-1517 | 1835-1887 |
-| over 2 | 0 | 0 | 941-976 | 1262-1330 |
-| tick avg | 4.2-4.3 | 7.4 | 13.1-13.2 | 15.5-17.5 |
-| tick p95 | 6.1-6.2 | 10.1 | 23.7-23.8 | 22.5-31.5 |
-| record avg | 4.9 | 6.5-6.6 | 7.5-7.7 | 9.4-9.5 |
-| record p95 | 6.9 | 10.1-10.4 | 10.8-11.1 | 14.7-14.9 |
-| gpu avg | 9.8-10.1 | 10.5-10.7 | 18.7-18.8 | 19.8 |
-| gpu worst window | 13.7 | 14.1 | 28.2-28.3 | 26.4-28.0 |
+| fps | 60.01 | 60.00 | 52.05-52.14 | 40.16-40.46 |
+| sd | 0.63 | 0.47 | 6.11-6.17 | 13.47-13.79 |
+| even | 96.9% | 98.7% | 71.5-72.0% | 56.6-57.3% |
+| p95 / p99 | 17.4 / 17.8 | 17.2 / 17.5 | 33.6 / 35.8 | 62.7-64.2 / 68.6 |
+| max ms | 30.1 | 28.6 | 49.6-50.8 | 72.0-74.7 |
+| over 1.25 | 10 | 8 | 928-935 | 1578-1585 |
+| over 1.5 | 4 | 2 | 914-922 | 1576-1581 |
+| over 2 | 0 | 0 | 392-405 | 1012-1037 |
+| tick avg | 4.3 | 7.2 | 10.9-11.0 | 15.9-16.7 |
+| tick p95 | 6.2 | 9.8 | 19.4-19.6 | 27.1-31.9 |
+| record avg | 4.7 | 6.3 | 7.6-7.7 | 9.3-9.4 |
+| record p95 | 6.7 | 9.8 | 10.9-11.0 | 14.5-14.6 |
+| gpu avg | 8.4 | 9.1 | 15.5-15.8 | 16.8-16.9 |
+| gpu worst window | 10.8 | 11.5 | 23.6 | 21.8-22.9 |
 
 (p99 is the highest of the three.) `tick` counts from when the tick was due, so at stock it includes lateness and
 is not the game code's own cost. novalis at stock varies most between runs: small gains there need care.
+
+## Where the GPU's time goes (stock)
+
+- Before the sampler change: ties solid 5 to 6 ms, mobys opaque 3.4, terrain 2.6 to 3.3, shrubs 1.4 to 2.6, sky 1.
+- At 854x480 (45% of the pixels) two thirds of ties solid and nearly 90% of mobys opaque stayed (smoke-novalis,
+  before the change): mostly not the fragment shader.
+- Memory at 1600 MHz: no gain. Anisotropy 1 in place of 16: about 1 ms.
+- MSAA does nothing in the deko3d renderer: GL_MAX_SAMPLES is 1 (`dkgl_gl.cpp`), so all numbers are at 1 sample.
+
+## A new checkout
+
+`bench build` needs a configured `port/build-switch-dk`. The stock devkitPro image lacks Clang and has Python 3.11
+(hostgen needs 3.12): `temp-logs/bench/tools/Dockerfile` adds both, `dk.sh` beside it runs a command in that image.
+Both rac1 decomps must be checked out and patched, the disc image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`;
+Makefiles, not Ninja. The scripts there also split passes (`stats.py`) and compare pictures (`shots2.py`: with
+`OPENRAC_NO_BLEND=1` and no overlay, else pictures differ from run to run).
 
 ## Seen, not looked into
 
@@ -49,4 +63,7 @@ is not the game code's own cost. novalis at stock varies most between runs: smal
 
 ## Tried
 
-Nothing yet in this series; earlier work is in `git log` (2026-12-26 and 27).
+- Kept: the sampler set bound again only before a sampler's first read in a command list, not at every switch
+  between sampler sets. Stock: veldin 44.5 -> 52.1 fps, novalis 37.5 -> 40.4, gpu avg 3 ms less. 102 pictures of
+  the two routes are the same to the bit.
+- Earlier work is in `git log` (2026-12-26 and 27).

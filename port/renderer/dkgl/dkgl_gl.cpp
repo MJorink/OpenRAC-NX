@@ -733,8 +733,8 @@ bool prepare_draw(Program*& p, Target& t, DkCmdBuf& c) {
     static const SamplerRebind sampler_rebind = [] {
         const SamplerRebind mode = parse_sampler_rebind(std::getenv("OPENRAC_DK_SAMPLER_REBIND"));
         log::info("dkgl: sampler set bound again before a sampler not read since its last bind: {}",
-                  mode == SamplerRebind::On ? "on, batched per draw (OPENRAC_DK_SAMPLER_REBIND=0 turns it off)"
-                  : mode == SamplerRebind::First ? "EXPERIMENT first: only a sampler's first read in each command list (OPENRAC_DK_SAMPLER_REBIND=first)"
+                  mode == SamplerRebind::On ? "on, at every switch between sampler sets (OPENRAC_DK_SAMPLER_REBIND=1)"
+                  : mode == SamplerRebind::First ? "a sampler's first read in each command list (OPENRAC_DK_SAMPLER_REBIND=1: every switch, 0: off)"
                   : mode == SamplerRebind::New ? "EXPERIMENT new: only a sampler written since the set was last bound (OPENRAC_DK_SAMPLER_REBIND=new)"
                   : "off (OPENRAC_DK_SAMPLER_REBIND=0)");
         return mode;

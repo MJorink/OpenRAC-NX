@@ -22,7 +22,7 @@ int main() {
     assert(refresh_draw_samplers(read,draw));
     std::puts("PASS: multi-sampler draws refresh once, repeated draws stay warm, list resets refresh");
 
-    // The default rule forgets other samplers at each refresh: draws alternating between two
+    // The "1" rule forgets other samplers at each refresh: draws alternating between two
     // sampler sets refresh on every switch (what the counters show as ~0.4 rebinds a draw).
     const std::array<std::uint32_t,1> a{(5u<<20)|1}, b{(6u<<20)|2};
     std::fill(read.begin(),read.end(),false);
@@ -46,11 +46,11 @@ int main() {
     assert(refresh_new_samplers(6,b));                    // sampler 6 written after a 6-sampler bind
     assert(!refresh_new_samplers(0,{}));
 
-    assert(parse_sampler_rebind(nullptr)==SamplerRebind::On);
+    assert(parse_sampler_rebind(nullptr)==SamplerRebind::First);
     assert(parse_sampler_rebind("1")==SamplerRebind::On);
     assert(parse_sampler_rebind("0")==SamplerRebind::Off);
     assert(parse_sampler_rebind("first")==SamplerRebind::First);
     assert(parse_sampler_rebind("new")==SamplerRebind::New);
-    assert(parse_sampler_rebind("typo")==SamplerRebind::On);
-    std::puts("PASS: default rule ping-pongs on alternating samplers; first/new experiments refresh once; parsing keeps the default");
+    assert(parse_sampler_rebind("typo")==SamplerRebind::First);
+    std::puts("PASS: rule 1 ping-pongs on alternating samplers; first (the default) and new refresh once; parsing keeps the default");
 }
