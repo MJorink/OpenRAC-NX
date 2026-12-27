@@ -6,7 +6,13 @@
 #include <switch.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <dirent.h>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <thread>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -821,39 +827,127 @@ static const std::string& pack_dir() {
     return dir;
 }
 
+namespace {
+
+// A program of the pack as read: its two stages and its reflection (the .prog's SPIR-V, most of the
+// pack's size, is not kept).
+struct PackedProgram {
+    std::vector<std::uint8_t> vertex, fragment;
+    Reflection reflection;
+    bool decoded = false;
+};
+
+std::mutex g_pack_lock;
+std::map<std::uint64_t, std::shared_ptr<const PackedProgram>> g_pack;  // Under g_pack_lock.
+
+// The pack's program `key`, from memory or else from its files; null when the pack lacks it.
+std::shared_ptr<const PackedProgram> packed_program(std::uint64_t key) {
+    {
+        const std::lock_guard held(g_pack_lock);
+        if (const auto it = g_pack.find(key); it != g_pack.end()) {
+            return it->second;
+        }
+    }
+    const std::string base = std::format("{}/{:016x}", pack_dir(), key);
+    auto read = std::make_shared<PackedProgram>();
+    std::vector<std::uint8_t> prog;
+    if (!read_file(base + ".vert.dksh", read->vertex) || !read_file(base + ".frag.dksh", read->fragment)
+        || !read_file(base + ".prog", prog)) {
+        return nullptr;
+    }
+    read->decoded = decode_reflection(prog, read->reflection);
+    const std::lock_guard held(g_pack_lock);
+    return g_pack.emplace(key, std::move(read)).first->second;
+}
+
+// Reads the whole pack into memory at the start, on a thread of its own: a program first linked in
+// play took its frame 8 ms or more, waiting for the card (a feature's variant is linked when a draw
+// first needs it).
+std::atomic<bool> g_pack_stopping{false};
+std::thread g_pack_reader;
+
+void read_whole_pack() {
+    // Beside the log's writer, off the game thread's and the render worker's cores.
+    u64 allowed = 0;
+    if (R_SUCCEEDED(svcGetInfo(&allowed, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0))) {
+        for (int core = 3; core >= 0; --core) {
+            if (((allowed >> core) & 1) != 0) {
+                svcSetThreadCoreMask(CUR_THREAD_HANDLE, core, static_cast<u32>(1u << core));
+                break;
+            }
+        }
+    }
+    const auto started = std::chrono::steady_clock::now();
+    std::vector<std::uint64_t> keys;
+    if (DIR* const dir = opendir(pack_dir().c_str())) {
+        while (const dirent* const entry = readdir(dir)) {
+            const std::string_view name = entry->d_name;
+            if (name.size() == 21 && name.ends_with(".prog")) {
+                keys.push_back(std::strtoull(entry->d_name, nullptr, 16));
+            }
+        }
+        closedir(dir);
+    }
+    std::size_t read = 0;
+    for (const std::uint64_t key : keys) {
+        if (g_pack_stopping.load(std::memory_order_relaxed)) {
+            return;
+        }
+        read += packed_program(key) != nullptr;
+    }
+    log::info("dkgl: {} of {} programs of the pack in memory after {:.0f} ms", read, keys.size(),
+              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+}
+
+// Joined before the program ends, as every thread here must be (common/parallel.cpp, stop_at_exit).
+void stop_pack_reader() {
+    g_pack_stopping = true;
+    if (g_pack_reader.joinable()) {
+        g_pack_reader.join();
+    }
+}
+const bool g_stop_pack_reader_at_exit = std::atexit(stop_pack_reader) == 0;
+
+}  // namespace
+
 bool load_program(Program& p, const std::string& vertex, const std::string& fragment) {
     ++p.link_revision;
     p.key = fnv(vertex, fragment);
-    std::vector<std::uint8_t> vs, fs, prog;
-    const auto read_pack = [&](std::uint64_t key) {
-        const std::string base = std::format("{}/{:016x}", pack_dir(), key);
-        return read_file(base + ".vert.dksh", vs) && read_file(base + ".frag.dksh", fs)
-               && read_file(base + ".prog", prog);
-    };
+    // Programs are linked from one thread at a time, the first at the start.
+    static const bool reading = [] {
+        if (g_stop_pack_reader_at_exit) {
+            g_pack_reader = std::thread(read_whole_pack);
+        }
+        return true;
+    }();
+    (void)reading;
     // A feature-mode program the pack lacks with these values: the pack's one with the modes as
     // uniforms, the values written into them below (renderer/dkgl/mode_template.h).
     std::vector<ModeValue> modes;
     std::uint64_t generic = 0;
-    bool found = read_pack(p.key);
-    if (!found) {
+    std::shared_ptr<const PackedProgram> packed = packed_program(p.key);
+    if (packed == nullptr) {
         std::string v = vertex, f = fragment;
         const auto names = mode_names(v, f);
         if (zero_mode_constants(v, names, modes) | zero_mode_constants(f, names, modes)) {
             generic = fnv(v, f + std::string(kGenericMarker));
-            found = read_pack(generic);
+            packed = packed_program(generic);
         }
     }
-    if (!found) {
+    if (packed == nullptr) {
         p.log = std::format("no precompiled deko3d program {:016x} (sources in dkgl-missing)", p.key);
         ++g->counters.missing_programs;
         write_missing(p.key, vertex, fragment);
         log::error("dkgl: {}", p.log);
         return false;
     }
-    if (!decode_reflection(prog, p.reflection)) {
+    if (!packed->decoded) {
         p.log = std::format("deko3d program {:016x}: damaged reflection", p.key);
         return false;
     }
+    p.reflection = packed->reflection;
+    const std::vector<std::uint8_t>& vs = packed->vertex;
+    const std::vector<std::uint8_t>& fs = packed->fragment;
     p.role=program_role(vertex,fragment);
     for(const auto& uniform:p.reflection.uniforms)
         if(uniform.name=="skinning" && !uniform.sampler && uniform.gl_type==GL_INT)
