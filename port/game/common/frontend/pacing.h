@@ -147,4 +147,36 @@ std::chrono::steady_clock::duration cap_pull(
 // absolute, so a tick started late does not move the ones after it.
 std::chrono::steady_clock::duration picture_grace(double cap, std::chrono::duration<double> tick_period);
 
+// Whether the pictures are swapped after the next tick's game code instead of before the tick. Where a
+// tick's work and its picture take a little more than a tick together, the picture misses the tick
+// (and picture_grace) every few ticks: swapped late once, in time the next time, the swaps came 24 and
+// 8 ms apart in turn (Novalis). After a miss every picture is therefore swapped where the late one was,
+// one tick after another, until they have been done well before the tick for a second.
+class PictureHold {
+public:
+    // How long before the next tick a picture is done to count as in time while they are held.
+    static constexpr std::chrono::microseconds kEarly{1000};
+    // So many in a row end it.
+    static constexpr int kInTime = 60;
+
+    bool held() const { return m_held; }
+    // A picture was not done by the tick.
+    void missed() {
+        m_held = true;
+        m_in_time = 0;
+    }
+    // While held: a picture was done kEarly before the tick, or not. True: it waits for the swap after the
+    // game code; false: the hold has ended, it is swapped now.
+    bool keeps(bool in_time) {
+        m_in_time = in_time ? m_in_time + 1 : 0;
+        m_held = m_in_time < kInTime;
+        return m_held;
+    }
+    void clear() { *this = {}; }
+
+private:
+    bool m_held = false;
+    int m_in_time = 0;
+};
+
 }  // namespace openrac::frontend

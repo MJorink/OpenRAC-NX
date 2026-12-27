@@ -403,6 +403,7 @@ void test_a_picture_just_late_is_shown_before_the_tick() {
         for (const bool grace : {false, true}) {
             pm::Config c;
             c.grace = grace;
+            c.hold = false;
             auto work = std::make_shared<pm::Lcg>(seed);
             auto render = std::make_shared<pm::Lcg>(seed + 100);
             c.work = [work](int) { return work->us(7800, 8600); };
@@ -414,6 +415,43 @@ void test_a_picture_just_late_is_shown_before_the_tick() {
         CHECK(before > 100);
         CHECK(after <= 3);  // a rare one runs past the grace too
         CHECK(r[1].drawn == 3600);
+        CHECK(std::abs(duration<double>(r[1].tick_starts.back() - r[0].tick_starts.back()).count()) < 0.003);
+    }
+}
+
+// Ticks whose work and picture take a little more than a tick together (Novalis: about 17.1 ms), then
+// lighter ones: without PictureHold the pictures miss the tick again and again, with it once, and after the
+// heavy stretch they are swapped before the tick again. No frame is lost.
+void test_pictures_that_miss_the_tick_are_swapped_evenly() {
+    openrac::frontend::PictureHold hold;
+    CHECK(!hold.held());
+    hold.missed();
+    for (int i = 1; i < openrac::frontend::PictureHold::kInTime; ++i) CHECK(hold.keeps(true));
+    CHECK(hold.keeps(false));  // one not in time starts the count again
+    for (int i = 1; i < openrac::frontend::PictureHold::kInTime; ++i) CHECK(hold.keeps(true));
+    CHECK(!hold.keeps(true) && !hold.held());
+
+    const auto late = [](const std::vector<double>& gaps) {
+        return std::count_if(gaps.begin(), gaps.end(), [](double v) { return v > 20.0; });
+    };
+    for (const std::uint32_t seed : {1u, 2u, 3u}) {
+        pm::Result r[2];
+        for (const bool on : {false, true}) {
+            pm::Config c;
+            c.hold = on;
+            auto work = std::make_shared<pm::Lcg>(seed);
+            auto render = std::make_shared<pm::Lcg>(seed + 100);
+            c.work = [work](int i) { return i < 1800 ? work->us(9300, 10000) : work->us(6000, 7000); };
+            c.render = [render](int i) { return i < 1800 ? render->us(7000, 7600) : render->us(5000, 6000); };
+            r[on] = pm::run(c, 3600);
+        }
+        const auto before = late(r[0].gaps(60)), after = late(r[1].gaps(60));
+        const auto last = [](const pm::Result& x) { return duration<double, std::milli>(x.presents.back() - x.tick_starts.back()).count(); };
+        std::printf("pictures that miss the tick, seed %u: swaps over 20 ms %d -> %d\n", seed, int(before), int(after));
+        CHECK(before > 100);
+        CHECK(after <= 2);
+        CHECK(r[1].drawn == 3600 && r[1].lost() == 0);
+        CHECK(std::abs(last(r[1]) - last(r[0])) < 0.001);  // the hold has ended
         CHECK(std::abs(duration<double>(r[1].tick_starts.back() - r[0].tick_starts.back()).count()) < 0.003);
     }
 }
@@ -559,6 +597,7 @@ int main() {
     test_session54_tick_frames_held_back_and_lost();
     test_the_cap_comes_back_to_the_ticks_after_a_stall();
     test_a_picture_just_late_is_shown_before_the_tick();
+    test_pictures_that_miss_the_tick_are_swapped_evenly();
     test_cap_60_ticks_60_every_frame_drawn();
     test_cap_60_ticks_50();
     test_cap_30_ticks_60();

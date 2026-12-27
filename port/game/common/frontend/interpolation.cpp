@@ -445,8 +445,11 @@ void swapped(std::chrono::steady_clock::time_point started, std::int64_t frame) 
     if (cap > 0.0) {
         const auto step = duration_cast<steady_clock::duration>(duration<double>(1.0 / cap));
         const auto now = steady_clock::now();
+        // A held picture counts as done within a step of its start: a stall in the game code it waited
+        // for is not its own, and starts the count again from the frame begun after it.
+        const auto done = pacing.picture_hold.held() ? std::min(now, started + step) : now;
         pacing.due =
-            frame_pacing::next_due(pacing.due, held_to_show ? swap_started : started, now, step);
+            frame_pacing::next_due(pacing.due, held_to_show ? swap_started : started, done, step);
         // With a frame a tick, back to the ticks after a stall put the two out of step.
         if (!held_to_show && !tick_frame_pacing_reference()) {
             pacing.due -= cap_pull(cap, pacing.period, std::exchange(pacing.tick_early, {}));
@@ -1618,10 +1621,26 @@ int between(std::chrono::steady_clock::time_point next_tick) {
     if (render_pending()) {
         // On deko3d a picture just short of done may hold the tick up a little (picture_grace); not
         // when the game thread is behind already, which needs the overlap.
-        const auto grace = gl::is_deko3d() && std::chrono::steady_clock::now() < next_tick
-                               ? picture_grace(frame_cap(), pacing.period)
+        const auto may_wait = gl::is_deko3d() ? picture_grace(frame_cap(), pacing.period)
+                                              : std::chrono::steady_clock::duration::zero();
+        const auto grace = std::chrono::steady_clock::now() < next_tick
+                               ? may_wait
                                : std::chrono::steady_clock::duration::zero();
+        // After a picture that missed the tick, all are swapped after the game code (PictureHold).
+        if (may_wait <= std::chrono::steady_clock::duration::zero()) {
+            pacing.picture_hold.clear();
+        } else if (pacing.picture_hold.held()
+                   && pacing.picture_hold.keeps(
+                       g->render_worker->ready_until(next_tick - PictureHold::kEarly)
+                   )) {
+            g_between_stop = "picture held past the tick";
+            return 0;
+        }
         if (!g->render_worker->ready_until(next_tick + grace)) {
+            // Not in a tick that was late itself (a stall): the ticks after it have room again.
+            if (grace > std::chrono::steady_clock::duration::zero()) {
+                pacing.picture_hold.missed();
+            }
             g_between_stop = "render pending past the tick";
             return 0;
         }

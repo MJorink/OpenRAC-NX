@@ -38,6 +38,7 @@ struct Config {
     bool even_present = false;             // OPENRAC_EVEN_PRESENT=1: a finished frame's swap held to a tick after the last
     bool pull = true;                      // cap_pull; false: the cap's schedule keeps the phase a stall gave it
     bool grace = true;                     // picture_grace; false: a picture not done by the next tick waits it out
+    bool hold = true;                      // PictureHold; false: each picture is swapped as soon as it can be
     std::function<int(int)> rate = [](int) { return 60; };              // tick rate of tick i
     std::function<Clock::duration(int)> work = [](int) { return milliseconds(5); };  // tick i's game work
     std::function<Clock::duration(int)> render = [](int) { return milliseconds(4); };  // its frame's render job
@@ -76,13 +77,14 @@ inline Result run(const Config& c, int ticks) {
     bool first_pending = false;
     Clock::duration early{};       // Pacing::tick_early: the last tick's frame, before the cap's time
     int last_rate = 0;
+    openrac::frontend::PictureHold hold;
 
     const auto present = [&](Clock::time_point started, int tick) {
         r.presents.push_back(now);
         r.present_ticks.push_back(tick);
         if (c.cap > 0.0) {
             const auto step = duration_cast<Clock::duration>(duration<double>(1.0 / c.cap));
-            cap_due = fp::next_due(cap_due, started, now, step);
+            cap_due = fp::next_due(cap_due, started, hold.held() ? std::min(now, started + step) : now, step);
             if (c.pull && !c.reference) {
                 cap_due -= openrac::frontend::cap_pull(c.cap, tp::period_of(last_rate), early);
                 early = {};
@@ -151,8 +153,16 @@ inline Result run(const Config& c, int ticks) {
             if (pending) {
                 const auto grace = c.grace && now < next_tick ? openrac::frontend::picture_grace(c.cap, period)
                                                               : Clock::duration::zero();
+                const auto in_time = next_tick - openrac::frontend::PictureHold::kEarly;
+                if (hold.held() && hold.keeps(pending->done <= in_time)) {
+                    now = std::max(now, std::min(pending->done, in_time));
+                    return;  // swapped after the next tick's game code
+                }
                 if (pending->done > next_tick + grace) {
                     now = std::max(now, next_tick + grace);  // the wait ran out
+                    if (c.hold && !c.reference && grace > Clock::duration::zero()) {
+                        hold.missed();
+                    }
                     if (first_pending) ++r.lost_worker;
                     return;  // ready_until(next_tick) false
                 }

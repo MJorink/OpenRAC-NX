@@ -33,6 +33,7 @@
 #include "game/common/controls_store.h"
 #include "game/common/debug_camera.h"
 #include "game/common/frontend/geometry.h"
+#include "game/common/frontend/pacing.h"
 #include "game/common/frontend/render_worker.h"
 #include "game/common/frontend/sleeping_mobys.h"
 #include "game/common/frontend/tick_picture.h"
@@ -547,6 +548,8 @@ struct Pacing {
     // How long before the cap's time the last tick had its own frame ready, until a swap takes it
     // (cap_pull).
     std::chrono::steady_clock::duration tick_early{};
+    // Whether pictures are swapped after the next tick's game code (between, on deko3d).
+    PictureHold picture_hold;
 };
 
 // When frames reach the display, for the window's whole life. Only the thread that opened the
