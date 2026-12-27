@@ -216,6 +216,12 @@ bool replay(PadState* pad) {
         ++next;
     }
 
+    // Until the file's first change is due the pad stays as it is: a file without `f` lines leaves
+    // the way to control to OPENRAC_PRESS.
+    if (next == 0) {
+        return false;
+    }
+
     *pad = now;
     return true;
 }

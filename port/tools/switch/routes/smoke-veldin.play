@@ -1,0 +1,7 @@
+openrac-play 1 rac1-pal 0
+c 0 ffff 128 128 128 128
+c 120 ffff 128 128 128 0
+c 300 ffff 200 128 128 0
+c 480 bfff 128 128 128 0
+c 500 ffff 128 128 128 128
+e 900

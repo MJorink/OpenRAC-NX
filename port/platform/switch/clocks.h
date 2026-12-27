@@ -25,8 +25,8 @@ void start();
 // the applet hooks run on); cheap between due times.
 void tick();
 
-// Whether the clocks proved not to be OPENRAC_SWITCH_CLOCK_EXPECT's (looked at 10 and 12 s after the
-// start; only read, never requested): true once, and the platform then ends the run as the window's
+// Whether the clocks proved not to be OPENRAC_SWITCH_CLOCK_EXPECT's (looked at 10 s after the start
+// and every 5 s from then on, twice before it counts; only read, never requested): true once, and the platform then ends the run as the window's
 // close does.
 bool take_unexpected();
 

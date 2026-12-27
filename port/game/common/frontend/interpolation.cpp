@@ -275,7 +275,7 @@ bool even_present() {
     return on;
 }
 
-// OPENRAC_PACING_RING=N (diagnostic, 0/unset off, 64..16384): the last N pacing events in memory,
+// OPENRAC_PACING_RING=N (diagnostic, 0/unset off, 64..262144): the last N pacing events in memory,
 // written to the log once, at close (dump_pacing_ring): no SD writes while the game runs. One
 // allocation, at the first event. Window thread only. Times are microseconds from the first event.
 struct RingEvent {
@@ -299,7 +299,7 @@ struct Ring {
 };
 
 int pacing_ring_size() {
-    static const int n = env_interval::parse(std::getenv("OPENRAC_PACING_RING"), 64, 16384);
+    static const int n = env_interval::parse(std::getenv("OPENRAC_PACING_RING"), 64, 262144);
     return n;
 }
 

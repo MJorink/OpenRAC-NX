@@ -105,8 +105,8 @@ struct State {
     // OPENRAC_SWITCH_CLOCK_EXPECT: the rates a test run needs; read only, never requested.
     std::uint32_t expect_mhz[kDomains] = {};
     std::int64_t expect_ms = 0;  // the next look, 0: none
-    bool expect_missed = false;  // the first look found other rates
-    bool unexpected = false;     // the second did too: the run is to end
+    bool expect_missed = false;  // the last look found other rates
+    bool unexpected = false;     // the next did too: the run is to end
     std::int64_t requested_ms = 0;   // the last request
     int schedule = 0;                // the next entry of kCheckAfterMs
     std::int64_t next_check_ms = 0;  // 0: none
@@ -240,18 +240,27 @@ void read_expected(const char* text) {
     s.expect_ms = s.start_ms + 10000;
 }
 
-// Looks at the rates 10 s after the start and, if they are not the expected ones, once more 2 s
-// later (a clock manager may be about to set them).
+// Looks at the rates 10 s after the start, then every 5 s to the run's end; rates that are not the
+// expected ones are looked at again 2 s later (a clock manager may be about to set them), and end
+// the run if they are still others.
 void check_expected(std::int64_t now) {
+    const bool first = s.expect_ms == s.start_ms + 10000;
     s.expect_ms = 0;
-    log_clocks("expected ones?");
+    read_all();
     bool good = true;
     for (int i = 0; i < kDomains; ++i) {
         const std::int64_t off = static_cast<std::int64_t>(s.d[i].read_hz) - s.expect_mhz[i] * std::int64_t{1000000};
         good = good && s.d[i].read_ok && off < 1000000 && off > -1000000;
     }
+    if (first || !good || s.expect_missed) {
+        log_clocks("expected ones?");
+    }
     if (good) {
-        log::info("switch clocks: as expected");
+        if (first || s.expect_missed) {
+            log::info("switch clocks: as expected");
+        }
+        s.expect_missed = false;
+        s.expect_ms = now + kSteadyMs;
     } else if (!s.expect_missed) {
         s.expect_missed = true;
         s.expect_ms = now + 2000;

@@ -98,8 +98,12 @@ void expected_clocks() {
         reset_fake();
         clear_env();
         set_env("OPENRAC_SWITCH_CLOCK_EXPECT", expect);
+        if (set_after_ms > 10000) {
+            fake::rates[0] = 1785000000u;
+        }
         sc::start();
         run_for(set_after_ms);
+        CHECK(!sc::take_unexpected());
         fake::rates[0] = cpu;
         run_for(9000 - set_after_ms % 9000);
         CHECK(!sc::take_unexpected());
@@ -115,6 +119,8 @@ void expected_clocks() {
     CHECK(run("1785/768/1600", 1785000000u, 500));
     CHECK(!run("1785", 1020000000u, 500));
     CHECK(!run("", 1020000000u, 500));
+    // Clocks that drop later in the run end it too.
+    CHECK(run("1785/307/1331", 1020000000u, 31000));
 }
 
 void raised_profile_handheld_and_delayed_reset() {
