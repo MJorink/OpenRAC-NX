@@ -49,6 +49,7 @@ say at which ticks after control the uneven swaps are: a replay has them at the 
 1. Measure before, change one thing, measure after, at the same clocks.
 2. `bench verify` on both routes: the path must be identical. Pictures must not change (`OPENRAC_SHOT`).
 3. No gain outside the runs' spread: take it out again, and note it under "Tried" in the status page.
+4. Once a change is done (tested and kept), commit that change on the current branch.
 
 ## Ending a session
 
