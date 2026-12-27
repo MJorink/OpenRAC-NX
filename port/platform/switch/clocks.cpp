@@ -36,6 +36,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "common/log.h"
 #include "platform/switch/clock_choice.h"
@@ -101,6 +102,11 @@ struct State {
     bool in_focus = false;
     bool exiting = false;
     std::int64_t start_ms = 0;
+    // OPENRAC_SWITCH_CLOCK_EXPECT: the rates a test run needs; read only, never requested.
+    std::uint32_t expect_mhz[kDomains] = {};
+    std::int64_t expect_ms = 0;  // the next look, 0: none
+    bool expect_missed = false;  // the first look found other rates
+    bool unexpected = false;     // the second did too: the run is to end
     std::int64_t requested_ms = 0;   // the last request
     int schedule = 0;                // the next entry of kCheckAfterMs
     std::int64_t next_check_ms = 0;  // 0: none
@@ -215,6 +221,45 @@ std::string ownership_text() {
 void log_clocks(std::string_view when) {
     read_all();
     log::info("switch clocks ({}): {}; {}{}", when, rates_text(), context(), s.asked ? ownership_text() : std::string("; not requested by the game (the rates are the system's, or another clock manager's)"));
+}
+
+// "CPU/GPU/MEMORY" in MHz; anything else sets nothing.
+void read_expected(const char* text) {
+    unsigned cpu = 0, gpu = 0, mem = 0;
+    char more = 0;
+    if (text == nullptr || *text == 0) {
+        return;
+    }
+    if (std::sscanf(text, "%u/%u/%u%c", &cpu, &gpu, &mem, &more) != 3) {
+        log::warn("switch clocks: OPENRAC_SWITCH_CLOCK_EXPECT={} is not CPU/GPU/MEMORY in MHz: ignored", text);
+        return;
+    }
+    s.expect_mhz[kCpu] = cpu;
+    s.expect_mhz[kGpu] = gpu;
+    s.expect_mhz[kMem] = mem;
+    s.expect_ms = s.start_ms + 10000;
+}
+
+// Looks at the rates 10 s after the start and, if they are not the expected ones, once more 2 s
+// later (a clock manager may be about to set them).
+void check_expected(std::int64_t now) {
+    s.expect_ms = 0;
+    log_clocks("expected ones?");
+    bool good = true;
+    for (int i = 0; i < kDomains; ++i) {
+        const std::int64_t off = static_cast<std::int64_t>(s.d[i].read_hz) - s.expect_mhz[i] * std::int64_t{1000000};
+        good = good && s.d[i].read_ok && off < 1000000 && off > -1000000;
+    }
+    if (good) {
+        log::info("switch clocks: as expected");
+    } else if (!s.expect_missed) {
+        s.expect_missed = true;
+        s.expect_ms = now + 2000;
+    } else {
+        s.unexpected = true;
+        log::warn("switch clocks: NOT the expected {}/{}/{} MHz: the run ends", s.expect_mhz[kCpu],
+                  s.expect_mhz[kGpu], s.expect_mhz[kMem]);
+    }
 }
 
 // The requests for the current mode.
@@ -476,6 +521,7 @@ void start() {
         log::info("switch clocks: sys-clk is installed to start at boot; it may set the clocks too");
     }
     s.next_minute_ms = s.start_ms + 60000;
+    read_expected(std::getenv("OPENRAC_SWITCH_CLOCK_EXPECT"));
     if (!s.asked) {
         return;
     }
@@ -517,12 +563,17 @@ void tick() {
             check(now);
         }
     }
+    if (s.expect_ms != 0 && now >= s.expect_ms) {
+        check_expected(now);
+    }
     if (now >= s.next_minute_ms) {
         s.next_minute_ms = now + 60000;
         log_clocks(std::format("each minute; {} request(s), {} reset(s), {} refused{}", s.requests, s.resets, s.refused,
                                s.override_seen ? ", external override seen" : ""));
     }
 }
+
+bool take_unexpected() { return std::exchange(s.unexpected, false); }
 
 void stop() {
     if (!s.started) {

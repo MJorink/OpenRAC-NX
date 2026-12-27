@@ -40,7 +40,7 @@ void set_env(const char* name, const char* value) {
 
 void clear_env() {
     for (const char* n : {"OPENRAC_SWITCH_CLOCK_PROFILE", "OPENRAC_SWITCH_CPU_MHZ", "OPENRAC_SWITCH_GPU_MHZ",
-                          "OPENRAC_SWITCH_MEM_MHZ", "OPENRAC_SWITCH_CLOCK_KEEP"}) {
+                          "OPENRAC_SWITCH_MEM_MHZ", "OPENRAC_SWITCH_CLOCK_KEEP", "OPENRAC_SWITCH_CLOCK_EXPECT"}) {
         set_env(n, nullptr);
     }
 }
@@ -90,6 +90,31 @@ void stock_without_request() {
     CHECK(fake::hook == nullptr);
     sc::stop();
     CHECK(fake::writes == 0);
+}
+
+// OPENRAC_SWITCH_CLOCK_EXPECT only reads: a run at other clocks is told to end, once.
+void expected_clocks() {
+    const auto run = [](const char* expect, std::uint32_t cpu, std::int64_t set_after_ms) {
+        reset_fake();
+        clear_env();
+        set_env("OPENRAC_SWITCH_CLOCK_EXPECT", expect);
+        sc::start();
+        run_for(set_after_ms);
+        fake::rates[0] = cpu;
+        run_for(9000 - set_after_ms % 9000);
+        CHECK(!sc::take_unexpected());
+        run_for(20000);
+        const bool ended = sc::take_unexpected();
+        CHECK(!sc::take_unexpected());
+        CHECK(fake::writes == 0);
+        sc::stop();
+        return ended;
+    };
+    CHECK(!run("1785/307/1331", 1785000000u, 500));
+    CHECK(run("1785/307/1331", 1020000000u, 500));
+    CHECK(run("1785/768/1600", 1785000000u, 500));
+    CHECK(!run("1785", 1020000000u, 500));
+    CHECK(!run("", 1020000000u, 500));
 }
 
 void raised_profile_handheld_and_delayed_reset() {
@@ -278,6 +303,7 @@ void started_out_of_focus() {
 
 int main() {
     stock_without_request();
+    expected_clocks();
     raised_profile_handheld_and_delayed_reset();
     override_backoff(false);
     override_backoff(true);

@@ -327,6 +327,7 @@ bool poll_event(SDL_Event& event) {
     // minute log runs here too, so both stay on one thread.
     if (!appletMainLoop()) { event.type = SDL_EVENT_QUIT; return true; }
     switch_clocks::tick();
+    if (switch_clocks::take_unexpected()) { event.type = SDL_EVENT_QUIT; return true; }
     SDL2_Event input;
     if (!SDL_PollEvent(&input)) return false;
     event.type = 0;

@@ -418,6 +418,7 @@ void test_debugging_md_documents_the_table() {
         {"OPENRAC_SWITCH_MEM_MHZ", "port/platform/switch/clocks.cpp"},
         {"OPENRAC_SWITCH_CLOCK_PROFILE", "port/platform/switch/clocks.cpp"},
         {"OPENRAC_SWITCH_CLOCK_KEEP", "port/platform/switch/clocks.cpp"},
+        {"OPENRAC_SWITCH_CLOCK_EXPECT", "port/platform/switch/clocks.cpp"},
         {"OPENRAC_TICK_RATE_60", "port/game/common/program/vsync.cpp"},
         {"OPENRAC_LATE_IMAGE_REPEAT_STRICT", "port/game/common/frontend/frame.cpp"},
         {"OPENRAC_VENDOR_LOGO_TRACE", "port/game/common/frontend/frame.cpp"},

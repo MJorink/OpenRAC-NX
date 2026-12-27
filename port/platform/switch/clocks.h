@@ -25,6 +25,11 @@ void start();
 // the applet hooks run on); cheap between due times.
 void tick();
 
+// Whether the clocks proved not to be OPENRAC_SWITCH_CLOCK_EXPECT's (looked at 10 and 12 s after the
+// start; only read, never requested): true once, and the platform then ends the run as the window's
+// close does.
+bool take_unexpected();
+
 // Puts the clocks back (best effort, bounded) and stops. The platform calls it when it ends, and
 // std::exit through atexit.
 void stop();
