@@ -12,7 +12,6 @@
 #include <cstdint>
 #include <format>
 #include <optional>
-#include <regex>
 #include <span>
 #include <unordered_map>
 #include <utility>
@@ -154,18 +153,14 @@ Program* current_program() {
 
 // Recognises authored declarations even when a zero-valued variant has no active driver uniform.
 bool declared(const Program& p, std::string_view name, bool block = false) {
-    const std::string base(name.substr(0, name.find('[')));
+    const std::string_view base = name.substr(0, name.find('['));
 
-    // GL names are identifiers; rejecting punctuation also keeps the regular expression literal.
+    // GL names are identifiers.
     if (base.empty() || !std::ranges::all_of(base, shader_modes::glsl_name_char)) {
         return false;
     }
 
-    // Blocks have a brace; loose uniforms can share a comma-separated declaration.
-    const std::string pattern = block ? "\\buniform\\s+" + base + "\\s*\\{"
-                                      : "\\buniform\\s+\\w+\\s+[^;{}]*\\b" + base + "\\b[^;{}]*;";
-
-    return std::regex_search(p.source, std::regex(pattern));
+    return shader_modes::declares_uniform(p.source, base, block);
 }
 
 // Resolves one stable logical location against the selected native program.

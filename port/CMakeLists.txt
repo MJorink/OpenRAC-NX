@@ -497,6 +497,9 @@ openrac_add_test(glyph_field
 # dkgl's table of GL object names (renderer/dkgl/names.h), against a plain map.
 openrac_add_test(dkgl_names INCLUDES .)
 
+# Whether a shader's text declares a uniform (renderer/gl/shader_modes.h), against std::regex.
+openrac_add_test(shader_modes INCLUDES .)
+
 # The bindings the generator writes are what their tables give, and the tables' hook points the
 # hook rows of every disc's libraries.tsv.
 find_package(Python3 COMPONENTS Interpreter QUIET)
