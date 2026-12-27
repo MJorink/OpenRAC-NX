@@ -480,6 +480,7 @@ add_library(openrac_scene STATIC
   scene/level.cpp
   scene/chrome_geometry.cpp
   scene/mesh_winding.cpp
+  scene/vertex_join.cpp
   scene/tie_relight.cpp
   scene/material_overrides.cpp
   scene/material_resolve.cpp
@@ -509,6 +510,7 @@ openrac_warnings(openrac_scene)
 openrac_add_test(material_bindings SOURCES tests/material_bindings_test.cpp LIBS openrac_scene)
 openrac_add_test(prop_rig LIBS openrac_scene)
 openrac_add_test(moby_skin LIBS openrac_scene)
+openrac_add_test(vertex_join LIBS openrac_scene)
 openrac_add_test(disc_cache SOURCES tests/disc_cache_test.cpp LIBS openrac_scene)
 if(NOT SWITCH)
   # Optional integration tools; the caller supplies their own ISO and PC export.

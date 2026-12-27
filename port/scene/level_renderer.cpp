@@ -27,6 +27,7 @@
 #include "scene/moby_passes.h"
 #include "scene/shader_recipes.h"
 #include "scene/shadow_atlas.h"
+#include "scene/vertex_join.h"
 #include "scene_shaders.h"
 #if defined(OPENRAC_VULKAN)
 #include "renderer/vulkan/vkgl.h"
@@ -389,10 +390,12 @@ bool LevelScene::upload(
         }
     }
     std::vector<bool> fixed(m_models.size(), false);
+    std::vector<bool> instanced(m_models.size(), false);  // of the ties and shrubs
     for (const Layer layer : {Layer::Terrain, Layer::Ties, Layer::Shrubs}) {
         for (const Instance& instance : level.instances[static_cast<std::size_t>(layer)]) {
             if (instance.model < fixed.size()) {
                 fixed[instance.model] = true;
+                instanced[instance.model] = instanced[instance.model] || layer != Layer::Terrain;
             }
         }
     }
@@ -539,6 +542,24 @@ bool LevelScene::upload(
     );
     m_position_stream =
         renderer::render_opt::enabled(renderer::render_opt::Opt::VertexPositionStream);
+    // For the GPU only, the ties' and shrubs' repeated vertices as one (vertex_join.h).
+    for (std::uint32_t m = 0; m < fixed.size(); ++m) {
+        if (!instanced[m]) {
+            continue;
+        }
+        for (const std::uint32_t copy : {m, m_opaque[m]}) {
+            for (const Primitive& p : m_models[copy].primitives) {
+                if (static_cast<std::size_t>(p.first_index) + p.index_count <= indices.size()) {
+                    join_equal_vertices(
+                        level.vertices, std::span(indices).subspan(p.first_index, p.index_count)
+                    );
+                }
+            }
+            if (m_opaque[m] == m) {
+                break;
+            }
+        }
+    }
     // Buffers have no type of their own: the indices are filled through the
     // array target, before any vertex array exists to hold the element binding.
     glGenBuffers(1, &m_indices);
