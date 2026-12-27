@@ -495,6 +495,19 @@ function(openrac_add_game config)
   else()
     add_executable(openrac-${id} "${OPENRAC_GAME_DIR}/common/main.cpp")
     set(targets openrac-${id})
+    # The functions a profile of play hit, linked side by side. The loader puts the program at another
+    # address every start, and with them spread over 37 MB some addresses made the game's code 6 %
+    # slower for the whole session. Link order only; a name the program lacks is ignored. Made by
+    # tools/switch/function_order.py.
+    set(function_order "${PROJECT_SOURCE_DIR}/platform/switch/function_order/${id}.ld")
+    if(SWITCH AND EXISTS "${function_order}")
+      include(CheckLinkerFlag)
+      check_linker_flag(CXX "LINKER:--section-ordering-file,${function_order}" OPENRAC_HAS_SECTION_ORDERING_${id})
+      if(OPENRAC_HAS_SECTION_ORDERING_${id})
+        target_link_options(openrac-${id} PRIVATE "LINKER:--section-ordering-file,${function_order}")
+        set_property(TARGET openrac-${id} APPEND PROPERTY LINK_DEPENDS "${function_order}")
+      endif()
+    endif()
     # openrac-<id>-states: the same program without the window (no renderer, sound output or
     # input), for tools that only need the game's state: the editor's moby start states
     # (--moby-states, program/moby_states.h).
