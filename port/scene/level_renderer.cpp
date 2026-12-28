@@ -542,21 +542,23 @@ bool LevelScene::upload(
     );
     m_position_stream =
         renderer::render_opt::enabled(renderer::render_opt::Opt::VertexPositionStream);
-    // For the GPU only, the ties' and shrubs' repeated vertices as one (vertex_join.h).
-    for (std::uint32_t m = 0; m < fixed.size(); ++m) {
-        if (!instanced[m]) {
-            continue;
+    // For the GPU only, the ties', shrubs' and mobys' repeated vertices as one (vertex_join.h).
+    const auto join = [&](std::uint32_t first, std::uint32_t count) {
+        if (static_cast<std::size_t>(first) + count <= indices.size()) {
+            join_equal_vertices(level.vertices, std::span(indices).subspan(first, count));
         }
-        for (const std::uint32_t copy : {m, m_opaque[m]}) {
-            for (const Primitive& p : m_models[copy].primitives) {
-                if (static_cast<std::size_t>(p.first_index) + p.index_count <= indices.size()) {
-                    join_equal_vertices(
-                        level.vertices, std::span(indices).subspan(p.first_index, p.index_count)
-                    );
-                }
-            }
-            if (m_opaque[m] == m) {
-                break;
+    };
+    for (std::uint32_t m = 0; m < fixed.size(); ++m) {
+        if (fixed[m] && !instanced[m]) {
+            continue;  // the terrain
+        }
+        for (const Primitive& p : m_models[m].primitives) {
+            join(p.first_index, p.index_count);
+            join(p.glow_first, p.glow_count);
+        }
+        if (m_opaque[m] != m) {
+            for (const Primitive& p : m_models[m_opaque[m]].primitives) {
+                join(p.first_index, p.index_count);
             }
         }
     }
