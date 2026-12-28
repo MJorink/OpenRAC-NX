@@ -334,8 +334,10 @@ bool LevelScene::upload(
     }
     m_materials = level.materials;
     m_model_alpha.clear();
+    m_model_lit.clear();
     for (const Model& model : m_models) {
         float alpha = 0.0f;
+        bool lit = true;
         for (const Primitive& p : model.primitives) {
             const std::size_t end = static_cast<std::size_t>(p.first_index) + p.index_count;
             for (std::size_t i = p.first_index; i < end; ++i) {
@@ -344,9 +346,11 @@ bool LevelScene::upload(
                 // (A glow packet's vertex has alpha 1 of its own, mesh.vert.)
                 const float a = std::max(vertex, 1.0f) * m_materials[static_cast<std::size_t>(p.material)].colour[3];
                 alpha = std::isfinite(a) ? std::max(alpha, a) : INFINITY;
+                lit = lit && known && level.vertices[level.indices[i]].light_slot >= 0.0f;
             }
         }
         m_model_alpha.push_back(alpha);
+        m_model_lit.push_back(lit);
     }
     m_light_sets = level.light_sets;
     m_fill_light_enabled = level.fill_light;
@@ -2191,6 +2195,10 @@ void LevelScene::draw_visible_layer(
                 program->uniform("gameplay_rim_enabled"),
                 mobys && g.gameplay_essential && m_gameplay_rim[0] > 0 ? 1 : 0
             );
+            if (gl::glVertexKind != nullptr) {
+                const bool usable = !enhanced_rendering_available();
+                gl::glVertexKind(static_cast<int>(usable ? g.vertex_kind : gl::VertexKind::Any));
+            }
             glBindVertexArray(instances == g.count ? g.vao : culled ? g.camera_vao : g.pvs_vao);
             auto batch = g.gpu_camera;
             if (batch && !culled) {
@@ -2440,6 +2448,9 @@ void LevelScene::draw_visible_layer(
                 glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_indices);
             }
         }
+    }
+    if (gl::glVertexKind != nullptr) {
+        gl::glVertexKind(static_cast<int>(gl::VertexKind::Any));
     }
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);

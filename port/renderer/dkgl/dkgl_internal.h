@@ -182,6 +182,12 @@ struct Program {
     std::uint64_t key = 0;
     DkMemBlock code = nullptr;
     DkShader vertex{}, fragment{};
+    // The lighter stages for a draw's vertex kind (gl::VertexKind, by its value; [0] unused), where the pack has them.
+    struct Twin {
+        bool valid = false;
+        bool told = false;  // its first use is in the log
+        DkShader vertex{}, fragment{};
+    } twins[3];
     Reflection reflection;
     ProgramRole role = ProgramRole::Other;
     int skinning_offset = -1;
@@ -223,6 +229,7 @@ struct State {
     int clear_stencil = 0;
     int viewport[4] = {0, 0, 0, 0};
     float depth_range[2] = {0.0f, 1.0f};
+    int vertex_kind = 0;  // gl::VertexKind
     int scissor[4] = {0, 0, 0, 0};
     GLenum depth_func = GL_LESS;
     bool depth_mask = true;
@@ -417,6 +424,7 @@ struct Context {
     struct Sent {
         bool valid = false;
         const void* program = nullptr;
+        int twin = 0;  // of the program's stages: Program::twins, 0 its own
         DkGpuAddr ubo = 0;
         std::uint32_t ubo_size = 0;
         std::array<DkResHandle, 32> textures[2]{};

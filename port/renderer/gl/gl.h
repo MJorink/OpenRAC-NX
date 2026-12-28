@@ -445,6 +445,16 @@ extern PFN_glClipControl glClipControl;
 using PFN_glDepthRangef = void(OPENRAC_GLAPI*)(float near_depth, float far_depth);
 extern PFN_glDepthRangef glDepthRangef;
 
+// What every vertex of the next draws is known to be, for the Switch's deko3d backend, which then draws the mesh
+// programs with lighter stages of the same result (tools/deko3d/dk_pack.py, TWINS); null elsewhere.
+enum class VertexKind : int {
+    Any = 0,
+    Static = 1,  // neither skinned nor lit as a moby, and lit already or drawn without `lighting`
+    Moby = 2,    // of an instance lit as a moby (|moby_light.w| > 0.5), not a lit tie's nor the 2D layer's (w > 1.5)
+};
+using PFN_glVertexKind = void(OPENRAC_GLAPI*)(int kind);
+extern PFN_glVertexKind glVertexKind;
+
 // Whether the active OpenGL or Vulkan device can clamp depth.
 inline bool depth_clamp_available() {
     return (!is_es() && !is_vulkan()) || has_extension("GL_EXT_depth_clamp");

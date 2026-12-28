@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "renderer/gl/gl.h"
 #include "renderer/debug/debug_lines.h"
 #include "renderer/frame/raster_pass.h"
 #include "renderer/gl/framebuffer.h"
@@ -490,6 +491,7 @@ private:
         bool hero_shadow_caster = false;
         bool gameplay_essential = false;
         bool floats_on_water = false;
+        gl::VertexKind vertex_kind = gl::VertexKind::Any;  // of all its vertices (vertex_kind)
         bool shadow_solid_instances = false;  // tint/glow cannot discard opaque static faces
         std::uint32_t model = 0;
         int blend = 0;  // Instance::blend of all its instances
@@ -677,6 +679,10 @@ private:
         const CasterBounds& bounds, const InstanceData& data, std::uint16_t occlusion
     );
     static bool solid_shadow_instances(const std::vector<InstanceData>& instances);
+    // Returns what is known of every vertex of `model` drawn by `instances` in `layer`.
+    gl::VertexKind vertex_kind(
+        Layer layer, std::uint32_t model, const std::vector<InstanceData>& instances
+    ) const;
     static bool moby_sphere_culling_off();
     static bool same_palette(
         const std::vector<JointColumns>& matrices,
@@ -822,6 +828,8 @@ private:
     // The largest alpha of each of the level's models' vertices with its material's (upload); a model
     // loaded later has none.
     std::vector<float> m_model_alpha;
+    // Whether every vertex of a level's model takes a light slot's colour (upload), for vertex_kind.
+    std::vector<bool> m_model_lit;
     std::vector<InstanceData> m_pvs_survivors;
 
     struct PvsModel {

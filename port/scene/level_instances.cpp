@@ -191,6 +191,23 @@ bool LevelScene::solid_shadow_instances(const std::vector<InstanceData>& instanc
     });
 }
 
+gl::VertexKind LevelScene::vertex_kind(
+    Layer layer, std::uint32_t model, const std::vector<InstanceData>& instances
+) const {
+    if (layer == Layer::Mobys) {
+        const bool lit = std::ranges::all_of(instances, [](const InstanceData& data) {
+            return std::abs(data.moby_light[3]) > 0.5f && data.moby_light[3] <= 1.5f && data.lights < 0.0f;
+        });
+        return lit ? gl::VertexKind::Moby : gl::VertexKind::Any;
+    }
+    // The terrain is drawn without `lighting` (draw_visible_layer): its vertices need no light slot.
+    const bool slots = layer == Layer::Terrain || (model < m_model_lit.size() && m_model_lit[model]);
+    const bool fixed = slots && std::ranges::all_of(instances, [&](const InstanceData& data) {
+        return std::abs(data.moby_light[3]) <= 0.5f && (layer == Layer::Terrain || data.lights >= 0.0f);
+    });
+    return fixed ? gl::VertexKind::Static : gl::VertexKind::Any;
+}
+
 // Returns OPENRAC_MOBY_SPHERE_CULL_OFF's switch: animated mobys left unbounded.
 bool LevelScene::moby_sphere_culling_off() {
     static const bool& off = stats::probe(
@@ -391,6 +408,7 @@ void LevelScene::build_groups(Layer layer, const std::vector<Instance>& instance
         g.cpu_instances = m_grouping[i].instances;
         g.floating_ids = m_grouping[i].floating_ids;
         g.shadow_solid_instances = solid_shadow_instances(g.cpu_instances);
+        g.vertex_kind = vertex_kind(layer, model, g.cpu_instances);
         g.camera_valid = false;
         g.pvs_valid = false;
         g.occlusion = m_grouping[i].occlusion;
@@ -1212,6 +1230,7 @@ bool LevelScene::rewrite_mobys(const std::vector<Instance>& instances) {
     for (Group& g : groups) {
         fill_group(g, g.cpu_instances, GL_STREAM_DRAW);
         g.shadow_solid_instances = solid_shadow_instances(g.cpu_instances);
+        g.vertex_kind = vertex_kind(Layer::Mobys, g.model, g.cpu_instances);
         g.camera_valid = false;
         g.pvs_valid = false;
     }

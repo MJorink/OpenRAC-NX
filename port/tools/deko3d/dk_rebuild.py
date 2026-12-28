@@ -12,7 +12,7 @@ from pathlib import Path
 import shutil
 import subprocess
 from dk_check import decode
-from dk_pack import lighter_vertex
+from dk_pack import lighter_vertex, twins
 
 
 def sha(path):
@@ -65,6 +65,19 @@ def main():
             report['stages'].append({'name': output.name, 'spirv_sha256': sha(spv),
                 'glsl_sha256': sha(glsl), 'dksh_sha256': sha(output),
                 'previous_sha256': sha(previous), 'changed': sha(previous) != sha(output)})
+        for twin, texts in twins(*((work / f'{prog.stem}.{stage}.glsl').read_text() for stage in ('vert', 'frag'))).items():
+            for stage, text in zip(('vert', 'frag'), texts):
+                stem = f'{prog.stem}.{twin}.{stage}'
+                glsl, output = work / (stem + '.glsl'), args.out / (stem + '.dksh')
+                glsl.write_text(text, encoding='utf-8')
+                result = subprocess.run([str(args.uam), '-s', stage, '-o', str(output), str(glsl)],
+                                        capture_output=True, text=True)
+                if result.returncode or output.read_bytes()[:4] != b'DKSH':
+                    raise RuntimeError(f'{stem}: failed with {result.returncode}: {result.stderr}')
+                previous = args.pack / output.name
+                old = sha(previous) if previous.exists() else None
+                report['stages'].append({'name': output.name, 'glsl_sha256': sha(glsl), 'dksh_sha256': sha(output),
+                                         'previous_sha256': old, 'changed': old != sha(output)})
         shutil.copyfile(prog, args.out / prog.name)
     (args.out / 'provenance.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
     print(f"Compiled {len(report['stages'])} stages; "

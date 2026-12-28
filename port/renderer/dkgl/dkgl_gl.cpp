@@ -336,6 +336,8 @@ DkBlendOp blend_op(GLenum e) {
 // The fixed-function state of a draw, recorded each draw (a few words each; deko3d has no pipelines).
 bool record_fixed_state(DkCmdBuf c, const Target& t) {
     const State& s = g->state;
+    // The lighter stages write no clip distances: what they draw is never cut (gl::VertexKind).
+    const auto clip = [](GLenum plane) { return g->sent.twin == 0 && cap(plane); };
     // Everything below depends only on these: the same as the last draw's, nothing is sent.
     std::array<std::uint8_t, 160> key{};
     {
@@ -343,7 +345,7 @@ bool record_fixed_state(DkCmdBuf c, const Target& t) {
         const auto put = [&](const void* p, std::size_t n) { std::memcpy(key.data() + at, p, n); at += n; };
         const std::uint32_t caps = (cap(GL_CULL_FACE) ? 1u : 0u) | (cap(kGlDepthClamp) ? 2u : 0u) | (cap(GL_BLEND) ? 4u : 0u)
                                    | (cap(GL_DEPTH_TEST) ? 8u : 0u) | (cap(GL_STENCIL_TEST) ? 16u : 0u)
-                                   | (cap(GL_CLIP_DISTANCE0) ? 32u : 0u) | (cap(GL_CLIP_DISTANCE1) ? 64u : 0u)
+                                   | (clip(GL_CLIP_DISTANCE0) ? 32u : 0u) | (clip(GL_CLIP_DISTANCE1) ? 64u : 0u)
                                    | (t.depth != nullptr ? 128u : 0u) | (t.depth != nullptr && t.depth->stencil ? 256u : 0u)
                                    | (t.colour != nullptr ? 512u : 0u);
         put(&caps, 4);
@@ -414,7 +416,7 @@ bool record_fixed_state(DkCmdBuf c, const Target& t) {
         return v != nullptr && std::string_view(v) == "1";
     }();
     if (!clip_all) {
-        const std::uint32_t mask = (cap(GL_CLIP_DISTANCE0) ? 1u : 0u) | (cap(GL_CLIP_DISTANCE1) ? 2u : 0u);
+        const std::uint32_t mask = (clip(GL_CLIP_DISTANCE0) ? 1u : 0u) | (clip(GL_CLIP_DISTANCE1) ? 2u : 0u);
         // IMMD (inline) header: mode 4 << 29, value << 16, subchannel 3D (0) << 13, method 0x544.
         const std::uint32_t word = (4u << 29) | (mask << 16) | 0x544u;
         dkCmdBufReplayCmds(c, &word, 1);
@@ -662,8 +664,11 @@ bool prepare_draw(Program*& p, Target& t, DkCmdBuf& c) {
     // Shaders and the default block, for both stages.
     auto& sent = g->sent;
     const bool cache = state_cache();
-    if (!cache || sent.program != p) {
-        const DkShader* shaders[2] = {&p->vertex, &p->fragment};
+    const int kind = g->state.vertex_kind;
+    const int twin = p->twins[kind].valid ? kind : 0;
+    if (!cache || sent.program != p || sent.twin != twin) {
+        const DkShader* shaders[2] = {twin ? &p->twins[twin].vertex : &p->vertex,
+                                      twin ? &p->twins[twin].fragment : &p->fragment};
         dkCmdBufBindShaders(c, DkStageFlag_GraphicsMask, shaders, 2);
         // Another program: its uniforms and textures are bound again too.
         const bool view = sent.view_valid, fixed = sent.fixed_valid;
@@ -682,6 +687,11 @@ bool prepare_draw(Program*& p, Target& t, DkCmdBuf& c) {
         sent.vertex_count = vertex_count; sent.attribs = attribs; sent.states = states; sent.buffers = vbufs;
         sent.index = index; sent.index_bytes = index_bytes; sent.restart = restart;
         sent.program = p;
+        sent.twin = twin;
+        if (twin != 0 && !p->twins[twin].told) {
+            p->twins[twin].told = true;
+            log::info("dkgl: program {:016x} drawn with its lighter stages {}", p->key, twin == 1 ? "static" : "moby");
+        }
     }
     if (p->reflection.default_binding >= 0 && !p->uniforms.empty()) {
         const bool cpu_skinned = g->draw_override.active;
@@ -1038,6 +1048,15 @@ void OPENRAC_GLAPI depth_range(float near_depth, float far_depth) {
     g->state.depth_range[0] = near_depth;
     g->state.depth_range[1] = far_depth;
     g->sent.view_valid = false;  // sent with the viewport
+}
+
+// OPENRAC_DK_TWINS_OFF: the lighter stages not to use, 1 static + 2 moby.
+void OPENRAC_GLAPI vertex_kind(int kind) {
+    static const int off = [] {
+        const char* v = std::getenv("OPENRAC_DK_TWINS_OFF");
+        return v != nullptr ? std::atoi(v) : 0;
+    }();
+    g->state.vertex_kind = kind < 1 || kind > 2 || (off & kind) != 0 ? 0 : kind;
 }
 
 void OPENRAC_GLAPI viewport(GLint x, GLint y, GLsizei w, GLsizei h) {
@@ -2842,6 +2861,7 @@ const Entry kEntries[] = {
     DKGL_ENTRY(glClearStencil, clear_stencil),
     DKGL_ENTRY(glViewport, viewport),
     DKGL_ENTRY(glDepthRangef, depth_range),
+    DKGL_ENTRY(glVertexKind, vertex_kind),
     DKGL_ENTRY(glScissor, scissor),
     DKGL_ENTRY(glDepthFunc, depth_func),
     DKGL_ENTRY(glDepthMask, depth_mask),

@@ -65,6 +65,75 @@ def drop_unused_builtins(vert):
         vert = re.sub(r"^ +gl_ClipDistance\[[01]\] = \w+;\n", "", vert, flags=re.M)
     return vert
 
+# The lighter twins of a mesh program (<key>.static.*.dksh, <key>.moby.*.dksh): the same picture from fewer
+# inputs, outputs and registers, for the draws scene/level_renderer.cpp names (gl::glVertexKind) because every
+# vertex of theirs has the values written here as constants. A program without them is drawn as it is.
+#   static: neither skinned nor lit as a moby, and lit already or not to be lit (lighting 0).
+#   moby:   every instance lit as a moby (|moby_light.w| > 0.5), none a lit tie nor of the 2D layer (w > 1.5),
+#           which is cut at the picture's sides: dkgl draws these with the clip planes off.
+TWINS = {
+    "static": {"vert": {"moby_light": "vec4(0.0)", "moby_ambient": "vec4(0.0)", "palette": "-1.0",
+                        "joints": "uvec4(0u)", "weights": "vec4(0.0)"},
+               "frag": {"v_lit": "1", "v_glow": "0", "v_normal": "vec3(0.0)"}},
+    "moby": {"vert": {}, "frag": {"v_lit": "1", "v_normal": "vec3(0.0)"}},
+}
+
+def replace_once(text, old, new):
+    if text.count(old) != 1:
+        raise RuntimeError(f"mesh shader not as expected: {text.count(old)} times {old!r}")
+    return text.replace(old, new)
+
+def constant_inputs(text, values):
+    """`text` (SPIRV-Cross's GLSL) with the inputs `values` names as constants."""
+    for name, value in values.items():
+        text, n = re.subn(rf"^layout\(location = \d+\) (?:flat )?in (\w+) {name};$", rf"const \1 {name} = {value};",
+                          text, flags=re.M)
+        if n > 1:
+            raise RuntimeError(f"input {name} declared {n} times")
+    return text
+
+def sum_joints_in_turn(vert):
+    """`vert` (after skip_weightless_joints) adding each joint's matrix to the sum as it is fetched, in the order
+    it added all four at the end: the same sums from a third of the registers."""
+    joint = re.compile(r"^( +)mat4 (\w+) = mat4\(0\.0\);\n( +if \(weights\.[xyzw] != 0\.0\)\n +\{\n)( +)\2 = (.*;)\n", re.M)
+    names = [m[2] for m in joint.finditer(vert)]
+    if len(names) != 4:
+        raise RuntimeError(f"skinning not as expected: {len(names)} joints found")
+    def fetch(m):
+        head = f"{m[1]}vec4 skin_sum[4] = vec4[](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));\n" if m[2] == names[0] else ""
+        adds = "".join(f"{m[4]}skin_sum[{c}] += {m[2]}[{c}];\n" for c in range(4))
+        return f"{head}{m[3]}{m[4]}mat4 {m[2]} = {m[5]}\n{adds}"
+    vert = joint.sub(fetch, vert)
+    a, b, c, d = names
+    for column in range(4):
+        vert = replace_once(vert, f"(({a}[{column}] + {b}[{column}]) + {c}[{column}]) + {d}[{column}]",
+                            f"skin_sum[{column}]")
+    return vert
+
+def twins(vert, frag):
+    """The lighter stages of a mesh program, {twin: (vertex, fragment)}, from lighter_vertex's and SPIRV-Cross's GLSL; empty for
+    another program, and for one whose fragment stage reads more than the game's own look needs."""
+    light = "abs(dot(normalize(v_normal), "
+    if "uniform sampler2D light_texture;" not in vert or frag.count(light) != 1 or len(re.findall(r"\bv_normal\b", frag)) != 2:
+        return {}
+    out = {}
+    skinned = "palette_texture" in vert
+    for twin, values in TWINS.items():
+        if twin == "moby" and not skinned:
+            continue
+        f = constant_inputs(frag, values["frag"])
+        v = constant_inputs(vert, values["vert"])
+        if twin == "static" and skinned:
+            v = replace_once(v, "_35.skinning != 0", "false")
+        elif twin == "moby":
+            v = sum_joints_in_turn(v)
+            v = replace_once(v, "= lights >= 0.0;", "= false;")
+            v = replace_once(v, "if (abs(moby_light.w) > 0.5)", "if (true)")
+        v = v.replace("out float gl_ClipDistance[2];\n", "")
+        v = re.sub(r"^ +gl_ClipDistance\[[01]\] = \w+;\n", "", v, flags=re.M)
+        out[twin] = drop_unread_outputs(v, f), f
+    return out
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dumps", nargs="+")
@@ -108,9 +177,14 @@ def main():
             if ok:
                 vert_text = lighter_vertex(glsl["vert"], glsl["frag"])
                 open(os.path.join(work, f"{key:016x}.vert.glsl"), "w").write(vert_text)
-            for stage in ("vert", "frag") if ok else ():
-                w = os.path.join(work, f"{key:016x}.{stage}")
-                out = os.path.join(a.out, f"{key:016x}.{stage}.dksh")
+                stages = [("vert", ""), ("frag", "")]
+                for twin, texts in twins(vert_text, glsl["frag"]).items():
+                    for stage, text in zip(("vert", "frag"), texts):
+                        open(os.path.join(work, f"{key:016x}.{twin}.{stage}.glsl"), "w").write(text)
+                        stages.append((stage, twin + "."))
+            for stage, twin in stages if ok else ():
+                w = os.path.join(work, f"{key:016x}.{twin}{stage}")
+                out = os.path.join(a.out, f"{key:016x}.{twin}{stage}.dksh")
                 rc, log = run([a.uam, "-s", stage, "-o", out, w + ".glsl"])
                 if rc != 0 or not os.path.exists(out):
                     print(f"FAIL {key:016x} {stage} uam: {log}", file=sys.stderr)
