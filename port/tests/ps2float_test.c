@@ -4,11 +4,13 @@
  * openrac/ps2float.h, the EE FPU's arithmetic for C: saturation where the host has infinities and
  * NaNs, results cut toward zero, the adder's dropped bits, zeros for denormals, the divide's and
  * the reciprocal root's edges, and comparisons by sign and magnitude. */
+#include <fenv.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
+#include "openrac/ee.h"
 #include "openrac/ps2float.h"
 
 static int failures;
@@ -176,6 +178,52 @@ static void comparisons(void) {
     CHECK(!openrac_ps2_eq(1.0f, f(0x3F800001u)));
 }
 
+/* The inline add, sub and mul give the functions' bits for any two patterns, with the thread as the
+ * game's is. Kept out of line, so that the compiler folds nothing. */
+static void __attribute__((noinline)) same_bits(uint32_t x, uint32_t y) {
+    const float a = f(x), b = f(y);
+    CHECK(u(openrac_ps2_add_ee(a, b)) == u(openrac_ps2_add(a, b)));
+    CHECK(u(openrac_ps2_sub_ee(a, b)) == u(openrac_ps2_sub(a, b)));
+    CHECK(u(openrac_ps2_mul_ee(a, b)) == u(openrac_ps2_mul(a, b)));
+}
+
+static uint32_t some_bits(void) {
+    state = state * 1103515245u + 12345u;
+    const uint32_t high = state >> 16;
+    state = state * 1103515245u + 12345u;
+    return high << 16 | state >> 16;
+}
+
+static void inline_ones(void) {
+    static const uint32_t mantissas[] = {0, 1, 2, 0x400000u, 0x555555u, 0x7FFFFEu, 0x7FFFFFu};
+    enum { MANTISSAS = sizeof mantissas / sizeof mantissas[0] };
+    fenv_t saved;
+    int i, j, k, m;
+    fegetenv(&saved);
+    openrac_ee_float_mode(0, 0);
+    /* Every pair of exponents, both signs of the second operand, a few mantissas. */
+    for (i = 0; i < 256; i++) {
+        for (j = 0; j < 256; j++) {
+            for (k = 0; k < MANTISSAS; k++) {
+                for (m = 0; m < MANTISSAS; m++) {
+                    const uint32_t x = (uint32_t)i << 23 | mantissas[k];
+                    const uint32_t y = (uint32_t)j << 23 | mantissas[m];
+                    same_bits(x, y);
+                    same_bits(x | 0x80000000u, y);
+                }
+            }
+        }
+    }
+    /* Any two patterns, and any two whose exponents are near. */
+    for (i = 0; i < 2000000; i++) {
+        const uint32_t x = some_bits(), y = some_bits();
+        const uint32_t near = (x & 0x7F800000u) + ((y >> 23) % 28 << 23);
+        same_bits(x, y);
+        same_bits(x, (y & 0x807FFFFFu) | (near & 0x7F800000u));
+    }
+    fesetenv(&saved);
+}
+
 int main(void) {
     saturation();
     cut_toward_zero();
@@ -183,6 +231,7 @@ int main(void) {
     denormals_are_zero();
     divide_and_roots();
     comparisons();
+    inline_ones();
     if (failures != 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

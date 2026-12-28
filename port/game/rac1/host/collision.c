@@ -110,17 +110,18 @@ static inline float fbits(uint32_t u) {
 /* The units' add, subtract and multiply: openrac/ps2float.h's (the model of assets/ps2_float.h):
  * the adder cuts the smaller operand to one bit below the larger one's last place (25 or more
  * places below, it is dropped whole) and every result is cut to 24 bits; an exponent of 0 is zero,
- * one of 255 an ordinary number, an overflow saturates. */
+ * one of 255 an ordinary number, an overflow saturates. The inline ones, which need the thread
+ * rounding toward zero (each query sets it) and denormals as zero (the game's thread). */
 static inline float fadd(float a, float b) {
-    return openrac_ps2_add(a, b);
+    return openrac_ps2_add_ee(a, b);
 }
 
 static inline float fsub(float a, float b) {
-    return openrac_ps2_sub(a, b);
+    return openrac_ps2_sub_ee(a, b);
 }
 
 static inline float fmul(float a, float b) {
-    return openrac_ps2_mul(a, b);
+    return openrac_ps2_mul_ee(a, b);
 }
 
 /* The sign bit, which the kernels test (bltz after qmfc2): -0 counts as negative. */

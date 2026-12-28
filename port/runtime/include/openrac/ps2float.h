@@ -23,6 +23,7 @@
 #define OPENRAC_PS2FLOAT_H
 
 #include <stdint.h>
+#include <string.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -53,6 +54,56 @@ int openrac_ps2_eq(float a, float b);
    reads as a NaN); an exponent of 0 is 0. */
 float openrac_ps2_itof(int32_t i);
 int32_t openrac_ps2_ftoi(float x);
+
+/* add.s, sub.s and mul.s once more, inline and in the host's floats, for code that runs with the
+ * thread rounding toward zero and denormals as zero (openrac_ee_float_mode, ee.h) and does enough
+ * arithmetic for the calls above to count (rac1's collision queries: 5% of the Switch's game thread,
+ * Dec 2026). In that mode the host's product is the EE's, and so is its sum once the smaller
+ * operand's low bits are dropped, but for results at the top of the range (exponent 254 and 255:
+ * the host saturates otherwise, or read an infinity or a NaN): those go to the functions above.
+ * In any other mode the answers are wrong. ps2float_test holds the two to the same bits. */
+static inline uint32_t openrac_ps2_bits_(float x) {
+    uint32_t u;
+    memcpy(&u, &x, 4);
+    return u;
+}
+
+static inline float openrac_ps2_float_(uint32_t u) {
+    float x;
+    memcpy(&x, &u, 4);
+    return x;
+}
+
+/* Whether a host result is the EE's: a zero, or an exponent of 1..253. A denormal is not (the
+ * compiler may fold x * 1 to x, which leaves one). */
+static inline int openrac_ps2_plain_(float r) {
+    const uint32_t twice = openrac_ps2_bits_(r) << 1;
+    return __builtin_expect(twice - 0x01000000u < 0xFD000000u, 1) || twice == 0;
+}
+
+static inline float openrac_ps2_mul_ee(float a, float b) {
+    const float r = a * b;
+    return openrac_ps2_plain_(r) ? r : openrac_ps2_mul(a, b);
+}
+
+/* An operand without its bits more than one place below the other's last bit: `below` is how far its
+ * exponent is under the other's. All of it goes at 25. */
+static inline uint32_t openrac_ps2_cut_(uint32_t x, int below) {
+    const uint32_t cut = below > 24 ? 0 : x & (~(uint32_t)0 << ((below - 1) & 31));
+    return below > 1 ? cut : x;
+}
+
+static inline float openrac_ps2_add_ee(float a, float b) {
+    const uint32_t x = openrac_ps2_bits_(a), y = openrac_ps2_bits_(b);
+    const int over = (int)((x >> 23) & 0xFF) - (int)((y >> 23) & 0xFF);
+    const float r =
+        openrac_ps2_float_(openrac_ps2_cut_(x, -over)) + openrac_ps2_float_(openrac_ps2_cut_(y, over));
+    return openrac_ps2_plain_(r) ? r : openrac_ps2_add(a, b);
+}
+
+static inline float openrac_ps2_sub_ee(float a, float b) {
+    return openrac_ps2_add_ee(a, openrac_ps2_float_(openrac_ps2_bits_(b) ^ 0x80000000u));
+}
 
 #ifdef __cplusplus
 }
