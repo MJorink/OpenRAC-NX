@@ -51,7 +51,7 @@ folders `*-local-frame` in `temp-logs/bench`.
 `temp-logs/bench/tools/dk.sh cmake --build build-switch-dk --target openrac-rac1-pal_nro -j4` (its image, from the
 `Dockerfile` beside it, has Clang and Python 3.13). Not during a bench: each repeat launches the built file.
 A new checkout: configure `port/build-switch-dk` (Makefiles), both rac1 decomps checked out and patched, the disc
-image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`.
+image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing builds: `temp-logs/bench/tools/README.md`.
 
 ## Seen, not looked into
 
