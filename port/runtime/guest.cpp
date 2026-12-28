@@ -62,8 +62,19 @@ using openrac::log::warn;
 // programs. Registering more of those forgets every thread's answers.
 std::atomic<unsigned> g_answer_generation{0};
 
+// The next epoch for the answers kept in the translated code (guest.h, openrac_relocate_epoch),
+// never 0 (a place that has asked nothing yet) nor OPENRAC_NO_EPOCH.
+void next_epoch() {
+    static std::atomic<std::uint32_t> last{0};
+    std::uint32_t epoch = last.fetch_add(1, std::memory_order_relaxed) + 1;
+    __atomic_store_n(&openrac_relocate_epoch, epoch, __ATOMIC_RELEASE);
+}
+
 void forget_answers() {
     g_answer_generation.fetch_add(1, std::memory_order_relaxed);
+    if (__atomic_load_n(&openrac_relocate_epoch, __ATOMIC_RELAXED) != OPENRAC_NO_EPOCH) {
+        next_epoch();
+    }
 }
 
 template <typename... Parts>
@@ -2032,6 +2043,11 @@ gaddr relocate_data_slow(gaddr address, int overlay) {
 extern "C" {
 
 gaddr openrac_relocate_low = 0, openrac_relocate_high = 0;
+uint32_t openrac_relocate_epoch = OPENRAC_NO_EPOCH;
+
+void openrac_guest_program_changed(void) {
+    next_epoch();
+}
 
 void openrac_guest_set_relocation(gaddr low, gaddr high, gaddr gp, const uint8_t* exe_code,
                                   gaddr exe_base, uint32_t exe_size) {

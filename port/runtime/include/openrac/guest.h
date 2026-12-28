@@ -509,6 +509,57 @@ gaddr openrac_relocate_level_code(int from, gaddr address);
 #define OPENRAC_LDATA(from, a) openrac_relocate_level_data((from), (a))
 #define OPENRAC_LCODE(from, a) openrac_relocate_level_code((from), (a))
 
+/* The epoch of the relocation's answers: another number each time the loaded program or what the
+ * answers are worked out from changes. Only for a game that says when its program changes
+ * (openrac_guest_program_changed, called after each change); else it stays OPENRAC_NO_EPOCH. */
+#define OPENRAC_NO_EPOCH 0xFFFFFFFFu
+extern OPENRAC_GUEST_GLOBAL uint32_t openrac_relocate_epoch;
+void openrac_guest_program_changed(void);
+
+/* On the Switch a place in the C that names a global by a constant keeps its answer for the epoch:
+ * the lookups were 5% of the game thread (Dec 2026). The epoch and the answer are one word, so
+ * another thread sees both or neither; the epoch is read before the lookup, so an answer from
+ * before a change is never kept as one from after it. */
+#if !defined(__cplusplus) && (defined(__SWITCH__) || defined(OPENRAC_COMPACT_GUEST_MEMORY))
+__attribute__((noinline, cold, unused)) static gaddr openrac_site_data(uint64_t* site, gaddr a) {
+    const uint32_t epoch = __atomic_load_n(&openrac_relocate_epoch, __ATOMIC_ACQUIRE);
+    const gaddr answer = OPENRAC_DATA(a);
+    if (epoch != OPENRAC_NO_EPOCH)
+        __atomic_store_n(site, (uint64_t)epoch << 32 | answer, __ATOMIC_RELAXED);
+    return answer;
+}
+__attribute__((noinline, cold, unused)) static gaddr openrac_site_level_data(uint64_t* site, int from,
+                                                                             gaddr a) {
+    const uint32_t epoch = __atomic_load_n(&openrac_relocate_epoch, __ATOMIC_ACQUIRE);
+    const gaddr answer = openrac_relocate_level_data(from, a);
+    if (epoch != OPENRAC_NO_EPOCH)
+        __atomic_store_n(site, (uint64_t)epoch << 32 | answer, __ATOMIC_RELAXED);
+    return answer;
+}
+#define OPENRAC_AT_SITE(a, slow, plain)                                                            \
+    __extension__({                                                                                \
+        gaddr answer_;                                                                             \
+        if (__builtin_constant_p(a)) {                                                             \
+            static uint64_t site_;                                                                 \
+            const uint64_t kept_ = __atomic_load_n(&site_, __ATOMIC_RELAXED);                      \
+            answer_ = __builtin_expect(                                                            \
+                          (uint32_t)(kept_ >> 32)                                                  \
+                              == __atomic_load_n(&openrac_relocate_epoch, __ATOMIC_RELAXED),       \
+                          1)                                                                       \
+                          ? (gaddr)kept_                                                           \
+                          : (slow);                                                                \
+        } else {                                                                                   \
+            answer_ = (plain);                                                                     \
+        }                                                                                          \
+        answer_;                                                                                   \
+    })
+#define OPENRAC_DATA(a) OPENRAC_AT_SITE(a, openrac_site_data(&site_, (a)), (OPENRAC_DATA)(a))
+#undef OPENRAC_LDATA
+#define OPENRAC_LDATA(from, a)                                                                     \
+    OPENRAC_AT_SITE(a, openrac_site_level_data(&site_, (from), (a)),                               \
+                    openrac_relocate_level_data((from), (a)))
+#endif
+
 /* One C function for copies of the same code at several places, each copy taking the address of
  * its own neighbour (rac1: a moby's update, the same code in each class, passing that class's
  * draw callback). The function asks at entry which place it was called at (openrac_guest_entry:
