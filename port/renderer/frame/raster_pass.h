@@ -21,6 +21,10 @@ struct RasterInputs {
     bool bound_shader_reads = false;  // For Vulkan-only overlays with prepared shader descriptors.
 };
 
+// Whether raster_pass checks its inputs in a graph. Not on the Switch's deko3d backend, which orders its work
+// by itself: there the graph was made, compiled and dropped for every pass (OPENRAC_RASTER_GRAPH=1 makes it).
+[[nodiscard]] bool raster_inputs_used();
+
 // Compiles a raster pass and invokes `record` before returning. Preparation, uploads and target
 // changes belong outside `record`. Failure propagates to the graphics error boundary.
 void raster_pass(

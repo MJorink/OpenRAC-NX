@@ -5,8 +5,10 @@
 #include "renderer/frame/raster_pass.h"
 
 #include <cstdint>
+#include <cstdlib>
 #include <optional>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 #include "renderer/frame/colour_graph_backend.h"
@@ -180,6 +182,18 @@ void record_vulkan(
 }
 }  // namespace
 
+bool raster_inputs_used() {
+#if defined(__SWITCH__)
+    static const bool used = [] {
+        const char* v = std::getenv("OPENRAC_RASTER_GRAPH");
+        return gl::glVertexKind == nullptr || (v != nullptr && std::string_view(v) == "1");
+    }();
+    return used;
+#else
+    return true;
+#endif
+}
+
 void raster_pass(
     std::string_view name,
     const RenderTarget& target,
@@ -188,6 +202,17 @@ void raster_pass(
 ) {
     if (gl::is_vulkan()) {
         record_vulkan(name, target, inputs, record);
+        return;
+    }
+    if (!raster_inputs_used()) {
+        static const graph::PlannedPass pass = [] {
+            graph::PlannedPass made{};
+            made.name = "raster pass";
+            made.kind = graph::PassKind::Work;
+            return made;
+        }();
+        const graph::RecordingScope scope{pass};
+        record();
         return;
     }
     record_gl(name, target, inputs, record);
