@@ -4,13 +4,12 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
 
 ## Next step
 
-1. The GPU at stock is now over the 16.7 ms tick on average on novalis (17.4 ms, worst window 24), and in
-   veldin's heaviest stretches. Most of what is left does not scale with pixels (below): look at the draws and
-   vertices of ties, mobys and shrubs.
-2. The game thread on novalis at stock is the other limit in the heavy stretches. Next in the profile (below):
-   relocation (`openrac_relocate_level_data`/`_data`, `openrac_guest_function`: 6.5%; e.g. a call site keeping its
-   answer until the overlay changes), the moby poses, the sound's `Voice::run`, `malloc`/`free` (3%).
-3. At raised, the few swaps over 1.25 ticks (below).
+1. Measure `temp-logs/bench/tools/cutout-pick-and-late-sky.patch`, one half at a time: the moby cutouts' translucent
+   pass with only the triangles that read part alpha (it costs 0.7-1.3 ms for about 1.5k samples), and the sky after
+   the solid terrain (1.1 ms, 1.9M fragments, drawn first). Built, but never yet run with their conditions right.
+2. A new baseline of both routes (below: before this session), and a new game-thread profile.
+3. The GPU is still the limit in the heavy stretches: ties solid 3.4 ms, shrubs 3.2, mobys opaque 3.3. A vertex
+   costs about 65 ns in mobys, 35 in ties, 22 in shrubs.
 
 ## Baseline
 
@@ -35,8 +34,8 @@ folders `*-local-frame` in `temp-logs/bench`.
 ## The game thread on novalis (stock)
 
 - For quick comparisons: `--env OPENRAC_CONTROL_FRAMES=2100` ends novalis after the first heavy stretch (70 s a
-  run). fps there: 37.5-37.6 at the session's start, 46.0-46.1 now.
-- Profile there, share of the thread's samples (20% are waits):
+  run). fps there: 46.0-46.1 at the baseline below, 50.6 now.
+- Profile there before relocation kept its answers, share of the thread's samples (20% are waits):
   `openrac_relocate_level_data` 3.1%, the poses' `lanes::transform` 2.6 and `evaluate_keys_into` 1.2, `Voice::run`
   2.5, `memcpy` 2.5, `SleepingMobys::tick` 2.2, `openrac_guest_function` 1.8, `openrac_relocate_data` 1.7,
   `openrac_ps2_mul` 1.4 (the matrix-times-vector helpers), `openrac_guest_offset_far` 1.3 (was 5.6).
@@ -44,10 +43,6 @@ folders `*-local-frame` in `temp-logs/bench`.
 
 ## Where the GPU's time goes (stock)
 
-- Before the sampler change: ties solid 5 to 6 ms, mobys opaque 3.4, terrain 2.6 to 3.3, shrubs 1.4 to 2.6, sky 1.
-- At 854x480 (45% of the pixels) two thirds of ties solid and nearly 90% of mobys opaque stayed (smoke-novalis,
-  before the change): mostly not the fragment shader.
-- Memory at 1600 MHz: no gain. Anisotropy 1 in place of 16: about 1 ms.
 - MSAA does nothing in the deko3d renderer: GL_MAX_SAMPLES is 1 (`dkgl_gl.cpp`), so all numbers are at 1 sample.
 
 ## Building, a new checkout
@@ -56,23 +51,29 @@ folders `*-local-frame` in `temp-logs/bench`.
 `temp-logs/bench/tools/dk.sh cmake --build build-switch-dk --target openrac-rac1-pal_nro -j4` (its image, from the
 `Dockerfile` beside it, has Clang and Python 3.13). Not during a bench: each repeat launches the built file.
 A new checkout: configure `port/build-switch-dk` (Makefiles), both rac1 decomps checked out and patched, the disc
-image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. `shots2.py` there compares two builds' pictures.
+image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`.
 
 ## Seen, not looked into
 
 - veldin, raised: the same uneven swaps in all runs at ticks 166 (26-29 ms), 330 (26-30) and 5041 (29).
 - novalis, raised: the same in all runs at ticks 1074 (25 ms), 2998 (28), 3722 (24), 4898 (24) and 6199 (24).
-- The worst swaps at stock are near tick 7045 on veldin, and 143, 280 and 6370-6730 on novalis.
 - Pictures: novalis 750 and 900 (a robot's head) can differ between runs of one build.
 
 ## Tried
 
+- Kept, short novalis at stock: a relocated global's address where the code asks (46.1 -> 47.1 fps), functions found
+  at code addresses until the program changes (-> 47.6), only the joints a vertex hangs on (-> 48.7), the mobys'
+  vertices joined (-> 49.1), no point size or unused clip distances in the shaders (-> 50.0).
+- Kept: the fading mobys' draws that no texel can pass left out (49.8-50.0 -> 50.6 fps). Build both sides of a comparison
+  from the same tree but for the change: one with old shaders in it first credited this with their gain.
+- Taken out, no gain: the sound mixer's direct path; direct field reads in `read_live_moby`. Triangles reordered for
+  vertex reuse gained 0.3 fps but changed single pixels at equal depth. Zcull is worth 1.6 fps, not made exact yet.
+- Look at a result that is too good: a field in `Primitive` (`scene/level.h`) changes the level cache's layout, and
+  the game then runs with a black world at 60 fps (`grep 'world is black' run.log`).
 - Kept: a function's own locals on the game stack without the region lookup (hostgen's `GLOCAL`/`GFRAMEP`): 38.4 ->
   45.3 fps on the short novalis. The collision queries' sums and products inline (`openrac_ps2_*_ee`): 37.5 -> 38.4.
   `vu_times` without a stack frame: 45.3 -> 46.1. Pictures of both routes are the same bit for bit.
 - Kept: the port's region and the scratchpad first in `openrac_guest_offset_far`, not inlined; a global's address
   in another program from one table for all threads (`SharedAnswers`). Novalis 40.4 -> 43.8 fps, veldin 52.1 -> 52.5.
-- Taken out: the same table for the function at a code address (`openrac_guest_function`): 36.6 to 38.2 fps against
-  37.5 on the short novalis, within the spread.
 - Kept: the sampler set bound again only before a sampler's first read in a command list, not at every switch
   between sampler sets. Stock: veldin 44.5 -> 52.1 fps, novalis 37.5 -> 40.4, gpu avg 3 ms less.

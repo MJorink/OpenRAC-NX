@@ -2031,7 +2031,7 @@ void LevelScene::draw_visible_layer(
                                                  : renderer::world::kArefWorld;
             const float effect_reference = static_cast<float>(reference) / 128.0f;
             // A blended moby whose texels would all be discarded, or blend to nothing, in this draw.
-            if (effects && g.blend <= 3 && !m_lighting && !m_mod_materials[index]
+            if (effects && g.blend <= 3 && !enhanced_rendering_available() && !m_mod_materials[index]
                 && g.model < m_model_alpha.size()) {
                 float alpha = 0.0f;
                 for (const InstanceData& instance : g.cpu_instances) {

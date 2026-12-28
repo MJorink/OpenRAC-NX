@@ -42,7 +42,7 @@ say at which ticks after control the uneven swaps are: a replay has them at the 
   They cost time: do not compare a run with them to one without. The rest is in [DEBUGGING.md](DEBUGGING.md).
 - Read logs with `grep`, not whole: `temp-logs/bench/RUN/run.log` holds every tick.
 - The frame-time graph is on screen in every run and recording (`OPENRAC_FRAME_GRAPH`); its cost is in all numbers.
-- Runs are silent (`OPENRAC_AUDIO_TICKED`, so that they repeat): the sound's mixing thread is not in the numbers.
+- Runs are silent (`OPENRAC_AUDIO_TICKED`, so that they repeat): the sound is mixed on the game thread, in the numbers.
 
 ## Rules for a change
 
