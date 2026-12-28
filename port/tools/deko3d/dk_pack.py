@@ -52,6 +52,19 @@ def skip_weightless_joints(vert):
         raise RuntimeError(f"skinning not as expected: {joints} joints found")
     return text
 
+def lighter_vertex(vert, frag):
+    """The changes to a vertex stage, in turn."""
+    return drop_unused_builtins(skip_weightless_joints(drop_unread_outputs(vert, frag)))
+
+def drop_unused_builtins(vert):
+    """`vert` (SPIRV-Cross's GLSL) without the point size, which nothing here draws points with, and without the
+    clip distances where it skins nothing: only the mobys' draws turn those on (scene/level_renderer.cpp)."""
+    vert = re.sub(r"^ +gl_PointSize = 1\.0;\n", "", vert, flags=re.M)
+    if "palette_texture" not in vert and "picture_scale" in vert:
+        vert = vert.replace("out float gl_ClipDistance[2];\n", "")
+        vert = re.sub(r"^ +gl_ClipDistance\[[01]\] = \w+;\n", "", vert, flags=re.M)
+    return vert
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dumps", nargs="+")
@@ -93,7 +106,7 @@ def main():
                     continue
                 glsl[stage] = open(w + ".glsl").read()
             if ok:
-                vert_text = skip_weightless_joints(drop_unread_outputs(glsl["vert"], glsl["frag"]))
+                vert_text = lighter_vertex(glsl["vert"], glsl["frag"])
                 open(os.path.join(work, f"{key:016x}.vert.glsl"), "w").write(vert_text)
             for stage in ("vert", "frag") if ok else ():
                 w = os.path.join(work, f"{key:016x}.{stage}")
