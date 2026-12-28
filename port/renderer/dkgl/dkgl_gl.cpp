@@ -665,7 +665,22 @@ bool prepare_draw(Program*& p, Target& t, DkCmdBuf& c) {
     auto& sent = g->sent;
     const bool cache = state_cache();
     const int kind = g->state.vertex_kind;
-    const int twin = p->twins[kind].valid ? kind : 0;
+    int twin = p->twins[kind].valid ? kind : 0;
+    // The static twin reads the light texture's linear copy; without one the program's own stages.
+    DkGpuAddr linear = 0;
+    std::uint32_t linear_bytes = 0;
+    if (twin == 1 && p->light_sampler >= 0) {
+        const auto unit = std::size_t(std::max(p->units[std::size_t(p->light_sampler)], 0));
+        const Texture* lights = unit < kUnits ? g->textures.find(g->state.textures[unit]) : nullptr;
+        if (lights != nullptr && lights->image) {
+            if (lights->image->linear) {
+                linear = lights->image->linear.gpu();
+                linear_bytes = lights->image->linear.size;
+            } else {
+                twin = 0;
+            }
+        }
+    }
     if (!cache || sent.program != p || sent.twin != twin) {
         const DkShader* shaders[2] = {twin ? &p->twins[twin].vertex : &p->vertex,
                                       twin ? &p->twins[twin].fragment : &p->fragment};
@@ -678,6 +693,7 @@ bool prepare_draw(Program*& p, Target& t, DkCmdBuf& c) {
         std::memcpy(vp, sent.viewport, sizeof vp);
         std::memcpy(sc, sent.scissor, sizeof sc);
         const auto vertex_count = sent.vertex_count;
+        const auto linear_sent = sent.linear;
         const auto attribs = sent.attribs; const auto states = sent.states; const auto vbufs = sent.buffers;
         const auto index = sent.index; const auto index_bytes = sent.index_bytes; const auto restart = sent.restart;
         sent = {};
@@ -687,6 +703,7 @@ bool prepare_draw(Program*& p, Target& t, DkCmdBuf& c) {
         sent.fixed_valid = fixed; sent.fixed = fixed_key;
         sent.vertex_count = vertex_count; sent.attribs = attribs; sent.states = states; sent.buffers = vbufs;
         sent.index = index; sent.index_bytes = index_bytes; sent.restart = restart;
+        sent.linear = linear_sent;
         sent.program = p;
         sent.twin = twin;
         if (twin != 0 && !p->twins[twin].told) {
@@ -694,6 +711,15 @@ bool prepare_draw(Program*& p, Target& t, DkCmdBuf& c) {
             log::info("dkgl: program {:016x} drawn with its lighter stages {}", p->key,
                       twin == 1 ? "static" : twin == 2 ? "moby" : "depth");
         }
+    }
+    if (linear != 0 && (!cache || sent.linear != linear)) {
+        std::array<DkBufExtents, kLinearBuffers> parts{};
+        std::uint32_t count = 0;
+        for (std::uint32_t at = 0; at < linear_bytes; at += DK_UNIFORM_BUF_MAX_SIZE) {
+            parts[count++] = {linear + at, std::min<std::uint32_t>(linear_bytes - at, DK_UNIFORM_BUF_MAX_SIZE)};
+        }
+        dkCmdBufBindUniformBuffers(c, DkStage_Vertex, kLinearBinding, parts.data(), count);
+        sent.linear = linear;
     }
     if (p->reflection.default_binding >= 0 && !p->uniforms.empty()) {
         const bool cpu_skinned = g->draw_override.active;
@@ -1282,6 +1308,18 @@ void upload(Image& image, int level, int x, int y, int w, int h, const RingSlice
     const DkCopyBuf src{staged.gpu, pitch, 0};
     const DkImageRect rect{std::uint32_t(x), std::uint32_t(y), 0, std::uint32_t(w), std::uint32_t(h), 1};
     dkCmdBufCopyBufferToImage(c, &src, &view, &rect, 0);
+    if (image.linear && level == 0) {
+        const auto row = std::uint32_t(w) * 4, stride = std::uint32_t(image.width) * 4;
+        const DkGpuAddr to = image.linear.gpu() + std::uint32_t(y) * stride + std::uint32_t(x) * 4;
+        if (pitch == row && row == stride) {
+            dkCmdBufCopyBuffer(c, staged.gpu, to, row * std::uint32_t(h));
+        } else {
+            for (std::uint32_t i = 0; i < std::uint32_t(h); ++i) {
+                dkCmdBufCopyBuffer(c, staged.gpu + i * pitch, to + i * stride, row);
+            }
+        }
+        g->linear_written = true;
+    }
     after_transfer(CopySource::Upload);
     ++g->counters.texture_uploads;
 }
@@ -1377,6 +1415,14 @@ void OPENRAC_GLAPI tex_image_2d(GLenum, GLint level, GLint internal, GLsizei w, 
             const bool target = level == 0 && pixels == nullptr && (depth || std::int64_t(w) * h >= 256 * 256);
             t->image = make_image(f.dk, w, h, 1, true, target);
             t->internal = GLenum(internal);
+            const auto bytes = std::uint64_t(w) * std::uint64_t(h) * 4;
+            if (t->image && t->keep_linear && f.dk == DkImageFormat_RGBA8_Unorm) {
+                if (bytes <= std::uint64_t(kLinearBuffers) * DK_UNIFORM_BUF_MAX_SIZE) {
+                    t->image->linear = allocate(g->buffer_heap, std::uint32_t(bytes), DK_UNIFORM_BUF_ALIGNMENT);
+                }
+                log::info("dkgl: light texture of {}x{}: {}", w, h,
+                          t->image->linear ? "read as uniform buffers" : "read as a texture");
+            }
         }
     } else if (!t->image || level >= int(t->image->levels)) {
         return;  // levels come from glGenerateMipmap
@@ -1429,6 +1475,12 @@ void OPENRAC_GLAPI tex_sub_image_2d(GLenum, GLint level, GLint x, GLint y, GLsiz
                         src + std::size_t(row) * std::size_t(w) * 4, std::size_t(w) * 16);
         }
         ++t->shadow_version;
+    }
+}
+
+void OPENRAC_GLAPI keep_linear_copy() {
+    if (Texture* t = bound_texture()) {
+        t->keep_linear = true;
     }
 }
 
@@ -2864,6 +2916,7 @@ const Entry kEntries[] = {
     DKGL_ENTRY(glViewport, viewport),
     DKGL_ENTRY(glDepthRangef, depth_range),
     DKGL_ENTRY(glVertexKind, vertex_kind),
+    DKGL_ENTRY(glKeepLinearCopy, keep_linear_copy),
     DKGL_ENTRY(glScissor, scissor),
     DKGL_ENTRY(glDepthFunc, depth_func),
     DKGL_ENTRY(glDepthMask, depth_mask),

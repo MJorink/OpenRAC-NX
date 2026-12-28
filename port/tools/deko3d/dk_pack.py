@@ -112,6 +112,25 @@ def sum_joints_in_turn(vert):
                             f"skin_sum[{column}]")
     return vert
 
+LIGHT_WORD = """layout(binding = 2, std140) uniform LightColours { uvec4 words[4096]; } light_colours[14];
+uint light_word(uint i)
+{
+    uvec4 w = light_colours[i >> 14].words[(i >> 2) & 4095u];
+    uvec2 p = (i & 2u) != 0u ? w.zw : w.xy;
+    return (i & 1u) != 0u ? p.y : p.x;
+}"""
+
+def lights_from_buffers(vert):
+    """`vert` reading the light texture's texels from dkgl's linear copy of it (Image::linear, kLinearBinding and
+    kLinearBuffers in dkgl_internal.h), which a vertex stage has sooner than a texel. All four words are read and one
+    is picked: uam rounds an address in a uniform buffer down to 16 bytes, so words[..][i & 3] reads the first."""
+    vert, n = re.subn(r"^layout\(binding = \d+\) uniform sampler2D light_texture;$", LIGHT_WORD, vert, flags=re.M)
+    vert, m = re.subn(r"texelFetch\(light_texture, ivec2\((\w+) % 1024, \1 / 1024\), 0\)",
+                      r"unpackUnorm4x8(light_word(uint(\1)))", vert)
+    if (n, m) != (1, 1):
+        raise RuntimeError(f"light texture not as expected: declared {n} times, read {m} times")
+    return vert
+
 def twins(vert, frag):
     """The lighter stages of a mesh program, {twin: (vertex, fragment)}, from lighter_vertex's and SPIRV-Cross's GLSL; empty for
     another program, and for one whose fragment stage reads more than the game's own look needs."""
@@ -133,6 +152,8 @@ def twins(vert, frag):
             v = replace_once(v, "if (abs(moby_light.w) > 0.5)", "if (true)")
         v = v.replace("out float gl_ClipDistance[2];\n", "")
         v = re.sub(r"^ +gl_ClipDistance\[[01]\] = \w+;\n", "", v, flags=re.M)
+        if twin == "static":
+            v = lights_from_buffers(v)
         out[twin] = drop_unread_outputs(v, f), f
         if twin == "static" and "discard;" not in f:
             out["depth"] = drop_unread_outputs(v, ""), None

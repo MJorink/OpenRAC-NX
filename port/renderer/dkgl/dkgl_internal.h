@@ -27,6 +27,8 @@ using namespace openrac::gl;
 
 inline constexpr unsigned kSlots = 2;                 // frames in flight
 inline constexpr unsigned kSwapImages = 3;            // swapchain images
+// Where dk_pack.py's static twin reads the light texture: an array of uniform buffers of 64 KiB.
+inline constexpr std::uint32_t kLinearBinding = 2, kLinearBuffers = 14;
 inline constexpr std::uint32_t kRingBytes = 48u << 20;  // per slot: uniforms, dynamic data, uploads
 inline constexpr std::uint32_t kCmdChunk = 1u << 20;  // command memory, grown in chunks
 inline constexpr unsigned kImageDescriptors = 8192;
@@ -118,6 +120,8 @@ struct Image {
     // The full epoch (Context::full_epoch) in which 3D or 2D work last read or wrote it: while it
     // is still the current one, that work may be unfinished when the copy engine touches it.
     std::uint64_t touched_full_epoch = 0;
+    // The texels again, row after row (Texture::keep_linear), for a shader to read as uniform buffers.
+    Allocation linear;
     ~Image();
 };
 using ImagePtr = std::shared_ptr<Image>;
@@ -135,6 +139,7 @@ struct Texture {
     GLenum internal = 0;
     SamplerParams params;
     int max_level = 1000;
+    bool keep_linear = false;  // glKeepLinearCopy: its images have Image::linear, where that fits
     // RGBA32F level 0 as the CPU sent it (the joint palette): what the draw trace compares the
     // GPU's copy with and skins with on the CPU.
     std::vector<float> shadow;
@@ -191,6 +196,7 @@ struct Program {
     Reflection reflection;
     ProgramRole role = ProgramRole::Other;
     int skinning_offset = -1;
+    int light_sampler = -1;  // the uniform index of light_texture, which the static twin reads as buffers
     std::vector<std::uint8_t> uniforms;  // the default block's bytes
     bool uniforms_dirty = true;
     std::array<int, 64> units{};  // a sampler uniform's unit, by uniform index (first 64)
@@ -427,6 +433,7 @@ struct Context {
         int twin = 0;  // of the program's stages: Program::twins, 0 its own
         DkGpuAddr ubo = 0;
         std::uint32_t ubo_size = 0;
+        DkGpuAddr linear = 0;  // Image::linear, at kLinearBinding on
         std::array<DkResHandle, 32> textures[2]{};
         std::array<bool, 32> textures_valid[2]{};
         std::uint32_t vertex_count = ~0u;
@@ -441,6 +448,7 @@ struct Context {
         int index_bytes = 0, restart = -1;
     } sent;
     std::uint64_t full_epoch = 1;   // counts Full barriers (and waits for an idle GPU)
+    bool linear_written = false;    // the transfer fence must drop cached uniform buffers too
     bool pending_transfer = false;  // a copy-engine write no Full barrier has ordered yet
     bool feedback = false;          // the draw being prepared samples its own colour target
 

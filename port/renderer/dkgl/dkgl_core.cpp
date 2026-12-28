@@ -356,6 +356,7 @@ Image::~Image() {
     r.piece = memory;
     r.image_descriptor = descriptor != 0 ? descriptor : ~0u;
     g->retired.push_back(r);
+    retire(linear);
 }
 
 DkMemBlock Allocation::block() const {
@@ -745,7 +746,8 @@ void transfer_fence() {
         g->pending_transfer = false;  // the draw's image_barrier (3D only) follows, as before
         return;
     }
-    barrier(DkBarrier_Full, DkInvalidateFlags_Image);
+    barrier(DkBarrier_Full, DkInvalidateFlags_Image | (g->linear_written ? DkInvalidateFlags_Shader : 0));
+    g->linear_written = false;
     ++g->counters.full_transfer_fence;
     g->need_image_barrier = false;
 }
@@ -1057,6 +1059,12 @@ bool load_program(Program& p, const std::string& vertex, const std::string& frag
     }
     p.uniforms_dirty = true;
     p.units.fill(0);
+    p.light_sampler = -1;
+    for (std::size_t i = 0; i < std::min(p.reflection.uniforms.size(), p.units.size()); ++i) {
+        if (p.reflection.uniforms[i].name == "light_texture") {
+            p.light_sampler = int(i);
+        }
+    }
     return true;
 }
 

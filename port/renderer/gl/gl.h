@@ -455,6 +455,10 @@ enum class VertexKind : int {
 };
 using PFN_glVertexKind = void(OPENRAC_GLAPI*)(int kind);
 extern PFN_glVertexKind glVertexKind;
+// Before the bound texture's glTexImage2D: that VertexKind::Static's stages may read it, as a buffer, for the
+// mesh's light_texture. The Switch's deko3d backend; null elsewhere.
+using PFN_glKeepLinearCopy = void(OPENRAC_GLAPI*)();
+extern PFN_glKeepLinearCopy glKeepLinearCopy;
 
 // Whether the active OpenGL or Vulkan device can clamp depth.
 inline bool depth_clamp_available() {

@@ -25,6 +25,7 @@ OPENRAC_GL_PROGRAM_BINARY_FUNCTIONS(OPENRAC_GL_DEFINE)
 PFN_glClipControl glClipControl = nullptr;
 PFN_glDepthRangef glDepthRangef = nullptr;
 PFN_glVertexKind glVertexKind = nullptr;
+PFN_glKeepLinearCopy glKeepLinearCopy = nullptr;
 
 namespace {
 
@@ -185,6 +186,7 @@ bool load(GetProcAddress get, std::string& missing) {
 #if defined(__SWITCH__)
     glDepthRangef = reinterpret_cast<PFN_glDepthRangef>(get("glDepthRangef"));
     glVertexKind = reinterpret_cast<PFN_glVertexKind>(get("glVertexKind"));
+    glKeepLinearCopy = reinterpret_cast<PFN_glKeepLinearCopy>(get("glKeepLinearCopy"));
 #endif
     // A new context: the programs kept in memory may be another driver's.
     renderer::program_cache::reset();
