@@ -9,33 +9,34 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
 2. The GPU is still the limit in the heavy stretches at stock. Novalis from tick 6300 (its last pass window, 15.9 ms) is
    vertices: ties 105k (3.6 ms), mobys 65k (3.0), shrubs' two cutout passes 46k each (2.0). Veldin from tick 6900 is
    fragments: effect quads 2.6-2.8M (4.1 ms), beside ties 3.9 ms.
-3. First finish the baseline with the packed vertex (5fe9bbcd1, `temp-logs/bench/packed-5fe9bbcd1.nro`, label
-   `packed-frame`): novalis stock has two runs (55.79 and 56.24 fps, over 1.25: 536 and 480, gpu 13.74-13.76); still to
-   do: novalis stock once and raised once, veldin stock three times and raised once.
+3. So try next: veldin's effect quads (what covers them, and whether texels that add nothing can be left out), then the
+   shrubs' two cutout passes over the same vertices.
 4. The sky still shades 1.2-1.3M fragments on veldin (0.73 ms): the ties that cover it come later.
 
 ## The console's SD card (2026-12-28)
 
-Four runs had failed or garbled reads of the disc image; three crashed while loading. The card was reseated and 951 MB
-read back right; no run since. Do not use a run with `grep -E 'cannot (be )?read|a WAD (output|stream)' run.log`.
+Four runs had failed or garbled reads of the disc image; three crashed while loading. Since the card was reseated: 951 MB
+read back right and six full runs without one. Do not use a run with
+`grep -E 'cannot (be )?read|a WAD (output|stream)' run.log`.
 
 ## Baseline
 
-2026-12-28, commit 532005470, handheld: stock three runs each (the range where they differ), raised one each;
-folders `*-twins-frame` in `temp-logs/bench`. Before it (b5bc4ddfb) stock was 54.5 fps on veldin, 53.9-54.2 on novalis.
+2026-12-28, commit 5fe9bbcd1, handheld: stock three runs each (the range where they differ), raised one each;
+folders `*-packed-frame` in `temp-logs/bench`. Before it (532005470) stock was 57.42-57.43 fps on veldin, 55.61-56.05 on
+novalis.
 
 | | veldin raised | novalis raised | veldin stock | novalis stock |
 |---|---|---|---|---|
-| fps | 60.01 | 60.00 | 57.42-57.43 | 55.61-56.05 |
-| even | 96.9% | 98.7% | 79.2-79.6% | 76.1-76.9% |
-| p95 / p99 | 17.5 / 17.8 | 17.3 / 17.6 | 20.6 / 31.2 | 30.0 / 32.2 |
-| max ms | 29.3 | 28.9 | 33.9-34.4 | 43.3-44.4 |
-| over 1.25 | 8 | 7 | 335 | 511-562 |
-| over 2 | 0 | 0 | 4-6 | 11-15 |
-| tick p95 | 3.4 | 5.9 | 16.2-16.4 | 17.2-17.6 |
-| record avg | 4.7 | 6.2 | 7.6-7.7 | 9.9-10.1 |
-| gpu avg | 7.1 | 7.2 | 13.7-13.9 | 13.9-14.4 |
-| gpu worst window | 9.1 | 8.8 | 18.6 | 17.4-17.5 |
+| fps | 60.01 | 60.00 | 57.66 | 55.79-56.24 |
+| even | 97.0% | 98.4% | 80.1-80.5% | 76.5-78.1% |
+| p95 / p99 | 17.5 / 17.8 | 17.3 / 17.6 | 20.0 / 30.9 | 29.9 / 32.3 |
+| max ms | 29.2 | 28.7 | 35.2-45.6 | 43.4-44.0 |
+| over 1.25 | 8 | 7 | 302-309 | 480-536 |
+| over 2 | 0 | 0 | 5-6 | 7-21 |
+| tick p95 | 3.4 | 6.2 | 16.1 | 17.1-17.4 |
+| record avg | 4.7 | 6.4 | 7.6 | 9.9-10.0 |
+| gpu avg | 7.2 | 7.0 | 13.5-13.7 | 13.7-13.8 |
+| gpu worst window | 9.0 | 8.7 | 18.4 | 17.2-17.4 |
 
 (p95, p99: the highest of the three.) `tick` counts from when it was due: at stock it includes lateness.
 
