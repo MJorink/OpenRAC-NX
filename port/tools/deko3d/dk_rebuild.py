@@ -12,7 +12,7 @@ from pathlib import Path
 import shutil
 import subprocess
 from dk_check import decode
-from dk_pack import drop_unread_outputs
+from dk_pack import drop_unread_outputs, skip_weightless_joints
 
 
 def sha(path):
@@ -38,7 +38,8 @@ def main():
         parser.error('no programs found')
     for prog in programs:
         program = decode(prog.read_bytes())
-        # The fragment stage first: the vertex stage drops the outputs it does not read, as dk_pack.py does.
+        # The fragment stage first: the vertex stage drops the outputs it does not read, and both
+        # of dk_pack.py's changes to a vertex stage are made here too.
         for stage, field in (('frag', 'fragment'), ('vert', 'vertex')):
             stem = prog.stem + '.' + stage
             spv, glsl = work / (stem + '.spv'), work / (stem + '.glsl')
@@ -56,8 +57,8 @@ def main():
                 if result.returncode:
                     raise RuntimeError(f'{stem}: failed with {result.returncode}: {result.stderr}')
                 if command == commands[0] and stage == 'vert':
-                    glsl.write_text(drop_unread_outputs(
-                        glsl.read_text(), (work / (prog.stem + '.frag.glsl')).read_text()))
+                    glsl.write_text(skip_weightless_joints(drop_unread_outputs(
+                        glsl.read_text(), (work / (prog.stem + '.frag.glsl')).read_text())))
             if output.read_bytes()[:4] != b'DKSH':
                 raise RuntimeError(f'{stem}: invalid DKSH magic')
             previous = args.pack / output.name

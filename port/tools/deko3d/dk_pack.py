@@ -42,6 +42,16 @@ def drop_unread_outputs(vert, frag):
             if m[2] == "in" and len(re.findall(rf"\b{m[4]}\b", frag)) > 1}
     return INTERFACE.sub(lambda m: m[3] if m[2] == "out" and m[1] not in read else m[0], vert)
 
+JOINT = re.compile(r"^( +)mat4 (\w+) = (mat4\(texelFetch\(palette_texture, .*\) \* (weights\.[xyzw]));$", re.M)
+
+def skip_weightless_joints(vert):
+    """`vert` (SPIRV-Cross's GLSL) fetching a joint's matrix, four texels, only for a weight other than 0: most
+    vertices of a moby hang on one or two joints of the four, and the others added 0 x a matrix."""
+    text, joints = JOINT.subn(r"\1mat4 \2 = mat4(0.0);\n\1if (\4 != 0.0)\n\1{\n\1    \2 = \3;\n\1}", vert)
+    if joints not in (0, 4) or (joints == 0 and "texelFetch(palette_texture" in vert):
+        raise RuntimeError(f"skinning not as expected: {joints} joints found")
+    return text
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dumps", nargs="+")
@@ -83,7 +93,7 @@ def main():
                     continue
                 glsl[stage] = open(w + ".glsl").read()
             if ok:
-                vert_text = drop_unread_outputs(glsl["vert"], glsl["frag"])
+                vert_text = skip_weightless_joints(drop_unread_outputs(glsl["vert"], glsl["frag"]))
                 open(os.path.join(work, f"{key:016x}.vert.glsl"), "w").write(vert_text)
             for stage in ("vert", "frag") if ok else ():
                 w = os.path.join(work, f"{key:016x}.{stage}")
