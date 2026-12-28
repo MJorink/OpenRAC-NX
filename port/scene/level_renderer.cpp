@@ -1436,9 +1436,30 @@ void LevelScene::draw_layer(
 
     // Sky owns one scoped shadow/atmosphere/colour plan; levels without sky prepare transport at terrain.
     if (layer == Layer::Sky) {
-        render_sky(input, state);
+        // Where the depth range can put it behind everything, it waits for the solid terrain, whose
+        // texels hide it whole; everything blended comes after both.
+        m_sky_waits = gl::glDepthRangef != nullptr && !state.depth_prepass
+                      && !enhanced_rendering_available()
+                      && !m_groups[static_cast<std::size_t>(Layer::Terrain)].empty();
+        if (!m_sky_waits) {
+            render_sky(input, state);
+        }
         return;
     }
+    const auto draw_waiting_sky = [&] {
+        if (m_sky_waits && !state.depth_prepass) {
+            const stats::Scope timing("sky colour", stats::kGpu);
+            draw_sky(input, state);
+        }
+    };
+    if (layer != Layer::Terrain) {
+        draw_waiting_sky();  // no terrain was drawn
+    }
+    // A terrain that is left before its solid pass still draws it.
+    struct AtEnd {
+        const decltype(draw_waiting_sky)& run;
+        ~AtEnd() { run(); }
+    } const at_end{draw_waiting_sky};
     // A missing sky bucket must still prepare the same transport before world colour.
     if (layer == Layer::Terrain && !state.depth_prepass && !state.atmosphere_prepared) {
         prepare_atmosphere(input, state);
@@ -1880,6 +1901,11 @@ void LevelScene::draw_visible_layer(
             } else if (opaque) {
                 continue;
             }
+        }
+        if (m_sky_waits && pass > 0) {
+            const stats::Scope timing("sky colour", stats::kGpu);
+            draw_sky(input, state);
+            program = nullptr;  // set again, with its material and textures
         }
         const bool solid = !mobys && pass == 0;
         const bool sweep_translucent = !state.depth_prepass && pass == 2;

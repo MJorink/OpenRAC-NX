@@ -266,7 +266,7 @@ void record_viewport_scissor(DkCmdBuf c, const Target& t) {
         return;
     }
     const DkViewport vp{float(s.viewport[0]), float(s.viewport[1]), float(s.viewport[2]),
-                        float(s.viewport[3]), 0.0f, 1.0f};
+                        float(s.viewport[3]), s.depth_range[0], s.depth_range[1]};
     dkCmdBufSetViewports(c, 0, &vp, 1);
     const DkScissor sc{std::uint32_t(x), std::uint32_t(y), std::uint32_t(std::max(w, 0)),
                        std::uint32_t(std::max(h, 0))};
@@ -1033,6 +1033,12 @@ void OPENRAC_GLAPI clear_colour(GLfloat r, GLfloat gr, GLfloat b, GLfloat a) {
 
 void OPENRAC_GLAPI clear_depth(GLdouble d) { g->state.clear_depth = d; }
 void OPENRAC_GLAPI clear_stencil(GLint s) { g->state.clear_stencil = s; }
+
+void OPENRAC_GLAPI depth_range(float near_depth, float far_depth) {
+    g->state.depth_range[0] = near_depth;
+    g->state.depth_range[1] = far_depth;
+    g->sent.view_valid = false;  // sent with the viewport
+}
 
 void OPENRAC_GLAPI viewport(GLint x, GLint y, GLsizei w, GLsizei h) {
     g->state.viewport[0] = x;
@@ -2835,6 +2841,7 @@ const Entry kEntries[] = {
     DKGL_ENTRY(glClearDepth, clear_depth),
     DKGL_ENTRY(glClearStencil, clear_stencil),
     DKGL_ENTRY(glViewport, viewport),
+    DKGL_ENTRY(glDepthRangef, depth_range),
     DKGL_ENTRY(glScissor, scissor),
     DKGL_ENTRY(glDepthFunc, depth_func),
     DKGL_ENTRY(glDepthMask, depth_mask),

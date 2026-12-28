@@ -817,6 +817,8 @@ private:
         std::uint32_t count = 0;
     };
     std::vector<std::vector<TranslucentRange>> m_translucent_ranges;
+    // The sky was left for the terrain to draw after its solid pass, this frame: it covers most of it.
+    bool m_sky_waits = false;
     // The largest alpha of each of the level's models' vertices with its material's (upload); a model
     // loaded later has none.
     std::vector<float> m_model_alpha;

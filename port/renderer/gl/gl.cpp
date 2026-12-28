@@ -23,6 +23,7 @@ OPENRAC_GL_COMPUTE_FUNCTIONS(OPENRAC_GL_DEFINE)
 OPENRAC_GL_PROGRAM_BINARY_FUNCTIONS(OPENRAC_GL_DEFINE)
 #undef OPENRAC_GL_DEFINE
 PFN_glClipControl glClipControl = nullptr;
+PFN_glDepthRangef glDepthRangef = nullptr;
 
 namespace {
 
@@ -180,6 +181,9 @@ bool load(GetProcAddress get, std::string& missing) {
     } else if (g_api == Api::ES && has_extension("GL_EXT_clip_control")) {
         glClipControl = reinterpret_cast<PFN_glClipControl>(get("glClipControlEXT"));
     }
+#if defined(__SWITCH__)
+    glDepthRangef = reinterpret_cast<PFN_glDepthRangef>(get("glDepthRangef"));
+#endif
     // A new context: the programs kept in memory may be another driver's.
     renderer::program_cache::reset();
     renderer::program_cache::variant_context().reset();

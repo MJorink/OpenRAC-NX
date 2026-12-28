@@ -440,6 +440,11 @@ bool has_extension(const char* name);
 using PFN_glClipControl = void(OPENRAC_GLAPI*)(GLenum origin, GLenum depth);
 extern PFN_glClipControl glClipControl;
 
+// The window depths clip space's near and far are drawn at, from the Switch's deko3d backend only; null
+// elsewhere. (0, 0) puts everything at reversed depth's far end (LevelScene::draw_sky).
+using PFN_glDepthRangef = void(OPENRAC_GLAPI*)(float near_depth, float far_depth);
+extern PFN_glDepthRangef glDepthRangef;
+
 // Whether the active OpenGL or Vulkan device can clamp depth.
 inline bool depth_clamp_available() {
     return (!is_es() && !is_vulkan()) || has_extension("GL_EXT_depth_clamp");

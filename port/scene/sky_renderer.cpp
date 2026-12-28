@@ -130,7 +130,17 @@ void LevelScene::draw_sky(const renderer::FrameInput& input, renderer::RenderSta
     const renderer::Mat4 view_projection = renderer::multiply(input.camera.projection, rotation);
     m_sky.use();
     glUniformMatrix4fv(m_sky.uniform("view_projection"), 1, GL_FALSE, view_projection.data());
-    glDisable(GL_DEPTH_TEST);
+    // After the solid terrain (m_sky_waits), only where nothing is: at the far end of the depths, which
+    // passes over a cleared depth alone.
+    const bool behind = m_sky_waits;
+    m_sky_waits = false;
+    if (behind) {
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_GEQUAL);
+        glDepthRangef(0.0f, 0.0f);
+    } else {
+        glDisable(GL_DEPTH_TEST);
+    }
     glDepthMask(GL_FALSE);
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
@@ -167,6 +177,9 @@ void LevelScene::draw_sky(const renderer::FrameInput& input, renderer::RenderSta
             ++state.stats.draw_calls;
             state.stats.triangles += primitive.index_count / 3;
         }
+    }
+    if (behind) {
+        glDepthRangef(0.0f, 1.0f);
     }
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);

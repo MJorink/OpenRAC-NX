@@ -222,6 +222,7 @@ struct State {
     double clear_depth = 1.0;
     int clear_stencil = 0;
     int viewport[4] = {0, 0, 0, 0};
+    float depth_range[2] = {0.0f, 1.0f};
     int scissor[4] = {0, 0, 0, 0};
     GLenum depth_func = GL_LESS;
     bool depth_mask = true;
