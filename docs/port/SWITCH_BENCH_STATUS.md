@@ -4,8 +4,8 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
 
 ## Next step
 
-1. For the player to decide: `temp-logs/bench/tools/ties-nearest-first.patch` (see Tried) gains 0.7 fps on novalis
-   but changes 1-11 pixels a picture where ties meet at equal depth.
+1. Parked by the player (2026-12-28), to look at again later, not to apply now: `temp-logs/bench/tools/ties-nearest-first.patch`
+   (see Tried): about 0.6 fps on novalis, but 1-11 pixels a picture change where ties meet at equal depth.
 2. The GPU is still the limit in the heavy stretches at stock. Novalis: most uneven swaps are now at ticks 6300-7200
    (after the short run's end: use the whole route with pass timing there). Veldin: ticks 6900 on, where the effect
    quads shade 2.6-2.8M fragments (4.1 ms) beside the ties' 3.9 ms; its worst ties window is 4.9 ms for 99k vertices.
