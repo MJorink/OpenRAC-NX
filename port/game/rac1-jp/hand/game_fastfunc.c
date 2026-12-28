@@ -169,17 +169,11 @@ void func_001FAEE8(float *out, float *a, float length) {
  * and func_L00_00250E70 (HeroSyncMoby) multiplies (position - moby position) by a rotation whose
  * fourth row is zero: 0 there on the console, here a NaN in the hero's collision primitive, which
  * the camera's sphere query then hit (Oltanis: the camera, the stick's heading and the hero NaN).
+ * The `*` here is that multiplier, not the host's: this file's helpers compute as the EE does
+ * (hostgen.json "ps2_float"). Without the bits taken apart here, no local needs a place on the game
+ * stack: these products were 5% of the Switch's game thread.
  */
 static __inline__ float vu_times(float a, float b) {
-    union {
-        float f;
-        unsigned u;
-    } p;
-    unsigned ua = bits_of(&a, 0), ub = bits_of(&b, 0);
-    if ((ua & 0x7F800000u) == 0 || (ub & 0x7F800000u) == 0) {
-        p.u = (ua ^ ub) & 0x80000000u;
-        return p.f;
-    }
     return a * b;
 }
 
