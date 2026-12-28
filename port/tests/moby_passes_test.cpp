@@ -6,7 +6,9 @@
 
 #include <cstddef>
 #include <utility>
+#include <cstdint>
 #include <limits>
+#include <vector>
 
 #include "renderer/world/gs_pass.h"
 #include "scene/moby_passes.h"
@@ -111,7 +113,28 @@ void test_blended_moby_draws() {
     CHECK(moby_blend_draws(0.5f, 2, above, kWorld));  // an added moby has no half above a reference
 }
 
+// An 8 x 8 texture with one texel of part alpha, at (5, 2).
+void test_triangles_reading_full_alpha() {
+    std::vector<std::uint8_t> pixels(8 * 8 * 4, 255);
+    pixels[(2 * 8 + 5) * 4 + 3] = 254;
+    const auto full = [&](float s0, float t0, float s1, float t1, bool clamp = false) {
+        return triangle_reads_full_alpha(
+            pixels, 8, 8, clamp, clamp,
+            {{{s0 / 8.0f, t0 / 8.0f}, {s1 / 8.0f, t0 / 8.0f}, {s0 / 8.0f, t1 / 8.0f}}}
+        );
+    };
+    CHECK(!full(5.4f, 2.4f, 5.6f, 2.6f));                              // on it
+    CHECK(!full(4.6f, 2.5f, 4.7f, 2.6f) && !full(6.3f, 2.5f, 6.4f, 2.6f));  // blended in from beside it
+    CHECK(full(0.5f, 4.6f, 7.5f, 6.4f) && full(1.0f, 0.0f, 3.4f, 8.0f, true));  // clear of it
+    CHECK(!full(0.0f, 0.0f, 8.0f, 8.0f) && !full(-3.0f, 2.5f, -2.8f, 2.6f));  // all of it; it, repeated
+    CHECK(!full(-3.0f + 8000.0f, 2.5f, -2.8f + 8000.0f, 2.6f));
+    CHECK(full(-3.0f, 2.5f, -2.8f, 2.6f, true));                       // clamped: the first column
+    CHECK(!full(std::numeric_limits<float>::quiet_NaN(), 5.0f, 1.0f, 6.0f));
+    CHECK(!triangle_reads_full_alpha({}, 8, 8, false, false, {}));
+}
+
 int main() {
+    test_triangles_reading_full_alpha();
     test_blended_moby_draws();
     CHECK(!moby_instance_may_glow(1.0f,0.0f));
     CHECK(!moby_instance_may_glow(0.0f,123.0f));

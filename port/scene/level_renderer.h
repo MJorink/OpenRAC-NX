@@ -808,6 +808,15 @@ private:
     // Whether a layer's instances carry a mod's material (Instance::mod_material, set_instances): its
     // draws' mod_materials mode (mesh.frag), which leaves that code out of every other draw.
     std::array<bool, kLayerCount> m_mod_materials{};
+    // A moby cutout's triangles that may show a texel of part alpha, copied behind the others in the index
+    // buffer: all that the translucent pass draws of an undimmed moby. By model and primitive; not in
+    // Primitive, whose layout the level cache on disc holds (scene/disc_cache.cpp).
+    struct TranslucentRange {
+        bool known = false;
+        std::uint32_t first = 0;
+        std::uint32_t count = 0;
+    };
+    std::vector<std::vector<TranslucentRange>> m_translucent_ranges;
     // The largest alpha of each of the level's models' vertices with its material's (upload); a model
     // loaded later has none.
     std::vector<float> m_model_alpha;

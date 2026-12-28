@@ -469,6 +469,55 @@ bool LevelScene::upload(
         }
     }
 
+    // The mobys' cutouts: the triangles that read a texel under full alpha, copied like those. The
+    // translucent pass discards every fragment of the others (mesh.frag: alpha 0.99 or more). Only for a
+    // texture add_textures gave one level and no filter but the bilinear one, drawn from its own texels.
+    const auto drawn_otherwise = [](const auto& list, std::size_t image) {
+        return image < list.size() && list[image] != nullptr;
+    };
+    m_translucent_ranges.assign(m_models.size(), {});
+    for (std::size_t m = 0; m < fixed.size(); ++m) {
+        auto& ranges = m_translucent_ranges[m];
+        ranges.resize(m_models[m].primitives.size());
+        for (std::size_t n = 0; n < ranges.size(); ++n) {
+            const Primitive& p = m_models[m].primitives[n];
+            const Material& material = m_materials[static_cast<std::size_t>(p.material)];
+            const std::size_t end = static_cast<std::size_t>(p.first_index) + p.index_count;
+            const auto image = static_cast<std::size_t>(material.image);
+            if (fixed[m] || !material.cutout || material.metal || material.image < 0
+                || image >= level.images.size() || !moby_texture_path(level.image_paths[image])
+                || drawn_otherwise(level.image_animations, image) || drawn_otherwise(level.image_blocks, image)
+                || (image < level.image_pictures.size()
+                    && (level.image_pictures[image].blocks != nullptr
+                        || level.image_pictures[image].image != nullptr))
+                || p.index_count % 3 != 0 || end > level.indices.size()) {
+                continue;
+            }
+            const auto& texels = level.images[image];
+            const auto first = static_cast<std::uint32_t>(indices.size());
+            for (std::size_t t = p.first_index; t < end; t += 3) {
+                std::array<std::array<float, 2>, 3> uv{};
+                bool full = true;
+                for (std::size_t c = 0; c < 3 && full; ++c) {
+                    full = level.indices[t + c] < level.vertices.size();
+                    if (full) {
+                        const Vertex& v = level.vertices[level.indices[t + c]];
+                        uv[c] = {v.uv[0], v.uv[1]};
+                        full = v.colour[3] * material.colour[3] >= 0.999f;
+                    }
+                }
+                if (!full
+                    || !triangle_reads_full_alpha(
+                        texels.pixels, texels.width, texels.height, material.clamp_s, material.clamp_t, uv
+                    )) {
+                    const auto triangle = level.indices.begin() + static_cast<std::ptrdiff_t>(t);
+                    indices.insert(indices.end(), triangle, triangle + 3);
+                }
+            }
+            ranges[n] = {true, first, static_cast<std::uint32_t>(indices.size()) - first};
+        }
+    }
+
     m_cpu_indices = indices;
     m_pvs_models.resize(m_models.size());
     // A material's opaque flag alone does not guarantee coverage: vertex alpha
@@ -570,6 +619,9 @@ bool LevelScene::upload(
         for (const Primitive& p : m_models[m].primitives) {
             join(p.first_index, p.index_count);
             join(p.glow_first, p.glow_count);
+        }
+        for (const TranslucentRange& range : m_translucent_ranges[m]) {
+            join(range.first, range.count);
         }
         if (m_opaque[m] != m) {
             for (const Primitive& p : m_models[m_opaque[m]].primitives) {
@@ -2123,6 +2175,13 @@ void LevelScene::draw_visible_layer(
                 }
                 batch = g.gpu_pvs;
             }
+            // Whether the translucent pass needs only the triangles upload picked: at the moby's full alpha.
+            const bool picked =
+                mobys && translucent && !enhanced_rendering_available() && !m_mod_materials[index]
+                && !g.cpu_instances.empty()
+                && std::ranges::all_of(g.cpu_instances, [](const InstanceData& instance) {
+                       return instance.tint[3] >= 0.999f && instance.lights < 0.0f;
+                   });
             // Primitives that follow one another in the index buffer with one material are one
             // draw: the same triangles in the same order, in one call instead of several.
             std::uint32_t run_first = 0;
@@ -2328,6 +2387,17 @@ void LevelScene::draw_visible_layer(
                         ))) {
                     first = p.glow_first;
                     count = p.glow_count;
+                }
+                if (picked && !compact_indices && g.model < m_translucent_ranges.size()) {
+                    const auto& ranges = m_translucent_ranges[g.model];
+                    const auto n = static_cast<std::size_t>(&p - primitives->data());
+                    if (n < ranges.size() && ranges[n].known) {
+                        first = ranges[n].first;
+                        count = ranges[n].count;
+                        if (count == 0) {
+                            continue;
+                        }
+                    }
                 }
                 if (run_count != 0 && (p.material == run_material || (state.depth_prepass && solid))
                     && first == run_first + run_count) {
