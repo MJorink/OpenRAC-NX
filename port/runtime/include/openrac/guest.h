@@ -247,14 +247,22 @@ static inline gaddr openrac_guest_address(const void* p) {
 }
 #define G(a) ((void*)(openrac_guest_base + openrac_guest_offset((gaddr)(a))))
 #define GADDR(p) openrac_guest_address(p)
+/* G for an address in this function's frame on the game stack, which is always in the port's region:
+ * no compare and no call (openrac_guest_offset_far was 6% of the Switch's game thread, Dec 2026,
+ * most of it for such locals). */
+#define GFRAMEP(a)                                                                                 \
+    ((void*)(openrac_guest_base + (uint32_t)((gaddr)(a) - GUEST_PORT + OPENRAC_COMPACT_PORT)))
 #else
 /* The host pointer for a game address, and an lvalue of type T there. */
 #define G(a) ((void*)(openrac_guest_base + (gaddr)(a)))
 
 /* The game address of a host pointer into game memory. */
 #define GADDR(p) ((gaddr)((const uint8_t*)(p) - openrac_guest_base))
+#define GFRAMEP(a) G(a)
 #endif
 #define GREF(T, a) (*(T*)G(a))
+/* GREF for a local in this function's frame (GFRAME below); hostgen writes it (lower.py, gref). */
+#define GLOCAL(T, a) (*(T*)GFRAMEP(a))
 
 /* The host compiler does not know that RAM and its uncached aliases are the
  * same memory: a write through one alias and a read through another in the

@@ -43,6 +43,8 @@ from program import level_unit as program_level_unit  # noqa: E402
 from program import BUILTINS, Program, call_copy as program_call_copy, call_copy_expr, canon, cname, has_body, symbol_of
 
 VA_NAMES = {"va_list", "__builtin_va_list", "__gnuc_va_list"}
+# An address whose first term is the function's frame on the game stack (Unit.in_frame).
+FRAME_ROOT = re.compile(r"(?:\(|\(gaddr\))*frame_ \+ ")
 # The EE's float operations in software (openrac/ps2float.h), by C operator: the functions
 # hostgen.json "ps2_float" names (Unit._ps2).
 PS2_ARITH = {"+": "openrac_ps2_add", "-": "openrac_ps2_sub", "*": "openrac_ps2_mul", "/": "openrac_ps2_div"}
@@ -507,8 +509,16 @@ class Unit:
     def gref(self, t: ctype.Type, addr: str) -> str:
         r = self.resolve(t)
         if isinstance(r, (ctype.Arr, ctype.Func)):
-            return f"(*({self.declare(t, '(*)')})G({addr}))"
-        return f"GREF({self.host(t)}, {addr})"
+            return f"(*({self.declare(t, '(*)')}){self.host_pointer(addr)})"
+        return f"{'GLOCAL' if self.in_frame(addr) else 'GREF'}({self.host(t)}, {addr})"
+
+    @staticmethod
+    def in_frame(addr: str) -> bool:
+        """Whether an address lies in this function's frame: its first term is frame_, the rest an offset."""
+        return FRAME_ROOT.match(addr) is not None and "?" not in addr
+
+    def host_pointer(self, addr: str) -> str:
+        return f"{'GFRAMEP' if self.in_frame(addr) else 'G'}({addr})"
 
     # ---- Emission of the unit ----
 
@@ -1685,7 +1695,7 @@ class Unit:
             text = f"static {self.declare(t, name)}"
             if init is not None:
                 value = self.initializer(init, t)
-                if "GSTR" in value or "G(" in value:
+                if "GSTR" in value or "G(" in value or "GFRAMEP(" in value:
                     raise Unsupported(f"static local {name} initialised with an address")
                 text += f" = {value}"
             return [pad + text + ";"]
@@ -2900,7 +2910,7 @@ class Unit:
         bitfield = decl.get("isBitfield", False)
         if obj.addr is None:
             return LV(f"({obj.text}.{name})")
-        text = f"((({obj.rec} *)G({obj.addr}))->{name})"
+        text = f"((({obj.rec} *){self.host_pointer(obj.addr)})->{name})"
         addr = None if bitfield else f"((gaddr)({obj.addr}) + (gaddr)offsetof({obj.rec}, {name}))"
         return LV(text, addr)
 

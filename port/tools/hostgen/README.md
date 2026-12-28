@@ -34,7 +34,7 @@ for Jak's pointers. hostgen writes the C against it:
 | In the decompilation | In hostgen's C |
 |---|---|
 | a pointer, of any type | a `gaddr`: the 32-bit game address it held on the console |
-| `*p`, `p->f`, `p[i]` | an access to game memory: `GREF(T, addr)`, `((S *)G(p))->f` |
+| `*p`, `p->f`, `p[i]` | an access to game memory: `GREF(T, addr)`, `((S *)G(p))->f`; `GLOCAL(T, addr)` for a local in the function's own frame (below) |
 | pointer arithmetic | scaled by the pointee's size, which is the console's: every record keeps its layout, since its pointers are 4-byte `gaddr`s too |
 | a global (`D_0013E650`, or a named one with its address) | the object at its retail address in game memory |
 | a literal address made a pointer (`*(s32 *)0x1610A8`, `((S *)0x160F08)->f`) | the global a name at that address would be, relocated the same way: in a range the levels move (`relocate`), the loaded level's copy, not the executable's under it |
