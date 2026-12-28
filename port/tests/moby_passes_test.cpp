@@ -91,7 +91,28 @@ void test_moby_texture_paths() {
     CHECK(!moby_texture_path(""));
 }
 
+// A blended moby is drawn only where a texel can pass the step's test and show.
+void test_blended_moby_draws() {
+    constexpr float kWorld = 96.0f / 128.0f, kFading = 8.0f / 128.0f;
+    const MobyPassStep opaque{kMobyEffects, 1, true, 1}, above{kMobyEffects, 1, true, -1};
+    const MobyPassStep rest{kMobyEffects, 2, false};
+    for (const int blend : {1, 2, 3}) {
+        for (const MobyPassStep& step : {opaque, above, rest}) {
+            CHECK(moby_blend_draws(1.0f, blend, step, kWorld));
+            CHECK(!moby_blend_draws(0.0f, blend, step, kWorld));
+            CHECK(moby_blend_draws(std::numeric_limits<float>::quiet_NaN(), blend, step, kWorld));
+            CHECK(moby_blend_draws(std::numeric_limits<float>::infinity(), blend, step, kWorld));
+        }
+    }
+    CHECK(!moby_blend_draws(0.9f, 1, opaque, kWorld) && moby_blend_draws(0.9f, 1, above, kWorld));
+    CHECK(!moby_blend_draws(0.5f, 1, above, kWorld) && moby_blend_draws(0.5f, 1, rest, kWorld));
+    CHECK(moby_blend_draws(0.75f, 1, above, kWorld));  // at the reference: kept
+    CHECK(moby_blend_draws(0.5f, 3, above, kFading) && !moby_blend_draws(0.05f, 3, above, kFading));
+    CHECK(moby_blend_draws(0.5f, 2, above, kWorld));  // an added moby has no half above a reference
+}
+
 int main() {
+    test_blended_moby_draws();
     CHECK(!moby_instance_may_glow(1.0f,0.0f));
     CHECK(!moby_instance_may_glow(0.0f,123.0f));
     CHECK(!moby_instance_may_glow(0.5f,123.0f));

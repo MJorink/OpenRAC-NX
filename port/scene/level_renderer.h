@@ -808,6 +808,9 @@ private:
     // Whether a layer's instances carry a mod's material (Instance::mod_material, set_instances): its
     // draws' mod_materials mode (mesh.frag), which leaves that code out of every other draw.
     std::array<bool, kLayerCount> m_mod_materials{};
+    // The largest alpha of each of the level's models' vertices with its material's (upload); a model
+    // loaded later has none.
+    std::vector<float> m_model_alpha;
     std::vector<InstanceData> m_pvs_survivors;
 
     struct PvsModel {

@@ -333,6 +333,21 @@ bool LevelScene::upload(
         }
     }
     m_materials = level.materials;
+    m_model_alpha.clear();
+    for (const Model& model : m_models) {
+        float alpha = 0.0f;
+        for (const Primitive& p : model.primitives) {
+            const std::size_t end = static_cast<std::size_t>(p.first_index) + p.index_count;
+            for (std::size_t i = p.first_index; i < end; ++i) {
+                const bool known = i < level.indices.size() && level.indices[i] < level.vertices.size();
+                const float vertex = known ? level.vertices[level.indices[i]].colour[3] : INFINITY;
+                // (A glow packet's vertex has alpha 1 of its own, mesh.vert.)
+                const float a = std::max(vertex, 1.0f) * m_materials[static_cast<std::size_t>(p.material)].colour[3];
+                alpha = std::isfinite(a) ? std::max(alpha, a) : INFINITY;
+            }
+        }
+        m_model_alpha.push_back(alpha);
+    }
     m_light_sets = level.light_sets;
     m_fill_light_enabled = level.fill_light;
     m_level_directional_lights = {};
@@ -2007,6 +2022,28 @@ void LevelScene::draw_visible_layer(
             if (effects && glow_split == 1 && (g.blend == 2 || (opaque_fragment && g.blend == 5))) {
                 continue;
             }
+            // The blended moby's TEST_1 reference (mesh.frag's split): AREF 0x08 while it fades at
+            // its draw distance (blend 3), a fading shrub's 0x0C (4), none for a billboard's
+            // second pass (5: ATST NEVER, colour only), else the world's 0x60.
+            const int reference = g.blend == 3   ? renderer::world::kArefMobyFading
+                                  : g.blend == 4 ? renderer::world::kArefShrubFading
+                                  : g.blend == 5 ? 0x100
+                                                 : renderer::world::kArefWorld;
+            const float effect_reference = static_cast<float>(reference) / 128.0f;
+            // A blended moby whose texels would all be discarded, or blend to nothing, in this draw.
+            if (effects && g.blend <= 3 && !m_lighting && !m_mod_materials[index]
+                && g.model < m_model_alpha.size()) {
+                float alpha = 0.0f;
+                for (const InstanceData& instance : g.cpu_instances) {
+                    // (A lit tie's or shrub's alpha comes from the light texture.)
+                    const float a = instance.lights < 0.0f ? instance.tint[3] : INFINITY;
+                    alpha = std::isfinite(a) ? std::max(alpha, a) : INFINITY;
+                }
+                if (!g.cpu_instances.empty()
+                    && !moby_blend_draws(alpha * m_model_alpha[g.model], g.blend, moby_step, effect_reference)) {
+                    continue;
+                }
+            }
             // Inspection includes blended and chrome geometry in the selected frustum filter.
 #if defined(__SWITCH__)
             // The static layers' blended pass leaves out the instances wholly outside the camera's
@@ -2069,16 +2106,7 @@ void LevelScene::draw_visible_layer(
                 );
             }
             glUniform1i(program->uniform("effect_additive"), effects && g.blend == 2 ? 1 : 0);
-            // The blended moby's TEST_1 reference (mesh.frag's split): AREF 0x08 while it fades at
-            // its draw distance (blend 3), a fading shrub's 0x0C (4), none for a billboard's
-            // second pass (5: ATST NEVER, colour only), else the world's 0x60.
-            const int reference = g.blend == 3   ? renderer::world::kArefMobyFading
-                                  : g.blend == 4 ? renderer::world::kArefShrubFading
-                                  : g.blend == 5 ? 0x100
-                                                 : renderer::world::kArefWorld;
-            glUniform1f(
-                program->uniform("effect_reference"), static_cast<float>(reference) / 128.0f
-            );
+            glUniform1f(program->uniform("effect_reference"), effect_reference);
             glUniform1i(program->uniform("probe_effect"), g.blend == 2 ? 1 : 0);
             glUniform1i(program->uniform("hero_shadow_receiver"), g.hero_shadow_caster ? 1 : 0);
             glUniform1i(

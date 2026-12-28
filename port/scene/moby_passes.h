@@ -80,4 +80,15 @@ inline constexpr std::array<MobyPassStep, 9> kMobyOpaqueSplitSteps{{
     {kMobyMetal, 0, false},
 }};
 
+// Whether a blended moby (Instance::blend 1 to 3) can change the picture in one of its draws, when none of its
+// texels' alphas is over `alpha`: mesh.frag discards the texels under the step's reference (glow_split,
+// `reference`; an added moby has no such half) or not fully opaque (opacity_split), and a texel of alpha 0
+// blends to what is there. A moby fading at its draw distance is all under them. An alpha that is no number
+// draws.
+inline bool moby_blend_draws(float alpha, int blend, const MobyPassStep& step, float reference) {
+    alpha *= 1.0001f;  // the interpolation's rounding
+    return !(alpha <= 0.0f || (step.opacity_split > 0 && alpha < 1.0f)
+             || (step.glow_split == 1 && blend != 2 && alpha < reference));
+}
+
 }  // namespace openrac::scene
