@@ -830,6 +830,10 @@ private:
     std::vector<std::vector<TranslucentRange>> m_translucent_ranges;
     // The sky was left for the terrain to draw after its solid pass, this frame: it covers most of it.
     bool m_sky_waits = false;
+    // draw_layer draws the depth of a static layer's solid groups alone, ahead of their colour.
+    bool m_depth_first = false;
+    // The camera and mask it chose the ties' visible instances with, for their colour to take over.
+    std::optional<std::pair<renderer::Mat4, Pvs::Mask>> m_depth_first_view;
     // The largest alpha of each of the level's models' vertices with its material's (upload); a model
     // loaded later has none.
     std::vector<float> m_model_alpha;

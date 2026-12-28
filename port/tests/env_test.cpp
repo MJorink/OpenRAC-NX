@@ -393,6 +393,7 @@ void test_debugging_md_documents_the_table() {
         {"OPENRAC_DK_TIMING", "port/renderer/dkgl/dkgl_core.cpp"},
         {"OPENRAC_DK_PVS", "port/scene/level_renderer.cpp"},
         {"OPENRAC_STATIC_FRONT_TO_BACK", "port/scene/level_renderer.cpp"},
+        {"OPENRAC_DEPTH_FIRST", "port/scene/level_renderer.cpp"},
         {"OPENRAC_RASTER_GRAPH", "port/renderer/frame/raster_pass.cpp"},
         {"OPENRAC_TERRAIN_BATCH", "port/scene/level_renderer.cpp"},
         {"OPENRAC_TEST_LOGS", "port/game/common/test_logs.h"},

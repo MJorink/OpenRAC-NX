@@ -71,6 +71,8 @@ def drop_unused_builtins(vert):
 #   static: neither skinned nor lit as a moby, and lit already or not to be lit (lighting 0).
 #   moby:   every instance lit as a moby (|moby_light.w| > 0.5), none a lit tie nor of the 2D layer (w > 1.5),
 #           which is cut at the picture's sides: dkgl draws these with the clip planes off.
+#   depth:  static's position alone and no fragment stage (<key>.depth.vert.dksh), where the fragment stage
+#           discards nothing: the depth static will draw. uam must compile both positions to the same operations.
 TWINS = {
     "static": {"vert": {"moby_light": "vec4(0.0)", "moby_ambient": "vec4(0.0)", "palette": "-1.0",
                         "joints": "uvec4(0u)", "weights": "vec4(0.0)"},
@@ -132,6 +134,8 @@ def twins(vert, frag):
         v = v.replace("out float gl_ClipDistance[2];\n", "")
         v = re.sub(r"^ +gl_ClipDistance\[[01]\] = \w+;\n", "", v, flags=re.M)
         out[twin] = drop_unread_outputs(v, f), f
+        if twin == "static" and "discard;" not in f:
+            out["depth"] = drop_unread_outputs(v, ""), None
     return out
 
 def main():
@@ -180,6 +184,8 @@ def main():
                 stages = [("vert", ""), ("frag", "")]
                 for twin, texts in twins(vert_text, glsl["frag"]).items():
                     for stage, text in zip(("vert", "frag"), texts):
+                        if text is None:
+                            continue
                         open(os.path.join(work, f"{key:016x}.{twin}.{stage}.glsl"), "w").write(text)
                         stages.append((stage, twin + "."))
             for stage, twin in stages if ok else ():

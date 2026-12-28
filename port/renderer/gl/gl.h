@@ -451,6 +451,7 @@ enum class VertexKind : int {
     Any = 0,
     Static = 1,  // neither skinned nor lit as a moby, and lit already or drawn without `lighting`
     Moby = 2,    // of an instance lit as a moby (|moby_light.w| > 0.5), not a lit tie's nor the 2D layer's (w > 1.5)
+    StaticDepth = 3,  // Static, for its depth alone: no fragment stage is run
 };
 using PFN_glVertexKind = void(OPENRAC_GLAPI*)(int kind);
 extern PFN_glVertexKind glVertexKind;

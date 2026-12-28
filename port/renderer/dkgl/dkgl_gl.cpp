@@ -669,7 +669,8 @@ bool prepare_draw(Program*& p, Target& t, DkCmdBuf& c) {
     if (!cache || sent.program != p || sent.twin != twin) {
         const DkShader* shaders[2] = {twin ? &p->twins[twin].vertex : &p->vertex,
                                       twin ? &p->twins[twin].fragment : &p->fragment};
-        dkCmdBufBindShaders(c, DkStageFlag_GraphicsMask, shaders, 2);
+        // (Depth alone: no fragment stage.)
+        dkCmdBufBindShaders(c, DkStageFlag_GraphicsMask, shaders, twin == 3 ? 1 : 2);
         // Another program: its uniforms and textures are bound again too.
         const bool view = sent.view_valid, fixed = sent.fixed_valid;
         const auto fixed_key = sent.fixed;
@@ -690,7 +691,8 @@ bool prepare_draw(Program*& p, Target& t, DkCmdBuf& c) {
         sent.twin = twin;
         if (twin != 0 && !p->twins[twin].told) {
             p->twins[twin].told = true;
-            log::info("dkgl: program {:016x} drawn with its lighter stages {}", p->key, twin == 1 ? "static" : "moby");
+            log::info("dkgl: program {:016x} drawn with its lighter stages {}", p->key,
+                      twin == 1 ? "static" : twin == 2 ? "moby" : "depth");
         }
     }
     if (p->reflection.default_binding >= 0 && !p->uniforms.empty()) {
@@ -1056,7 +1058,7 @@ void OPENRAC_GLAPI vertex_kind(int kind) {
         const char* v = std::getenv("OPENRAC_DK_TWINS_OFF");
         return v != nullptr ? std::atoi(v) : 0;
     }();
-    g->state.vertex_kind = kind < 1 || kind > 2 || (off & kind) != 0 ? 0 : kind;
+    g->state.vertex_kind = kind < 1 || kind > 3 || (off & (kind == 3 ? 1 : kind)) != 0 ? 0 : kind;
 }
 
 void OPENRAC_GLAPI viewport(GLint x, GLint y, GLsizei w, GLsizei h) {

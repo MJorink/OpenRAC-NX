@@ -839,7 +839,7 @@ namespace {
 struct PackedProgram {
     std::vector<std::uint8_t> vertex, fragment;
     // dk_pack.py's TWINS, by gl::VertexKind; empty where the pack has none.
-    std::array<std::array<std::vector<std::uint8_t>, 2>, 3> twins;
+    std::array<std::array<std::vector<std::uint8_t>, 2>, 4> twins;
     Reflection reflection;
     bool decoded = false;
 };
@@ -862,11 +862,11 @@ std::shared_ptr<const PackedProgram> packed_program(std::uint64_t key) {
         || !read_file(base + ".prog", prog)) {
         return nullptr;
     }
-    static constexpr const char* kTwins[] = {nullptr, "static", "moby"};
+    static constexpr const char* kTwins[] = {nullptr, "static", "moby", "depth"};
     for (std::size_t i = 1; i < read->twins.size(); ++i) {
         auto& [vertex, fragment] = read->twins[i];
         if (!read_file(std::format("{}.{}.vert.dksh", base, kTwins[i]), vertex)
-            || !read_file(std::format("{}.{}.frag.dksh", base, kTwins[i]), fragment)) {
+            || (i != 3 && !read_file(std::format("{}.{}.frag.dksh", base, kTwins[i]), fragment))) {
             vertex.clear();
             fragment.clear();
         }
@@ -972,7 +972,7 @@ bool load_program(Program& p, const std::string& vertex, const std::string& frag
         log::info("dkgl diagnostic: program {:016x}, role {}, skinning offset {}",p.key,int(p.role),p.skinning_offset);
     const std::uint64_t fs_at = align_up(vs.size(), DK_SHADER_CODE_ALIGNMENT);
     std::uint64_t end = fs_at + fs.size();
-    std::array<std::array<std::uint64_t, 2>, 3> twins_at{};
+    std::array<std::array<std::uint64_t, 2>, 4> twins_at{};
     for (std::size_t i = 1; i < twins_at.size(); ++i) {
         for (std::size_t stage = 0; stage < 2; ++stage) {
             twins_at[i][stage] = align_up(end, DK_SHADER_CODE_ALIGNMENT);
@@ -1002,11 +1002,14 @@ bool load_program(Program& p, const std::string& vertex, const std::string& frag
         DkShader* const stages[2] = {&twin.vertex, &twin.fragment};
         for (std::size_t stage = 0; stage < 2; ++stage) {
             const auto& code = packed->twins[i][stage];
+            if (code.empty()) {
+                continue;  // depth has no fragment stage
+            }
             std::memcpy(bytes + twins_at[i][stage], code.data(), code.size());
             dkShaderMakerDefaults(&maker, p.code, std::uint32_t(twins_at[i][stage]));
             dkShaderInitialize(stages[stage], &maker);
         }
-        twin.valid = dkShaderIsValid(&twin.vertex) && dkShaderIsValid(&twin.fragment);
+        twin.valid = dkShaderIsValid(&twin.vertex) && (i == 3 || dkShaderIsValid(&twin.fragment));
     }
     if (!dkShaderIsValid(&p.vertex) || !dkShaderIsValid(&p.fragment)) {
         p.log = std::format("deko3d program {:016x}: invalid DKSH", p.key);
@@ -1020,8 +1023,8 @@ bool load_program(Program& p, const std::string& vertex, const std::string& frag
     log::info("dkgl shader binary {:016x}: vertex {} bytes fnv {:016x}; fragment {} bytes fnv {:016x}",
         p.key,vs.size(),fingerprint(vs),fs.size(),fingerprint(fs));
     if (p.twins[1].valid || p.twins[2].valid) {
-        log::info("dkgl: program {:016x} has lighter stages: static {}, moby {}", p.key, p.twins[1].valid,
-                  p.twins[2].valid);
+        log::info("dkgl: program {:016x} has lighter stages: static {}, moby {}, depth {}", p.key, p.twins[1].valid,
+                  p.twins[2].valid, p.twins[3].valid);
     }
     p.uniforms.assign(std::size_t(std::max(0, p.reflection.default_size)), 0);
     if (generic != 0) {

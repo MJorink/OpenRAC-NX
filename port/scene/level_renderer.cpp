@@ -1470,14 +1470,19 @@ void LevelScene::draw_layer(
             draw_sky(input, state);
         }
     };
-    if (layer != Layer::Terrain) {
+    if (layer != Layer::Terrain && !m_depth_first) {
         draw_waiting_sky();  // no terrain was drawn
     }
     // A terrain that is left before its solid pass still draws it.
     struct AtEnd {
         const decltype(draw_waiting_sky)& run;
-        ~AtEnd() { run(); }
-    } const at_end{draw_waiting_sky};
+        const bool& skipped;
+        ~AtEnd() {
+            if (!skipped) {
+                run();
+            }
+        }
+    } const at_end{draw_waiting_sky, m_depth_first};
     // A missing sky bucket must still prepare the same transport before world colour.
     if (layer == Layer::Terrain && !state.depth_prepass && !state.atmosphere_prepared) {
         prepare_atmosphere(input, state);
@@ -1485,6 +1490,22 @@ void LevelScene::draw_layer(
     if (layer == Layer::Terrain && !state.depth_prepass && !state.world_shadows_prepared) {
         prepare_shadows(input, state);
         state.world_shadows_prepared = true;
+    }
+    // The solid ties' depth before anything's colour: what they hide of each other, the terrain and
+    // the sky is then not shaded. Their colour comes in its own place still, over the same depth
+    // from the same vertex stage, where the last of the nearest surfaces wins as before.
+    if (layer == Layer::Terrain && !m_depth_first && gl::glVertexKind != nullptr
+        && !state.depth_prepass && !enhanced_rendering_available()) {
+        static const bool on = [] {
+            const char* v = std::getenv("OPENRAC_DEPTH_FIRST");
+            return v == nullptr || std::string_view(v) != "0";
+        }();
+        // Not when the last frame's had no colour after it: the ties are switched off (debug tools).
+        if (on && !m_depth_first_view) {
+            m_depth_first = true;
+            draw_layer(Layer::Ties, input, state, {}, world_view);
+            m_depth_first = false;
+        }
     }
     const bool colour_batch = !state.depth_prepass && batches_opaque_colour()
                               && (state.opaque_colour_phase >= 0 || state.opaque_colour_batched);
@@ -1557,6 +1578,17 @@ void LevelScene::draw_layer(
         reuse_camera = recording != 0 && prepared.recording == recording
                        && prepared.clip == view_projection && prepared.mask == pvs_mask
                        && prepared.culling_off == camera_culling_off;
+    }
+
+    if (layer == Layer::Ties && !state.depth_prepass) {
+        if (m_depth_first) {
+            m_depth_first_view.emplace(view_projection, pvs_mask);
+        } else if (m_depth_first_view) {
+            reuse_camera = reuse_camera
+                           || (visible.size() == groups.size()
+                               && *m_depth_first_view == std::pair(view_projection, pvs_mask));
+            m_depth_first_view.reset();
+        }
     }
 
     if (!reuse_camera) {
@@ -1873,6 +1905,9 @@ void LevelScene::draw_visible_layer(
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);  // the editor's materials are double-sided
+    if (m_depth_first) {
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    }
     glActiveTexture(GL_TEXTURE0);
     // Mobys in two passes: their solid faces, then their glow faces blended over them as the GS
     // blends them (ALPHA 0x44: (Cs - Cd) As + Cd), without writing depth.
@@ -1922,6 +1957,9 @@ void LevelScene::draw_visible_layer(
                 continue;
             }
         }
+        if (m_depth_first && pass > 0) {
+            break;
+        }
         if (m_sky_waits && pass > 0) {
             const stats::Scope timing("sky colour", stats::kGpu);
             draw_sky(input, state);
@@ -1948,7 +1986,11 @@ void LevelScene::draw_visible_layer(
                 {"shrubs solid", "shrubs cutout", "shrubs translucent"},
             };
             const int row = layer == Layer::Terrain ? 0 : layer == Layer::Ties ? 1 : 2;
-            layer_pass.emplace(names[row][pass], stats::kGpu, std::source_location::current());
+            layer_pass.emplace(
+                m_depth_first ? "ties depth first" : names[row][pass],
+                stats::kGpu,
+                std::source_location::current()
+            );
         }
         if (mobys && !state.depth_prepass && state.opaque_colour_phase < 0) {
             layer_pass.emplace(moby_pass_names[pass], stats::kGpu, std::source_location::current());
@@ -2110,6 +2152,9 @@ void LevelScene::draw_visible_layer(
             if (!visible[gi] || (!metal && (g.blend != 0) != effects)) {
                 continue;
             }
+            if (m_depth_first && g.vertex_kind != gl::VertexKind::Static) {
+                continue;
+            }
             if (opaque_fragment && pass == kMobyGlow && !g.cpu_instances.empty()
                 && std::ranges::none_of(g.cpu_instances, [](const InstanceData& instance) {
                        return instance.moby_ambient[3] > .5f;
@@ -2213,7 +2258,11 @@ void LevelScene::draw_visible_layer(
             );
             if (gl::glVertexKind != nullptr) {
                 const bool usable = !enhanced_rendering_available();
-                gl::glVertexKind(static_cast<int>(usable ? g.vertex_kind : gl::VertexKind::Any));
+                gl::glVertexKind(static_cast<int>(
+                    m_depth_first ? gl::VertexKind::StaticDepth
+                    : usable      ? g.vertex_kind
+                                  : gl::VertexKind::Any
+                ));
             }
             glBindVertexArray(instances == g.count ? g.vao : culled ? g.camera_vao : g.pvs_vao);
             auto batch = g.gpu_camera;
@@ -2257,7 +2306,7 @@ void LevelScene::draw_visible_layer(
                     m_lighting->bind_material(*program, g.model, run_material, original);
                 }
                 // Different object types may share an original material while selecting different authored properties.
-                if (!(state.depth_prepass && solid)
+                if (!((state.depth_prepass || m_depth_first) && solid)
                     && (run_material != set_material || variant != set_variant)) {
                     const Material& m =
                         enhanced_material
@@ -2449,7 +2498,9 @@ void LevelScene::draw_visible_layer(
                         }
                     }
                 }
-                if (run_count != 0 && (p.material == run_material || (state.depth_prepass && solid))
+                if (run_count != 0
+                    && (p.material == run_material
+                        || ((state.depth_prepass || m_depth_first) && solid))
                     && first == run_first + run_count) {
                     run_count += count;
                     continue;
@@ -2471,6 +2522,9 @@ void LevelScene::draw_visible_layer(
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
     glDepthFunc(GL_GEQUAL);
+    if (m_depth_first) {
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    }
     glBindVertexArray(0);
     if (stats::enabled()) {
         const auto& names = layer_gauge_names(layer);

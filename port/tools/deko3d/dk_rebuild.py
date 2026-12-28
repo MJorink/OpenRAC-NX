@@ -67,6 +67,8 @@ def main():
                 'previous_sha256': sha(previous), 'changed': sha(previous) != sha(output)})
         for twin, texts in twins(*((work / f'{prog.stem}.{stage}.glsl').read_text() for stage in ('vert', 'frag'))).items():
             for stage, text in zip(('vert', 'frag'), texts):
+                if text is None:
+                    continue
                 stem = f'{prog.stem}.{twin}.{stage}'
                 glsl, output = work / (stem + '.glsl'), args.out / (stem + '.dksh')
                 glsl.write_text(text, encoding='utf-8')
