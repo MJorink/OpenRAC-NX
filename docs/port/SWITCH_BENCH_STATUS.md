@@ -9,8 +9,16 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
 2. The GPU is still the limit in the heavy stretches at stock. Novalis from tick 6300 (its last pass window, 15.9 ms) is
    vertices: ties 105k (3.6 ms), mobys 65k (3.0), shrubs' two cutout passes 46k each (2.0). Veldin from tick 6900 is
    fragments: effect quads 2.6-2.8M (4.1 ms), beside ties 3.9 ms.
-3. So try next: a smaller vertex (`scene::Vertex` is 72 bytes, all floats: the static draws read 40 of them).
+3. First finish the baseline with the packed vertex (5fe9bbcd1, `temp-logs/bench/packed-5fe9bbcd1.nro`, label
+   `packed-frame`): novalis stock has two runs (55.79 and 56.24 fps, over 1.25: 536 and 480, gpu 13.74-13.76); still to
+   do: novalis stock once and raised once, veldin stock three times and raised once.
 4. The sky still shades 1.2-1.3M fragments on veldin (0.73 ms): the ties that cover it come later.
+
+## The console's SD card (2026-12-28)
+
+Four runs had failed or garbled reads of the disc image, three of them crashed while loading (old and new builds alike);
+the same pieces read back right over FTP afterwards. The player reseated the card; 951 MB then read back right, no run
+since. After a crash or an odd run: `grep -E 'cannot (be )?read|a WAD (output|stream)' run.log`, and do not use its numbers.
 
 ## Baseline
 
@@ -35,7 +43,7 @@ folders `*-twins-frame` in `temp-logs/bench`. Before it (b5bc4ddfb) stock was 54
 ## The game thread on novalis (stock)
 
 - For quick comparisons: `--env OPENRAC_CONTROL_FRAMES=2100` ends novalis after the first heavy stretch (70 s a
-  run). fps there: 57.7-57.8 now.
+  run). fps there: 58.2 now.
 - Profile there at b5bc4ddfb, share of the thread's samples: 29% waits and locks, then nothing over 3%: `Voice::run`
   2.8, `memmove` 2.6, the poses' `lanes::transform` 2.5, `SleepingMobys::tick` 2.4, `pose_mobys` 1.8, `_malloc_r` 1.7
   and `_free_r` 1.5, `read_live_moby` 1.7, `openrac_guest_offset_far` 1.5, `particle_quads` 1.5. `bench run` does not
@@ -59,6 +67,10 @@ image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing bui
 
 ## Tried
 
+- Kept: the level's vertices packed, 56 bytes for 72, as half floats where exact (`port/scene/packed_vertex.h`; short
+  novalis 57.85-57.87 -> 58.21 fps, gpu 13.92 -> 13.73 ms). Pictures and paths identical.
+- Taken out, no gain: one vertex buffer binding for the inputs of one interleaved vertex, not one each (short novalis
+  57.67-57.81 fps against 57.73): `temp-logs/bench/tools/share-bindings.patch`. Measured with the wide vertex only.
 - Taken out, changes pictures: the ties' solid pass nearest first, by model. Novalis 53.8 -> 54.4 fps (1.26M -> 0.99M
   fragments), veldin no gain; 11 of 22 pictures differ, by 1-11 pixels each.
 - Kept: lighter shader stages for the static layers and the lit mobys (`TWINS` in `dk_pack.py`; short novalis 53.7 -> 57.8
