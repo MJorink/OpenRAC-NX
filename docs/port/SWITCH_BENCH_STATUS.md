@@ -4,45 +4,42 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
 
 ## Next step
 
-1. Measure `temp-logs/bench/tools/cutout-pick-and-late-sky.patch`, one half at a time: the moby cutouts' translucent
-   pass with only the triangles that read part alpha (it costs 0.7-1.3 ms for about 1.5k samples), and the sky after
-   the solid terrain (1.1 ms, 1.9M fragments, drawn first). Built, but never yet run with their conditions right.
-2. A new baseline of both routes (below: before this session), and a new game-thread profile.
-3. The GPU is still the limit in the heavy stretches: ties solid 3.4 ms, shrubs 3.2, mobys opaque 3.3. A vertex
-   costs about 65 ns in mobys, 35 in ties, 22 in shrubs.
+1. For the player to decide: `temp-logs/bench/tools/ties-nearest-first.patch` (see Tried) gains 0.7 fps on novalis
+   but changes 1-11 pixels a picture where ties meet at equal depth.
+2. The GPU is still the limit in the heavy stretches. Novalis: ties solid 3.4 ms, mobys opaque 3.3, shrubs 3.2.
+   Veldin's worst: ties 5.3, mobys opaque 6.2, effect quads 6.2 (only in the last of 21 windows: not looked into).
+   A vertex costs about 65 ns in mobys, 35 in ties, 22 in shrubs.
+3. The sky still shades 1.2-1.3M fragments on veldin (0.73 ms): the ties that cover it come later.
 
 ## Baseline
 
-2026-12-28, commit 347a0fbd2, handheld: stock three runs each (the range where they differ), raised one each;
-folders `*-local-frame` in `temp-logs/bench`.
+2026-12-28, commit b5bc4ddfb, handheld: stock three runs each (the range where they differ), raised one each;
+folders `*-picksky-frame` in `temp-logs/bench`.
 
 | | veldin raised | novalis raised | veldin stock | novalis stock |
 |---|---|---|---|---|
-| fps | 60.01 | 60.00 | 52.81-52.83 | 48.52-48.71 |
-| even | 96.7% | 98.5% | 68.2-68.8% | 56.3-57.2% |
-| p95 / p99 | 17.4 / 17.8 | 17.2 / 17.6 | 32.5 / 33.6 | 34.4 / 46.4 |
-| max ms | 29.0 | 28.6 | 46.9-47.4 | 51.3-66.3 |
-| over 1.25 | 9 | 13 | 945-962 | 1331-1344 |
-| over 2 | 0 | 0 | 96-113 | 419-453 |
-| tick p95 | 4.2 | 7.4 | 19.3-19.5 | 20.1-20.2 |
-| record avg | 4.8 | 6.4 | 7.7 | 9.7 |
-| gpu avg | 8.0 | 9.0 | 15.5-15.6 | 17.4 |
-| gpu worst window | 10.8 | 11.5 | 23.6 | 23.9-24.0 |
+| fps | 60.01 | 60.00 | 54.52-54.53 | 53.94-54.24 |
+| even | 96.8% | 98.4% | 68.7-69.9% | 69.5-69.9% |
+| p95 / p99 | 17.4 / 17.8 | 17.3 / 17.6 | 30.4 / 32.5 | 31.3 / 33.4 |
+| max ms | 29.4 | 28.7 | 35.9-45.1 | 45.9-47.2 |
+| over 1.25 | 8 | 7 | 762-773 | 732-774 |
+| over 2 | 0 | 0 | 10-20 | 58-68 |
+| tick p95 | 3.5 | 6.0 | 18.3-18.4 | 18.1-18.2 |
+| record avg | 4.7 | 6.3 | 7.6 | 9.6-9.8 |
+| gpu avg | 7.8 | 7.9 | 15.1-15.3 | 15.6-15.7 |
+| gpu worst window | 10.4 | 10.0 | 21.8 | 20.6-20.8 |
 
 (p95, p99: the highest of the three.) `tick` counts from when it was due: at stock it includes lateness.
 
 ## The game thread on novalis (stock)
 
 - For quick comparisons: `--env OPENRAC_CONTROL_FRAMES=2100` ends novalis after the first heavy stretch (70 s a
-  run). fps there: 46.0-46.1 at the baseline below, 50.6 now.
-- Profile there before relocation kept its answers, share of the thread's samples (20% are waits):
-  `openrac_relocate_level_data` 3.1%, the poses' `lanes::transform` 2.6 and `evaluate_keys_into` 1.2, `Voice::run`
-  2.5, `memcpy` 2.5, `SleepingMobys::tick` 2.2, `openrac_guest_function` 1.8, `openrac_relocate_data` 1.7,
-  `openrac_ps2_mul` 1.4 (the matrix-times-vector helpers), `openrac_guest_offset_far` 1.3 (was 5.6).
+  run). fps there: 53.7-53.8 now.
+- Profile there at b5bc4ddfb, share of the thread's samples: 29% waits and locks, then nothing over 3%: `Voice::run`
+  2.8, `memmove` 2.6, the poses' `lanes::transform` 2.5, `SleepingMobys::tick` 2.4, `pose_mobys` 1.8, `_malloc_r` 1.7
+  and `_free_r` 1.5, `read_live_moby` 1.7, `openrac_guest_offset_far` 1.5, `particle_quads` 1.5. `bench run` does not
+  fetch `pc-samples.txt`: take it off the card (`/switch/openrac`) by FTP after the run.
   The level load is in the first two windows (`sha256_block` is only there): count from window 2.
-
-## Where the GPU's time goes (stock)
-
 - MSAA does nothing in the deko3d renderer: GL_MAX_SAMPLES is 1 (`dkgl_gl.cpp`), so all numbers are at 1 sample.
 
 ## Building, a new checkout
@@ -61,6 +58,11 @@ image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing bui
 
 ## Tried
 
+- Taken out, changes pictures: the ties' solid pass nearest first, by model. Novalis 53.8 -> 54.4 fps (1.26M -> 0.99M
+  fragments), veldin no gain; 11 of 22 pictures differ, by 1-11 pixels each.
+- Kept: the moby cutouts' translucent pass with only the triangles that read part alpha (short novalis 50.5 -> 52.5
+  fps), the sky after the solid terrain (with it -> 53.7). Not done for shrubs: their mipmaps and anisotropy read
+  texels far outside a triangle, so the check would not be exact.
 - Kept, short novalis at stock: a relocated global's address where the code asks (46.1 -> 47.1 fps), functions found
   at code addresses until the program changes (-> 47.6), only the joints a vertex hangs on (-> 48.7), the mobys'
   vertices joined (-> 49.1), no point size or unused clip distances in the shaders (-> 50.0).
@@ -70,10 +72,8 @@ image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing bui
   vertex reuse gained 0.3 fps but changed single pixels at equal depth. Zcull is worth 1.6 fps, not made exact yet.
 - Look at a result that is too good: a field in `Primitive` (`scene/level.h`) changes the level cache's layout, and
   the game then runs with a black world at 60 fps (`grep 'world is black' run.log`).
-- Kept: a function's own locals on the game stack without the region lookup (hostgen's `GLOCAL`/`GFRAMEP`): 38.4 ->
-  45.3 fps on the short novalis. The collision queries' sums and products inline (`openrac_ps2_*_ee`): 37.5 -> 38.4.
-  `vu_times` without a stack frame: 45.3 -> 46.1. Pictures of both routes are the same bit for bit.
+- Kept: a function's own locals on the game stack without the region lookup (hostgen's `GLOCAL`/`GFRAMEP`: 38.4 ->
+  45.3 fps), `openrac_ps2_*_ee` inline, `vu_times` without a stack frame.
 - Kept: the port's region and the scratchpad first in `openrac_guest_offset_far`, not inlined; a global's address
   in another program from one table for all threads (`SharedAnswers`). Novalis 40.4 -> 43.8 fps, veldin 52.1 -> 52.5.
-- Kept: the sampler set bound again only before a sampler's first read in a command list, not at every switch
-  between sampler sets. Stock: veldin 44.5 -> 52.1 fps, novalis 37.5 -> 40.4, gpu avg 3 ms less.
+- Kept: the sampler set bound again only before a sampler's first read in a command list (veldin 44.5 -> 52.1 fps).
