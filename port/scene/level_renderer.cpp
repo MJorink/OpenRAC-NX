@@ -594,6 +594,10 @@ bool LevelScene::upload(
         level.vertices.data(),
         GL_STATIC_DRAW
     );
+    MeshBuffers packed;
+    send_packed(packed, level.vertices);
+    m_surface = packed.surface;
+    m_skin = packed.skin;
     // The same positions again, tightly packed (vertex-position-stream).
     std::vector<float> positions;
     positions.reserve(level.vertices.size() * 3);
@@ -848,6 +852,7 @@ bool LevelScene::add_loaded_models(
             level.vertices.data() + first_vertex,
             GL_STATIC_DRAW
         );
+        send_packed(buffers, std::span(level.vertices).subspan(first_vertex));
         std::vector<float> positions;
         positions.reserve(vertex_count * 3);
 
@@ -1092,6 +1097,11 @@ void LevelScene::release() {
         m_positions = 0;
         m_position_stream = false;
     }
+    if (m_surface != 0) {
+        glDeleteBuffers(1, &m_surface);
+        glDeleteBuffers(1, &m_skin);
+        m_surface = m_skin = 0;
+    }
     if (m_indices != 0) {
         glDeleteBuffers(1, &m_indices);
         m_indices = 0;
@@ -1100,6 +1110,10 @@ void LevelScene::release() {
     for (const MeshBuffers& chunk : m_chunks) {
         glDeleteBuffers(1, &chunk.vertices);
         glDeleteBuffers(1, &chunk.positions);
+        if (chunk.surface != 0) {
+            glDeleteBuffers(1, &chunk.surface);
+            glDeleteBuffers(1, &chunk.skin);
+        }
         glDeleteBuffers(1, &chunk.indices);
     }
 

@@ -3,10 +3,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <map>
 #include <stdexcept>
+#include <string_view>
 
 #include "assets/geometry/shrub_lighting.h"
 #include "common/log.h"
@@ -19,6 +21,7 @@
 #include "scene/level_renderer.h"
 #include "scene/level_renderer_internal.h"
 #include "scene/moby_passes.h"
+#include "scene/packed_vertex.h"
 #include "scene/shadow_atlas.h"
 #include "scene_shaders.h"
 #if defined(OPENRAC_VULKAN)
@@ -42,6 +45,28 @@ void LevelScene::point_positions(const MeshBuffers& buffers) const {
             0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), offset(offsetof(Vertex, position))
         );
     }
+}
+
+void LevelScene::send_packed(MeshBuffers& buffers, std::span<const Vertex> vertices) {
+    const char* off = std::getenv("OPENRAC_PACKED_VERTICES");
+    // glVertexKind: deko3d's renderer, the one it was measured on.
+    if (gl::glVertexKind == nullptr || (off != nullptr && std::string_view(off) == "0")) {
+        return;
+    }
+    const PackedVertices packed = pack_vertices(vertices);
+    log::info("scene: {} vertices {}", vertices.size(), packed.surface.empty() ? "not packed" : "packed");
+    if (packed.surface.empty()) {
+        return;
+    }
+    const auto send = [](unsigned& name, const auto& data) {
+        glGenBuffers(1, &name);
+        glBindBuffer(GL_ARRAY_BUFFER, name);
+        glBufferData(
+            GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(data.size() * sizeof(data[0])), data.data(), GL_STATIC_DRAW
+        );
+    };
+    send(buffers.surface, packed.surface);
+    send(buffers.skin, packed.skin);
 }
 
 // Follows vertex-position-stream when it is switched while a level is loaded (the Graphics sweep,
@@ -87,7 +112,7 @@ LevelScene::MeshBuffers LevelScene::buffers_of(std::uint32_t model) const {
         return m_chunks[m_model_chunk[model] - 1];
     }
 
-    return {m_vertices, m_positions, m_indices};
+    return {m_vertices, m_positions, m_indices, 0, m_surface, m_skin};
 }
 
 // The compact vertex array shadow casting fills with a group's surviving instances, one for the
@@ -110,22 +135,38 @@ LevelScene::Group LevelScene::make_group(std::uint32_t model) {
     glGenVertexArrays(1, &g.vao);
     glBindVertexArray(g.vao);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers.indices);
-    constexpr auto kStride = static_cast<GLsizei>(sizeof(Vertex));
     glEnableVertexAttribArray(0);
     point_positions(buffers);
-    glBindBuffer(GL_ARRAY_BUFFER, buffers.vertices);
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, kStride, offset(offsetof(Vertex, normal)));
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, kStride, offset(offsetof(Vertex, uv)));
-    glEnableVertexAttribArray(3);
-    glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, kStride, offset(offsetof(Vertex, colour)));
-    glEnableVertexAttribArray(10);
-    glVertexAttribIPointer(10, 4, GL_UNSIGNED_BYTE, kStride, offset(offsetof(Vertex, joints)));
-    glEnableVertexAttribArray(12);
-    glVertexAttribPointer(12, 1, GL_FLOAT, GL_FALSE, kStride, offset(offsetof(Vertex, light_slot)));
-    glEnableVertexAttribArray(11);
-    glVertexAttribPointer(11, 4, GL_FLOAT, GL_FALSE, kStride, offset(offsetof(Vertex, weights)));
+    for (const GLuint input : {1u, 2u, 3u, 10u, 11u, 12u}) {
+        glEnableVertexAttribArray(input);
+    }
+    const bool packed = buffers.surface != 0;
+    const GLenum real = packed ? GL_HALF_FLOAT : GL_FLOAT;
+    const GLsizei surface = packed ? sizeof(PackedSurface) : sizeof(Vertex);
+    const GLsizei skin = packed ? sizeof(PackedSkin) : sizeof(Vertex);
+    const auto at = [&](std::size_t in_packed, std::size_t in_vertex) {
+        return offset(packed ? in_packed : in_vertex);
+    };
+    glBindBuffer(GL_ARRAY_BUFFER, packed ? buffers.surface : buffers.vertices);
+    glVertexAttribPointer(
+        2, 2, GL_FLOAT, GL_FALSE, surface, at(offsetof(PackedSurface, uv), offsetof(Vertex, uv))
+    );
+    glVertexAttribPointer(
+        3, 4, real, GL_FALSE, surface, at(offsetof(PackedSurface, colour), offsetof(Vertex, colour))
+    );
+    glVertexAttribPointer(
+        12, 1, real, GL_FALSE, surface, at(offsetof(PackedSurface, light_slot), offsetof(Vertex, light_slot))
+    );
+    glBindBuffer(GL_ARRAY_BUFFER, packed ? buffers.skin : buffers.vertices);
+    glVertexAttribPointer(
+        1, 3, GL_FLOAT, GL_FALSE, skin, at(offsetof(PackedSkin, normal), offsetof(Vertex, normal))
+    );
+    glVertexAttribIPointer(
+        10, 4, GL_UNSIGNED_BYTE, skin, at(offsetof(PackedSkin, joints), offsetof(Vertex, joints))
+    );
+    glVertexAttribPointer(
+        11, 4, real, GL_FALSE, skin, at(offsetof(PackedSkin, weights), offsetof(Vertex, weights))
+    );
     glGenBuffers(1, &g.instances);
     glBindBuffer(GL_ARRAY_BUFFER, g.instances);
     constexpr auto kInstanceStride = static_cast<GLsizei>(sizeof(InstanceData));

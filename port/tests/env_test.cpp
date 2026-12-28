@@ -427,6 +427,7 @@ void test_debugging_md_documents_the_table() {
         {"OPENRAC_DK_WORKER_SUBMIT", "port/renderer/dkgl/dkgl_core.cpp"},
         {"OPENRAC_DK_TILE_FIT", "port/renderer/dkgl/dkgl_core.cpp"},
         {"OPENRAC_DK_TWINS_OFF", "port/renderer/dkgl/dkgl_gl.cpp"},
+        {"OPENRAC_PACKED_VERTICES", "port/scene/level_instances.cpp"},
         {"OPENRAC_PALETTE_COPY_REFERENCE", "port/scene/level_renderer.cpp"},
         {"OPENRAC_TICK_FRAME_PACING_REFERENCE", "port/game/common/frontend/interpolation.cpp"},
         {"OPENRAC_EVEN_PRESENT", "port/game/common/frontend/interpolation.cpp"},

@@ -655,8 +655,13 @@ private:
         unsigned positions = 0;  // the vertices' positions alone (vertex-position-stream)
         unsigned indices = 0;
         std::size_t first_vertex = 0;
+        // The vertices without their positions, packed (packed_vertex.h); 0: read from `vertices`.
+        unsigned surface = 0;
+        unsigned skin = 0;
     };
 
+    // Fills a MeshBuffers' packed buffers where they are used: on the Switch, when no value changes by it.
+    static void send_packed(MeshBuffers& buffers, std::span<const Vertex> vertices);
     MeshBuffers buffers_of(std::uint32_t model) const;
     // The compact vertex array shadow casting shares between the groups of one set of buffers.
     Group& shadow_compact_of(std::uint32_t model);
@@ -910,6 +915,7 @@ private:
     std::vector<renderer::RasterBuffer> m_classic_geometry;
     std::vector<renderer::RasterTexture> m_classic_textures;
     std::vector<renderer::TextureHandle> m_classic_material_images;
+    unsigned m_surface = 0, m_skin = 0;  // the vertices packed (MeshBuffers), or 0
     unsigned m_positions = 0;        // the vertices' positions alone (vertex-position-stream)
     bool m_position_stream = false;  // the vertex arrays read positions from m_positions
     unsigned m_indices = 0;
