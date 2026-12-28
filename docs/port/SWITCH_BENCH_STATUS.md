@@ -16,9 +16,8 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
 
 ## The console's SD card (2026-12-28)
 
-Four runs had failed or garbled reads of the disc image, three of them crashed while loading (old and new builds alike);
-the same pieces read back right over FTP afterwards. The player reseated the card; 951 MB then read back right, no run
-since. After a crash or an odd run: `grep -E 'cannot (be )?read|a WAD (output|stream)' run.log`, and do not use its numbers.
+Four runs had failed or garbled reads of the disc image; three crashed while loading. The card was reseated and 951 MB
+read back right; no run since. Do not use a run with `grep -E 'cannot (be )?read|a WAD (output|stream)' run.log`.
 
 ## Baseline
 
@@ -44,11 +43,8 @@ folders `*-twins-frame` in `temp-logs/bench`. Before it (b5bc4ddfb) stock was 54
 
 - For quick comparisons: `--env OPENRAC_CONTROL_FRAMES=2100` ends novalis after the first heavy stretch (70 s a
   run). fps there: 58.2 now.
-- Profile there at b5bc4ddfb, share of the thread's samples: 29% waits and locks, then nothing over 3%: `Voice::run`
-  2.8, `memmove` 2.6, the poses' `lanes::transform` 2.5, `SleepingMobys::tick` 2.4, `pose_mobys` 1.8, `_malloc_r` 1.7
-  and `_free_r` 1.5, `read_live_moby` 1.7, `openrac_guest_offset_far` 1.5, `particle_quads` 1.5. `bench run` does not
-  fetch `pc-samples.txt`: take it off the card (`/switch/openrac`) by FTP after the run.
-  The level load is in the first two windows (`sha256_block` is only there): count from window 2.
+- Profile there at b5bc4ddfb: 29% waits and locks, then nothing over 3% (`Voice::run` 2.8, `memmove` 2.6). `bench run`
+  does not fetch `pc-samples.txt`: take it off the card (`/switch/openrac`) by FTP after the run.
 - MSAA does nothing in the deko3d renderer: GL_MAX_SAMPLES is 1 (`dkgl_gl.cpp`), so all numbers are at 1 sample.
 
 ## Building, a new checkout
@@ -63,29 +59,21 @@ image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing bui
 
 - veldin, raised: the same uneven swaps in all runs at ticks 166 (26-29 ms), 330 (26-30) and 5041 (29).
 - novalis, raised: the same in all runs at ticks 1074 (25 ms), 2998 (28), 3722 (24), 4898 (24) and 6199 (24).
-- Pictures: novalis 750 and 900 (a robot's head) can differ between runs of one build.
 
 ## Tried
 
 - Kept: the level's vertices packed, 56 bytes for 72, as half floats where exact (`port/scene/packed_vertex.h`; short
   novalis 57.85-57.87 -> 58.21 fps, gpu 13.92 -> 13.73 ms). Pictures and paths identical.
 - Taken out, no gain: one vertex buffer binding for the inputs of one interleaved vertex, not one each (short novalis
-  57.67-57.81 fps against 57.73): `temp-logs/bench/tools/share-bindings.patch`. Measured with the wide vertex only.
-- Taken out, changes pictures: the ties' solid pass nearest first, by model. Novalis 53.8 -> 54.4 fps (1.26M -> 0.99M
-  fragments), veldin no gain; 11 of 22 pictures differ, by 1-11 pixels each.
+  57.67-57.81 fps against 57.73): `temp-logs/bench/tools/share-bindings.patch`.
+- Taken out, changes pictures: the ties' solid pass nearest first (step 1): novalis 53.8 -> 54.4 fps, veldin no gain.
 - Kept: lighter shader stages for the static layers and the lit mobys (`TWINS` in `dk_pack.py`; short novalis 53.7 -> 57.8
-  fps; `OPENRAC_DK_TWINS_OFF=3` for the old ones). First they were built for programs these draws do not use and
-  measured exactly nothing: check `grep 'drawn with its lighter' run.log`. Veldin's picture 3750 differed by 3 pixels in
-  one of three runs with them, in none without: taken for a difference between runs, not explained.
+  fps; `OPENRAC_DK_TWINS_OFF=3` for the old ones; in use when `grep 'drawn with its lighter' run.log` finds them). Veldin's
+  picture 3750 differed by 3 pixels in one of three runs with them, in none without: not explained.
 - Kept: the moby cutouts' translucent pass with only the triangles that read part alpha (short novalis 50.5 -> 52.5
-  fps), the sky after the solid terrain (with it -> 53.7). Not done for shrubs: their mipmaps and anisotropy read
-  texels far outside a triangle, so the check would not be exact.
-- Kept earlier: only the joints a vertex hangs on, the mobys' vertices joined, no point size or unused clip distances.
-- Kept: the fading mobys' draws that no texel can pass left out (49.8-50.0 -> 50.6 fps). Build both sides of a comparison
-  from the same tree but for the change: one with old shaders in it first credited this with their gain.
+  fps), the sky after the solid terrain (-> 53.7). Not for shrubs: mipmaps read texels far outside a triangle.
+- Kept: the fading mobys' draws that no texel can pass left out. Build both sides of a comparison from the same tree.
 - Taken out, no gain: the sound mixer's direct path; direct field reads in `read_live_moby`. Triangles reordered for
   vertex reuse gained 0.3 fps but changed single pixels at equal depth. Zcull is worth 1.6 fps, not made exact yet.
 - Look at a result that is too good: a field in `Primitive` (`scene/level.h`) changes the level cache's layout, and
   the game then runs with a black world at 60 fps (`grep 'world is black' run.log`).
-- Kept, on the CPU (the reasons are in `git log`): locals on the game stack and the port's region without a lookup, the
-  `_ee` helpers inline, one table for relocated globals. On the GPU: samplers bound only before a list's first read.
