@@ -62,12 +62,77 @@ using openrac::log::warn;
 // programs. Registering more of those forgets every thread's answers.
 std::atomic<unsigned> g_answer_generation{0};
 
+// The functions openrac_guest_function found, by address, for the epoch (guest.h,
+// openrac_relocate_epoch): a lookup in two hash tables, and for a folded function a look at its code,
+// was 4% of the Switch's game thread. A slot is two words, each with the address and the epoch's low
+// bits beside its half of the answer (the function, from openrac_guest_function's own address; the
+// place it was found at), so a reader never takes a half of another answer. Emptied at each epoch.
+class KeptFunctions {
+public:
+    // Whether answers for `address` can be kept in `epoch`.
+    static bool fits(gaddr address, std::uint32_t epoch) {
+        return epoch != OPENRAC_NO_EPOCH && address < GUEST_RAM_SIZE && (address & 3u) == 0;
+    }
+
+    bool find(gaddr address, std::uint32_t epoch, openrac_host_fn& fn, gaddr& place) const {
+        const Slot& slot = m_slots[index(address)];
+        const std::uint64_t f = slot.fn.load(std::memory_order_relaxed);
+        const std::uint64_t p = slot.place.load(std::memory_order_relaxed);
+        const std::uint32_t t = tag(address, epoch);
+        if (f == 0 || f >> 32 != t || p >> 32 != t) {
+            return false;
+        }
+        fn = reinterpret_cast<openrac_host_fn>(
+            origin() + static_cast<std::intptr_t>(static_cast<std::int32_t>(static_cast<std::uint32_t>(f)))
+        );
+        place = static_cast<gaddr>(p);
+        return true;
+    }
+
+    void keep(gaddr address, std::uint32_t epoch, openrac_host_fn fn, gaddr place) {
+        const std::intptr_t offset = reinterpret_cast<std::intptr_t>(fn) - origin();
+        if (offset != static_cast<std::int32_t>(offset)) {
+            return;  // in another library, too far
+        }
+        const std::uint64_t t = std::uint64_t{tag(address, epoch)} << 32;
+        Slot& slot = m_slots[index(address)];
+        slot.fn.store(t | static_cast<std::uint32_t>(offset), std::memory_order_relaxed);
+        slot.place.store(t | place, std::memory_order_relaxed);
+    }
+
+    void clear() {
+        for (Slot& slot : m_slots) {
+            slot.fn.store(0, std::memory_order_relaxed);
+            slot.place.store(0, std::memory_order_relaxed);
+        }
+    }
+
+private:
+    struct Slot {
+        std::atomic<std::uint64_t> fn{0};
+        std::atomic<std::uint64_t> place{0};
+    };
+
+    static constexpr int kSlotBits = 10;
+
+    static std::intptr_t origin() { return reinterpret_cast<std::intptr_t>(&openrac_guest_function); }
+
+    static std::uint32_t tag(gaddr address, std::uint32_t epoch) { return epoch << 23 | address >> 2; }
+
+    static std::size_t index(gaddr address) { return address * 0x9E3779B1u >> (32 - kSlotBits); }
+
+    std::array<Slot, std::size_t{1} << kSlotBits> m_slots{};
+};
+
+KeptFunctions g_kept_functions;
+
 // The next epoch for the answers kept in the translated code (guest.h, openrac_relocate_epoch),
 // never 0 (a place that has asked nothing yet) nor OPENRAC_NO_EPOCH.
 void next_epoch() {
     static std::atomic<std::uint32_t> last{0};
     std::uint32_t epoch = last.fetch_add(1, std::memory_order_relaxed) + 1;
     __atomic_store_n(&openrac_relocate_epoch, epoch, __ATOMIC_RELEASE);
+    g_kept_functions.clear();
 }
 
 void forget_answers() {
@@ -687,8 +752,30 @@ int openrac_guest_overlay(void) {
 
 std::uint32_t code_word(gaddr at);
 gaddr foreign_code_of(gaddr address);
+extern const std::uint8_t* g_foreign_code;
+
+static openrac_host_fn find_function(gaddr address, std::uint32_t epoch);
 
 openrac_host_fn openrac_guest_function(gaddr address) {
+    // Not in another level's update (openrac_guest_foreign_enter): its code is read there instead.
+    std::uint32_t epoch = __atomic_load_n(&openrac_relocate_epoch, __ATOMIC_ACQUIRE);
+    if (g_foreign_code != nullptr || !KeptFunctions::fits(address, epoch)) {
+        epoch = OPENRAC_NO_EPOCH;
+    } else {
+        openrac_host_fn fn;
+        gaddr place;
+        if (g_kept_functions.find(address, epoch, fn, place)) {
+            openrac_guest_last_entry = place;
+            openrac_guest_last_fn = fn;
+            return fn;
+        }
+    }
+    return find_function(address, epoch);
+}
+
+// Looks it up in the tables, and keeps a registered function's answer for `epoch`.
+static openrac_host_fn find_function(gaddr address, std::uint32_t epoch) {
+    const gaddr asked = address;
     if (const Entry* e = find(address)) {
         // A folded wrapper (addiu sp, -16; sq ra; jal T; nop; lq ra; jr ra; addiu sp, 16): this
         // place's own target, read from the program in memory. Up Your Arsenal's compiler saves ra
@@ -721,6 +808,9 @@ openrac_host_fn openrac_guest_function(gaddr address) {
         }
         openrac_guest_last_entry = address;
         openrac_guest_last_fn = e->fn;
+        if (epoch != OPENRAC_NO_EPOCH) {
+            g_kept_functions.keep(asked, epoch, e->fn, address);
+        }
         return e->fn;
     }
     // In another level's update (openrac_guest_foreign_enter), a callback the loaded program set

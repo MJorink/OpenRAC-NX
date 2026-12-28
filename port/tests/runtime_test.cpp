@@ -336,6 +336,60 @@ int stand_in_update(int a) {
     return a;
 }
 
+int kept_first(int a) {
+    return a + 1;
+}
+
+int kept_second(int a) {
+    return a + 2;
+}
+
+int kept_wrapper(int a) {
+    return a + 3;
+}
+
+// The functions openrac_guest_function keeps for a game that says when its program changes: the
+// same address is another function once another program is loaded, and a folded wrapper's place is
+// the one its code calls, the first time and when kept.
+void functions_kept_until_the_program_changes() {
+    const auto fn = [](auto f) { return reinterpret_cast<openrac_host_fn>(f); };
+    static const openrac_fn_entry first[] = {
+        {0x001A0000u, fn(kept_first), "first"},
+        {0x001A0100u, fn(kept_wrapper), "wrapper"},
+        {0x001A0140u, fn(kept_wrapper), "wrapper"},
+    };
+    static const openrac_fn_entry second[] = {{0x001A0000u, fn(kept_second), "second"}};
+    openrac_guest_register(21, first, 3);
+    openrac_guest_register(22, second, 1);
+    // The wrapper at 0x1A0100 calls 0x1A0000.
+    const std::uint32_t code[] = {0x27BDFFF0u, 0x7FBF0000u, 0x0C000000u | (0x001A0000u >> 2), 0,
+                                  0x7BBF0000u, 0x03E00008u, 0x27BD0010u};
+    std::memcpy(G(0x001A0100u), code, sizeof code);
+    const std::uint32_t before = openrac_relocate_epoch;
+    openrac_guest_set_overlay(21);
+    openrac_guest_program_changed();
+    for (int i = 0; i < 3; ++i) {
+        CHECK(openrac_guest_function(0x001A0000u) == fn(kept_first));
+        CHECK(openrac_guest_last_entry == 0x001A0000u);
+        CHECK(openrac_guest_function(0x001A0100u) == fn(kept_first));
+        CHECK(openrac_guest_last_entry == 0x001A0000u);
+        CHECK(openrac_guest_last_fn == fn(kept_first));
+        CHECK(openrac_guest_function(0x001A0140u) == fn(kept_wrapper));
+        CHECK(openrac_guest_last_entry == 0x001A0140u);
+    }
+    openrac_guest_set_overlay(22);
+    openrac_guest_program_changed();
+    for (int i = 0; i < 3; ++i) {
+        CHECK(openrac_guest_function(0x001A0000u) == fn(kept_second));
+    }
+    // Registering more forgets what was kept.
+    static const openrac_fn_entry more[] = {{0x001A0200u, fn(kept_first), "more"}};
+    openrac_guest_register(22, more, 1);
+    CHECK(openrac_guest_function(0x001A0200u) == fn(kept_first));
+    openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
+    openrac_relocate_epoch = before;
+}
+
 // A function the port registers at a code address past game memory (rac1's imported moby
 // classes' updates): a call through it finds it and reads no code there.
 void port_function_past_ram() {
@@ -753,6 +807,7 @@ int main() {
     code_in_copy_jal();
     folded_address();
     relocation_with_folded_copies();
+    functions_kept_until_the_program_changes();
     port_function_past_ram();
     relocation_between_pairs();
     relocation_gp_as_work_register();
