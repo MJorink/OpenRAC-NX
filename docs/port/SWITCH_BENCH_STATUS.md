@@ -6,11 +6,10 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
 
 1. Parked by the player (2026-12-28), to look at again later, not to apply now: `temp-logs/bench/tools/ties-nearest-first.patch`
    (see Tried): about 0.6 fps on novalis, but 1-11 pixels a picture change where ties meet at equal depth.
-2. The GPU is still the limit in the heavy stretches at stock. Novalis: most uneven swaps are now at ticks 6300-7200
-   (after the short run's end: use the whole route with pass timing there). Veldin: ticks 6900 on, where the effect
-   quads shade 2.6-2.8M fragments (4.1 ms) beside the ties' 3.9 ms; its worst ties window is 4.9 ms for 99k vertices.
-3. Not tried: a smaller vertex (`scene::Vertex` is 72 bytes, all floats: the static draws read 40 of them), and the
-   mobys' vertex stage, still 6144 bytes of code.
+2. The GPU is still the limit in the heavy stretches at stock. Novalis from tick 6300 (its last pass window, 15.9 ms) is
+   vertices: ties 105k (3.6 ms), mobys 65k (3.0), shrubs' two cutout passes 46k each (2.0). Veldin from tick 6900 is
+   fragments: effect quads 2.6-2.8M (4.1 ms), beside ties 3.9 ms.
+3. So try next: a smaller vertex (`scene::Vertex` is 72 bytes, all floats: the static draws read 40 of them).
 4. The sky still shades 1.2-1.3M fragments on veldin (0.73 ms): the ties that cover it come later.
 
 ## Baseline
