@@ -2147,6 +2147,27 @@ void LevelScene::draw_visible_layer(
         glUniform2f(
             program->uniform("gameplay_rim_parameters"), m_gameplay_rim[0], m_gameplay_rim[1]
         );
+        // What the groups set in the program, looked up once and sent when it changes.
+        struct GroupUniform {
+            const char* name;
+            int location = -1;
+            float value = 0.0f;
+            bool sent = false;
+        };
+        std::array<GroupUniform, 5> group_uniforms{{
+            {"effect_additive"},
+            {"probe_effect"},
+            {"hero_shadow_receiver"},
+            {"gameplay_rim_enabled"},
+            {"effect_reference"},
+        }};
+        const auto find_group_uniforms = [&] {
+            for (GroupUniform& uniform : group_uniforms) {
+                uniform.location = program->uniform(uniform.name);
+                uniform.sent = false;
+            }
+        };
+        find_group_uniforms();
         for (std::size_t gi = 0; gi < groups.size(); ++gi) {
             Group& g = groups[gi];
             if (!visible[gi] || (!metal && (g.blend != 0) != effects)) {
@@ -2231,6 +2252,7 @@ void LevelScene::draw_visible_layer(
                     colour_set = false;
                     cutout = program->uniform("cutout");
                     colour = program->uniform("material_colour");
+                    find_group_uniforms();
                 }
             }
             if (m_lighting) {
@@ -2248,14 +2270,26 @@ void LevelScene::draw_visible_layer(
                     GL_ONE
                 );
             }
-            glUniform1i(program->uniform("effect_additive"), effects && g.blend == 2 ? 1 : 0);
-            glUniform1f(program->uniform("effect_reference"), effect_reference);
-            glUniform1i(program->uniform("probe_effect"), g.blend == 2 ? 1 : 0);
-            glUniform1i(program->uniform("hero_shadow_receiver"), g.hero_shadow_caster ? 1 : 0);
-            glUniform1i(
-                program->uniform("gameplay_rim_enabled"),
-                mobys && g.gameplay_essential && m_gameplay_rim[0] > 0 ? 1 : 0
-            );
+            const std::array<float, 5> group_values{
+                effects && g.blend == 2 ? 1.0f : 0.0f,
+                g.blend == 2 ? 1.0f : 0.0f,
+                g.hero_shadow_caster ? 1.0f : 0.0f,
+                mobys && g.gameplay_essential && m_gameplay_rim[0] > 0 ? 1.0f : 0.0f,
+                effect_reference,
+            };
+            for (std::size_t i = 0; i < group_uniforms.size(); ++i) {
+                GroupUniform& uniform = group_uniforms[i];
+                if (uniform.sent && uniform.value == group_values[i]) {
+                    continue;
+                }
+                uniform.value = group_values[i];
+                uniform.sent = true;
+                if (i == 4) {
+                    glUniform1f(uniform.location, uniform.value);
+                } else {
+                    glUniform1i(uniform.location, static_cast<int>(uniform.value));
+                }
+            }
             if (gl::glVertexKind != nullptr) {
                 const bool usable = !enhanced_rendering_available();
                 gl::glVertexKind(static_cast<int>(
