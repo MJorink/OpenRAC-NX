@@ -277,7 +277,7 @@ struct Slot {
     bool timing_started=false,timing_pending=false;
     bool scene_end_marked=false;  // 48 written already, by submit() at the render job's end
     // OPENRAC_DK_PASS_TIMING: the reports, and which pairs of them bracket which named pass.
-    struct PassPair { std::uint16_t name, depth, begin, end; };
+    struct PassPair { std::uint16_t name, depth, begin, end; std::uint32_t draws, uploads; };
     DkMemBlock pass = nullptr;
     std::vector<PassPair> pass_pairs;
     std::uint32_t pass_reports = 0;
@@ -314,8 +314,9 @@ struct Context {
     unsigned pass_capacity=kPassReports; // reports a slot holds
     unsigned pass_marks=1;               // reports a mark takes
     std::vector<std::array<double,kPassStatCount>> pass_stat;  // per name, sums since the last report
+    std::vector<std::array<std::uint64_t,2>> pass_draws;  // per name: draws, uniform uploads since the last report
     std::uint64_t pass_stat_rejected=0;
-    struct OpenPass { std::uint16_t name; int report; unsigned slot; std::uint64_t frame; };
+    struct OpenPass { std::uint16_t name; int report; unsigned slot; std::uint64_t frame; std::uint64_t draws, uploads; };
     std::vector<std::string> pass_names;
     std::vector<OpenPass> pass_stack;
     std::vector<double> pass_ms;

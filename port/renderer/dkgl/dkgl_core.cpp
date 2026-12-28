@@ -166,6 +166,8 @@ void read_passes(Slot& s) {
             }
             const double ms=double(dkTimestampToNs(b-a))/1.0e6;
             if(g->pass_stats) {
+                g->pass_draws[p.name][0]+=p.draws;
+                g->pass_draws[p.name][1]+=p.uploads;
                 // The counter word (+0) of the reports after each mark's timestamp.
                 std::array<double,kPassStatCount> d{};
                 bool ok=true;
@@ -214,15 +216,18 @@ void report_passes() {
         if(g->pass_stats) {
             const auto& st=g->pass_stat[i];
             log::info("  dk pass {}: {:.3f} ms/frame, {:.1f} calls/frame, depth {}; vertex shader {:.0f}, primitives "
-                      "into clipper {:.0f} out {:.0f}, fragment shader {:.0f}, samples passed {:.0f}",
+                      "into clipper {:.0f} out {:.0f}, fragment shader {:.0f}, samples passed {:.0f}; draws {:.1f}, "
+                      "uniform uploads {:.1f}",
                       g->pass_names[i],g->pass_ms[i]/f,double(g->pass_calls[i])/f,g->pass_depth[i],
-                      st[0]/f,st[1]/f,st[2]/f,st[3]/f,st[4]/f);
+                      st[0]/f,st[1]/f,st[2]/f,st[3]/f,st[4]/f,
+                      double(g->pass_draws[i][0])/f,double(g->pass_draws[i][1])/f);
         } else {
             log::info("  dk pass {}: {:.3f} ms/frame, {:.1f} calls/frame, depth {}",
                       g->pass_names[i],g->pass_ms[i]/f,double(g->pass_calls[i])/f,g->pass_depth[i]);
         }
     }
     for(auto& st:g->pass_stat) st.fill(0.0);
+    for(auto& d:g->pass_draws) d.fill(0);
     g->pass_stat_rejected=0;
     std::fill(g->pass_ms.begin(),g->pass_ms.end(),0.0);
     std::fill(g->pass_calls.begin(),g->pass_calls.end(),0);
@@ -1133,6 +1138,7 @@ bool open(const Config& config, std::string& error) {
             g->pass_capacity=kPassStatsReports;
             g->pass_marks=1+kPassStatCount;
             g->pass_stat.assign(kPassNames,{});
+            g->pass_draws.assign(kPassNames,{});
             log::info("dkgl: per-pass pipeline statistics on (OPENRAC_DK_PASS_STATS=1: vertex shader invocations, clipper "
                       "primitives in/out, fragment shader invocations, samples passed beside each pass mark; diagnostic, "
                       "each mark writes {} reports)",g->pass_marks);
@@ -1581,7 +1587,7 @@ void pass_begin(std::string_view name) {
     } else {
         ++g->pass_dropped;
     }
-    g->pass_stack.push_back({id, report, g->slot, g->frame});
+    g->pass_stack.push_back({id, report, g->slot, g->frame, g->counters.draws, g->counters.uniform_uploads});
 }
 
 void pass_end() {
@@ -1603,7 +1609,8 @@ void pass_end() {
     write_pass_mark(s, s.pass_reports);
     s.pass_reports += g->pass_marks;
     s.pass_pairs.push_back({open.name, std::uint16_t(g->pass_stack.size()), std::uint16_t(open.report),
-                            std::uint16_t(report)});
+                            std::uint16_t(report), std::uint32_t(g->counters.draws - open.draws),
+                            std::uint32_t(g->counters.uniform_uploads - open.uploads)});
 }
 
 bool pass_timing_enabled() {
