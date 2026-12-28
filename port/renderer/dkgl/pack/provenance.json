@@ -10,7 +10,7 @@
     "--flip-vert-y"
   ],
   "source": "openrac-shader-compiler --dkgl-programs (port/tools/shader_compiler): every program OpenGL links (FP32, clip distances, enhanced rendering off), and for each feature-mode shader the generic program (modes as uniforms), every mode 0, and the sets in renderer/dkgl/mode_variants.txt (renderer/dkgl/mode_template.h), then port/tools/deko3d/dk_pack.py",
-  "note": "Rebuilt 2026-12-20 for launcher v1.2.0 sources (mesh.frag mod_materials mode). The same tools rebuild the 2026-10-29 pack bit for bit. 2026-12-26: effect_quad.frag added (f5f1d640c8efa213), by the same tools; the others came out bit for bit. 2026-12-27: dk_pack.py makes vertex outputs the fragment shader does not read plain variables; the fragment shaders came out bit for bit. 2026-12-28: dk_pack.py fetches a joint's matrix only for a weight other than 0 (102 vertex shaders), with SPIRV-Cross 1.4.363.0 and the same uam sources, which rebuild the 2026-12-27 pack bit for bit; the others are unchanged. Later that day, by the same tools: no point size in any vertex shader and no clip distances in the 12 that draw static layers only.",
+  "note": "Rebuilt 2026-12-20 for launcher v1.2.0 sources (mesh.frag mod_materials mode). The same tools rebuild the 2026-10-29 pack bit for bit. 2026-12-26: effect_quad.frag added (f5f1d640c8efa213), by the same tools; the others came out bit for bit. 2026-12-27: dk_pack.py makes vertex outputs the fragment shader does not read plain variables; the fragment shaders came out bit for bit. 2026-12-28: dk_pack.py fetches a joint's matrix only for a weight other than 0 (102 vertex shaders), with SPIRV-Cross 1.4.363.0 and the same uam sources, which rebuild the 2026-12-27 pack bit for bit; the others are unchanged. Later that day, by the same tools: no point size in any vertex shader and no clip distances in the 12 that draw static layers only. 2026-12-28: effect_quad.frag in fewer instructions (da594e8c5d07d9e8 for f5f1d640c8efa213), by the same tools; its vertex shader came out bit for bit.",
   "stages": [
     {
       "name": "00a91ad7d28b3402.frag.dksh",
@@ -1405,6 +1405,18 @@
       "dksh_sha256": "56d2a7354f726a8515af7cf92a52b9b7bb6c00ea565ed9a15a319931fb3763f1"
     },
     {
+      "name": "da594e8c5d07d9e8.frag.dksh",
+      "spirv_sha256": "60f73c81afae9bc609a4e8d87c5fea8cb5982122fa93cc8a0a350ad7dd014718",
+      "glsl_sha256": "1116c274658d00b085495b6685357e04f46542357c04c212e4219ab622a3f5e8",
+      "dksh_sha256": "378da70a73aa38c94925ff782f8e7f6b19e668a87feee9853ccee78e894d0f36"
+    },
+    {
+      "name": "da594e8c5d07d9e8.vert.dksh",
+      "spirv_sha256": "2b04aa645f5a99334ec726f1efbbf3b6580868bbb7dc557ac6cdccaa88acbe59",
+      "glsl_sha256": "9fa7e617722d9925391d7e95a972e3ddaf9d039dd99c380bd8654bf612b26d65",
+      "dksh_sha256": "e99628c791ce7427953ef9fb65301b8e58cacfce8cb428c58990b411d4a7e655"
+    },
+    {
       "name": "dd08a6d185a3fd1e.frag.dksh",
       "spirv_sha256": "7fca7609054063fcc16540a9dc63327aa9f50de0847048fa9f31c63bb156a985",
       "glsl_sha256": "38d9d1f3d139792b4daaebb3f17714127c6f777b118b4fa5d46c3c83ef1849dd",
@@ -1571,18 +1583,6 @@
       "spirv_sha256": "bd753643bbc871c12d6162a1e7646e9a248c1494c7ada5a233eea5a5ee858077",
       "glsl_sha256": "31a32642794093f89a81a10a24319f9acfcc5b853bcd631afda8607cb2708cd9",
       "dksh_sha256": "d32a09e5ca30a395176ded48ccede1bb7f38b3e79b2ad724c7504c175f93c69b"
-    },
-    {
-      "name": "f5f1d640c8efa213.frag.dksh",
-      "spirv_sha256": "9fcbbf6212651b7092a2cf57148c07465c23d8310eaba8550f97713bf7c5b13b",
-      "glsl_sha256": "f23187aa6faf83cdde35255a272cf5782e14119d3ab0f617553d332f72c7109a",
-      "dksh_sha256": "9138468b00e6de20b1d2528b84d12a23d1075aaed9cba66717adf3518dcd99b1"
-    },
-    {
-      "name": "f5f1d640c8efa213.vert.dksh",
-      "spirv_sha256": "2b04aa645f5a99334ec726f1efbbf3b6580868bbb7dc557ac6cdccaa88acbe59",
-      "glsl_sha256": "9fa7e617722d9925391d7e95a972e3ddaf9d039dd99c380bd8654bf612b26d65",
-      "dksh_sha256": "e99628c791ce7427953ef9fb65301b8e58cacfce8cb428c58990b411d4a7e655"
     },
     {
       "name": "f96869afefe19628.frag.dksh",
