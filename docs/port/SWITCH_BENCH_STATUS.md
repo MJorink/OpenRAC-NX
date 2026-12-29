@@ -8,7 +8,9 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
    (see Tried): about 0.6 fps on novalis, but 1-11 pixels a picture change where ties meet at equal depth.
 2. The GPU is still the limit in the heavy stretches at stock, and recording comes before it: a ms of either counts. Short
    novalis, average: mobys 2.6 ms, shrubs 2.3, ties 1.9 + 1.2 their depth, terrain 1.7. Try next: a depth pass without
-   the ties that hide nothing, recording time (each draw looks its textures and samplers up again).
+   the ties that hide nothing. Recording, by the render worker's samples (short novalis, before the last two changes): `prepare_draw`
+   6.8% of the time (a cache miss a vertex buffer in `setup_vertices`; textures and samplers only 1.5%), `memmove` 4.8% (a buffer's
+   data is copied twice, `buffer_data` and `resolve`), `repeat_upload` compares whole uploads, 1.6%. Sample again first.
    Veldin from tick 6900 is fragments: effect quads 2.4M (3.2 ms).
 3. Effect quads: 1.39 ms a million fragments, of it 0.4 blending, 0.3 texture, the rest about 0.015 an instruction. Left:
    a program per blend or without the second texture (-0.07 each, estimated); cutting quads to what their texture
@@ -17,21 +19,21 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
 SD card: do not use a run with `grep -E 'cannot (be )?read|a WAD (output|stream)' run.log` (four had; none since it was reseated).
 ## Baseline
 
-Handheld, folders in `temp-logs/bench`. Stock: 2026-12-29, 35c05d810, three runs each (the range where they differ),
-`*-lights-frame`. Raised: 2026-12-28, 5fe9bbcd1, one run each, `*-packed-frame` (its stock: 57.66 and 55.79-56.24 fps).
+Handheld, folders in `temp-logs/bench`. Stock: 2026-12-29, e1cbc4b42, three runs each (the range where they differ),
+`*-alloc-frame` (before: `*-lights-frame`, 58.47-58.49 and 57.66-57.74 fps). Raised: 2026-12-28, 5fe9bbcd1, one run each, `*-packed-frame` (its stock: 57.66 and 55.79-56.24 fps).
 
 | | veldin raised | novalis raised | veldin stock | novalis stock |
 |---|---|---|---|---|
-| fps | 60.01 | 60.00 | 58.47-58.49 | 57.66-57.74 |
-| even | 97.0% | 98.4% | 84.1-85.4% | 80.2-81.5% |
-| p95 / p99 | 17.5 / 17.8 | 17.3 / 17.6 | 18.6 / 30.7 | 19.6 / 30.3 |
-| max ms | 29.2 | 28.7 | 33.9-34.3 | 37.0-37.3 |
-| over 1.25 | 8 | 7 | 201-205 | 282-290 |
-| over 2 | 0 | 0 | 3-6 | 3-4 |
-| tick p95 | 3.4 | 6.2 | 14.9-15.2 | 16.2 |
-| record avg | 4.7 | 6.4 | 7.0-7.1 | 9.2 |
-| gpu avg | 7.2 | 7.0 | 12.8-13.0 | 12.7-13.0 |
-| gpu worst window | 9.0 | 8.7 | 18.0-18.1 | 17.4 |
+| fps | 60.01 | 60.00 | 58.51-58.53 | 58.58-58.70 |
+| even | 97.0% | 98.4% | 84.5-86.0% | 91.0-91.5% |
+| p95 / p99 | 17.5 / 17.8 | 17.3 / 17.6 | 18.5 / 30.7 | 18.2 / 29.4 |
+| max ms | 29.2 | 28.7 | 33.9-34.5 | 33.7-42.9 |
+| over 1.25 | 8 | 7 | 200-206 | 166-177 |
+| over 2 | 0 | 0 | 3-6 | 1-3 |
+| tick p95 | 3.4 | 6.2 | 15.0-15.1 | 15.2-15.5 |
+| record avg | 4.7 | 6.4 | 6.7 | 8.2 |
+| gpu avg | 7.2 | 7.0 | 12.8-13.3 | 12.8 |
+| gpu worst window | 9.0 | 8.7 | 18.0-20.6 | 17.3 |
 
 (p95, p99: the highest of the three.) `tick` counts from when it was due: at stock it includes lateness.
 
@@ -57,6 +59,9 @@ image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing bui
 
 ## Tried
 
+- Kept: the strip clipper and shadow volumes reuse their memory (short novalis: recording 9.9 -> 8.8 ms, even 82 -> 96%): the worker waited
+  for the allocator's lock, shared with the game thread. Groups out of view left alone in `draw_layer`: -0.15 ms.
+  `renderer.h` includes `shadow_volume.h`: a change to either rebuilds nearly everything (7 min; one .cpp: 1 min).
 - Kept: the static stage's light colours from uniform buffers (short novalis: gpu 13.22 -> 12.89 ms, 59.06 -> 59.35 fps).
   A storage buffer: half of that. The texture with `& 1023, >> 10`: 0.15 ms. uam rounds an address in a uniform buffer
   down to 16 bytes: `v[i][j & 3]` reads `v[i].x`. Look at a run's pictures before its times: that wrong version was fast too.
