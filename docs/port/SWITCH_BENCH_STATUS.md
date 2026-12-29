@@ -39,10 +39,11 @@ Handheld, folders in `temp-logs/bench`. Stock: 2026-12-29, e1cbc4b42, three runs
 
 ## The game thread on novalis (stock)
 
-- Quick comparisons: `--env OPENRAC_CONTROL_FRAMES=2100` ends novalis after the first heavy stretch (70 s; 59.35 fps).
+- Quick comparisons: `--env OPENRAC_CONTROL_FRAMES=2100` ends novalis after the first heavy stretch (70 s; 59.47 fps).
 - Profile there at b5bc4ddfb: 29% waits and locks, then nothing over 3% (`Voice::run` 2.8, `memmove` 2.6). `bench run`
   does not fetch `pc-samples.txt`: take it off the card (`/switch/openrac`) by FTP after the run.
 - MSAA does nothing in the deko3d renderer: GL_MAX_SAMPLES is 1 (`dkgl_gl.cpp`), so all numbers are at 1 sample.
+- Not looked into: raised, the same uneven swaps in all runs: veldin at ticks 166, 330 and 5041; novalis at 1074, 2998, 3722, 4898, 6199.
 
 ## Building, a new checkout
 
@@ -53,10 +54,6 @@ A change to the pack's files alone does not repackage the NRO: delete `build-swi
 A new checkout: configure `port/build-switch-dk` (Makefiles), both rac1 decomps checked out and patched, the disc
 image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing builds: `temp-logs/bench/tools/README.md`.
 
-## Seen, not looked into
-
-- Raised, the same uneven swaps in all runs: veldin at ticks 166, 330 and 5041; novalis at 1074, 2998, 3722, 4898, 6199.
-
 ## Tried
 
 - Kept: the strip clipper and shadow volumes reuse their memory (short novalis: recording 9.9 -> 8.8 ms, even 82 -> 96%): the worker waited
@@ -65,14 +62,12 @@ image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing bui
 - Kept: the static stage's light colours from uniform buffers (short novalis: gpu 13.22 -> 12.89 ms, 59.06 -> 59.35 fps).
   A storage buffer: half of that. The texture with `& 1023, >> 10`: 0.15 ms. uam rounds an address in a uniform buffer
   down to 16 bytes: `v[i][j & 3]` reads `v[i].x`. Look at a run's pictures before its times: that wrong version was fast too.
-- Kept: a group's uniforms sent only when they change (short novalis: recording -0.3 ms, fps +0.1).
 - Kept: the solid ties' depth ahead of the terrain and sky (`OPENRAC_DEPTH_FIRST=0` without; gpu passes on novalis 12.72 -> 11.72
   ms, recording +0.4). With the terrain in it too: slower (56.9 for 58.2 fps short). Nearest-first (step 1) was measured without it.
-- Kept: no render graph for raster passes (`OPENRAC_RASTER_GRAPH=1` with; recording 10.7 -> 9.8 ms on short novalis).
+- Kept: no render graph for raster passes (`OPENRAC_RASTER_GRAPH=1` with; recording 10.7 -> 9.8 ms on short novalis); a group's uniforms sent only when they change (-0.3 ms).
 - Novalis' pictures from tick 550 on vary between runs in one small moving object, without the above too: compare several runs.
 - Kept: effect quads in fewer instructions, done where alpha is 0 (`effect_quad.frag`; veldin 57.66 -> 57.83 fps).
 - Kept: the level's vertices packed, 56 bytes for 72 (`port/scene/packed_vertex.h`; short novalis 57.86 -> 58.21 fps).
-- Taken out, changes pictures: the ties' solid pass nearest first (step 1): novalis 53.8 -> 54.4 fps, veldin no gain.
 - Kept: lighter shader stages for the static layers and the lit mobys (`TWINS` in `dk_pack.py`; short novalis 53.7 -> 57.8
   fps; `OPENRAC_DK_TWINS_OFF=3` for the old ones; in use when `grep 'drawn with its lighter' run.log` finds them). Veldin's
   picture 3750 differed by 3 pixels in one of three runs with them, in none without: not explained.
