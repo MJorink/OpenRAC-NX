@@ -17,5 +17,6 @@ public:
 private:
     Shader m_volume, m_composite;
     unsigned m_vao = 0, m_buffer = 0;
+    std::vector<Vec3> m_vertices;  // the frame's volumes, kept for its memory
 };
 }  // namespace openrac::renderer

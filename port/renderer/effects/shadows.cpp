@@ -88,12 +88,14 @@ void ShadowRenderer::render(const FrameInput& input, RenderState& state) {
     if (enhanced_rendering_available() && (input.hero_pixel_shadow || input.sun_pixel_shadow)) {
         return;
     }  // modern shadows resolve in mesh.frag
-    auto vertices =
-        shadow_volumes(input.shadow_capsules, input.shadow_extrusion, input.shadow_heights);
+    auto& vertices = m_vertices;
+    vertices.clear();
+    append_shadow_volumes(
+        input.shadow_capsules, input.shadow_extrusion, input.shadow_heights, vertices
+    );
     // Closed volumes count independently in the stencil, so every caster's join the one pass.
     for (const auto& set : input.shadow_sets) {
-        const auto more = shadow_volumes(set.capsules, set.extrusion, set.heights);
-        vertices.insert(vertices.end(), more.begin(), more.end());
+        append_shadow_volumes(set.capsules, set.extrusion, set.heights, vertices);
     }
     if (vertices.empty()) {
         return;

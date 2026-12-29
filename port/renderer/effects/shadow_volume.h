@@ -36,5 +36,12 @@ std::vector<Vec3> shadow_volumes(
     Vec3 extrusion,
     std::optional<std::array<float, 2>> heights = std::nullopt
 );
+// The same, added to `triangles`.
+void append_shadow_volumes(
+    std::span<const ShadowCapsule> capsules,
+    Vec3 extrusion,
+    std::optional<std::array<float, 2>> heights,
+    std::vector<Vec3>& triangles
+);
 
 }  // namespace openrac::renderer

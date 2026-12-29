@@ -4,6 +4,8 @@
 
 #include <cmath>
 #include <cstdint>
+#include <span>
+#include <utility>
 
 namespace openrac::renderer {
 
@@ -61,9 +63,9 @@ bool outside(const ClipVertex& v, int plane) {
 }
 
 // One plane's cut over the polygon, edge by edge from the last vertex to the first, as the program
-// walks it: an edge leaving keeps its cut, one coming back the cut and its end.
-std::vector<ClipVertex> cut(const std::vector<ClipVertex>& polygon, int plane) {
-    std::vector<ClipVertex> out;
+// walks it: an edge leaving keeps its cut, one coming back the cut and its end. Fills `out`.
+void cut(std::span<const ClipVertex> polygon, int plane, std::vector<ClipVertex>& out) {
+    out.clear();
     for (std::size_t i = 0; i < polygon.size(); ++i) {
         const ClipVertex& from = polygon[(i + polygon.size() - 1) % polygon.size()];
         const ClipVertex& to = polygon[i];
@@ -79,7 +81,6 @@ std::vector<ClipVertex> cut(const std::vector<ClipVertex>& polygon, int plane) {
             out.push_back(to);
         }
     }
-    return out;
 }
 
 EffectVertex effect_vertex(const ClipVertex& v) {
@@ -99,11 +100,11 @@ void clip_strip_triangle(
     const std::array<EffectVertex, 3>& triangle,
     std::vector<EffectVertex>& out
 ) {
-    std::vector<ClipVertex> polygon(3);
+    std::array<ClipVertex, 3> corners;
     unsigned any = 0, all = ~0u, all_scaled = ~0u;
     for (std::size_t i = 0; i < 3; ++i) {
         const EffectVertex& e = triangle[i];
-        ClipVertex& v = polygon[i];
+        ClipVertex& v = corners[i];
         for (int r = 0; r < 4; ++r) {
             v.p[r] = clip[r] * e.x + clip[4 + r] * e.y + clip[8 + r] * e.z + clip[12 + r];
             v.rgba[r] = static_cast<float>((e.rgba >> (8 * r)) & 0xFF);
@@ -126,8 +127,13 @@ void clip_strip_triangle(
     if ((all & kCut) != 0 || (all_scaled & 0x0F) != 0) {
         return;
     }
+    // Kept from call to call: thousands of triangles a frame, and the allocator's lock is shared
+    // with the game thread.
+    thread_local std::vector<ClipVertex> polygon, next;
+    polygon.assign(corners.begin(), corners.end());
     for (int plane = 0; plane < 5 && polygon.size() >= 3; ++plane) {
-        polygon = cut(polygon, plane);
+        cut(polygon, plane, next);
+        std::swap(polygon, next);
     }
     // The GS draws the cut polygon as a fan from its first vertex.
     for (std::size_t i = 1; i + 1 < polygon.size(); ++i) {

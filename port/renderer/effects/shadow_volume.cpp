@@ -25,13 +25,14 @@ float turn(Point a, Point b, Point c) {
     return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 }
 
-std::vector<Point> hull(std::vector<Point> p) {
+// The outline of `p`, which it sorts, into `out`; left empty when there is none.
+void hull(std::vector<Point>& p, std::vector<Point>& out) {
+    out.clear();
     std::sort(p.begin(), p.end());
     p.erase(std::unique(p.begin(), p.end()), p.end());
     if (p.size() < 3) {
-        return {};
+        return;
     }
-    std::vector<Point> out;
     for (const auto& v : p) {
         while (out.size() >= 2 && turn(out[out.size() - 2], out.back(), v) <= 0) {
             out.pop_back();
@@ -46,23 +47,22 @@ std::vector<Point> hull(std::vector<Point> p) {
         out.push_back(p[i]);
     }
     out.pop_back();
-    return out;
 }
 }  // namespace
 
-std::vector<Vec3> shadow_volumes(
+void append_shadow_volumes(
     std::span<const ShadowCapsule> capsules,
     Vec3 extrusion,
-    std::optional<std::array<float, 2>> heights
+    std::optional<std::array<float, 2>> heights,
+    std::vector<Vec3>& triangles
 ) {
-    std::vector<Vec3> triangles;
     if (!finite(extrusion) || dot(extrusion, extrusion) < 1.0e-8f) {
-        return triangles;
+        return;
     }
     if (heights
         && (!std::isfinite((*heights)[0]) || !std::isfinite((*heights)[1])
             || (*heights)[0] >= (*heights)[1] || extrusion[2] >= -1e-5f)) {
-        return triangles;
+        return;
     }
     const Vec3 d = normalize(extrusion);
     const Vec3 u = normalize(cross(std::fabs(d[2]) < 0.9f ? Vec3{0, 0, 1} : Vec3{1, 0, 0}, d));
@@ -70,6 +70,10 @@ std::vector<Vec3> shadow_volumes(
     const auto tri = [&](Vec3 a, Vec3 b, Vec3 c) {
         triangles.insert(triangles.end(), {a, b, c});
     };
+    // Kept from call to call: every capsule of every caster fills them, and the allocator's lock is
+    // shared with the game thread.
+    thread_local std::vector<Point> points, outline;
+    thread_local std::vector<Vec3> near, far;
     for (const auto& c : capsules) {
         if (!finite(c.a) || !finite(c.b) || !std::isfinite(c.radius_a) || !std::isfinite(c.radius_b)
             || c.radius_a < 0 || c.radius_b < 0 || std::max(c.radius_a, c.radius_b) <= 0) {
@@ -87,7 +91,7 @@ std::vector<Vec3> shadow_volumes(
         if (dot(side, side) < 0.5f) {
             side = u;
         }
-        std::vector<Point> points;
+        points.clear();
         const auto end = [&](Vec3 p, float radius, int segments) {
             const int n = segments > 0 ? std::clamp(segments, 3, 64) : 2;
             for (int i = 0; i < n; ++i) {
@@ -104,12 +108,13 @@ std::vector<Vec3> shadow_volumes(
         };
         end(a, c.radius_a, c.segments_a);
         end(b, c.radius_b, c.segments_b);
-        const auto outline = hull(std::move(points));
+        hull(points, outline);
         if (outline.size() < 3) {
             continue;
         }
         const float start = std::min(dot(a, d) - c.radius_a, dot(b, d) - c.radius_b);
-        std::vector<Vec3> near, far;
+        near.clear();
+        far.clear();
         for (const auto& p : outline) {
             const Vec3 q = add(add(Vec3{}, u, p[0]), v, p[1]);
             const auto origin = add(q, d, start);
@@ -133,6 +138,15 @@ std::vector<Vec3> shadow_volumes(
             tri(near[i], far[j], far[i]);
         }
     }
+}
+
+std::vector<Vec3> shadow_volumes(
+    std::span<const ShadowCapsule> capsules,
+    Vec3 extrusion,
+    std::optional<std::array<float, 2>> heights
+) {
+    std::vector<Vec3> triangles;
+    append_shadow_volumes(capsules, extrusion, heights, triangles);
     return triangles;
 }
 }  // namespace openrac::renderer
