@@ -479,7 +479,9 @@ DkGpuAddr resolve(Buffer& b) {
     if (s.cpu == nullptr) {
         return 0;
     }
-    std::memcpy(s.cpu, b.data.data(), size);
+    // A store kept larger than its data (the effects' vertices): the rest was never sent, and no
+    // draw reads it.
+    std::memcpy(s.cpu, b.data.data(), std::min<std::size_t>(b.written, size));
     b.ring_epoch = g->ring_epoch;
     b.ring_version = b.version;
     b.ring_addr = s.gpu;
@@ -1684,8 +1686,10 @@ void OPENRAC_GLAPI buffer_data(GLenum target, GLsizeiptr size, const void* data,
     b->data.resize(std::size_t(size));
     if (data != nullptr && size > 0) {
         std::memcpy(b->data.data(), data, std::size_t(size));
-    } else if (size > 0) {
-        std::memset(b->data.data(), 0, std::size_t(size));
+        b->written = std::size_t(size);
+    } else {
+        // Undefined until it is sent: what was there stays.
+        b->written = 0;
     }
     changed(*b);
 }
@@ -1701,6 +1705,7 @@ void OPENRAC_GLAPI buffer_sub_data(GLenum target, GLintptr offset, GLsizeiptr si
         return;
     }
     std::memcpy(b->data.data() + offset, data, std::size_t(size));
+    b->written = std::max(b->written, std::size_t(offset) + std::size_t(size));
     changed(*b);
 }
 

@@ -148,6 +148,7 @@ struct Texture {
 
 struct Buffer {
     std::vector<std::uint8_t> data;
+    std::size_t written = 0;  // bytes up to the end of what was sent since the store was made
     std::uint64_t version = 1;
     std::uint64_t changed_frame = 0;
     unsigned changes = 0;
