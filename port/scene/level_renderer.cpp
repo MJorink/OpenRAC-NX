@@ -1631,6 +1631,13 @@ void LevelScene::draw_layer(
                 group.camera_valid = group.pvs_valid = false;
                 continue;
             }
+            // Nothing reads what follows of a group out of view; its masks are compared again once
+            // it is in view. (Most groups are out of view, and each is a few cache misses.)
+            if (!visible[i]) {
+                camera_counts.candidates += group.count;
+                camera_counts.rejected += group.count;
+                continue;
+            }
             if (!use_pvs) {
                 if (!group.pvs_valid || group.pvs_mask != pvs_mask) {
                     group.camera_valid = false;
@@ -1665,10 +1672,6 @@ void LevelScene::draw_layer(
             }
             pvs_rejected += group.count - group.pvs_count;
             camera_counts.candidates += group.count;
-            if (!visible[i]) {
-                camera_counts.rejected += group.count;
-                continue;
-            }
             if (camera_culling_off) {
                 camera_counts.submitted += group.pvs_count;
                 camera_counts.rejected += group.count - group.pvs_count;
@@ -1676,18 +1679,27 @@ void LevelScene::draw_layer(
             }
             if (!group.camera_valid || group.camera_clip != view_projection) {
                 m_camera_survivors.clear();
+                // Copied from the first one left out on: a group with none left out draws its own.
+                bool all = true;
                 for (std::size_t n = 0; n < group.cpu_instances.size(); ++n) {
                     const auto& bounds = group.caster_bounds[n];
                     const bool ui = group.cpu_instances[n].moby_light[3] > 1.5f;
-                    if (use_pvs && !ui && !Pvs::visible(pvs_mask, group.occlusion[n])) {
-                        continue;
+                    if ((use_pvs && !ui && !Pvs::visible(pvs_mask, group.occlusion[n]))
+                        || (bounds.valid && !ui
+                            && outside(camera_planes, bounds.low, bounds.high))) {
+                        if (all) {
+                            all = false;
+                            m_camera_survivors.assign(
+                                group.cpu_instances.begin(),
+                                group.cpu_instances.begin() + static_cast<std::ptrdiff_t>(n)
+                            );
+                        }
+                    } else if (!all) {
+                        m_camera_survivors.push_back(group.cpu_instances[n]);
                     }
-                    if (bounds.valid && !ui && outside(camera_planes, bounds.low, bounds.high)) {
-                        continue;
-                    }
-                    m_camera_survivors.push_back(group.cpu_instances[n]);
                 }
-                group.camera_count = static_cast<int>(m_camera_survivors.size());
+                group.camera_count =
+                    all ? group.count : static_cast<int>(m_camera_survivors.size());
                 if (group.camera_count && group.camera_count != group.count) {
                     Group compact;
                     if (!group.camera_vao) {
@@ -1705,8 +1717,11 @@ void LevelScene::draw_layer(
             }
             camera_counts.submitted += group.camera_count;
             camera_counts.rejected += group.count - group.camera_count;
-            for (const auto& bounds : group.caster_bounds) {
-                camera_counts.unbounded += !bounds.valid;
+            // (All of a bounded group's have bounds.)
+            if (!group.bounded) {
+                for (const auto& bounds : group.caster_bounds) {
+                    camera_counts.unbounded += !bounds.valid;
+                }
             }
         }
     }
