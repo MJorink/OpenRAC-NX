@@ -1,16 +1,13 @@
 # Switch performance: where it stands
 
 How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
-
 ## Next step
-
 1. Parked by the player (2026-12-28), to look at again later, not to apply now: `temp-logs/bench/tools/ties-nearest-first.patch`
    (see Tried): about 0.6 fps on novalis, but 1-11 pixels a picture change where ties meet at equal depth.
 2. The GPU is still the limit in the heavy stretches at stock, and recording comes before it: a ms of either counts. Short
    novalis, average: mobys 2.6 ms, shrubs 2.3, ties 1.9 + 1.2 their depth, terrain 1.7. Try next: a depth pass without
-   the ties that hide nothing. Recording, by the render worker's samples (short novalis, before the last two changes): `prepare_draw`
-   6.8% of the time (a cache miss a vertex buffer in `setup_vertices`; textures and samplers only 1.5%), `memmove` 4.8% (a buffer's
-   data is copied twice, `buffer_data` and `resolve`), `repeat_upload` compares whole uploads, 1.6%. Sample again first.
+   the ties that hide nothing. Recording, by the render worker's samples (short novalis,
+   2026-12-29; it waits 46% of the time): `prepare_draw` 7.0% (spread thin), `memmove` 4.6, `draw_layer` 3.8, `draw_visible_layer` 3.8.
    Veldin from tick 6900 is fragments: effect quads 2.4M (3.2 ms).
 3. Effect quads: 1.39 ms a million fragments, of it 0.4 blending, 0.3 texture, the rest about 0.015 an instruction. Left:
    a program per blend or without the second texture (-0.07 each, estimated); cutting quads to what their texture
@@ -19,21 +16,21 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
 SD card: do not use a run with `grep -E 'cannot (be )?read|a WAD (output|stream)' run.log` (four had; none since it was reseated).
 ## Baseline
 
-Handheld, folders in `temp-logs/bench`. Stock: 2026-12-29, e1cbc4b42, three runs each (the range where they differ),
-`*-alloc-frame` (before: `*-lights-frame`, 58.47-58.49 and 57.66-57.74 fps). Raised: 2026-12-28, 5fe9bbcd1, one run each, `*-packed-frame` (its stock: 57.66 and 55.79-56.24 fps).
+Handheld, folders in `temp-logs/bench`. Stock: 2026-12-29, 29e724205, three runs each (the range where they differ),
+`*-orphan-frame` (before: `*-alloc-frame`, 58.51-58.53 and 58.58-58.70 fps). Raised: 2026-12-28, 5fe9bbcd1, one run each, `*-packed-frame` (its stock: 57.66 and 55.79-56.24 fps).
 
 | | veldin raised | novalis raised | veldin stock | novalis stock |
 |---|---|---|---|---|
-| fps | 60.01 | 60.00 | 58.51-58.53 | 58.58-58.70 |
-| even | 97.0% | 98.4% | 84.5-86.0% | 91.0-91.5% |
-| p95 / p99 | 17.5 / 17.8 | 17.3 / 17.6 | 18.5 / 30.7 | 18.2 / 29.4 |
-| max ms | 29.2 | 28.7 | 33.9-34.5 | 33.7-42.9 |
-| over 1.25 | 8 | 7 | 200-206 | 166-177 |
-| over 2 | 0 | 0 | 3-6 | 1-3 |
-| tick p95 | 3.4 | 6.2 | 15.0-15.1 | 15.2-15.5 |
-| record avg | 4.7 | 6.4 | 6.7 | 8.2 |
-| gpu avg | 7.2 | 7.0 | 12.8-13.3 | 12.8 |
-| gpu worst window | 9.0 | 8.7 | 18.0-20.6 | 17.3 |
+| fps | 60.01 | 60.00 | 58.51-58.53 | 58.93-58.99 |
+| even | 97.0% | 98.4% | 84.1-85.8% | 92.5-92.6% |
+| p95 / p99 | 17.5 / 17.8 | 17.3 / 17.6 | 18.5 / 30.8 | 17.9 / 28.8 |
+| max ms | 29.2 | 28.7 | 33.4-34.5 | 33.4-33.9 |
+| over 1.25 | 8 | 7 | 196-204 | 137-138 |
+| over 2 | 0 | 0 | 2-6 | 1 |
+| tick p95 | 3.4 | 6.2 | 15.0-15.2 | 14.6-14.9 |
+| record avg | 4.7 | 6.4 | 6.5 | 7.8 |
+| gpu avg | 7.2 | 7.0 | 12.9-13.1 | 12.9-13.1 |
+| gpu worst window | 9.0 | 8.7 | 18.0-18.1 | 17.3 |
 
 (p95, p99: the highest of the three.) `tick` counts from when it was due: at stock it includes lateness.
 
@@ -73,6 +70,9 @@ image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing bui
   picture 3750 differed by 3 pixels in one of three runs with them, in none without: not explained.
 - Kept: the moby cutouts' translucent pass with only the triangles that read part alpha (short novalis 50.5 -> 52.5
   fps), the sky after the solid terrain (-> 53.7). Not for shrubs: mipmaps read texels far outside a triangle.
+- Kept: only what was sent of the effects' vertex store is copied (recording 8.6 -> 8.3 ms on short novalis; novalis 58.6 -> 59.0 fps, veldin unchanged).
+- Taken out, no gain on recording (short novalis, patches in `temp-logs/bench/tools`): fewer cache misses in the visibility loop and
+  effect quads told apart sooner (`groups-quads-no-gain.patch`), effect uploads compared by hash (`upload-hash-no-gain.patch`, two runs).
 - Taken out, no gain: one vertex buffer binding (`share-bindings.patch`); the sound mixer's direct path; direct field
   reads in `read_live_moby`. Triangles reordered for vertex reuse gained 0.3 fps but changed single pixels at equal depth. Zcull is worth 1.6 fps, not made exact yet.
 - Look at a result that is too good: a field in `Primitive` (`scene/level.h`) changes the level cache's layout, and
