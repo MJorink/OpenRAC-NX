@@ -1127,6 +1127,7 @@ void describe_device() {
 
     vkGetPhysicalDeviceProperties2(g->physical, &p2);
     g->molten_vk = driver.driverID == VK_DRIVER_ID_MOLTENVK;
+    add_driver_id_quirks(g->quirks, driver.driverID);
     g->driver_version =
         driver.driverInfo[0] != '\0'
             ? std::format(

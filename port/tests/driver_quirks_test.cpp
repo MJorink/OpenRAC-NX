@@ -60,5 +60,13 @@ int main() {
 
     CHECK(quirks(0x10005, "llvmpipe (LLVM 19.1.1, 256 bits)").copy_damages_aspect);
 
+    // Only AMD's own driver resolves after the pass.
+    DriverQuirks resolve{};
+
+    openrac::vk::add_driver_id_quirks(resolve, VK_DRIVER_ID_AMD_PROPRIETARY);
+    CHECK(resolve.no_pass_resolve);
+    openrac::vk::add_driver_id_quirks(resolve, VK_DRIVER_ID_MESA_RADV);
+    CHECK(!resolve.no_pass_resolve);
+
     return openrac::test::result();
 }

@@ -71,4 +71,9 @@ DriverQuirks driver_quirks(const VkPhysicalDeviceProperties& device) {
     };
 }
 
+void add_driver_id_quirks(DriverQuirks& quirks, VkDriverId driver) {
+    // By the driver, not the vendor: Mesa's drivers run the same GPUs and are not known to.
+    quirks.no_pass_resolve = driver == VK_DRIVER_ID_AMD_PROPRIETARY;
+}
+
 }  // namespace openrac::vk

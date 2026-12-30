@@ -26,10 +26,17 @@ struct DriverQuirks {
     // A copy to one aspect of a packed depth-stencil image damages the other, and so can a
     // resolve: lavapipe.
     bool copy_damages_aspect = false;
+    // A colour resolve is a copy after the pass, not part of it (msaa-pass-resolve): AMD's own
+    // driver leaves coloured dots beside drawn pixels when the pass resolves. Seen with mods'
+    // overlay pictures; the copy, OpenGL and lavapipe draw them clean.
+    bool no_pass_resolve = false;
 };
 
 // The quirks of a device. OPENRAC_TILE_BASED and OPENRAC_PASS_TAPE decide theirs when set: 1 for
 // yes, anything else for no.
 [[nodiscard]] DriverQuirks driver_quirks(const VkPhysicalDeviceProperties& device);
+
+// The quirks known by the driver rather than the device, added once the driver is asked.
+void add_driver_id_quirks(DriverQuirks& quirks, VkDriverId driver);
 
 }  // namespace openrac::vk

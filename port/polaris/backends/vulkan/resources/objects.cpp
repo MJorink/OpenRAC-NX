@@ -789,10 +789,11 @@ bool resolve_in_pass(Image& src, Image& dst, const std::array<int, 8>& r) {
 
     // Only with the option on, for the whole image, from the open pass's multisampled colour into a
     // single-sampled colour attachment of the same size and format.
-    if (!renderer::render_opt::enabled(renderer::render_opt::Opt::MsaaPassResolve) || !whole
-        || !g->rendering || !g->pass.deferred || g->rendering_target.colour != &src
-        || src.samples == VK_SAMPLE_COUNT_1_BIT || dst.samples != VK_SAMPLE_COUNT_1_BIT
-        || src.format != dst.format || src.width != dst.width || src.height != dst.height
+    if (!renderer::render_opt::enabled(renderer::render_opt::Opt::MsaaPassResolve)
+        || g->quirks.no_pass_resolve || !whole || !g->rendering || !g->pass.deferred
+        || g->rendering_target.colour != &src || src.samples == VK_SAMPLE_COUNT_1_BIT
+        || dst.samples != VK_SAMPLE_COUNT_1_BIT || src.format != dst.format
+        || src.width != dst.width || src.height != dst.height
         || (dst.usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) == 0) {
         return false;
     }
