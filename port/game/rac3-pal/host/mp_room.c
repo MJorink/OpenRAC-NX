@@ -136,6 +136,7 @@ static struct {
     int sent_length, members_changed, since_sent;
     int results; /* 1 once the lobby shows the results of the match */
     int started_logged;
+    int bots_by_hand; /* The host chose a bot's team, so the others stay where they are too. */
 } stage;
 
 int rac3_room_active(void) {
@@ -339,7 +340,7 @@ static int starting_team(int seat, const player* newcomer) {
         /* Count only occupied seats with a colour the room still offers. */
         if (other && other != newcomer && other->admitted
             && (unsigned)other->p.team < (unsigned)teams
-            && !(wide && mp_bots_run() && movable_bot(other))) {
+            && !(wide && !stage.bots_by_hand && mp_bots_run() && movable_bot(other))) {
             sizes[other->p.team]++;
         }
     }
@@ -423,7 +424,10 @@ static void balance_bots(void) {
     /* Only Deathmatch has more than two sides (seen in game code: func_00199C48). */
     const int teams = rac3_room_teams();
 
-    mp_bot_balance(seats, stage.width, teams);
+    /* A team chosen by hand would not last past this update. */
+    if (!stage.bots_by_hand) {
+        mp_bot_balance(seats, stage.width, teams);
+    }
 
     int totals[kRac3MaxTeams] = {0}, assigned[kRac3MaxTeams] = {0};
 
@@ -790,10 +794,20 @@ static int apply_slot(int client, int local, const rac3_room_player* edit, int m
         take_clan(p, edit->clan);
     }
 
+    const int bot = mp_bot_link_owns(p->p.session);
+
+    /* A bot asks for a team only when somebody moved it. Its slot update after the join carries
+     * other fields as well. */
+    if (bot && mask == EDIT_TEAM && p->p.team != before.team) {
+        stage.bots_by_hand = 1;
+    }
+
     /* A legacy request carries the entire tuple. A simultaneous change
-     * takes precedence over READY, as in func_L39_006C1730. */
-    if (p->p.team != before.team || p->p.skin != before.skin || strcmp(p->p.name, before.name)
-        || strcmp(p->p.clan, before.clan)) {
+     * takes precedence over READY, as in func_L39_006C1730. A bot has nothing to look over, so
+     * its vote stays. */
+    if (!bot
+        && (p->p.team != before.team || p->p.skin != before.skin || strcmp(p->p.name, before.name)
+            || strcmp(p->p.clan, before.clan))) {
         p->p.ready = 0;
     } else if (mask & EDIT_READY) {
         p->p.ready = edit->ready;
@@ -1004,6 +1018,19 @@ void rac3_room_team_local(int local, int team) {
         edit.ready = 0;
         request_slot(local, edit, EDIT_TEAM);
     }
+}
+
+int rac3_room_bot_team(int32_t session, int team) {
+    const int client = mp_net_room_index_of(session);
+
+    /* Only the host's own copies take orders without the server. */
+    if (!rac3_room_is_host() || !mp_bot_link_owns(session) || !rac3_room_team_play()) {
+        return 0;
+    }
+
+    const rac3_room_player edit = {.team = (int16_t)team};
+
+    return apply_slot(client, 0, &edit, EDIT_TEAM, 0);
 }
 
 void rac3_room_skin_local(int local, int skin) {

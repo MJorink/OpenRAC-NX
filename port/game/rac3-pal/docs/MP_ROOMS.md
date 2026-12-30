@@ -778,7 +778,10 @@ The host stops asking for new tickets once the match starts. A player can displa
 The host counts human seats first, including both local players. On each staging update it
 assigns each confirmed bot in slot order to a smallest team, keeping its colour on ties.
 This covers changes of team and departures as well as new players. Humans stay where they chose,
-even if no even split is possible. Siege and CTF use two teams. Team Deathmatch keeps the
+even if no even split is possible. Once the host moves a bot by hand (MOVE TEAM on the player),
+the room keeps every bot on its team and does no more balancing. This move offers every colour of
+the room, goes straight into the settings without the server and keeps the bot's READY. A person's
+move goes through the server and stays two-way in rooms up to eight. Siege and CTF use two teams. Team Deathmatch keeps the
 eight disc choices through eight seats. Wider rooms offer one colour per seat up to twelve
 when all seated clients support them (see `RELAY_KINDS` in MP_PROTOCOL.md). A new console
 starts on a smallest team, counting people before the movable bots. Both local players

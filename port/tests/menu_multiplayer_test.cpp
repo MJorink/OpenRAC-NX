@@ -418,7 +418,8 @@ void test_team_move() {
         CHECK(team == 11);
         return 0x80FFA8A0u;
     };
-    services.teams = [] {
+    services.teams = [](std::int32_t id) {
+        CHECK(id == 8);
         return 12;
     };
     services.moderate = [](std::int32_t id, int op, int, int team, const char*) {

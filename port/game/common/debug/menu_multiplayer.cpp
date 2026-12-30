@@ -407,7 +407,7 @@ void moderation(const openrac_mp_tab& api, const openrac_chat_member& player, Se
     int minutes = 0;
     if (op == OPENRAC_TAB_TEAM) {
         // Games without a team count offer the two original sides.
-        const int teams = api.teams ? api.teams() : 2;
+        const int teams = api.teams ? api.teams(player.session) : 2;
 
         // A player joining the room can reduce the available colours.
         if (pick.team >= teams) {

@@ -4115,6 +4115,19 @@ void test_player_details() {
     known.world.people[3].powers = OPENRAC_FRONT_POWER_TEAM;
     open_card(known, 3);
     CHECK(known.canvas.shows("You have") && known.canvas.shows("MOVE TEAM"));
+
+    // One press is enough between two teams. With more the card stays open.
+    for (const int teams : {2, 8}) {
+        Session move;
+
+        move.world.state.match.teams = teams;
+        move.world.people[3].powers = OPENRAC_FRONT_POWER_TEAM;
+        open_card(move, 3);
+        move.press(PRESS_RIGHT);
+        move.press(PRESS_ACCEPT);
+        CHECK(move.find(OPENRAC_FRONT_DO_ADMIN).id == OPENRAC_FRONT_POWER_TEAM);
+        CHECK(move.front.popup_open() == (teams > 2));
+    }
 }
 
 // With no phrases the player can still close the list, and Accept sends nothing.

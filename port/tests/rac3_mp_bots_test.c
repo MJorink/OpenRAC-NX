@@ -292,6 +292,25 @@ static void test_full_room(void) {
     assert(!mp_bots_run());
 }
 
+/* Gives the host of the current room `count` bots with a seat each, sessions from `first` up. */
+void test_seat_bots(int32_t first, int count) {
+    started = 0;
+    mp_bots_want(count, MP_BOT_NORMAL);
+
+    /* Each renewed offer clears the wait between ticket requests. */
+    for (int i = 0; i < count; i++) {
+        mp_bots_limit(count);
+        mp_bots_frame();
+        mp_bots_ticket(TICKET);
+        room.m[room.count] = (member){.id = first + i, .index = room.count};
+        room.count++;
+        state_word(copies[i].told, first + i);
+        copies[i].told_size = sizeof(int32_t);
+        mp_bot_link_frame(take);
+        assert(mp_bot_link_owns(first + i));
+    }
+}
+
 /* A failed start gets one new ticket. Two loads can overlap, a third has to wait. */
 static void test_slow_starts(void) {
     started = 0;

@@ -1095,10 +1095,11 @@ static void moderate(const front_player* player, int power, int minutes, const c
         case OPENRAC_FRONT_POWER_TEAM:
             for (int slot = 0; slot < rac3_room_width() && !done; slot++) {
                 const rac3_room_player* seat = rac3_room_player_at(slot);
-                done = seat != NULL && seat->present && seat->session == session
-                       && mp_admin_team(
-                           session, rac3_next_team(seat->team, mp_admin_teams()), "Change team"
-                       );
+                done =
+                    seat != NULL && seat->present && seat->session == session
+                    && mp_admin_team(
+                        session, rac3_next_team(seat->team, mp_admin_teams(session)), "Change team"
+                    );
             }
             break;
         default:

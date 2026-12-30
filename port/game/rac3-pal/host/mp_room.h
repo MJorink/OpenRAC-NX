@@ -67,6 +67,8 @@ int rac3_room_toggle_ready(void);
 /* Changes the team or the skin of this console's player `local` (0 the first), as its slot update
  * on channel 17 would. */
 void rac3_room_team_local(int local, int team);
+/* The host's: puts its bot `session` on a team, where it stays. Returns 1 when the room took it. */
+int rac3_room_bot_team(int32_t session, int team);
 void rac3_room_skin_local(int local, int skin);
 /* The host's START: 1 when every joiner is ready (the settings are written for the match, the
  * game's own START runs next), 0 when it is refused. */

@@ -359,13 +359,24 @@ void draw_right(Front& front, Area area, const openrac_front_person& person) {
             if ((person.powers & static_cast<std::uint32_t>(power.bit)) == 0) {
                 continue;
             }
-            if (!ui.action(row(), say(power.label), true)) {
+
+            const bool team = power.bit == OPENRAC_FRONT_POWER_TEAM;
+            const Area line = row();
+            const bool chosen = ui.action(line, say(power.label), true);
+
+            if (team) {
+                draw_team(front, {line.right() - 14.0f, line.middle_y()}, person.team, 10.0f);
+            }
+            if (!chosen) {
                 continue;
             }
 
-            front.close_popup();
+            // Each press goes one team further, so with many the card stays for the next press.
+            if (!team || front.state().match.teams <= 2) {
+                front.close_popup();
+            }
 
-            if (power.bit == OPENRAC_FRONT_POWER_TEAM) {
+            if (team) {
                 front.send(OPENRAC_FRONT_DO_ADMIN, power.bit, 0, person.key);
             } else {
                 Memory& memory = front.memory();

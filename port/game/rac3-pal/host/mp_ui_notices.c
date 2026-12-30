@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "mp/game_protos.h"
+#include "mp_bot.h"
 #include "mp_filters.h"
 #include "mp_front.h"
 #include "mp_log.h"
@@ -349,6 +350,12 @@ int mp_ui_room_notice(void) {
 }
 
 void mp_ui_show_notices(gaddr mgr) {
+    /* Nobody closes a bot's box, and an open one keeps it from saying that it is ready. */
+    if (mp_bot()) {
+        g_notice_count = 0;
+        return;
+    }
+
     /* A box runs the manager's update, and so comes here again, until it is closed. */
     if (g_in_room || rac3_front_busy()) {
         return;

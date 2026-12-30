@@ -2928,7 +2928,7 @@ static void test_wide_room_teams(void) {
 
     rac3_room_team_local(0, teams - 1);
     assert(rac3_room_player_at(0)->team == teams - 1);
-    assert(mp_admin_teams() == teams);
+    assert(mp_admin_teams(srv.session) == teams);
     rac3_room_team_local(0, teams);
     assert(rac3_room_player_at(0)->team == teams - 1);
     rac3_room_team_local(0, rac3_next_team(teams - 1, teams));
@@ -2969,7 +2969,7 @@ static void test_wide_room_teams(void) {
     assert(rac3_room_player_at(width - 1)->team == first_team);
     GREF(uint8_t, gs() + GS_TEAM_PLAY) = 0;
     rac3_room_frame();
-    assert(mp_admin_teams() == 2);
+    assert(mp_admin_teams(srv.session) == 2);
     assert(rac3_room_player_at(width - 1)->team == width - 1);
 
     GREF(gaddr, SETTINGS) = 0;
@@ -8837,6 +8837,83 @@ static void city_order(void) {
     memset(&lobby, 0, sizeof lobby);
 }
 
+/* Seats bots in the current room (rac3_mp_bots_test.c). */
+void test_seat_bots(int32_t first, int count);
+
+/* A host sorts six bots into three red and three green, and they stay there, ready. */
+static void test_bot_teams(void) {
+    enum {
+        BOTS = 6,
+        FIRST_BOT = 30,
+        RED = 1,
+        GREEN = 2
+    };
+
+    openrac_transport offline = {.socket = -1, .blocked = 1};
+
+    setup();
+    srv.stream = &offline;
+    room.world = 5;
+    width = room.capacity;
+    test_seat_bots(FIRST_BOT, BOTS);
+    GREF(gaddr, SETTINGS) = 0x50000;
+    memset(G(gs()), 0, 0x200);
+    GREF(int32_t, gs() + GS_MODE) = kRac3Deathmatch;
+    GREF(uint8_t, gs() + GS_TEAM_PLAY) = 1;
+
+    for (int slot = 0; slot < width; ++slot) {
+        GREF(int16_t, at(GS_CLIENT, slot)) = (int16_t)slot;
+        GREF(int16_t, at(GS_STATE, slot)) = STATE_JOINED;
+    }
+
+    rac3_room_frame();
+
+    /* The server's move stays two-way for a person. A bot has every colour. */
+    assert(mp_admin_teams(20) == 2 && mp_admin_teams(FIRST_BOT) == kRac3DiscTeams);
+    assert(!rac3_room_bot_team(20, GREEN) && !rac3_room_bot_team(FIRST_BOT, kRac3DiscTeams));
+
+    /* Slots 0 and 1 have the host and a guest. */
+    for (int slot = 2; slot < width; ++slot) {
+        const rac3_room_player vote = {.ready = 1};
+
+        assert(apply_slot(slot, 0, &vote, EDIT_READY, 1));
+    }
+
+    for (int i = 0; i < BOTS; ++i) {
+        const int team = i < BOTS / 2 ? RED : GREEN;
+
+        assert(rac3_room_bot_team(FIRST_BOT + i, team));
+        rac3_room_frame();
+
+        /* Moving one leaves those before it alone. */
+        for (int done = 0; done <= i; ++done) {
+            const rac3_room_player* bot = rac3_room_player_at(2 + done);
+
+            assert(bot->team == (done < BOTS / 2 ? RED : GREEN) && bot->ready);
+        }
+    }
+
+    /* A guest's own change does not start the balancing again, and costs only its own vote. */
+    const rac3_room_player guest = {.team = GREEN, .ready = 1};
+
+    assert(apply_slot(1, 0, &guest, EDIT_READY, 1));
+    assert(apply_slot(1, 0, &guest, EDIT_TEAM, 2));
+    rac3_room_frame();
+    assert(!rac3_room_player_at(1)->ready);
+    assert(rac3_room_player_at(2)->team == RED && rac3_room_player_at(2)->ready);
+
+    /* An admin's move comes from the bot itself. */
+    const rac3_room_player moved = {.team = GREEN};
+
+    assert(apply_slot(2, 0, &moved, EDIT_TEAM, 2));
+    rac3_room_frame();
+    assert(rac3_room_player_at(2)->team == GREEN && rac3_room_player_at(2)->ready);
+
+    GREF(gaddr, SETTINGS) = 0;
+    srv.stream = NULL;
+    puts("rac3 bot teams: PASS");
+}
+
 /* Each front-end test runs in a fresh process with the same network and settings fixtures. */
 int test_front_records(openrac_transport* stream, const char** reply, const char* sent);
 
@@ -8853,7 +8930,10 @@ int main(int argc, char** argv) {
     rac3_ping_use();
 
     if (argc == 2 && !strcmp(argv[1], "bots")) {
-        return test_bots();
+        test_bots();
+        test_bot_teams();
+
+        return 0;
     }
 
     if (argc == 2 && !strcmp(argv[1], "records")) {
