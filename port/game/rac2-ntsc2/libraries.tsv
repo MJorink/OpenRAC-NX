@@ -494,3 +494,4 @@ func_0028C840	hud	Hud_QuickSelect_Update	hook	the paused quick select each tick 
 func_0028D110	hud	Hud_QuickSelect_Draw	hook	draws the paused quick select (weapon_wheel_draw): the slots' icons, the chosen weapon's name and ammo; returns the panel's width; the executable's and every level's copy are one hook point. A hook point for mods (docs/port/MODS.md); the game's C with none	int (unsigned int)
 # This release's own rows (release.json "extra").
 func_L00_00376D40	vendor	Vendor_DrawList	hook	The levels' copy of the vendor's list draw (func_002FAB0C): v2.00 names it apart, and the level's vendor screen calls it. One hook point with func_002FAB0C.
+func_0027A278	draw	BuildViewMatrices	wrap	the view matrices from the camera's eye and rows: a mod's camera (openrac_api.camera_set) written over the game's first (rac2/host/camera_override.c)	void (void)

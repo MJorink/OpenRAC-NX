@@ -1127,6 +1127,18 @@ void rac2_play_frame(void) {
 }
 
 /* The play calls the mods reach through openrac_game_play (game_host.h). */
+/* The class of the moby at `moby`, whether or not the level's list holds it (the vendor's preview
+ * moby is not in it): -1 for an address past the game's RAM, 0, or outside a level. */
+static int32_t moby_class_at(gaddr moby) {
+    if (!in_level() || moby == 0 || moby > openrac_guest_ram_size - (MOBY_OCLASS + 2u)) {
+        return -1;
+    }
+
+    const int32_t oclass = GREF(int16_t, moby + MOBY_OCLASS);
+
+    return oclass >= 0 ? oclass : -1;
+}
+
 static openrac_game_play play = {
     .levels = LEVELS,
     .level_names = rac2_level_names,
@@ -1163,6 +1175,8 @@ static openrac_game_play play = {
     .moby_hide = moby_hide,
     .bolts = bolts,
     .camera_position = camera_position,
+    .camera_set = rac2_camera_set,
+    .camera_view = rac2_camera_view,
     .world_family = world_family,
     .hero_moby = hero_moby,
     .moby_copy_check = moby_copy_check,
@@ -1175,6 +1189,7 @@ static openrac_game_play play = {
     .moby_status = rac2_moby_status,
     .weapon_record = rac2_weapon_record,
     .weapon_ignore_culling = rac2_weapon_ignore_culling,
+    .moby_class_at = moby_class_at,
     .mod_blocks = 1,
     .vendor_paint_color_set = rac2_ship_shack_color_set,
     .vendor_row_add = rac2_ship_shack_row_add,

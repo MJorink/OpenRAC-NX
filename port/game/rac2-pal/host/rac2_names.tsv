@@ -27,6 +27,8 @@ func_00277F48	func_00277DE8
 func_00277F48__game	func_00277DE8__game
 func_00279BD8	func_00279FC0
 func_00279BD8__game	func_00279FC0__game
+func_00279D18	func_0027A100
+func_00279D18__game	func_0027A100__game
 func_0027B440	func_0027B928
 func_0027B858	func_0027BD40
 func_0027B858__game	func_0027BD40__game

@@ -20,6 +20,8 @@ The game's texts from a mod, by their id, their line or their level, wherever th
 
 Mod-owned visual definitions (moby_visual_register): native model copies with caller-supplied colour ramps, texture overlays and preview framing; no game-specific assets or calibration values in the implementation.
 
+Going Commando answers the camera and drawn-moby calls Ratchet & Clank has: camera_view, camera_set and moby_model_at.
+
 More than one mod gets a place in Going Commando's pause menu Options: those that do not fit share a "Mods" row that lists them (ui_pause_item, up to OPENRAC_UI_PAUSE_LIST_ITEMS_MAX), and a mod can show that list on its own page and open the other mods' pages from it (ui_pause_list_take, ui_pause_item_info, ui_pause_item_open). The limit of OPENRAC_UI_PAGES_MAX pages is now for each mod.
 
 Going Commando's Ship Shack list for mods: the icon colour of a ship paint (vendor_paint_color_set) and rows of their own after the game's, in a list that scrolls through them all (vendor_row_add).

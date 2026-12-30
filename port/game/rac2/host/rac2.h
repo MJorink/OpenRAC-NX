@@ -45,6 +45,10 @@ extern const char* const rac2_level_names[RAC2_LEVELS];
 void rac2_start_level(int level, int new_game);
 /* The programs loaded since the start: each level's and the title's (level.c, ParseBin). */
 uint32_t rac2_program_loads(void);
+/* A mod's camera (camera_override.c, openrac_api.camera_set and camera_view). */
+int rac2_camera_set(const float eye[3], const float rows[9]);
+int rac2_camera_view(float eye[3], float rows[9]);
+
 /* Each tick before the follow camera at `camera` reads the stick (camera_latch.c): its NaN or
  * infinite numbers put back from the last good tick (camera_guard.c). */
 void rac2_camera_guard(uint32_t camera);

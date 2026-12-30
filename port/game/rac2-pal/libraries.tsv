@@ -495,3 +495,4 @@ func_0028D0C0	hud	Hud_QuickSelect_Draw	hook	draws the paused quick select (weapo
 # This release's own rows (release.json "extra").
 func_00307CE8	weapon	MegaturretUpdatePal	wrap	PAL's own Mega Turret update: with the game fix fix_pal_megaturret a turret still unfolding past 1.0 targets, as PCSX2's patch has it; the disc's never reaches its 6.5 (host/megaturret_pal.c)
 func_00131620	scf	sceScfGetLanguage	host	The PAL SDK language reader uses the port console language, as RAC1 does; the cached OSD word can predate the restored menu choice (T-69).	int (void)
+func_0027A100	draw	BuildViewMatrices	wrap	the view matrices from the camera's eye and rows: a mod's camera (openrac_api.camera_set) written over the game's first (rac2/host/camera_override.c)	void (void)
