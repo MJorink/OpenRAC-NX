@@ -3,14 +3,15 @@
 # Copyright (c) 2026 the OpenRAC contributors
 """Records and replays routes on a Switch and reports their frame times (docs/port/SWITCH_BENCH.md).
 
-  bench build                              the deko3d NRO, in the devkitA64 container
-  bench record NAME --level N              the player plays; ends with L+R+Minus
+  bench build [--game G]                   the deko3d NRO, in the devkitA64 container
+  bench record NAME --level N [--game G]   the player plays; ends with L+R+Minus
   bench run NAME [--clocks C] [--repeat N] [--env K=V ...] [--label TEXT]
   bench verify NAME [--clocks C]           replays and compares the hero's path (not a timing run)
   bench report RUN [RUN ...]               saved runs again, side by side
   bench clocks show|restore|C              C: stock, raised or CPU/GPU/MEMORY in MHz
   bench clean                              takes env.txt off the card (after a broken-off run)
 
+G: rac1 (the default) or rac2; a route names its own game.
 The console must be in sphaira (FTP and nxlink on); a run ends back there. SWITCH_IP overrides the
 address. A run sets the clocks through horizon-oc's config, and puts the config back afterwards.
 """
@@ -25,15 +26,33 @@ import socket
 import subprocess
 import sys
 import time
+import typing
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 HERE = pathlib.Path(__file__).resolve().parent
 ROUTES = HERE / "routes"
 OUT = ROOT / "temp-logs" / "bench"
-NRO = ROOT / "port" / "build-switch-dk" / "openrac-rac1-pal.nro"
+NRO = None  # another program than the game's own build (temp-logs/bench/tools/bench_nro.py)
 IP = os.environ.get("SWITCH_IP", "192.168.100.162")
 FTP_PORT = 5000
 IMAGE = "devkitpro/devkita64"
+
+
+class Game(typing.NamedTuple):
+    id: str      # openrac_game.id, as a route's first line has it
+    folder: str  # its build folder in port/
+    image: str   # the container it is built in
+    press: str   # OPENRAC_PRESS up to control: past the splash screen, then Start through scenes
+
+    def nro(self):
+        return NRO or ROOT / "port" / self.folder / f"openrac-{self.id}.nro"
+
+
+GAMES = {
+    "rac1": Game("rac1-pal", "build-switch-dk", IMAGE, "100:4000:5,k60:8:5"),
+    # Its C is generated at build time, which the stock image is too old for.
+    "rac2": Game("rac2-ntsc", "build-switch-rac2", "openrac/devkita64-clang", "300:4000:10,k60:8:5"),
+}
 HOME = "/switch/openrac"
 SD_BENCH = HOME + "/bench"
 CLOCK_CONFIG = "/config/horizon-oc/config.ini"
@@ -147,15 +166,16 @@ def restore_clocks():
 
 # ---- A run ----
 
-def launch(env, args):
-    if not NRO.exists():
-        sys.exit(f"{NRO} is missing: bench build")
+def launch(game, env, args):
+    nro = game.nro()
+    if not nro.exists():
+        sys.exit(f"{nro} is missing: bench build")
     ftp_put("".join(f"{k}={v}\n" for k, v in env.items()).encode(), HOME + "/env.txt")
     ftp_put((HERE / "bench-settings.ini").read_bytes(), SD_BENCH + "/settings.ini")
     r = subprocess.run(
-        ["docker", "run", "--rm", "--network", "host", "-v", f"{NRO.parent}:/nro:ro", IMAGE,
+        ["docker", "run", "--rm", "--network", "host", "-v", f"{nro.parent}:/nro:ro", IMAGE,
          "/opt/devkitpro/tools/bin/nxlink", "-a", IP, "-p", "openrac/openrac-test.nro",
-         "--args", " ".join(args), f"/nro/{NRO.name}"], capture_output=True, text=True)
+         "--args", " ".join(args), f"/nro/{nro.name}"], capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit("nxlink: " + (r.stdout + r.stderr)[-400:])
 
@@ -187,10 +207,10 @@ def clock_requests(clocks):
     return env
 
 
-def play(env, args, clocks, limit):
+def play(game, env, args, clocks, limit):
     """A run, made again (twice at most) when its clocks were wrong."""
     for left in (2, 1, 0):
-        log = play_once(env, args, clocks, limit)
+        log = play_once(game, env, args, clocks, limit)
         if "NOT the expected" not in log:
             return log
         found = [l for l in log.splitlines() if "switch clocks (expected" in l][-1:]
@@ -198,14 +218,14 @@ def play(env, args, clocks, limit):
     sys.exit("the clocks were wrong three times")
 
 
-def play_once(env, args, clocks, limit):
+def play_once(game, env, args, clocks, limit):
     """One run; the game's log. The card is put back as it was, also when the run fails."""
     need_console()
     started = time.time()
     old = ftp_get(HOME + "/test-logs/LATEST.txt")
     base = {
         "OPENRAC_DIRECT": "1",
-        "OPENRAC_PRESS": "100:4000:5,k60:8:5",
+        "OPENRAC_PRESS": game.press,
         "OPENRAC_AUDIO_TICKED": "1",
         "OPENRAC_FRAME_GRAPH": "1",
         "OPENRAC_PACING_RING": str(RING),
@@ -215,7 +235,7 @@ def play_once(env, args, clocks, limit):
     ended = False
     try:
         set_clocks(clocks)
-        launch({**base, **env}, args)
+        launch(game, {**base, **env}, args)
         ended = wait_end(limit)
     finally:
         if ended or port_open():
@@ -229,7 +249,7 @@ def play_once(env, args, clocks, limit):
         sys.exit("the run left no log folder: it ended before its log was opened, or crashed")
     name = new.decode().strip()
     # The live log: the run's folder lacks it, as the game still holds it open when it copies.
-    log = ftp_get(f"{HOME}/openrac-rac1-pal.log")
+    log = ftp_get(f"{HOME}/openrac-{game.id}.log")
     if log is None:
         sys.exit("no log on the card")
     log = log.decode(errors="replace")
@@ -253,9 +273,10 @@ def read_route(name):
     if not path.exists():
         sys.exit(f"no route {name}; there are: {', '.join(p.stem for p in sorted(ROUTES.glob('*.play'))) or 'none'}")
     text = path.read_text()
-    level = int(text.splitlines()[0].split()[3])
+    _, _, id, level = text.splitlines()[0].split()
+    game = next((g for g in GAMES.values() if g.id == id), None) or sys.exit(f"route {name}: no game {id}")
     end = int(re.search(r"^e (\d+)$", text, re.M).group(1))
-    return text, level, end
+    return text, game, int(level), end
 
 
 def points(text):
@@ -390,17 +411,19 @@ def note(folder, r):
 
 # ---- The commands ----
 
-def cmd_build(_):
+def cmd_build(a):
+    game = GAMES[a.game]
+    nro = game.nro()
     r = subprocess.run(
         ["docker", "run", "--rm", "-u", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp", "-v", f"{ROOT}:/src",
-         "-w", "/src/port", IMAGE, "cmake", "--build", "build-switch-dk", "--target", "openrac-rac1-pal_nro",
+         "-w", "/src/port", game.image, "cmake", "--build", game.folder, "--target", f"openrac-{game.id}_nro",
          f"-j{os.cpu_count()}"], capture_output=True, text=True)
     (OUT / "build.log").parent.mkdir(parents=True, exist_ok=True)
     (OUT / "build.log").write_text(r.stdout + r.stderr)
     if r.returncode != 0:
         errors = [l for l in (r.stdout + r.stderr).splitlines() if "error" in l.lower()][:15]
         sys.exit("\n".join(errors) + f"\nbuild failed: {OUT / 'build.log'}")
-    say(f"built {NRO} ({datetime.datetime.fromtimestamp(NRO.stat().st_mtime):%H:%M:%S})")
+    say(f"built {nro} ({datetime.datetime.fromtimestamp(nro.stat().st_mtime):%H:%M:%S})")
 
 
 def cmd_record(a):
@@ -408,7 +431,7 @@ def cmd_record(a):
         sys.exit(f"{route_path(a.name)} exists: --again records it anew")
     clocks = parse_clocks(a.clocks)
     say(f"starting level {a.level}; play, then L+R+Minus ends the recording")
-    log = play({"OPENRAC_RECORD": f"sdmc:{SD_BENCH}/record.play"}, game_args(a.level), clocks, 3600)
+    log = play(GAMES[a.game], {"OPENRAC_RECORD": f"sdmc:{SD_BENCH}/record.play"}, game_args(a.level), clocks, 3600)
     raw = ftp_get(SD_BENCH + "/record.play")
     if not raw:
         sys.exit("no recording on the card")
@@ -421,12 +444,12 @@ def cmd_record(a):
 
 
 def replay(a, extra, label):
-    text, level, end = read_route(a.name)
+    text, game, level, end = read_route(a.name)
     clocks = parse_clocks(a.clocks)
     need_console()
     ftp_put(text.encode(), SD_BENCH + "/replay.play")
     env = {"OPENRAC_REPLAY": f"sdmc:{SD_BENCH}/replay.play", "OPENRAC_CONTROL_FRAMES": str(end), **extra}
-    log = play(env, game_args(level), clocks, end / 50 + 240)
+    log = play(game, env, game_args(level), clocks, end / 50 + 240)
     return text, clocks, keep(a.name, clocks, label, log), log
 
 
@@ -486,10 +509,13 @@ def cmd_clean(_):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True)
-    sub.add_parser("build").set_defaults(run=cmd_build)
+    c = sub.add_parser("build")
+    c.add_argument("--game", choices=GAMES, default="rac1")
+    c.set_defaults(run=cmd_build)
     c = sub.add_parser("record")
     c.add_argument("name")
     c.add_argument("--level", type=int, required=True)
+    c.add_argument("--game", choices=GAMES, default="rac1")
     c.add_argument("--clocks", default="raised")
     c.add_argument("--again", action="store_true")
     c.set_defaults(run=cmd_record)
