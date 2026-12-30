@@ -2,7 +2,7 @@
 
 A native Nintendo Switch port of **Ratchet & Clank (2002)**, based on [OpenRAC](https://github.com/OpenRAC/OpenRAC).
 
-**An overclock and full application mode are required for full-speed play.** With the deko3d renderer, Veldin and Novalis hold 60 FPS at raised clocks (tested handheld at 720p, CPU 1963 MHz, GPU 998 MHz). The app does not apply an overclock automatically. Performance at stock clocks and a complete playthrough have not been verified.
+**Full application mode is required.** Veldin and Novalis run at 59.5 to 59.6 FPS at stock clocks and hold 60 at raised clocks (CPU 1785 MHz, GPU 768 MHz, memory 1600 MHz), measured handheld at 720p on two recorded routes. The app does not apply an overclock automatically. Other planets have not been measured, and a complete playthrough has not been verified.
 
 [Download releases](https://github.com/MJorink/OpenRAC-NX/releases) · [Build guide](port/platform/switch/README.md) · [Credits](CREDITS.md)
 
@@ -39,6 +39,13 @@ SD:/switch/openrac/
 - Memory-card saves stored on the SD card.
 - Native deko3d renderer (the Switch's own GPU API); an OpenGL build is available as a fallback.
 - In-game Video page with Performance, Balanced and Quality presets.
+
+### v0.4.0
+
+- Close to 60 FPS without an overclock: at stock clocks the Veldin route went from 44.5 to 59.6 FPS and the Novalis route from 37.5 to 59.5.
+- Steadier frame pacing, and fewer hitches from logging, shader loading and HUD text.
+- The frame counter's new Graph mode plots the last 240 frame times.
+- Prepared data from v0.3.0 is kept: Setup does not run again.
 
 ### v0.3.0
 
@@ -88,7 +95,7 @@ Save through the game's menu and wait for it to finish before exiting.
 ## Troubleshooting
 
 - **Missing files or interrupted setup:** open the Setup page and select prepare/resume.
-- **Low performance:** check that your overclock is active and you launched in full application mode.
+- **Low performance:** check that you launched in full application mode and use `OpenRAC-NX.nro`, not the OpenGL build. In heavy scenes, raised clocks help.
 - **Graphics problems:** try `OpenRAC-NX-OpenGL.nro` from the same release. It is slower, but uses a different renderer; mention in your report whether it shows the problem too.
 - **Reporting a bug:** [open an issue](https://github.com/MJorink/OpenRAC-NX/issues/new) with the build version, planet/scene and steps to reproduce it.
 - **Game log:** `SD:/switch/openrac/openrac-rac1-pal.log`
