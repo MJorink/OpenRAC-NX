@@ -42,6 +42,14 @@ Mods of textures, models and levels are made with the level editor instead
 16. [Menu rows](menu-rows.md): read the rows OpenRAC draws in the game's menus, and draw them your way; show the pause menu's list of mods on your own page (native mods, interface 1.43).
 17. [Effects](effects.md): overlay blends, camera shake and particles (native mods, interface 1.33, experimental).
 
+## Modding standards
+
+Agreements between mods, so that they fit together. None is required: a mod that does not follow them
+works as before.
+
+- [Icon glyphs](icon-glyphs.md): one place and one format for pictures of items, so that a weapon wheel or
+  a HUD can show the weapons other mods add.
+
 ## Reference
 
 Generated from the SDK's headers, tables and type files by OpenRAC's
