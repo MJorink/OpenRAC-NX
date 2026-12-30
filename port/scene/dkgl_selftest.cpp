@@ -23,6 +23,89 @@ struct InstanceFixture {
     std::array<float,4> light{},ambient{};
 };
 static_assert(sizeof(InstanceFixture)==120);
+// Scenes of random triangles, drawn as the game draws (reversed depth, near plane 0.25), each logged with its
+// pixels' hash: coarse depth culling (OPENRAC_DK_ZCULL) must not change a line. A kind of scene for each thing
+// that culling could get wrong, so that a difference says which.
+void depth_scenes(renderer::Shader& mesh,unsigned white,unsigned vertex_buffer,unsigned instance_buffer,std::array<Vertex,3> vertices,
+                  InstanceFixture instance) {
+    constexpr int kWidth=320,kHeight=192,kScenes=640,kDraws=24;
+    static constexpr const char* kinds[]={"plain","clamped","functions","copies","targets","stencil","range","all"};
+    std::array<renderer::FrameBuffer,2> targets;
+    std::string error;
+    for(auto& target:targets) if(!target.create(kWidth,kHeight,error)) {
+        log::error("dkgl depth scenes: target creation failed: {}",error);
+        return;
+    }
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D,white);  // (creating a target unbinds it)
+    renderer::Mat4 view{};  // x, y; z = 2 near - w for a depth of near / w in 0..1; w = -z
+    view[0]=1; view[5]=1.6f; view[10]=1; view[11]=-1; view[14]=.5f;
+    glUniformMatrix4fv(mesh.uniform("view_projection"),1,GL_FALSE,view.data());
+    instance.model=renderer::identity(); instance.palette=-1;
+    glDisable(GL_CULL_FACE); glDisable(GL_BLEND); glClearDepth(0); glClearStencil(0);
+    std::vector<unsigned char> pixels(std::size_t(kWidth)*kHeight*4);
+    for(unsigned scene=0;scene<kScenes;++scene) {
+        const unsigned kind=scene%8;
+        const auto has=[kind](unsigned k) { return kind==k || kind==7; };
+        std::uint32_t seed=scene*2654435761u+12345u;
+        const auto pick=[&seed](unsigned n) { seed=seed*1664525u+1013904223u; return (seed>>12)%n; };
+        const auto real=[&pick](float low,float high) { return low+(high-low)*float(pick(65536))/65535.f; };
+        unsigned at=0;
+        const auto bind=[&] { glBindFramebuffer(GL_FRAMEBUFFER,targets[at].id()); glViewport(0,0,kWidth,kHeight); };
+        glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE); glStencilMask(255); glClearColor(0,0,0,1);
+        if(has(1)) glEnable(GL_DEPTH_CLAMP); else glDisable(GL_DEPTH_CLAMP);
+        for(at=2;at-- >0;) { bind(); glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_STENCIL_BUFFER_BIT); if(at==0) break; }
+        for(unsigned n=0;n<kDraws;++n) {
+            if(has(4) && pick(4)==0) { at^=1; bind(); }
+            if(has(3) && pick(6)==0) {  // the other target's depth over this one's
+                glBindFramebuffer(GL_READ_FRAMEBUFFER,targets[at^1].id());
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER,targets[at].id());
+                glBlitFramebuffer(0,0,kWidth,kHeight,0,0,kWidth,kHeight,GL_DEPTH_BUFFER_BIT|GL_STENCIL_BUFFER_BIT,GL_NEAREST);
+                bind();
+            }
+            if(pick(12)==0) {  // a part cleared
+                glEnable(GL_SCISSOR_TEST);
+                glScissor(int(pick(kWidth/2)),int(pick(kHeight/2)),int(pick(kWidth/2)+1),int(pick(kHeight/2)+1));
+                glDepthMask(GL_TRUE); glClear(GL_DEPTH_BUFFER_BIT); glDisable(GL_SCISSOR_TEST);
+            }
+            static constexpr GLenum functions[]={GL_GEQUAL,GL_ALWAYS,GL_LESS,GL_EQUAL,GL_GREATER,GL_LEQUAL};
+            glDepthFunc(has(2) ? functions[pick(6)] : GL_GEQUAL);
+            glDepthMask(pick(4)!=0 ? GL_TRUE : GL_FALSE);
+            if(has(6) && glDepthRangef!=nullptr) {
+                const unsigned range=pick(4);
+                glDepthRangef(range==1 ? .5f : 0.f,range==2 ? 0.f : range==3 ? .5f : 1.f);
+            }
+            if(has(5)) {  // counted where hidden, or drawn where counted
+                glEnable(GL_STENCIL_TEST);
+                const bool count=pick(2)==0;
+                glStencilFunc(count ? GL_ALWAYS : 0x0205,0,255);  // GL_NOTEQUAL
+                glStencilOpSeparate(GL_FRONT_AND_BACK,GL_KEEP,count ? 0x1E02 : GL_KEEP,GL_KEEP);  // GL_INCR
+            }
+            const float far=pick(3)==0 ? 1.f : pick(2)==0 ? 6.f : 60.f;
+            const bool flat=pick(3)==0;  // at one distance, from a few: equal depths
+            const float distance=flat ? .125f*float(1u<<pick(6)) : 0;
+            for(auto& v:vertices) {
+                const float w=flat ? distance : real(pick(5)==0 ? -far*.3f : .02f,far);
+                const float reach=std::abs(w)*1.8f+.05f;
+                v.position[0]=real(-reach,reach); v.position[1]=real(-reach,reach); v.position[2]=-w;
+            }
+            for(unsigned c=0;c<3;++c) instance.tint[c]=real(.1f,1);
+            glBindBuffer(GL_ARRAY_BUFFER,vertex_buffer); glBufferSubData(GL_ARRAY_BUFFER,0,sizeof(vertices),vertices.data());
+            glBindBuffer(GL_ARRAY_BUFFER,instance_buffer); glBufferSubData(GL_ARRAY_BUFFER,0,sizeof(instance),&instance);
+            glDrawElementsInstanced(GL_TRIANGLES,3,GL_UNSIGNED_INT,reinterpret_cast<const void*>(3*sizeof(unsigned)),1);
+        }
+        glDisable(GL_STENCIL_TEST);
+        if(glDepthRangef!=nullptr) glDepthRangef(0,1);
+        std::uint64_t hash=14695981039346656037ull;
+        unsigned drawn=0;
+        for(at=0;at<2;++at) {
+            bind(); glReadPixels(0,0,kWidth,kHeight,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+            for(std::size_t i=0;i<pixels.size();++i) { hash=(hash^pixels[i])*1099511628211ull; drawn+=i%4==0 && pixels[i]!=0; }
+        }
+        log::info("dkgl depth scene {} {}: {:016x}, {} pixels drawn, GL error {:#x}",scene,kinds[kind],hash,drawn,glGetError());
+    }
+    glDisable(GL_DEPTH_CLAMP);
+    glBindFramebuffer(GL_FRAMEBUFFER,0);
+}
 }
 void dkgl_selftest(renderer::Shader& mesh) {
     static bool ran=false;
@@ -283,6 +366,7 @@ void dkgl_selftest(renderer::Shader& mesh) {
         glClearColor(0,0,0,1);
         glDeleteTextures(1,&big);
     }
+    depth_scenes(mesh,textures[0],vbo,instances_buffer,vertices,instance);
     log::info("dkgl selftest summary: {}/{} checks passed; see individual results above",passed,total);
     glBindFramebuffer(GL_FRAMEBUFFER,0); glBindVertexArray(0); glBindBuffer(GL_ARRAY_BUFFER,0);
     glDeleteBuffers(1,&vbo); glDeleteBuffers(1,&instances_buffer); glDeleteBuffers(1,&ebo);

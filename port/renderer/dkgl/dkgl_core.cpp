@@ -553,6 +553,7 @@ ImagePtr make_image(DkImageFormat format, int width, int height, unsigned levels
                    || format == DkImageFormat_ZF32 || format == DkImageFormat_Z16
                    || format == DkImageFormat_ZF32_X24S8;
     image->stencil = format == DkImageFormat_Z24S8 || format == DkImageFormat_ZF32_X24S8;
+    g->need_zcull_invalidate |= image->depth;  // its memory may have been another depth image's
     DkImageLayoutMaker maker;
     dkImageLayoutMakerDefaults(&maker, g->device);
     maker.flags = render || image->depth ? DkImageFlags_UsageRender : 0;
@@ -1227,18 +1228,16 @@ bool open(const Config& config, std::string& error) {
     DkQueueMaker queue;
     dkQueueMakerDefaults(&queue, g->device);
     queue.flags = DkQueueFlags_Graphics | DkQueueFlags_Compute | DkQueueFlags_HighPrio;
-    // Zcull (coarse early depth rejection by screen tile) off unless OPENRAC_DK_ZCULL=1. deko3d 0.5
-    // sets it up only from depth clears and target bindings; the renderers draw with reversed depth
-    // (clear 0, GL_GEQUAL, nearer is larger) and switch depth targets and directions within a frame.
-    // On hardware, near-camera geometry went missing while farther geometry behind it drew
-    // (2026-10-29 clips: ground under the camera, the landing ship, vendor models). Mesa's GL
-    // (which draws these right) has no Zcull. It only saves work: off cannot change a picture.
+    // Zcull (coarse early depth rejection by screen tile). It must never change a picture, but near geometry
+    // went missing with it (2026-10-29): deko3d drops its depths when the depth target's address changes, not
+    // when a copy writes the image, so it went on culling against what the copy replaced
+    // (need_zcull_invalidate). The self-test's depth scenes compare it with OPENRAC_DK_ZCULL=0.
     const char* zcull = std::getenv("OPENRAC_DK_ZCULL");
-    const bool zcull_on = zcull != nullptr && std::string_view(zcull) == "1";
+    const bool zcull_on = zcull == nullptr || std::string_view(zcull) != "0";
     if (!zcull_on) {
         queue.flags |= DkQueueFlags_DisableZcull;
     }
-    log::info("dkgl: Zcull {}", zcull_on ? "ON (OPENRAC_DK_ZCULL=1)" : "off (OPENRAC_DK_ZCULL=1 turns it on)");
+    log::info("dkgl: Zcull {}", zcull_on ? "on (OPENRAC_DK_ZCULL=0 turns it off)" : "off (OPENRAC_DK_ZCULL=0)");
     queue.commandMemorySize = 4u << 20;
     queue.flushThreshold = 512u << 10;
     g->queue = dkQueueCreate(&queue);

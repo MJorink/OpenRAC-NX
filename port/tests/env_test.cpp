@@ -421,6 +421,8 @@ void test_debugging_md_documents_the_table() {
         {"OPENRAC_LATE_IMAGE_REPEAT_STRICT", "port/game/common/frontend/frame.cpp"},
         {"OPENRAC_DK_COUNTERS", "port/renderer/dkgl/dkgl_core.cpp"},
         {"OPENRAC_DK_COMPRESSION", "port/renderer/dkgl/dkgl_core.cpp"},
+        {"OPENRAC_DK_ZCULL", "port/renderer/dkgl/dkgl_core.cpp"},
+        {"OPENRAC_DK_SELFTEST", "port/scene/level_renderer.cpp"},
         {"OPENRAC_DK_WORKER_SUBMIT", "port/renderer/dkgl/dkgl_core.cpp"},
         {"OPENRAC_DK_TILE_FIT", "port/renderer/dkgl/dkgl_core.cpp"},
         {"OPENRAC_DK_TWINS_OFF", "port/renderer/dkgl/dkgl_gl.cpp"},

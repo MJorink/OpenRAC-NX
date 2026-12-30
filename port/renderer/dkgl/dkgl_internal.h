@@ -409,6 +409,8 @@ struct Context {
     Target bound_target{};
     bool target_bound = false;
     bool need_image_barrier = false;  // an image was written by a copy or a pass: invalidate before sampling
+    // A depth image was made or written by a copy, which Zcull does not see: bind_target drops its depths.
+    bool need_zcull_invalidate = false;
     std::uint64_t barrier_epoch = 1;  // counts barriers: work before one is ordered before work after
     // Counts only the barriers that both wait and invalidate the texture cache (Image): a target
     // write stamped in an earlier one is finished and visible to sampling. The lazy target

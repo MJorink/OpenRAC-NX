@@ -4,6 +4,7 @@
 #include "scene/level_renderer.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -22,6 +23,9 @@
 #include "renderer/world/gl_world.h"
 #include "renderer/world/gs_pass.h"
 #include "renderer_shaders.h"
+#if defined(OPENRAC_DKGL_SELFTEST)
+#include "scene/dkgl_selftest.h"
+#endif
 #include "scene/hero_shadow.h"
 #include "scene/level_renderer_internal.h"
 #include "scene/moby_passes.h"
@@ -258,6 +262,11 @@ bool LevelScene::upload(
         )) {
         return false;
     }
+#if defined(OPENRAC_DKGL_SELFTEST)
+    if (const char* test = std::getenv("OPENRAC_DK_SELFTEST"); test != nullptr && *test == '1') {
+        dkgl_selftest(m_mesh);
+    }
+#endif
     if (gl::enhanced_rendering_available()) {
         std::string rigid_error;
         if (!make_rigid_depth_programs(rigid_error)) {

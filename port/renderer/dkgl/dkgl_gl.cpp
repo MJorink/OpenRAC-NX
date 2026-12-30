@@ -236,6 +236,14 @@ bool bind_target(Target& t) {
         dkImageViewDefaults(&depth, &t.depth->image);
     }
     dkCmdBufBindRenderTargets(c, colours, t.colour != nullptr ? 1 : 0, t.depth != nullptr ? &depth : nullptr);
+    if (g->need_zcull_invalidate) {
+        // deko3d forgets Zcull's depths when the depth target's address changes, not when a copy wrote it.
+        // Its DkInvalidateFlags_Zcull does nothing: it writes 0 to CLEAR_ZCULL_REGION (0x12C8), every enable
+        // off. This is what its macro for a changed address writes: depth, stencil, conservative.
+        const std::uint32_t word = (4u << 29) | (0x19u << 16) | 0x4B2u;
+        dkCmdBufReplayCmds(c, &word, 1);
+        g->need_zcull_invalidate = false;
+    }
     g->sent = {};
     g->bound_target = t;
     g->target_bound = true;
@@ -1328,6 +1336,10 @@ void upload(Image& image, int level, int x, int y, int w, int h, const RingSlice
             }
         }
         g->linear_written = true;
+    }
+    if (image.depth) {
+        g->need_zcull_invalidate = true;
+        g->target_bound = false;
     }
     after_transfer(CopySource::Upload);
     ++g->counters.texture_uploads;
@@ -2845,6 +2857,7 @@ void OPENRAC_GLAPI blit_framebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, 
         dkImageViewDefaults(&src, &from.depth->image);
         dkImageViewDefaults(&dst, &to.depth->image);
         dkCmdBufCopyImage(c, &src, &a, &dst, &b, 0);
+        g->need_zcull_invalidate = true;
     }
     // One ordering for both copies; each is counted by its source.
     if (colour_copy) {
