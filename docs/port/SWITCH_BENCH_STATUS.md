@@ -9,10 +9,9 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
    their depth, 0.4; terrain 1.7, 0.1. A static vertex: 8 ns, 1.1-1.2 vertices a triangle. Next: the shrubs, whose cutout and
    translucent passes draw the same 43k triangles twice (0.44 ms of vertices each), and the mobys' lighting (0.3 ms).
    (All measured before Zcull was on: measure again.) Novalis' uneven swaps are now at ticks 6300 (22) and 6900 (20) of 65-70.
-   Veldin from tick 6900 is fragments, and has 46 of its 59 uneven swaps: effect quads 2.4M (3.2 ms before Zcull). Start there.
-3. Effect quads: 1.39 ms a million fragments, of it 0.4 blending, 0.3 texture, the rest about 0.015 an instruction. Left:
-   a program per blend or without the second texture (-0.07 each, estimated); cutting quads to what their texture
-   shows (46% of the fragments have alpha 0), which may change single pixels, as leaving out w does (-0.07).
+3. Veldin from tick 6900 has 46 of its 59 uneven swaps: effect quads, 6.8 of the GPU's 14.3 ms in the last window (5.2M fragments, 46% of
+   alpha 0, mostly gaps inside one smoke texture). For the player to decide: `temp-logs/bench/tools/quad-cut-pixels.patch` cuts quads to what
+   shows: 6.82 -> 6.56 ms, uneven swaps there 46 -> 37, recording +1 ms (one run, not optimised); 108 of 132 pictures change, mostly 1-2 steps.
 
 SD card: do not use a run with `grep -E 'cannot (be )?read|a WAD (output|stream)' run.log` (four had; none since it was reseated).
 ## Baseline
@@ -73,6 +72,7 @@ image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing bui
 - Kept: only what was sent of the effects' vertex store is copied (recording 8.6 -> 8.3 ms on short novalis; novalis 58.6 -> 59.0 fps, veldin unchanged).
 - Taken out, no gain on recording (short novalis, patches in `temp-logs/bench/tools`): fewer cache misses in the visibility loop and
   effect quads told apart sooner (`groups-quads-no-gain.patch`), effect uploads compared by hash (`upload-hash-no-gain.patch`, two runs).
+- Taken out, no gain: the tiled cache (effects the same, +2 ms a frame in geometry); effect quads' texture alpha tested first (6.77 -> 6.83 ms).
 - Taken out, no gain: one vertex buffer binding (`share-bindings.patch`); the sound mixer's direct path; direct field
   reads in `read_live_moby`. Triangles reordered for vertex reuse gained 0.3 fps but changed single pixels at equal depth.
 - Look at a result that is too good: a field in `Primitive` (`scene/level.h`) changes the level cache's layout, and
