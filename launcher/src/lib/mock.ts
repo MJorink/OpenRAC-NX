@@ -1000,8 +1000,12 @@ function mockEditorInstall(): EditorInstall {
 type Listener = (event: JobEvent) => void;
 const listeners = new Set<Listener>();
 let nextJob = 0;
-let gameRunning =
-  typeof location !== "undefined" && new URLSearchParams(location.search).has("playing");
+/** `?playing`: rac1/pal runs beside the launcher; `?playing=rac2-ntsc` another, `=unknown` one
+ *  whose name was lost. */
+const playing = query.get("playing");
+let gameRunning = playing !== null;
+const runningLibrary =
+  playing === "unknown" ? null : `openrac-${playing === "" ? "rac1-pal" : playing}`;
 const timers = new Map<number, ReturnType<typeof setInterval>>();
 
 export function mockListen(handler: Listener): () => void {
@@ -5096,7 +5100,7 @@ export async function mockCall(
       return delay(null);
     // `?playing` in the preview: the Android game runs beside the launcher.
     case "game_status":
-      return delay({ running: gameRunning, library: gameRunning ? "openrac-rac1-pal" : null });
+      return delay({ running: gameRunning, library: gameRunning ? runningLibrary : null });
     case "game_window":
       if (args.stop) gameRunning = false;
 

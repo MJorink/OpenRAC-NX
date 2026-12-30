@@ -49,7 +49,7 @@ library (`libopenrac-rac1-pal.so`, whose `main` SDL calls as `SDL_main`). It
 runs in its own process (`:game`), because it reserves 4 GB of address space
 and quits with `exit()`, and in its own task, so the game and the launcher
 are two windows in Recents. While the game runs, its page in the launcher
-offers *Return to game* and *Stop the game*.
+offers *Resume* and *Quit game*, and Play is greyed out for the other games.
 
 ## Building and running the game
 

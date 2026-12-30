@@ -5,15 +5,15 @@
   import { fade, fly } from "svelte/transition";
 
   import { onAndroid } from "$lib/api";
-  import { app, gameWindow } from "$lib/app.svelte";
+  import { app, gameWindow, runningGame } from "$lib/app.svelte";
   import { gameArt, hideMissing } from "$lib/media";
   import { enter, reduced } from "$lib/motion";
   import { themeStyle } from "$lib/themes";
 
   import Icon from "./Icon.svelte";
 
-  /** The running game's id ("rac1"), from its library ("openrac-rac1-pal"); null when unknown. */
-  const game = $derived(app.game?.library?.replace(/^openrac-/, "").split("-")[0] ?? null);
+  /** The running game's id ("rac1"); null when unknown. */
+  const game = $derived(runningGame());
   const title = $derived(
     (game && app.library?.games.find((g) => g.id === game)?.title) ?? "Your game",
   );
@@ -44,18 +44,22 @@
     role="dialog"
     aria-modal="true"
     aria-labelledby="running-title"
+    tabindex="-1"
+    onkeydown={(e) => {
+      // B and Android's Back.
+      if (e.key === "Escape") app.runningAside = true;
+    }}
     style={game ? themeStyle(game) : ""}
     transition:fade={{ duration: reduced ? 0 : 260 }}
   >
     {#if art}<img class="art" src={art} alt="" decoding="async" onerror={hideMissing} />{/if}
     <div class="shade"></div>
     <div class="middle" in:fly|global={enter(80)}>
-      <p class="state"><span class="pulse"></span>Running</p>
       <h1 id="running-title">{title}</h1>
       <p class="muted">It waits where you left it while the launcher is open.</p>
       <div class="actions">
         <button class="primary" onclick={() => void act(false)} disabled={busy} {@attach focus}>
-          <Icon name="play" size={18} />Return to game
+          <Icon name="play" size={18} />Resume
         </button>
         <button onclick={() => void act(true)} disabled={busy}>
           <Icon name="x" size={18} />Quit game
@@ -118,27 +122,6 @@
     text-wrap: balance;
   }
 
-  .state {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0;
-    color: var(--ok);
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    font-size: 0.8125rem;
-  }
-
-  .pulse {
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: currentColor;
-    box-shadow: 0 0 0 0 currentColor;
-    animation: pulse 1.8s ease-out infinite;
-  }
-
   .muted {
     margin: 0 0 8px;
   }
@@ -161,15 +144,6 @@
     background: none;
     color: var(--soft);
     font-weight: 500;
-  }
-
-  @keyframes pulse {
-    0% {
-      box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 60%, transparent);
-    }
-    100% {
-      box-shadow: 0 0 0 12px transparent;
-    }
   }
 
   @keyframes drift {

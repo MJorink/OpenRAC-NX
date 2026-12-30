@@ -13,7 +13,7 @@
   import { fade, fly } from "svelte/transition";
 
   import { api, type AppInfo, onAndroid } from "$lib/api";
-  import { app, saveConfig } from "$lib/app.svelte";
+  import { app, gameRunning, quitFirst, readGame, saveConfig, toast } from "$lib/app.svelte";
   import { reduced } from "$lib/motion";
   import { modal } from "$lib/portal";
   import { day, when } from "$lib/reports";
@@ -243,6 +243,15 @@
   }
 
   async function install() {
+    // Android ends the game with the launcher it replaces: nothing unsaved is lost that way.
+    if (onAndroid) await readGame();
+
+    if (onAndroid && gameRunning()) {
+      toast(quitFirst());
+
+      return;
+    }
+
     if (busy || !(await keepChannel())) return;
     // The button goes: the focus stays on the screen.
     dialog?.focus();

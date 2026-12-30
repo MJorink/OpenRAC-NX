@@ -286,8 +286,10 @@ shows through it soft, as through frosted glass.
   the page under the rail) and gives a short push, as after one turn of the
   wheel down.
 - Right: year and region, the name in the game's title font, its newest save
-  or progress, notes (crash, mods), then Play (A), Game page (Y) and "..."
+  or progress, notes (crash, mods), then Play (A), Game page (an icon, also Y; user decision) and "..."
   (`src/lib/gameMenu.svelte.ts`), and the Mods switch under them, the same pill as on the desktop's game page (X turns it).
+  While a game runs, its button says Resume, and Play is greyed out for the others. No green
+  "Running" label (user decision).
   The buttons and the pad's glyphs are filled (`--control-card`), never see-through.
   With game colours on, the disc picked brings its game's colours. Sizes scale with the window height (`clamp()`).
   Up Your Arsenal, and Deadlocked once it can be played, has **Play online** beside Play (user decision), and Game page and "..." on a

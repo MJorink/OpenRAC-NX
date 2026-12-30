@@ -12,6 +12,7 @@
     chooseRenderer,
     guard,
     removalBlocked,
+    runningGame,
     toast,
   } from "$lib/app.svelte";
   import { gpu, readGpu } from "$lib/gpu.svelte";
@@ -92,7 +93,7 @@
     saving = false;
 
     if (saved) {
-      toast(app.game?.running ? "Used after the game restarts." : "Used from the next start.");
+      toast(runningGame() === game ? "Used after the game restarts." : "Used from the next start.");
     }
   }
 

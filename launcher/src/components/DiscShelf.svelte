@@ -8,7 +8,7 @@
 
   import type { GameView, SaveSlotInfo } from "$lib/api";
   import { api } from "$lib/api";
-  import { app, dismissCrashes, openVersion, pickVersion } from "$lib/app.svelte";
+  import { app, dismissCrashes, openVersion, pickVersion, toast } from "$lib/app.svelte";
   import { supports } from "$lib/capabilities";
   import { grouped, pct } from "$lib/format";
   import { gameMenu, setWithMods, startsPlay } from "$lib/gameMenu.svelte";
@@ -55,6 +55,13 @@
   const next = $derived(game && v ? playerState(game, v) : null);
   const name = $derived(titleLines(game?.title ?? ""));
   const offers = $derived(offersStep(next));
+  /** Another game runs: Play shows greyed out. It stays pressable (and in the controller's reach),
+   *  to say why. */
+  const waits = $derived(next?.kind === "waiting");
+  /** Whether the main button, or a running step in its place, stands beside Game page. */
+  const pair = $derived(
+    offers || waits || next?.kind === "installing" || next?.kind === "building",
+  );
   const playable = $derived(hasPort(v));
   const warning = $derived(playWarning(v));
   const crashed = $derived(game ? (app.crashes[game.id]?.recent ?? 0) > 0 : false);
@@ -118,7 +125,9 @@
 
     return seconds ? when(seconds) : null;
   });
-  const continues = $derived(next?.kind === "play" && !!last);
+  const continues = $derived(
+    (next?.kind === "play" || (waits && next?.label === "Play")) && !!last,
+  );
 
   // ---- what changed ----
 
@@ -443,6 +452,12 @@
   function primary() {
     if (!v || !next || !game) return;
 
+    if (waits) {
+      toast(next.hint);
+
+      return;
+    }
+
     if (!offers) {
       openVersion(v.key);
 
@@ -656,7 +671,7 @@
               </p>
             {:else if rebuilt !== null && !playable}
               <p class="save">Not playable yet · <b>{pct(rebuilt)}</b> of its code rebuilt</p>
-            {:else}
+            {:else if next.kind !== "return"}
               <!-- Not a class from the tone: "info" would match the .info box above. -->
               <p class={["save", { ok: next.tone === "ok", warn: next.tone === "warn" }]}>
                 {next.status}
@@ -673,7 +688,7 @@
             {#if matched}<p class="note mono">{matched} matched</p>{/if}
           </div>
           <!-- The buttons and the switches under them share one width: the switches split it. -->
-          <div class="buttons">
+          <div class={["buttons", { pair, more: menu.length > 0 }]}>
             <div class="acts" in:fly={enter(3)}>
               {#if work}
                 <!-- The page has the step's details and its Stop. -->
@@ -691,16 +706,26 @@
                     </span>
                   {/each}
                 </button>
-              {:else if offers}
-                <button class={["go", { primary: next.primary }]} onclick={primary}>
+              {:else if offers || waits}
+                <button
+                  class={["go", { primary: next.primary }]}
+                  aria-disabled={waits || undefined}
+                  title={waits ? next.hint : undefined}
+                  onclick={primary}
+                >
                   <span class="glyph a" aria-hidden="true">A</span><span class="label">
                     {continues ? "Continue" : next.label}
                   </span>
                 </button>
               {/if}
-              <button onclick={openPage}>
-                <span class="glyph" aria-hidden="true">Y</span><span class="label">Game page</span>
-              </button>
+              <!-- An icon beside Play (user decision); alone, it has the room for its words. -->
+              {#if pair}
+                <button class="page" onclick={openPage} aria-label="Game page" title="Game page">
+                  <Icon name="info" size={20} />
+                </button>
+              {:else}
+                <button onclick={openPage}><span class="label">Game page</span></button>
+              {/if}
               {#if menu.length}<Menu items={menu} />{/if}
             </div>
             {#if startsGame && playable}
@@ -920,7 +945,7 @@
     max-width: 560px;
     /* One scale for the words and buttons beside the disc, from the screen's height: a phone held
        sideways (about 410 px) gets the small end, a tablet or a desktop window the large one. */
-    --ctl: clamp(42px, 7vh, 52px);
+    --ctl: clamp(44px, 7vh, 52px);
     --ctl-font: clamp(0.9375rem, 2.3vh, 1.0625rem);
     /* The secondary buttons: a light veil, so they show on the page's dark ground. */
     --veil: color-mix(in srgb, var(--text) 9%, transparent);
@@ -1001,16 +1026,15 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* The buttons stay on one line: tighter when the words are narrow, and the label shortened with
-     "..." only if even that is not enough. */
+  /* The buttons stay on one line, tighter when the words are narrow. */
   .acts {
-    display: flex;
-    gap: 10px;
+    display: grid;
+    grid-template-columns: var(--cols);
+    gap: var(--gap);
     margin-top: clamp(16px, 4vh, 28px);
   }
 
   .acts button {
-    flex: 0 1 auto;
     min-width: 0;
     display: inline-flex;
     align-items: center;
@@ -1037,8 +1061,10 @@
   }
 
   @container (max-width: 420px) {
-    .acts {
-      gap: 6px;
+    /* Over the row's own widths below. */
+    .info .buttons {
+      --gap: 6px;
+      --words: 190px;
     }
 
     .acts button {
@@ -1059,12 +1085,28 @@
     }
   }
 
-  /* The "..." menu's button, as tall and round as the buttons beside it. */
-  .acts :global(.menu) {
-    flex: none;
+  .acts .page {
+    padding: 0;
   }
 
-  .acts :global(.trigger) {
+  /* The main button's words are never shortened: the row grows. */
+  .acts .go {
+    min-width: auto;
+  }
+
+  /* Greyed out, not see-through: the wave behind would show. */
+  .acts .go[aria-disabled="true"] {
+    opacity: 1;
+    color: var(--dim);
+  }
+
+  .go[aria-disabled="true"] .glyph.a {
+    background: color-mix(in srgb, var(--text) 14%, transparent);
+    color: var(--dim);
+  }
+
+  /* The "..." menu's button, as tall and round as the buttons beside it. */
+  .acts :global(.menu .trigger) {
     width: var(--ctl);
     height: var(--ctl);
     border-radius: var(--radius);
@@ -1072,11 +1114,28 @@
     box-shadow: none;
   }
 
-  /* As wide as the row of buttons, no wider: the switches under it fill that width. */
   .buttons {
+    --gap: 10px;
+    --words: 225px;
+    --cols: minmax(0, 1fr);
     display: inline-flex;
     flex-direction: column;
     max-width: 100%;
+  }
+
+  .buttons.more {
+    --cols: minmax(0, 1fr) var(--ctl);
+  }
+
+  /* Play takes what the icons leave of the row, which is one width from game to game, whatever
+     Play says ("Resume", "Continue"). */
+  .buttons.pair {
+    --cols: 1fr var(--ctl);
+    min-width: min(100%, calc(var(--ctl) * 2.4 + var(--words)));
+  }
+
+  .buttons.pair.more {
+    --cols: 1fr var(--ctl) var(--ctl);
   }
 
   /* Two equal columns, each at least as wide as its words; anything else takes a row of its own. */
@@ -1084,7 +1143,7 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(max-content, 1fr));
     align-items: center;
-    gap: 10px;
+    gap: var(--gap);
     margin-top: clamp(8px, 1.8vh, 12px);
   }
 

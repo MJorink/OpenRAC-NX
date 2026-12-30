@@ -225,11 +225,63 @@ describe("Android launcher", () => {
     const running = page.getByRole("dialog", { name: "Ratchet & Clank" });
 
     await running.waitFor();
-    await expect(running.getByRole("button", { name: /Return to game/ }).count()).resolves.toBe(1);
+    await expect(running.getByRole("button", { name: "Resume" }).count()).resolves.toBe(1);
     await expect(running.getByRole("button", { name: /Quit game/ }).count()).resolves.toBe(1);
     await running.getByRole("button", { name: /Use the launcher meanwhile/ }).click();
     await running.waitFor({ state: "detached" });
-    await expect(page.getByRole("button", { name: /Return to game/ }).count()).resolves.toBe(1);
+    await expect(page.locator(".acts .go .label").textContent()).resolves.toMatch(/Resume/);
+    // The button says it all: no "Running" beside it.
+    await expect(page.getByText("Running", { exact: true }).count()).resolves.toBe(0);
+  });
+
+  it("greys Play out while another game runs, and quits that one from the menu", async () => {
+    await open("playing=rac2-ntsc&built&version=rac1/pal&page=library");
+    await page.getByRole("button", { name: "Use the launcher meanwhile" }).click();
+    const go = page.locator(".acts .go");
+
+    await page.locator('.acts .go[aria-disabled="true"]').waitFor();
+    await expect(go.textContent()).resolves.not.toMatch(/Resume/);
+    // Pressed all the same (the disc, or A), it says why and starts nothing.
+    await go.click({ force: true });
+    await page.getByText("Quit Going Commando first.").first().waitFor();
+    expect(await page.getByRole("dialog", { name: /^Starting/ }).count()).toBe(0);
+    await page.locator(".acts .trigger").click();
+    await page.getByRole("menuitem", { name: /^Quit / }).click();
+    await page.locator(".acts .go.primary").waitFor();
+  });
+
+  it("offers Resume on no game when it is not known which one runs", async () => {
+    await open("playing=unknown&built&version=rac1/pal&page=library");
+    await page.getByRole("button", { name: "Use the launcher meanwhile" }).click();
+    await page.locator('.acts .go[aria-disabled="true"]').waitFor();
+    await page.locator(".acts .trigger").click();
+    await page.getByRole("menuitem", { name: "Resume the open game" }).waitFor();
+  });
+
+  it("puts the running game's screen aside by B", async () => {
+    await open("playing&built&version=rac1/pal&page=library");
+    const running = page.getByRole("dialog", { name: "Ratchet & Clank" });
+
+    await running.waitFor();
+    await page.evaluate(() =>
+      (window as unknown as { __openracBack: () => boolean }).__openracBack(),
+    );
+    await running.waitFor({ state: "detached" });
+  });
+
+  it("keeps the buttons' row one width, whatever Play says, Game page an icon in it", async () => {
+    const widths: number[] = [];
+
+    for (const query of ["built", "playing&built", "playing=rac2-ntsc&built"]) {
+      await open(`${query}&version=rac1/pal&page=library`);
+      const gamePage = page.locator(".acts").getByRole("button", { name: "Game page" });
+
+      await gamePage.waitFor();
+      await expect(gamePage.textContent()).resolves.toMatch(/^\s*$/);
+      widths.push(await page.locator(".acts").evaluate((e) => (e as HTMLElement).offsetWidth));
+    }
+
+    expect(new Set(widths).size).toBe(1);
   });
 
   it("offers a new launcher by itself, once until put off", async () => {

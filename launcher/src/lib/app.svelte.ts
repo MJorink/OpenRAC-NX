@@ -144,9 +144,48 @@ export const app = $state<AppState>({
   editorDownloading: false,
 });
 
-/** Android: whether the game still runs beside the launcher, read when the launcher comes back
- *  in front and after a start. */
-export async function readGame() {
+/** "openrac-rac1-pal" -> "rac1/pal"; null for no such name. */
+function versionOf(library: string | null | undefined): string | null {
+  const ran = library?.match(/^openrac-([a-z0-9]+)-([a-z0-9_]+)$/);
+
+  return ran?.[1] && ran[2] ? `${ran[1]}/${ran[2]}` : null;
+}
+
+/** Android: the game running beside the launcher ("rac1"); null when none runs, or which one it is
+ *  is not known (gameRunning says whether one does). */
+export function runningGame(): string | null {
+  return app.game?.running ? (versionOf(app.game.library)?.split("/")[0] ?? null) : null;
+}
+
+/** Android: another game than GAME runs, so GAME cannot start: one runs at a time. */
+export function otherGameRuns(game: string): boolean {
+  return onAndroid && !!app.game?.running && runningGame() !== game;
+}
+
+/** What to do about the game that keeps another from starting. */
+export function quitFirst(): string {
+  const id = runningGame();
+  const title = app.library?.games.find((g) => g.id === id)?.title;
+
+  return `Quit ${title ? shortTitle(title) : "the running game"} first.`;
+}
+
+/** The game's activity ended (its own process: no job ends with it): its log, any crash report and
+ *  its saves are new, so the lists read them again. */
+function gameEnded(version: string | null) {
+  app.reportsChanged++;
+  app.savesChanged++;
+  void countCrashes();
+  if (version) void checkPcsx2Pack(version);
+}
+
+/** The version started last, until its end is noticed: a game played and quit before the launcher
+ *  was back in front was never read as running. Not shown, so not reactive. */
+let startedVersion: string | null = null;
+
+/** Android: whether the game still runs beside the launcher, read when the launcher comes BACK
+ *  in front, after a start, and while both are on screen. */
+export async function readGame(back = false) {
   if (!onAndroid) return;
   const wasRunning = app.game?.running ?? false;
   const ranLibrary = app.game?.library ?? null;
@@ -157,16 +196,9 @@ export async function readGame() {
     app.game = null;
   }
 
-  // The game's activity ended since (its own process: no job ends with it): its log, any crash
-  // report and its saves are new, so the lists read them again.
-  if (wasRunning && !app.game?.running) {
-    app.reportsChanged++;
-    app.savesChanged++;
-    void countCrashes();
-    // "openrac-rac1-pal" -> "rac1/pal".
-    const ran = ranLibrary?.match(/^openrac-([a-z0-9]+)-([a-z0-9_]+)$/);
-
-    if (ran?.[1] && ran[2]) void checkPcsx2Pack(`${ran[1]}/${ran[2]}`);
+  if (!app.game?.running && (wasRunning || (back && startedVersion))) {
+    gameEnded(versionOf(ranLibrary) ?? startedVersion);
+    startedVersion = null;
   }
 }
 
@@ -181,8 +213,18 @@ async function readGameSoon() {
 
 /** Android: back to the running game, or end it. */
 export async function gameWindow(stop: boolean) {
-  await guard(api.gameWindow(stop));
-  if (stop) app.game = { running: false, library: null };
+  const done = await guard(api.gameWindow(stop).then(() => true));
+
+  if (!done) {
+    // It ended by itself meanwhile, say: the buttons show what is true now.
+    await readGame();
+  } else if (stop) {
+    const ran = versionOf(app.game?.library);
+
+    app.game = { running: false, library: null };
+    startedVersion = null;
+    gameEnded(ran);
+  }
 }
 
 /** Android: a game is about to start; its disc spins on the whole screen until the game's window
@@ -395,6 +437,9 @@ export async function guardShown<T>(work: Promise<T>): Promise<T | undefined> {
 let listening = false;
 /** The clock's timer, so that a second start leaves only one running. */
 let clockTimer: ReturnType<typeof setInterval> | undefined;
+let ticks = 0;
+/** How often, in seconds, a running game is looked at while the launcher shows. */
+const GAME_READ_TICKS = 3;
 
 export async function start() {
   app.startError = null;
@@ -410,7 +455,12 @@ export async function start() {
       listening = true;
       // The time, once a second: what a running job's elapsed time is counted against.
       if (clockTimer) clearInterval(clockTimer);
-      clockTimer = setInterval(() => (clock.now = Date.now()), 1000);
+      clockTimer = setInterval(() => {
+        clock.now = Date.now();
+        ticks++;
+        // Split screen: the game can end with the launcher in view all along.
+        if (ticks % GAME_READ_TICKS === 0 && app.game?.running && !document.hidden) void readGame();
+      }, 1000);
 
       if (onAndroid) {
         keepAliveInBackground();
@@ -420,7 +470,7 @@ export async function start() {
           if (document.visibilityState !== "visible") return;
           // Back from the game: its start is over, whatever the disc was doing.
           app.launching = null;
-          void readGame();
+          void readGame(true);
         });
       }
     }
@@ -1514,7 +1564,12 @@ function begin(job: Job) {
       if (started.detached) {
         queue.launched(job, started.command);
         settle(job.key, true);
-        if (PLAY_ACTIONS.includes(job.actionId)) void readGameSoon();
+
+        if (PLAY_ACTIONS.includes(job.actionId)) {
+          if (job.scope.kind === "version") startedVersion = job.scope.key;
+          void readGameSoon();
+        }
+
         updateDiscordPresence();
         pump();
 
@@ -1531,6 +1586,8 @@ function begin(job: Job) {
     },
     (e: unknown) => {
       queue.refused(job, errorText(e));
+      // No game comes: its disc stops spinning.
+      if (PLAY_ACTIONS.includes(job.actionId)) app.launching = null;
       toast(errorText(e), "error");
       settle(job.key, false);
       updateDiscordPresence();

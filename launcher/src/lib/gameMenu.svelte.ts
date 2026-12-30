@@ -12,6 +12,7 @@ import {
   openVersion,
   removalBlocked,
   run,
+  runningGame,
   saveConfig,
   uninstallGame,
 } from "./app.svelte";
@@ -49,11 +50,22 @@ export function gameMenu(
 
   if (next?.kind === "return") {
     items.push({
-      label: "Stop the game",
+      label: "Quit game",
       icon: "x",
       danger: true,
       run: () => void gameWindow(true),
     });
+  }
+
+  // The way out of a greyed Play, without looking for the other game's disc.
+  if (next?.kind === "waiting") {
+    const id = runningGame();
+    const other = id ? shortName(app.library, id) : "the open game";
+
+    items.push(
+      { label: `Resume ${other}`, icon: "play", run: () => void gameWindow(false) },
+      { label: `Quit ${other}`, icon: "x", danger: true, run: () => void gameWindow(true) },
+    );
   }
 
   // From scratch: everything built before is deleted first (tools/build_port.py --clean); on
@@ -107,12 +119,10 @@ export function gameMenu(
   return items;
 }
 
-/** Whether Play would start the game now (play, or build or get levels and play): the Mods
- *  switch shows then. */
+/** Whether Play starts the game (play, or build or get levels and play), now or once another game
+ *  is closed: the Mods switch shows then. */
 export function startsPlay(next: PlayerState | null): boolean {
-  return (
-    !!next && !next.job && (next.kind === "play" || next.kind === "build" || next.kind === "levels")
-  );
+  return !!next && !next.job && ["play", "build", "levels", "waiting"].includes(next.kind);
 }
 
 /** Turns the Mods switch: off, Play starts the game without mods; on, with what the Mods tab switched on. */

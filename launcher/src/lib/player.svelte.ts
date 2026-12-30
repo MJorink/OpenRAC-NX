@@ -16,9 +16,13 @@ import {
   guard,
   installGame,
   jobs,
+  otherGameRuns,
+  quitFirst,
+  readGame,
   refresh,
   run,
   runChain,
+  runningGame,
   saveConfig,
   showLaunch,
   toast,
@@ -38,6 +42,7 @@ export type PlayerKind =
   | "other-disc" // the player's disc is another version of this game
   | "playing"
   | "return" // Android: the game runs beside the launcher, in a window of its own
+  | "waiting" // Android: ready to start, but another game runs, and only one can
   | "building"
   | "play"
   | "build"
@@ -76,8 +81,11 @@ function jobOf(v: VersionView, ids: string[]): Job | null {
 }
 
 /** The launcher is running V's game, which writes its memory card too. The game with
- *  the player's mods counts too: it is the same program, writing the same card. */
+ *  the player's mods counts too: it is the same program, writing the same card. On Android no job
+ *  stays for it: the game beside the launcher counts, also one whose name is not known. */
 export function isPlaying(v: VersionView): boolean {
+  if (onAndroid && app.game?.running) return !otherGameRuns(v.game) || !runningGame();
+
   return jobOf(v, PLAY_ACTIONS) !== null;
 }
 
@@ -266,6 +274,27 @@ export function waitingUpdate(v: VersionView): ReturnType<typeof updateStep> {
 }
 
 export function playerState(game: GameView, v: VersionView): PlayerState {
+  const state = ownState(game, v);
+  const starts = state.kind === "play" || state.kind === "build" || state.kind === "levels";
+
+  // Another game runs: the button keeps its words, greyed out.
+  if (starts && otherGameRuns(v.game)) {
+    return {
+      ...state,
+      kind: "waiting",
+      hint: quitFirst(),
+      primary: false,
+      disabled: true,
+      status: "Another game is open",
+      tone: "info",
+    };
+  }
+
+  return state;
+}
+
+/** The game's state by itself, whatever other game runs. */
+function ownState(game: GameView, v: VersionView): PlayerState {
   const play = action(v, "play");
   const build = action(v, "port-build");
   const levels = action(v, "port-levels");
@@ -295,6 +324,20 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
       job: installing,
       status: "Setting up…",
       tone: "warn",
+    };
+  }
+
+  // Before all that could keep it from starting (its SD card out, another region picked): it runs.
+  if (onAndroid && runningGame() === v.game) {
+    return {
+      ...base,
+      kind: "return",
+      label: "Resume",
+      icon: "play",
+      hint: "It waits where you left it while the launcher is open.",
+      primary: true,
+      status: "Paused",
+      tone: "info",
     };
   }
 
@@ -387,23 +430,6 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
       disabled: true,
       status: "Setup from another disc",
       tone: "info",
-    };
-  }
-
-  if (
-    onAndroid &&
-    app.game?.running &&
-    (!app.game.library || app.game.library.startsWith(`openrac-${v.game}`))
-  ) {
-    return {
-      ...base,
-      kind: "return",
-      label: "Return to game",
-      icon: "play",
-      hint: "The game is running. It waits where you left it while the launcher is open.",
-      primary: true,
-      status: "Running",
-      tone: "ok",
     };
   }
 
@@ -811,6 +837,15 @@ async function play(v: VersionView): Promise<void> {
   const start = action(fresh, "play");
 
   if (!start?.runnable) return;
+
+  // Getting ready took minutes, and another game was started meanwhile.
+  await readGame();
+
+  if (otherGameRuns(v.game)) {
+    toast(quitFirst());
+
+    return;
+  }
 
   // Mods load: they are brought up to date first (lib/modAutoUpdate), never holding Play long.
   if (app.config?.playWithMods) {
