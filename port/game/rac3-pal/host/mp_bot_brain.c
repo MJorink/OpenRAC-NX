@@ -243,7 +243,7 @@ static void begin(int map) {
 
 /* Reads the bot's own hero. Returns 0 while it has none. */
 static int read_self(void) {
-    const gaddr settings = GREF(gaddr, RAC3_MADDR(0x00241640u));
+    const gaddr settings = GREF(gaddr, SETTINGS);
 
     mind.hero = 0;
 
@@ -604,10 +604,23 @@ void mp_bot_rest(void) {
     if (mind.ride.current) {
         mind_dismount("end");
     }
-    brain.map = 0;
+
+    /* Release the camera and forget the last pad and footing before the next match. */
+    mind.hero = 0;
+    memset(&brain, 0, sizeof brain);
 }
 
 void mp_bot_play(int map, uint16_t* buttons, uint8_t analog[4]) {
+    const gaddr match = rac3_mp_wide_mode();
+
+    /* Results can start between reads of the same pad. The old map stays loaded past shutdown
+     * (seen in game code: mp_match_finish, level_main_loop_mp, level_change_load). */
+    if (!GREF(gaddr, ATTACH_CALLBACK) || !match || GREF(int32_t, match + MATCH_OVER)
+        || GREF(int32_t, match + MATCH_START) == -1) {
+        mp_bot_rest();
+        return;
+    }
+
     const int32_t time = GREF(int32_t, NET_BLOCK + NET_TIME);
 
     /* The game reads the pad more than once in a tick: each time it is the same. */

@@ -85,6 +85,21 @@
 #define NET_TRANSPORT_UP RAC3_MADDR(0x001A2A58u) /* SCE-RT's "network started" word */
 #define NET_TRANSPORT_LOCAL_IP (NET_TRANSPORT_UP + 4u) /* SCE-RT's local address (low octet 1st) */
 
+/* The map clears the player callback before loading the next level. Its slot is 0xFF0 bytes
+ * before the settings pointer (seen in game code: level_main_loop_mp, net_set_player_attach,
+ * mp_level_shutdown). */
+enum {
+    SETTINGS = RAC3_MADDR(0x00241640u),
+    ATTACH_CALLBACK = SETTINGS - 0xFF0u
+};
+
+/* The mode's clock and results counter (seen in game code: mp_match_state_init, mp_match_update,
+ * mp_match_finish). */
+enum {
+    MATCH_START = 0x004u, /* The net time of the start, -1 before it. */
+    MATCH_OVER = 0x1F0u   /* The frames since the match ended, 0 while it runs. */
+};
+
 /* ---- The OpenRAC server's protocol (OpenRAC/Server README, "Wire format") ---- */
 
 /* mp_ui_notices.c */

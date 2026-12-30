@@ -42,10 +42,8 @@ enum {
 
 /* The match's state (seen in game code: mp_match_update). */
 #define MATCH_LIMIT 0x000u    /* The time limit in milliseconds, -1 for none. */
-#define MATCH_START 0x004u    /* The net time of the start, -1 before it. */
 #define MATCH_SCORE 0x018u    /* Kills and deaths, two s16 a slot. */
 #define MATCH_SUICIDES 0x198u /* An s16 a slot. */
-#define MATCH_OVER 0x1F0u     /* The frames since the match ended, 0 while it runs. */
 #define MATCH_TEAMS 0x20Cu    /* Points at the nodes' owners. */
 #define MATCH_CAPTURES 0x210u /* Points at the flag captures of each team. */
 #define TEAMS_OWNERS 0xA8u
@@ -100,7 +98,7 @@ static struct {
 
 /* Returns the settings in the game's memory, 0 outside a room. */
 static gaddr settings(void) {
-    return GREF(gaddr, RAC3_MADDR(0x00241640u));
+    return GREF(gaddr, SETTINGS);
 }
 
 /* Returns the s16 of settings slot `slot` in the array at `offset`. */

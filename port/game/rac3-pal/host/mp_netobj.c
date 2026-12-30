@@ -20,8 +20,6 @@ uint32_t rac3_mp_wide_address(uint32_t address, int table);
 #define MAP_PLAYERS_TABLE 19
 #define PLAYER_SLOT 0x54
 #define PLAYER_BYTES 0x90
-#define SETTINGS RAC3_MADDR(0x00241640u)
-#define ATTACH_CALLBACK (SETTINGS - 0xFF0u) /* D_00240650, US D_002407D0 */
 
 static const gaddr map_players[] = {
     RAC3_LADDR(40, 0x00249330u),

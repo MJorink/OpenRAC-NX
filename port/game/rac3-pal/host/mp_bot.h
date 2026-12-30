@@ -58,10 +58,11 @@ enum mp_bot_wish mp_bot_wishes(void);
 
 /* ---- How it plays (mp_bot_brain.c) ---- */
 
-/* Plays one tick of a match: the buttons (active low) and the sticks of the first pad. */
+/* Plays one tick on the first pad. Leaves the caller's released buttons (active low) and centred
+ * sticks untouched outside play. */
 void mp_bot_play(int map, uint16_t* buttons, uint8_t analog[4]);
 
-/* Marks the end of a match between two reads of the pad. */
+/* Releases the camera and seat and forgets the pad before the next match. */
 void mp_bot_rest(void);
 
 /* Turns the bot's view, whose state is at `body`, before the game builds it. Returns 1 when this
