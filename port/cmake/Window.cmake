@@ -119,11 +119,6 @@ openrac_add_test(gyro INCLUDES . LIBS openrac_platform)
 openrac_add_test(input_gyro SOURCES tests/input_gyro_test.cpp INCLUDES . LIBS openrac_platform)
 if(SWITCH)
   pkg_check_modules(SWITCH_CURL REQUIRED IMPORTED_TARGET libcurl)
-  file(READ "${PROJECT_SOURCE_DIR}/game/rac1-pal/icon.png" launcher_art_hex HEX)
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/game/rac1-pal/icon.png")
-  string(REGEX REPLACE "(..)" "0x\\1," launcher_art_bytes "${launcher_art_hex}")
-  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/launcher_art_builtin.h"
-    CONTENT "// Generated from the existing game's icon.png.\nstatic const unsigned char kLauncherArt[] = {${launcher_art_bytes}};\n" @ONLY)
   # The launcher's display face for titles: Chakra Petch Bold (SIL OFL 1.1, platform/switch/fonts/OFL.txt).
   file(READ "${PROJECT_SOURCE_DIR}/platform/switch/fonts/ChakraPetch-Bold.ttf" launcher_font_hex HEX)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/platform/switch/fonts/ChakraPetch-Bold.ttf")
@@ -490,6 +485,7 @@ add_library(openrac_scene STATIC
   scene/object_preview_mesh.cpp
   scene/disc_cache.cpp
   scene/disc_import.cpp
+  scene/disc_import_rac2.cpp
   scene/iso_setup.cpp
   scene/moby_pose.cpp
   scene/prop_rig.cpp

@@ -38,7 +38,35 @@ std::unique_ptr<launcher_ui::Graphics> ui;
 std::unique_ptr<artwork::Library> art_library;
 appearance::Settings launcher_appearance;
 std::shared_ptr<const artwork::Image> local_background, included_logo;
-constexpr const char* kAppearanceFile = "sdmc:/switch/openrac/artwork/appearance.ini";
+
+// What this program's game needs of the disc and the launcher. A game with no disc setup of its own
+// yet plays from levels a PC exported, copied to the card.
+const scene::SwitchGame& game() {
+    static const std::string key = program::game_version();
+    static const scene::SwitchGame other{openrac_game.id, openrac_game.game, key, openrac_game.serial, key,
+        openrac_game.id, "Native Switch port", 0, 0, {}};
+    static const scene::SwitchGame* const known = scene::switch_game(openrac_game.id);
+    return known ? *known : other;
+}
+
+// The first game's artwork and banner stay where earlier versions kept them; the others have a
+// folder of their own there.
+std::filesystem::path artwork_folder() {
+    const std::filesystem::path folder = "sdmc:/switch/openrac/artwork";
+    return game().id == "rac1-pal" ? folder : folder / game().id;
+}
+
+// As the notices name it, without the card's device.
+std::string shown_artwork_folder() {
+    return artwork_folder().string().substr(std::strlen("sdmc:")) + "/";
+}
+
+appearance::Settings default_appearance() {
+    appearance::Settings s;
+    s.title = game().title;
+    s.subtitle = game().subtitle;
+    return s;
+}
 
 bool artwork_keyboard(const char* title, const std::string& initial, bool secret, std::string& out) {
     SwkbdConfig keyboard{};
@@ -59,7 +87,7 @@ bool artwork_keyboard(const char* title, const std::string& initial, bool secret
 bool load_banner_background() {
     std::string error;
     for (const char* name : {"background.png", "background.jpg"}) {
-        auto image = artwork::load_image(std::filesystem::path("sdmc:/switch/openrac/artwork") / name, error);
+        auto image = artwork::load_image(artwork_folder() / name, error);
         if (image) { local_background = std::move(image); return true; }
     }
     return false;
@@ -116,8 +144,8 @@ void appearance_action(int row, int by, bool confirm) {
     else if (row == 8) {
         s.background = appearance::Background((int(s.background)+by+3)%3);
         if (s.background == appearance::Background::LocalImage && !load_banner_background()) {
-            appearance::save(kAppearanceFile,s);
-            notice = "Add background.png or background.jpg to /switch/openrac/artwork/, then reload it."; return;
+            appearance::save(artwork_folder() / "appearance.ini",s);
+            notice = "Add background.png or background.jpg to " + shown_artwork_folder() + ", then reload it."; return;
         }
     } else if (row == 10) s.tint = std::clamp(s.tint+by*5,0,90);
     else if (row == 12) s.window_art = appearance::WindowArt((int(s.window_art)+by+3)%3);
@@ -127,11 +155,11 @@ void appearance_action(int row, int by, bool confirm) {
         if (!artwork_keyboard(kAppearanceRows[row],field,false,text)) return;
         field = text;
     } else if (row == 16 && confirm) {
-        if (!load_banner_background()) { notice = "No valid background.png or background.jpg found in /switch/openrac/artwork/."; return; }
+        if (!load_banner_background()) { notice = "No valid background.png or background.jpg found in " + shown_artwork_folder() + "."; return; }
         s.background = appearance::Background::LocalImage;
-    } else if (row == 17 && confirm) s = appearance::Settings{};
+    } else if (row == 17 && confirm) s = default_appearance();
     else return;
-    notice = appearance::save(kAppearanceFile,s) ? "Appearance saved. Press Y to preview your Play banner."
+    notice = appearance::save(artwork_folder() / "appearance.ini",s) ? "Appearance saved. Press Y to preview your Play banner."
         : "Appearance applied, but could not be saved. Check the SD card.";
 }
 
@@ -228,26 +256,32 @@ bool check_card() {
 
 Data inspect() {
     const auto folder = std::filesystem::path(kRoot) / "iso_data" / openrac_game.game;
-    const auto levels = std::filesystem::path(kRoot) / "port/pal";
+    const auto levels = std::filesystem::path(kRoot) / "port" / program::game_version();
     std::error_code ec;
-    bool exported = std::filesystem::is_regular_file(levels / "level_99/manifest.json", ec)
-                    && std::filesystem::is_regular_file(levels / "level_00/manifest.json", ec);
+    const auto level_folder = [&](int level) {
+        char name[16];
+        std::snprintf(name, sizeof name, "level_%02d", level);
+        return levels / name;
+    };
+    bool exported = std::filesystem::is_regular_file(level_folder(0) / "manifest.json", ec);
+#ifdef OPENRAC_FRONTEND
+    for (const int level : game().levels.first(std::min<std::size_t>(2, game().levels.size()))) {
+        exported = exported && std::filesystem::is_regular_file(level_folder(level) / "manifest.json", ec);
+    }
+#endif
     if (std::filesystem::exists(levels / "setup-complete", ec)) {
 #ifdef OPENRAC_FRONTEND
         std::ifstream stamp(levels / "setup-complete");
         unsigned version = 0;
         exported = exported && (stamp >> version) && version == scene::kDiscCacheVersion;
-#endif
         // An on-device install promises all scenes, not only the first one.
-        for (int id = 0; id < 21 && exported; ++id) {
-            const int level = id < 19 ? id : id == 19 ? 98 : 99;
-            char name[16];
-            std::snprintf(name, sizeof name, "level_%02d", level);
-            const auto folder = levels / name;
-            exported = std::filesystem::is_regular_file(folder / "manifest.json", ec)
-                       && (std::filesystem::is_regular_file(folder / "scene.orcache", ec)
-                           || std::filesystem::is_regular_file(folder / "placements.json", ec));
+        for (const int level : game().levels) {
+            const auto scene_folder = level_folder(level);
+            exported = exported && std::filesystem::is_regular_file(scene_folder / "manifest.json", ec)
+                       && (std::filesystem::is_regular_file(scene_folder / "scene.orcache", ec)
+                           || std::filesystem::is_regular_file(scene_folder / "placements.json", ec));
         }
+#endif
     }
     return {
         signature(program::installed_disc(kRoot), 16 * 2048, "\1CD001\1", 7),
@@ -265,7 +299,7 @@ std::filesystem::path setup_image() {
     if (std::filesystem::is_regular_file(installed, ec)) {
         return installed;
     }
-    const auto legacy = std::filesystem::path(kRoot) / "iso_data/rac1/disc.iso";
+    const auto legacy = std::filesystem::path(kRoot) / "iso_data" / openrac_game.game / "disc.iso";
     if (std::filesystem::is_regular_file(legacy, ec)) {
         return legacy;
     }
@@ -277,12 +311,11 @@ std::filesystem::path setup_image() {
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         }
         if (extension == ".iso" && it->is_regular_file(ec)) {
-            if (!found.empty()) {
-                throw std::runtime_error(
-                    "Multiple ISOs found. Keep only the supported Ratchet 1 PAL ISO in "
-                    "/switch/openrac/."
-                );
+            // Each game's ISO may be here: this one's is told by its boot files, not its name.
+            if (scene::is_switch_disc(game(), it->path())) {
+                return it->path();
             }
+            // Kept so that setup can say what is wrong with it.
             found = it->path();
         }
     }
@@ -299,9 +332,14 @@ void prepare(PadState& pad) {
                 "Disc setup needs full application mode. Exit and relaunch Homebrew Menu that way.";
             return;
         }
+        if (game().levels.empty()) {
+            notice = "This game has no disc setup on the Switch yet: copy a PC's exported levels.";
+            return;
+        }
         const auto image = setup_image();
         if (image.empty()) {
-            notice = "Copy your supported PAL ISO into /switch/openrac/, then press A here.";
+            notice = "Copy your supported " + std::string(game().region)
+                     + " ISO into /switch/openrac/, then press A here.";
             return;
         }
         if (card_directory(kRoot)) {
@@ -310,7 +348,7 @@ void prepare(PadState& pad) {
         auto last_draw = std::chrono::steady_clock::time_point{};
         std::string last_text;
         scene::prepare_switch_disc(
-            image, kRoot, [&](const std::string& text, unsigned done, unsigned total) {
+            game(), image, kRoot, [&](const std::string& text, unsigned done, unsigned total) {
                 current_step = text;
                 if (!appletMainLoop()) {
                     return false;
@@ -360,6 +398,26 @@ constexpr const char* kAudio[] =
     {"Master volume", "Music volume", "Sound effects", "Playback mode"};
 constexpr const char* kGameplay[] = {"Language", "Start skips cutscenes", "Detailed logging", "Lock-strafe camera", "Field of view"};
 
+// The Gameplay rows this game has, by their places in kGameplay: a PAL disc has five languages, and
+// lock-strafe and the field of view are hooks into the first game's camera (cmake/SwitchStrafe.cmake).
+const std::vector<int>& gameplay_rows() {
+    static const std::vector<int> rows = [] {
+        std::vector<int> r;
+        if (game().region == "PAL") r.push_back(0);
+        r.insert(r.end(), {1, 2});
+#ifdef OPENRAC_SWITCH_LOCK_STRAFE
+        r.insert(r.end(), {3, 4});
+#endif
+        return r;
+    }();
+    return rows;
+}
+
+// A shown row's number for value, change and row_help.
+int row_number(int tab, int shown) {
+    return tab == 3 ? gameplay_rows().at(static_cast<std::size_t>(shown)) : shown;
+}
+
 int rows(int tab) {
     if (tab == launcher_ui::kAppearanceTab) return 18;
     if (tab == launcher_ui::kArtworkTab) return 8;
@@ -370,7 +428,7 @@ int rows(int tab) {
         return 4;
     }
     if (tab == 3) {
-        return 5;
+        return static_cast<int>(gameplay_rows().size());
     }
     if (tab == 4) {
         return fixes::count();
@@ -769,12 +827,12 @@ bool draw(int tab, int selected, bool pages_focus, const Data& data) {
         for (int i = 0; i < rows(tab); ++i) {
             const char* label = tab == 1   ? kDisplay[i]
                                 : tab == 2 ? kAudio[i]
-                                : tab == 3 ? kGameplay[i]
+                                : tab == 3 ? kGameplay[row_number(tab, i)]
                                 : tab == 7 ? controller_label(i)
                                 : tab == launcher_ui::kAppearanceTab ? kAppearanceRows[i]
                                            : fixes::fix(i).name;
-            view.rows.push_back({label, tab == launcher_ui::kAppearanceTab ? appearance_value(i) : value(tab, i),
-                                 row_help(tab, i)});
+            view.rows.push_back({label, tab == launcher_ui::kAppearanceTab ? appearance_value(i) : value(tab, row_number(tab, i)),
+                                 row_help(tab, row_number(tab, i))});
         }
     }
     if (tab == 5) {
@@ -809,9 +867,11 @@ int switch_launcher() {
 #else
     launcher_active = true;
 #ifdef OPENRAC_FRONTEND
-    settings::load("sdmc:/switch/openrac/settings/rac1-pal.ini");
-    art_library = std::make_unique<artwork::Library>("sdmc:/switch/openrac/artwork");
-    launcher_appearance = appearance::load(kAppearanceFile);
+    launcher_ui::identity = {std::string(game().disc), std::string(game().region), openrac_game.serial};
+    settings::load(std::filesystem::path("sdmc:/switch/openrac/settings") / (std::string(openrac_game.id) + ".ini"));
+    art_library = std::make_unique<artwork::Library>(artwork_folder(), "Ratchet & Clank" == game().title
+        ? std::string(game().title) : "Ratchet & Clank " + std::string(game().title));
+    launcher_appearance = appearance::load(artwork_folder() / "appearance.ini", default_appearance());
     included_logo = artwork::bundled();
     if (launcher_appearance.background == appearance::Background::LocalImage) load_banner_background();
     struct ArtworkLifetime { ~ArtworkLifetime() { art_library.reset(); local_background.reset(); included_logo.reset(); } } artwork_lifetime;
@@ -839,15 +899,14 @@ int switch_launcher() {
     Data data = inspect();
 #ifdef OPENRAC_FRONTEND
     std::error_code pending;
-    std::ifstream complete(std::filesystem::path(kRoot) / "port/pal/setup-complete");
+    const auto levels = std::filesystem::path(kRoot) / "port" / program::game_version();
+    std::ifstream complete(levels / "setup-complete");
     unsigned cache_version = 0;
     const bool old_cache =
         complete.is_open()
         && (!(complete >> cache_version) || cache_version != scene::kDiscCacheVersion);
     if (!data.levels || old_cache
-        || std::filesystem::exists(
-            std::filesystem::path(kRoot) / "port/pal/setup-in-progress", pending
-        )) {
+        || std::filesystem::exists(levels / "setup-in-progress", pending)) {
         prepare(pad);
         data = inspect();
     }
@@ -1058,7 +1117,7 @@ int switch_launcher() {
                                  ? "Controller defaults restored."
                                  : "Defaults restored, but settings could not be saved.";
                 } else {
-                    change(tab, selected, (b & HidNpadButton_Left) ? -1 : 1);
+                    change(tab, row_number(tab, selected), (b & HidNpadButton_Left) ? -1 : 1);
                 }
             }
             if (b) {

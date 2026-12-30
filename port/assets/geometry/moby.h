@@ -204,6 +204,9 @@ struct MobyPacket {
     u32 unresolved_duplicates = 0;     // duplicates of a never-written cache slot (0 on the disc)
     std::vector<MobyTriangle> triangles;
     bool is_metal = false;
+    // A compact table's last word (MobyReadOptions::compact): how many of the packet's last vertices
+    // are drawn in the moby's glow colour (Going Commando's func_00274D90).
+    u32 glow_tail = 0;
 
     // One RGBA multiplier per vertex (in-file then duplicates).
     std::vector<std::array<u8, 4>> rgba_multiplier_records() const;
@@ -271,9 +274,23 @@ MobySkin metal_skin(const std::array<u8, 8>& record);
 // the GS. A kicked push n draws (n-2, n-1, n). Starts with initial_texture.
 std::vector<MobyTriangle> moby_triangles(const MobyPacket& packet);
 
+// How a class's packets are stored, and which of them to read. The defaults are RAC1's.
+struct MobyReadOptions {
+    // Going Commando on: a regular packet's vertex table header is eight u16 instead of eight u32,
+    // its vertex data ends with the epilogue (no colour multipliers), and the last word is the
+    // packet's glow vertices (MobyPacket::glow_tail).
+    bool compact = false;
+    // The file the packets are in when it is not the class's blob (Going Commando's hero and wrench
+    // packs): the four packet counts, then the offset of the packet table.
+    std::optional<ByteView> mesh_file;
+    // The packets to read as the high LOD, (first, count), instead of the class's; no other list.
+    std::optional<std::array<std::size_t, 2>> packets;
+    bool low_lod = true;  // whether to read the low LOD
+};
+
 // One moby class blob (a moby_class block of the core data, or a
 // decompressed gadget).
-MobyClass parse_moby_class(ByteView blob);
+MobyClass parse_moby_class(ByteView blob, const MobyReadOptions& options = {});
 
 // A LOD list as a plain mesh in bind pose, class units (packed * scale /
 // 1024), with each vertex's skin alongside. Colours are left at 1.0 (they

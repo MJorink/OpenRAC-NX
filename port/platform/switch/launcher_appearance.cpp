@@ -58,8 +58,8 @@ std::string clean(std::string text, std::size_t limit) {
     return text;
 }
 }
-Settings load(const std::filesystem::path& path) {
-    Settings s;
+Settings load(const std::filesystem::path& path, const Settings& defaults) {
+    Settings s = defaults;
     std::ifstream file(path);
     if (!file) file.open(path.string() + ".previous");
     std::string line;

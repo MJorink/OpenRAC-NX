@@ -27,7 +27,6 @@
 #define STBI_NO_STDIO
 #define STBI_MAX_DIMENSIONS 4096
 #include <stb_image.h>
-#include "launcher_art_builtin.h"
 #include "launcher_heading_font.h"
 
 namespace openrac::platform::artwork {
@@ -204,10 +203,6 @@ std::shared_ptr<const Image> decode(std::span<const std::uint8_t> bytes, std::st
     }
     stbi_image_free(rgba); return image;
 }
-std::shared_ptr<const Image> bundled() {
-    std::string error;
-    return decode({kLauncherArt, sizeof(kLauncherArt)}, error);
-}
 std::span<const std::uint8_t> heading_font() {
     return {kLauncherHeadingFont, sizeof(kLauncherHeadingFont)};
 }
@@ -246,7 +241,8 @@ struct Library::Impl {
     }
     void result(const std::string& message) { update([&](State& s) { s.message = message; }); }
 };
-Library::Library(std::filesystem::path root) : p(std::make_unique<Impl>(std::move(root))) {
+Library::Library(std::filesystem::path root, std::string query) : p(std::make_unique<Impl>(std::move(root))) {
+    p->state.query = std::move(query);
     std::error_code ec; std::filesystem::create_directories(p->root, ec);
     for (const char* name : {"steamgriddb.key", "selection.txt", "banner.img"}) {
         const auto path = p->root / name;
@@ -254,6 +250,8 @@ Library::Library(std::filesystem::path root) : p(std::make_unique<Impl>(std::mov
             std::filesystem::rename(path.string() + ".previous", path, ec);
     }
     std::ifstream key(p->root / "steamgriddb.key"); std::getline(key, p->key);
+    // A game with an artwork folder of its own takes the key saved in the one above it.
+    if (p->key.empty()) { std::ifstream shared(p->root.parent_path() / "steamgriddb.key"); std::getline(shared, p->key); }
     if (p->key.size() > 128 || !std::all_of(p->key.begin(), p->key.end(), [](unsigned char c) { return std::isalnum(c); })) p->key.clear();
     p->state.key_set = !p->key.empty();
     reload_local(false);

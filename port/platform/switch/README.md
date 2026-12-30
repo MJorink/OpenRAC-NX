@@ -1,4 +1,7 @@
-# Ratchet & Clank 1 on Switch: experimental renderer build
+# OpenRAC on Switch: experimental renderer build
+
+This page describes Ratchet & Clank 1; [Going Commando](#going-commando) has a section below on
+what differs.
 
 For cloning the public Switch branch, prerequisites, installation and controls,
 start with the [OpenRAC-NX README](../../../README.md).
@@ -87,7 +90,8 @@ Explicit command-line arguments retain CLI use; `--window` enables rendering.
 
 ## First-launch setup on Switch
 
-Copy the NRO and a single supported PAL v2.00 ISO into `/switch/openrac/`.
+Copy the NRO and the supported PAL v2.00 ISO into `/switch/openrac/`. Other games' ISOs may be
+there too: setup picks this game's by its boot files.
 Leave at least 2 GiB extra SD space and launch in full application mode.
 Setup starts automatically when level data is missing or preparation was
 interrupted. It verifies the ISO's size, boot identity and full SHA-1 against
@@ -146,6 +150,47 @@ them, the ISO and boot ELF alone are insufficient for the native world renderer.
 The ISO must remain one file. If your SD card cannot store a file that large,
 this build does not support split ISO files. The launcher checks ISO9660 and
 ELF headers; complete disc validation happens in the PC extractor.
+
+## Going Commando
+
+`rac2-ntsc` is Going Commando, NTSC-U v1.01 (`SCUS_972.68`), built into an NRO of its own that sits
+beside the first game's:
+
+```sh
+git submodule update --init games/rac2/decomp
+python3 tools/sources.py apply rac2/decomp
+cd port
+cmake -B build-switch-rac2 \
+  -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake \
+  -DSWITCH=ON -DOPENRAC_PORT_WINDOW=ON -DOPENRAC_GAME_IDS=rac2-ntsc \
+  -DOPENRAC_VULKAN=OFF -DOPENRAC_ENHANCED_RENDERING=OFF
+OPENRAC_HOSTGEN_NO_DISC=1 cmake --build build-switch-rac2 --target openrac-rac2-ntsc_nro -j8
+```
+
+- `OPENRAC_HOSTGEN_NO_DISC=1` builds from the decompilation alone. hostgen would otherwise ask for the
+  disc image (`-DOPENRAC_RAC2_NTSC_RETAIL_IMAGE`) to translate functions that have no C. At the pinned
+  decompilation none are translated: the image adds only ten stubs.
+- hostgen needs Python 3.12 or newer here and Clang; the stock devkitA64 image's Python 3.11 is too old.
+- Setup prepares 31 scenes (levels 0 to 20, 22 to 26 and 30, and the flights 95 to 98), about 1.7 GB,
+  into `data/port/ntsc` and `data/iso_data/rac2`. Nothing is shared with the first game's folders.
+- Saves are in `memcard/SCUS_972.68/`, settings in `settings/rac2-ntsc.ini`, and the launcher's
+  artwork and appearance in `artwork/rac2-ntsc/` (a SteamGridDB key saved for the first game is used).
+- Lock-strafe and Field of view are hooks into the first game's camera, and the disc has one language:
+  the Gameplay page leaves those three rows out.
+- There is no vibration: the Switch port has no rumble output yet.
+
+The scenes are converted by `port/scene/disc_import_rac2.cpp`. To compare them with the PC export, build
+`openrac-disc-setup-check` and `openrac-disc-compare-check` on a PC and run:
+
+```sh
+openrac-disc-setup-check rac2-ntsc /path/to/SCUS_972.68.iso build/rac2-native
+python3 extractor/extract.py port /path/to/SCUS_972.68.iso build/rac2-ref/port/ntsc
+openrac-disc-compare-check rac2-ntsc build/rac2-native/port/ntsc build/rac2-ref/port/ntsc
+```
+
+One run on a Switch so far (handheld, raised clocks): setup prepared all 31 scenes in about seven minutes,
+and the first level ran through to the flight after it. Later levels, saving, docked play, frame rate
+and movies still need hardware testing.
 
 ## Build and open the dashboard
 

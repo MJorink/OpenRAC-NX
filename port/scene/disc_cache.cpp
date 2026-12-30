@@ -84,6 +84,36 @@ struct Reader {
         }
     }
 };
+// What Going Commando's levels have past the common part, which RAC1's end with (so theirs keep
+// their bytes): what its ties and shrubs are lit again from, and the ship's paint jobs.
+constexpr std::uint32_t kRac2Section = 0x32434152;  // "RAC2"
+constexpr std::uint32_t kRac2Version = 1;
+void write_rac2(Writer& w, const LevelData& l) {
+    w.pod(kRac2Section); w.pod(kRac2Version);
+    w.pod(static_cast<std::uint32_t>(l.tie_relight_classes.size()));
+    for (const auto& c : l.tie_relight_classes) { w.vec(c.normals); w.vec(c.vertices); w.opt(c.flat); w.vec(c.positions); w.pod(c.scale); }
+    w.vec(l.tie_relight); w.vec(l.tie_slots); w.vec(l.shrub_relight_classes); w.vec(l.shrub_relight);
+    w.vec(l.shrub_billboards); w.pod(l.variant_image); w.vec(l.variant_images);
+}
+void read_rac2(Reader& r, LevelData& l) {
+    std::uint32_t tag, version;
+    r.pod(tag); r.pod(version);
+    if (tag != kRac2Section) throw std::runtime_error("Trailing renderer cache data");
+    if (version != kRac2Version) throw std::runtime_error("Renderer cache needs regeneration for this build");
+    l.game = "rac2";
+    l.tie_relight_classes.resize(r.count(1, 10000));
+    for (auto& c : l.tie_relight_classes) { r.vec(c.normals); r.vec(c.vertices); r.opt(c.flat); r.vec(c.positions); r.pod(c.scale); }
+    r.vec(l.tie_relight); r.vec(l.tie_slots); r.vec(l.shrub_relight_classes); r.vec(l.shrub_relight);
+    r.vec(l.shrub_billboards); r.pod(l.variant_image); r.vec(l.variant_images);
+    // The renderer indexes with all of these.
+    const auto index = [](std::int64_t i, std::size_t size) { return i >= -1 && i < static_cast<std::int64_t>(size); };
+    for (const auto& c : l.tie_relight_classes) if (c.vertices.size() % 5 != 0 || c.positions.size() != c.normals.size() * 3) throw std::runtime_error("Invalid cached tie class");
+    for (const auto& t : l.tie_relight) if (!index(t.cls, l.tie_relight_classes.size()) || t.first > l.tie_slots.size() || t.count > l.tie_slots.size() - t.first || t.light_set > 15) throw std::runtime_error("Invalid cached tie light");
+    for (const auto& s : l.shrub_relight) if (!index(s.cls, l.shrub_relight_classes.size())) throw std::runtime_error("Invalid cached shrub light");
+    for (int b : l.shrub_billboards) if (!index(b, l.models.size())) throw std::runtime_error("Invalid cached billboard");
+    if (!index(l.variant_image, l.images.size())) throw std::runtime_error("Invalid cached paint job");
+    for (int v : l.variant_images) if (!index(v, l.images.size())) throw std::runtime_error("Invalid cached paint job");
+}
 }
 void write_disc_cache(const std::filesystem::path& file, const LevelData& l) {
     auto partial = file; partial += ".partial";
@@ -103,6 +133,7 @@ void write_disc_cache(const std::filesystem::path& file, const LevelData& l) {
     w.vec(l.light_colours); w.vec(l.light_sets); w.vec(l.pvs.grid);
     w.pod(static_cast<std::uint32_t>(l.moby_classes.size()));
     for (const auto& [id, m] : l.moby_classes) { w.pod(id); w.pod(m.first); w.pod(static_cast<std::uint8_t>(m.second)); }
+    if (l.game == "rac2") write_rac2(w,l);
     const auto digest = w.hash.finish();
     w.out.write(reinterpret_cast<const char*>(digest.data()), digest.size());
     w.out.close();
@@ -156,6 +187,7 @@ bool read_disc_cache(const std::filesystem::path& file, LevelData& level, std::s
         r.vec(l.light_colours); r.vec(l.light_sets); r.vec(l.pvs.grid);
         const auto classes = r.count(1, 10000);
         for (unsigned i = 0; i < classes; ++i) { int id; std::uint32_t model; std::uint8_t box; r.pod(id); r.pod(model); r.pod(box); if (model >= l.models.size()) throw std::runtime_error("Invalid cached class model"); l.moby_classes[id] = {model, box != 0}; }
+        if (r.remaining != 0) read_rac2(r,l);
         if (r.remaining != 0) throw std::runtime_error("Trailing renderer cache data");
         for (auto i : l.indices) if (i >= l.vertices.size()) throw std::runtime_error("Invalid cached vertex index");
         for (const auto& m : l.models) for (const auto& p : m.primitives) {

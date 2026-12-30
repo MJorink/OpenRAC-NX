@@ -298,7 +298,8 @@ void Input::refresh_pads() {
     p.right_x = analog[0]; p.right_y = analog[1];
     p.left_x = analog[2]; p.left_y = analog[3];
 }
-// Rumble from other sources (mods), the mouse and the gyro options: the Switch has none of them.
+// Rumble (Going Commando's, or a mod's), the mouse and the gyro options: the Switch port has none of them.
+void Input::set_motors(int, const MotorCommand&) {}
 void Input::set_extra_motors(const void*, int, const MotorCommand&) {}
 void Input::drop_extra_motors(const void*) {}
 void Input::mouse_rate(float& vx, float& vy) const { vx = vy = 0.0f; }

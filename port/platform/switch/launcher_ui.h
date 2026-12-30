@@ -79,6 +79,14 @@ struct Row {
     std::string label, value, help;
 };
 
+// Which game this program is: set once, before anything is drawn.
+struct Identity {
+    std::string disc;    // "PAL v2.00  ·  SCES_509.16"
+    std::string region;  // "PAL"
+    std::string serial;  // its boot file, also the save folder's name
+};
+inline Identity identity;
+
 struct View {
     int tab = 0, selected = 0, save_files = 0;
     bool pages_focus = false;  // Settings / Customize: the page list has the focus, not the rows

@@ -396,8 +396,12 @@ bool load_level(
 // The level's sky textures (textures/sky_NNNN.png, by the sky's own texture numbers), including the
 // ones only its sprites use; an empty image where one is missing. A mod folder for the level
 // (LevelData::overrides) replaces them as it does the sky mesh's: a picture there of any size wins.
+// `cached`: a level loaded from the Switch's own cache (scene.orcache), which has no picture files:
+// its sky pictures are among the level's images.
 std::vector<renderer::Rgba8Image> load_sky_textures(
-    const std::filesystem::path& dir, const std::filesystem::path& overrides = {}
+    const std::filesystem::path& dir,
+    const std::filesystem::path& overrides = {},
+    const LevelData* cached = nullptr
 );
 
 // Load one glTF or GLB file as one model (every mesh node, in its node's

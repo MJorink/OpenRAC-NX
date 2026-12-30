@@ -775,7 +775,9 @@ void use_level(int number) {
         }
         // The sky's textures at pool keys of their own (kSkyTextureKey + number), for its sprites.
         crash::level_breadcrumb("level sky upload", wanted);
-        const auto sky = scene::load_sky_textures(dir, g->render.level.overrides);
+        const auto sky = scene::load_sky_textures(
+            dir, g->render.level.overrides, &g->render.level
+        );
         for (std::size_t i = 0; i < sky.size(); ++i) {
             const auto key = kSkyTextureKey + static_cast<std::uint32_t>(i);
             // The last level's sky picture at this key is not drawn again: freed, not kept.

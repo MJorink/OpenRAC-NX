@@ -28,7 +28,11 @@ enum Row {
     kFrameCounter,
     kFov,
     kLockStrafe,
+#ifdef OPENRAC_SWITCH_LOCK_STRAFE
     kRows
+#else
+    kRows = kFov  // both are hooks into the first game's camera (cmake/SwitchStrafe.cmake)
+#endif
 };
 
 // The launcher's rows these step (launcher.cpp, change): Display's, then Gameplay's.

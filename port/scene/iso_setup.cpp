@@ -8,6 +8,8 @@
 #include <fstream>
 #include <format>
 #include <cstdio>
+#include <functional>
+#include <memory>
 #ifdef __SWITCH__
 #include <unistd.h>
 #endif
@@ -38,19 +40,27 @@ void text_file(const fs::path& dest, const std::string& text) {
     }
 }
 }
-void prepare_switch_disc(const fs::path& image, const fs::path& data, const SetupProgress& cb) {
+bool is_switch_disc(const SwitchGame& game, const fs::path& image) {
+    try {
+        const auto identity = extract::identify(d::IsoImage::open(image),assets::versions());
+        return identity.version && identity.version->id == game.id;
+    } catch (const std::exception&) {
+        return false;  // not an ISO, or not one of the games
+    }
+}
+void prepare_switch_disc(const SwitchGame& game, const fs::path& image, const fs::path& data, const SetupProgress& cb) {
     progress(cb,"Checking disc identity");
     auto iso = d::IsoImage::open(image);
     const auto identity = extract::identify(iso,assets::versions());
-    const auto& version = extract::validate(identity,"rac1");
-    if (version.id != "rac1-pal") throw std::runtime_error("This build needs Ratchet & Clank PAL SCES_509.16 v2.00");
+    const auto& version = extract::validate(identity,game.game);
+    if (version.id != game.id) throw std::runtime_error(std::format("This build needs {}, {}",version.title,game.disc));
     if (iso.raw_sector_size() != 2048 || fs::file_size(image) != version.disc_size)
-        throw std::runtime_error("ISO length does not match the supported PAL disc. Use a complete, unsplit ISO.");
+        throw std::runtime_error("ISO length does not match the supported disc. Use a complete, unsplit ISO.");
     const auto boot = iso.find(version.serial);
     const auto system = iso.find("SYSTEM.CNF");
     if (!boot || !system) throw std::runtime_error("Disc boot files are missing");
     const auto boot_bytes = iso.read_file(*boot), cnf_bytes = iso.read_file(*system);
-    const auto card = data / "iso_data/rac1";
+    const auto card = data / "iso_data" / game.game;
     fs::create_directories(card);
     // Hash in small chunks. Never read a multi-gigabyte ISO into memory.
     {
@@ -74,14 +84,22 @@ void prepare_switch_disc(const fs::path& image, const fs::path& data, const Setu
     { std::error_code ec; fs::remove(card / d::kSectorMapName,ec); }
     text_file(card / std::string(version.serial),std::string(reinterpret_cast<const char*>(boot_bytes.data()),boot_bytes.size()));
     text_file(card / "SYSTEM.CNF",std::string(reinterpret_cast<const char*>(cnf_bytes.data()),cnf_bytes.size()));
-    text_file(card / "buildinfo.json",std::format("{{\"serial\":\"{}\",\"version\":\"rac1/pal\",\"boot_sha1\":\"{}\",\"disc_sha1\":\"{}\",\"on_device\":true}}\n",version.serial,identity.boot_sha1,version.disc_sha1));
-    const auto root = data / "port/pal";
+    text_file(card / "buildinfo.json",std::format("{{\"serial\":\"{}\",\"version\":\"{}\",\"boot_sha1\":\"{}\",\"disc_sha1\":\"{}\",\"on_device\":true}}\n",version.serial,version.key,identity.boot_sha1,version.disc_sha1));
+    const auto root = data / "port" / game.key;
     fs::create_directories(root);
     text_file(root / "setup-in-progress",std::to_string(kDiscCacheVersion));
-    auto disc = d::Disc::open(image,d::disc_layout(version));
-    const auto normals = assets::rac1::NormalTable::from_elf(boot_bytes,0x165600);
-    std::vector<int> ids = {99,0,98};
-    for (auto id : disc.level_ids()) if (id != 0) ids.push_back(static_cast<int>(id));
+    const auto normals = assets::rac1::NormalTable::from_elf(boot_bytes,game.normal_table);
+    std::function<LevelData(int,const SetupProgress&)> import;
+    if (version.game == assets::Game::Rac1) {
+        import = [disc = std::make_shared<d::Disc>(d::Disc::open(image,d::disc_layout(version))),&normals](int id,const SetupProgress& update) {
+            return import_disc_level(*disc,id,normals,update);
+        };
+    } else {
+        import = [disc = std::make_shared<d::GcDisc>(d::GcDisc::open(image)),&normals](int id,const SetupProgress& update) {
+            return import_rac2_level(*disc,id,normals,update);
+        };
+    }
+    const auto ids = game.levels;
     unsigned completed = 0;
     for (int id : ids) {
         const auto folder = root / std::format("level_{:02}",id);
@@ -91,12 +109,12 @@ void prepare_switch_disc(const fs::path& image, const fs::path& data, const Setu
         json::Value existing;
         const bool has_manifest = json::parse_file((folder / "manifest.json").string(),existing,reason);
         const auto publish_manifest = [&] {
-            text_file(folder / "manifest.json",std::format("{{\"format\":4,\"game\":\"rac1\",\"version\":\"pal\",\"level\":{},\"native_cache\":{}}}\n",id,kDiscCacheVersion));
+            text_file(folder / "manifest.json",std::format("{{\"format\":{},\"game\":\"{}\",\"version\":\"{}\",\"level\":{},\"native_cache\":{}}}\n",game.manifest_format,game.game,game.key,id,kDiscCacheVersion));
         };
         if (!fs::exists(cache) && has_manifest
-            && existing["native_cache"].is_null() && existing["format"].number() == 4
-            && existing["level"].number(-1) == id && existing["game"].string() == "rac1"
-            && existing["version"].string() == "pal" && fs::exists(folder / "placements.json")) {
+            && existing["native_cache"].is_null() && existing["format"].number() == game.manifest_format
+            && existing["level"].number(-1) == id && existing["game"].string() == game.game
+            && existing["version"].string() == game.key && fs::exists(folder / "placements.json")) {
             ++completed; continue; // retain a previously prepared PC export
         }
         if (fs::exists(cache) && read_disc_cache(cache,test,reason) && test.level == id) {
@@ -110,7 +128,7 @@ void prepare_switch_disc(const fs::path& image, const fs::path& data, const Setu
         const auto update = [&](const std::string& text,unsigned,unsigned) {
             return !cb || cb(std::format("Level {:02}: {}",id,text),completed,static_cast<unsigned>(ids.size()));
         };
-        auto level = import_disc_level(disc,id,normals,update);
+        auto level = import(id,update);
         // Check against a conservative uncompressed estimate before publishing this level.
         std::uint64_t needed = level.vertices.size()*sizeof(Vertex) + level.indices.size()*4 + (64ull << 20);
         for (const auto& img : level.images) needed += img.pixels.size();

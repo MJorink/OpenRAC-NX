@@ -783,7 +783,8 @@ int main(int argc, char** argv) {
         const int launch = openrac::platform::switch_launcher();
         if (launch == 0) return 0;
         from_switch_launcher = true;
-        static char app[] = "openrac-rac1-pal";
+        static std::string name = openrac::program::program_name();
+        char* const app = name.data();
         static char data_flag[] = "--data";
         static char data[] = "sdmc:/switch/openrac/data";
         static char frames_flag[] = "--frames";

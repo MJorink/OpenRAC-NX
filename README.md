@@ -12,12 +12,16 @@ A native Nintendo Switch port of **Ratchet & Clank (2002)**, based on [OpenRAC](
 - Your own **Ratchet & Clank PAL Europe/Australia v2.00 ISO (`SCES_509.16`)**.
 - At least **2 GiB of free SD space** in addition to the ISO.
 
-Other games and disc revisions are currently unsupported. No game files are included.
+Other disc revisions are currently unsupported. No game files are included.
+
+### Going Commando (early, build it yourself)
+
+The port also builds **Ratchet & Clank: Going Commando** for the NTSC-U v1.01 disc (`SCUS_972.68`), as a program of its own. It is not in the releases yet. See the [build guide](port/platform/switch/README.md#going-commando). On a Switch, setup and the first level have been run once; nothing past that has been tested.
 
 ## Installation
 
 1. Download `OpenRAC-NX.nro` from the releases page.
-2. Put the NRO and your supported ISO in `SD:/switch/openrac/`. Keep only one ISO in that folder.
+2. Put the NRO and your supported ISO in `SD:/switch/openrac/`. Another game's ISO can be in the same folder.
 3. Launch in **full application mode**, then let first-launch setup prepare the game.
 4. Select **Play** and press **A**.
 
@@ -87,8 +91,8 @@ Customize gameplay bindings on the **Controller** page.
 
 Back up your saves, then **replace only the NRO**. Keep your ISO, prepared data and settings. When an update changes the prepared data's format, Setup runs again on the first launch.
 
-- **Saves:** `SD:/switch/openrac/memcard/SCES_509.16/`
-- **Settings:** `SD:/switch/openrac/settings/rac1-pal.ini`
+- **Saves:** `SD:/switch/openrac/memcard/SCES_509.16/` (Going Commando: `SCUS_972.68`)
+- **Settings:** `SD:/switch/openrac/settings/rac1-pal.ini` (Going Commando: `rac2-ntsc.ini`)
 
 Save through the game's menu and wait for it to finish before exiting.
 

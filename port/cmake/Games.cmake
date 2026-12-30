@@ -530,7 +530,15 @@ function(openrac_add_game config)
       target_sources(openrac-${id} PRIVATE "${PROJECT_SOURCE_DIR}/platform/switch/launcher.cpp")
       if(OPENRAC_PORT_WINDOW)
         target_link_libraries(openrac-${id} PRIVATE openrac_launcher_artwork)
+        # The launcher's included artwork is the game's own icon.
+        file(READ "${PROJECT_SOURCE_DIR}/game/${id}/icon.png" launcher_art_hex HEX)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/game/${id}/icon.png")
+        string(REGEX REPLACE "(..)" "0x\\1," launcher_art_bytes "${launcher_art_hex}")
+        file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/launcher-art-${id}/launcher_art_builtin.h"
+          CONTENT "// Generated from the game's icon.png.\nstatic const unsigned char kLauncherArt[] = {${launcher_art_bytes}};\n" @ONLY)
+        target_include_directories(openrac-${id} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/launcher-art-${id}")
         target_sources(openrac-${id} PRIVATE
+          "${PROJECT_SOURCE_DIR}/platform/switch/launcher_art.cpp"
           "${PROJECT_SOURCE_DIR}/platform/switch/launcher_canvas.cpp"
           "${PROJECT_SOURCE_DIR}/platform/switch/launcher_font.c"
           "${PROJECT_SOURCE_DIR}/platform/switch/launcher_graphics.cpp")

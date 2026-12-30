@@ -421,7 +421,7 @@ struct Canvas::Impl {
             rect(right + 2, 27, 34, 22, bar, 7);
             text_mid(right + 19, 38, "R", 14, nav);
         }
-        text_right(kWidth - 40, 30, "PAL v2.00  ·  SCES_509.16", 13, muted);
+        text_right(kWidth - 40, 30, identity.disc, 13, muted);
     }
 
     // The bottom bar: button hints, or a notice in their place while there is one.
@@ -596,7 +596,8 @@ struct Canvas::Impl {
         const bool good[] = {v.disc && v.executable, v.levels, v.writable};
         const char* titles[] = {"DISC IMAGE", "GAME ASSETS", "SAVE STORAGE"};
         const char* fine[] = {"ISO found in /switch/openrac/", "All scenes prepared", "Write and read-back passed"};
-        const char* bad[] = {"Copy your PAL ISO to /switch/openrac/", "Open Setup to prepare them", "Check the SD card"};
+        const std::string copy_iso = "Copy your " + identity.region + " ISO to /switch/openrac/";
+        const char* bad[] = {copy_iso.c_str(), "Open Setup to prepare them", "Check the SD card"};
         const int cw = (kHeroW - 32) / 3;
         for (int i = 0; i < 3; ++i) {
             const int sx = kHeroX + i * (cw + 16);
@@ -737,7 +738,7 @@ struct Canvas::Impl {
         rect(90, 222, 64, 8, line, 4);
         label(192, 140, "MEMORY CARD 1", accent, 13);
         text(190, 162, v.writable ? "Your progress has a home." : "Save storage needs attention.", 32, text_c, 520, true);
-        text(192, 210, "/switch/openrac/memcard/SCES_509.16/", 15, muted, 520);
+        text(192, 210, "/switch/openrac/memcard/" + identity.serial + "/", 15, muted, 520);
         const int cw = (700 - 72 - 14) / 2;
         card(76, 276, cw, 92, sunk, 16);
         text(96, 294, "Storage check", 14, muted);
@@ -766,7 +767,7 @@ struct Canvas::Impl {
         card(40, kRowsY, 1200, kRowsH, panel, 22);
         label(88, 130, "NRO + YOUR ISO. WE HANDLE THE REST.", accent, 13);
         text(86, 152, v.disc && v.executable && v.levels ? "Your game is prepared." : "Set up your game", 34, text_c, 1000, true);
-        numbered(88, 230, 1, "Copy your supported PAL ISO", "Put one ISO beside the NRO in /switch/openrac/.", 1050);
+        numbered(88, 230, 1, ("Copy your supported " + identity.region + " ISO").c_str(), "Put it beside the NRO in /switch/openrac/. Other games' ISOs can stay there.", 1050);
         numbered(88, 316, 2, "Prepare directly on Switch", "Use full application mode and keep 2 GiB of extra free space.", 1050);
         numbered(88, 402, 3, "Start your adventure", "Leave the ISO in place. Completed scenes resume after interruption.", 1050);
         rect(kSetupButtonX, kSetupButtonY, kSetupButtonW, kSetupButtonH, accent, 18);

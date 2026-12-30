@@ -33,6 +33,7 @@ struct Settings {
 bool parse_color(std::string_view text, Color& color);
 std::string hex(Color color);
 Color contrasting(Color color);
-Settings load(const std::filesystem::path& path);
+// `defaults`: what the file leaves out (each game has a banner title of its own).
+Settings load(const std::filesystem::path& path, const Settings& defaults = {});
 bool save(const std::filesystem::path& path, const Settings& settings);
 }

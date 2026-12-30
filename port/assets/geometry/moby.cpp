@@ -309,7 +309,9 @@ struct ListState {
 
 // Reads one packet: its VIF list, then its vertex table, resolving the cache, the skins and
 // the triangles. `state` carries over from the previous packet of the same list.
-MobyPacket read_packet(ByteView blob, const MobyPacketEntry& e, bool metal, ListState& state) {
+MobyPacket read_packet(
+    ByteView blob, const MobyPacketEntry& e, bool metal, bool compact, ListState& state
+) {
     // The VIF list: ST (regular only), the index stream, optional ad-gifs.
     const ByteView list =
         blob.sub(e.vif_list_offset, std::size_t{e.vif_list_size} * 0x10, "moby VIF list");
@@ -413,7 +415,19 @@ MobyPacket read_packet(ByteView blob, const MobyPacketEntry& e, bool metal, List
         }
     } else {
         // A regular packet has a vertex table with a header, matrix transfers and skinned vertices.
-        const auto h = blob.read<MobyVertexTableHeader>(vo, "moby vertex table header");
+        MobyVertexTableHeader h;
+        std::size_t header_size = sizeof(MobyVertexTableHeader);
+
+        // The compact header holds the same words as u16, but for the last one.
+        if (compact) {
+            const auto w = blob.read<std::array<u16, 8>>(vo, "moby vertex table header");
+            h = {w[0], w[1], w[2], w[3], w[4], w[5], w[6], 0};
+            sub.glow_tail = w[7];
+            header_size = sizeof(w);
+        } else {
+            h = blob.read<MobyVertexTableHeader>(vo, "moby vertex table header");
+        }
+
         sub.vertex_table = h;
         const std::size_t n2 = h.two_way_blend_vertex_count;
         const std::size_t n3 = h.three_way_blend_vertex_count;
@@ -438,9 +452,9 @@ MobyPacket read_packet(ByteView blob, const MobyPacketEntry& e, bool metal, List
         }
 
         sub.transfers = blob.read_array<MobyMatrixTransfer>(
-            vo + 0x20, h.matrix_transfer_count, "moby transfers"
+            vo + header_size, h.matrix_transfer_count, "moby transfers"
         );
-        std::size_t ofs = vo + 0x20 + std::size_t{h.matrix_transfer_count} * 2;
+        std::size_t ofs = vo + header_size + std::size_t{h.matrix_transfer_count} * 2;
 
         // The array of two-byte transfers is padded to a 4-byte boundary.
         if (ofs % 4 != 0) {
@@ -455,37 +469,42 @@ MobyPacket read_packet(ByteView blob, const MobyPacketEntry& e, bool metal, List
         sub.duplicates =
             blob.read_array<u16>(ofs, h.duplicate_vertex_count, "moby duplicate vertices");
 
+        const std::size_t data_bytes = std::size_t{e.vertex_data_size} * 0x10;
+        // Where the vertex records end: at the multipliers, or with the data when there are none.
+        const std::size_t records_end = compact ? data_bytes : h.multipliers_offset;
+
         // The multipliers sit after the vertex table, never before it.
-        if (h.multipliers_offset < h.vertex_table_offset) {
+        if (records_end < h.vertex_table_offset) {
             fail("moby packet: the multipliers come before the vertex table");
         }
 
         const std::size_t epilogue =
-            (h.multipliers_offset - h.vertex_table_offset) / 0x10 - in_file;
+            (records_end - h.vertex_table_offset) / 0x10 - in_file;
 
         // There are one to six epilogue records after the vertices, which hold extra cache ids.
         if (epilogue < 1 || epilogue >= 7) {
             fail("moby packet: epilogue vertex count {}", static_cast<std::ptrdiff_t>(epilogue));
         }
 
-        const std::size_t mult_size = std::size_t{e.vertex_data_size} * 0x10;
+        // A compact packet has no multipliers.
+        if (!compact) {
+            // The multipliers must start inside the vertex data.
+            if (data_bytes < h.multipliers_offset) {
+                fail("moby packet: the multipliers start past the vertex data");
+            }
 
-        // The multipliers must start inside the vertex data.
-        if (mult_size < h.multipliers_offset) {
-            fail("moby packet: the multipliers start past the vertex data");
-        }
+            sub.rgba_multipliers = blob.sub(
+                                           vo + h.multipliers_offset,
+                                           data_bytes - h.multipliers_offset,
+                                           "moby RGBA multipliers"
+            )
+                                       .to_vector();
 
-        sub.rgba_multipliers = blob.sub(
-                                       vo + h.multipliers_offset,
-                                       mult_size - h.multipliers_offset,
-                                       "moby RGBA multipliers"
-        )
-                                   .to_vector();
-
-        // The multipliers must be the transfer vertices' four bytes each rounded up to 16.
-        if (sub.rgba_multipliers.size()
-            != (std::size_t{h.transfer_vertex_count} * 4 + 15) / 16 * 16) {
-            fail("moby packet: the multipliers are not align16(4 * transfer_vertex_count)");
+            // The multipliers must be the transfer vertices' four bytes each rounded up to 16.
+            if (sub.rgba_multipliers.size()
+                != (std::size_t{h.transfer_vertex_count} * 4 + 15) / 16 * 16) {
+                fail("moby packet: the multipliers are not align16(4 * transfer_vertex_count)");
+            }
         }
 
         sub.raw_vertices =
@@ -571,10 +590,20 @@ std::vector<MobyTriangle> moby_triangles(const MobyPacket& packet) {
 }
 
 // Parses a class blob: header, sequence pointers, the three packet lists and the skeleton.
-MobyClass parse_moby_class(ByteView blob) {
+MobyClass parse_moby_class(ByteView blob, const MobyReadOptions& options) {
     MobyClass mc;
     mc.header = blob.read<MobyClassHeader>(0, "moby class header");
-    const MobyClassHeader& h = mc.header;
+    MobyClassHeader& h = mc.header;
+    const ByteView packets = options.mesh_file.value_or(blob);
+
+    // A mesh file's counts and packet table stand for the class's, as the game copies them.
+    if (options.mesh_file) {
+        h.high_lod_count = packets.u8_at(0);
+        h.low_lod_count = packets.u8_at(1);
+        h.metal_count = packets.u8_at(2);
+        h.metal_begin = packets.u8_at(3);
+        h.packet_table_offset = packets.s32_at(4);
+    }
 
     // Sequences are optional; a class with none has no pointers.
     if (h.sequence_count > 0) {
@@ -591,21 +620,33 @@ MobyClass parse_moby_class(ByteView blob) {
             fail("moby class: metal packets past the packet table");
         }
 
-        const auto entries = blob.read_array<MobyPacketEntry>(
-            static_cast<std::size_t>(h.packet_table_offset), total, "moby packet table"
-        );
+        const auto table = static_cast<std::size_t>(h.packet_table_offset);
         auto list =
             [&](std::size_t first, std::size_t count, bool metal, std::vector<MobyPacket>& out) {
+                const auto entries = packets.read_array<MobyPacketEntry>(
+                    table + first * sizeof(MobyPacketEntry), count, "moby packet table"
+                );
                 ListState state;
 
                 // Read the packets of the list in order, sharing the state between them.
-                for (std::size_t i = first; i < first + count; ++i) {
-                    out.push_back(read_packet(blob, entries[i], metal, state));
+                for (const MobyPacketEntry& e : entries) {
+                    out.push_back(read_packet(packets, e, metal, options.compact, state));
                 }
             };
-        list(0, h.high_lod_count, false, mc.high_lod);
-        list(h.high_lod_count, h.low_lod_count, false, mc.low_lod);
-        list(h.metal_begin, h.metal_count, true, mc.metal);
+
+        // A range of packets is read alone, as one list.
+        if (options.packets) {
+            list((*options.packets)[0], (*options.packets)[1], false, mc.high_lod);
+        } else {
+            list(0, h.high_lod_count, false, mc.high_lod);
+
+            // The low LOD is left out for a caller that does not draw it.
+            if (options.low_lod) {
+                list(h.high_lod_count, h.low_lod_count, false, mc.low_lod);
+            }
+
+            list(h.metal_begin, h.metal_count, true, mc.metal);
+        }
     }
 
     const std::size_t jc = h.joint_count;

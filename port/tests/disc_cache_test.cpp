@@ -30,6 +30,28 @@ int main() {
     CHECK(m.image == 0 && m.name == l.materials[0].name && m.cutout && m.clamp_t && !m.blend);
     CHECK(m.colour == l.materials[0].colour && m.diffuse_scale == 0.75f);
     CHECK(m.bake_intensity == 2.5f && m.source_slot == 7 && !m.bake_mesh_rgb);
+    // Going Commando's levels have a section of their own; the first game's files end before it.
+    const auto common = std::filesystem::file_size(file);
+    {
+        auto gc = l; gc.game = "rac2";
+        scene::TieRelightClass cls; cls.normals = {0x4000}; cls.vertices = {1,0,0,0,0}; cls.flat = 0x80112233; cls.positions = {1,2,3}; cls.scale = 0.5f;
+        gc.tie_relight_classes = {cls}; gc.tie_relight = {{0,0,1,3},{}}; gc.tie_slots = {0x80808080};
+        gc.shrub_relight_classes.resize(1); gc.shrub_relight = {{0,{4,5,6},2}}; gc.shrub_billboards = {-1};
+        gc.variant_image = 0; gc.variant_images = {0,0};
+        const auto other = path / "rac2.orcache";
+        scene::write_disc_cache(other,gc);
+        CHECK(std::filesystem::file_size(other) > common);
+        scene::LevelData back;
+        CHECK(scene::read_disc_cache(other,back,error));
+        CHECK(back.game == "rac2" && back.tie_relight.size() == 2 && back.tie_relight[0].light_set == 3 && back.tie_relight[1].cls == -1);
+        CHECK(back.tie_relight_classes.size() == 1 && back.tie_relight_classes[0].flat == cls.flat && back.tie_relight_classes[0].positions == cls.positions);
+        CHECK(back.tie_slots == gc.tie_slots && back.shrub_relight[0].colour == gc.shrub_relight[0].colour && back.shrub_billboards == gc.shrub_billboards);
+        CHECK(back.variant_image == 0 && back.variant_images == gc.variant_images);
+        gc.variant_images = {9};
+        scene::write_disc_cache(other,gc);
+        CHECK(!scene::read_disc_cache(other,back,error));
+        std::filesystem::remove(other);
+    }
     {
         std::fstream corrupt(file,std::ios::in|std::ios::out|std::ios::binary);
         corrupt.seekp(100); corrupt.put('!');

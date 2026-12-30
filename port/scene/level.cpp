@@ -921,9 +921,25 @@ std::uint32_t add_box_model(LevelData& level) {
 }
 
 std::vector<renderer::Rgba8Image> load_sky_textures(
-    const fs::path& dir, const fs::path& overrides
+    const fs::path& dir, const fs::path& overrides, const LevelData* cached
 ) {
     std::vector<renderer::Rgba8Image> out;
+    if (cached != nullptr && fs::exists(dir / "scene.orcache")) {
+        // Named "native/6/<number>" (scene/disc_builder.h), in the sky's order.
+        constexpr std::string_view kSky = "native/6/";
+        for (std::size_t i = 0; i < cached->image_paths.size() && i < cached->images.size(); ++i) {
+            if (cached->image_paths[i].starts_with(kSky)) {
+                const auto number = static_cast<std::size_t>(
+                    std::atoi(cached->image_paths[i].c_str() + kSky.size())
+                );
+                if (number < 64) {
+                    out.resize(std::max(out.size(), number + 1));
+                    out[number] = cached->images[i];
+                }
+            }
+        }
+        return out;
+    }
     LevelData level;
     level.dir = dir;
     level.overrides = overrides;
