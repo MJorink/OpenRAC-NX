@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "common/breadcrumbs.h"
+#include "polaris/assets/textures/texture_pool.h"
 #include "polaris/backends/vulkan/graph/graph_execution.h"
 #include "polaris/backends/vulkan/graph/temporal_graph.h"
 #include "polaris/backends/vulkan/passes/native_compute.h"
@@ -29,6 +31,7 @@
 #include "polaris/features/direct/direct.h"
 #include "polaris/features/effects/screen_effect.h"
 #include "polaris/gpu/allocation_retry.h"
+#include "polaris/gpu/device.h"
 #include "polaris/gpu/draw.h"
 #include "tests/check.h"
 #include "tests/gl_calls/gl_calls.h"
@@ -616,6 +619,54 @@ void test_picture_without_memory_is_not_drawn() {
     CHECK((draw_recording(recording, false) == std::array<std::uint8_t, 3>{0, 0, 0xFF}));
 }
 
+// The width of the GPU image a level texture gets when a pack has a `side` pixels wide picture for
+// its 8 pixels wide game texture; 0 when it gets none.
+int level_texture_width(int side) {
+    using namespace openrac::renderer;
+    constexpr int kGameSide = 8;  // The game texture's side, smaller than any picture here.
+    TexturePool pool;
+
+    const TextureHandle level =
+        pool.add(Rgba8Image(kGameSide, kGameSide), AlphaScale::Full, "level", true);
+
+    pool.set_level_picture(level, {std::make_shared<const Rgba8Image>(side, side), nullptr});
+    const std::array textures{level};
+
+    pool.prepare(textures);
+    const auto* made = detail::g->textures.find(pool.gpu_texture(level));
+
+    return made != nullptr && made->image ? made->image->width : 0;
+}
+
+// A pack's picture the device cannot make leaves the game's own texture, not an empty one.
+void test_picture_the_device_refuses_leaves_the_games_texture() {
+    CHECK(level_texture_width(kFrameSide) == kFrameSide);
+
+    const FunctionOverride injected(
+        detail::g->properties.limits.maxImageDimension2D, kLargestImage
+    );
+
+    CHECK(level_texture_width(kFrameSide) == 8);
+}
+
+// A pack's picture goes to the GPU only while a quarter of its memory stays free.
+void test_picture_leaves_memory_for_the_frame() {
+    namespace gpu = openrac::renderer::gpu;
+    // A 16 x 16 RGBA8 picture with its chain: 256 + 64 + 16 + 4 + 1 texels of 4 bytes.
+    constexpr std::uint64_t kPictureBytes = (256 + 64 + 16 + 4 + 1) * 4;
+    constexpr std::uint64_t kBudget = 100'000;
+    constexpr std::uint64_t kPictures = 75'000;  // Three quarters of the budget.
+
+    gpu::set_test_memory(gpu::Memory{.budget = kBudget, .used = kPictures - kPictureBytes});
+    CHECK(level_texture_width(kFrameSide) == kFrameSide);
+    gpu::set_test_memory(gpu::Memory{.budget = kBudget, .used = kPictures - kPictureBytes + 1});
+    CHECK(level_texture_width(kFrameSide) == 8);
+    // A device that does not say how much it has gets every picture.
+    gpu::set_test_memory(gpu::Memory{.budget = 0, .used = kBudget});
+    CHECK(level_texture_width(kFrameSide) == kFrameSide);
+    gpu::set_test_memory(std::nullopt);
+}
+
 // Runs every check in one tiny context; injected entry points are restored before shutdown.
 int run_tests() {
     vk::Config config;
@@ -640,6 +691,8 @@ int run_tests() {
     test_single_sample_colour_expands_into_msaa();
     test_glow_without_memory_leaves_the_frame();
     test_picture_without_memory_is_not_drawn();
+    test_picture_the_device_refuses_leaves_the_games_texture();
+    test_picture_leaves_memory_for_the_frame();
     test_native_compute_rejects_conflicting_images();
     test_graph_rejects_unknown_layout();
     test_failed_graph_retains_images();

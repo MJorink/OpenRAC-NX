@@ -303,6 +303,29 @@ int VulkanBackend::samples_for(int wanted) const {
     return vk::detail::samples_for(g->properties.limits, wanted);
 }
 
+Memory VulkanBackend::memory() const {
+    const VkPhysicalDeviceMemoryProperties* properties = nullptr;
+
+    vmaGetMemoryProperties(g->allocator, &properties);
+    std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> budgets{};
+
+    vmaGetHeapBudgets(g->allocator, budgets.data());
+    Memory memory;
+
+    // The largest device-local heap holds the textures; a small one is a window for the CPU.
+    for (std::uint32_t heap = 0; heap < properties->memoryHeapCount; ++heap) {
+        const bool local =
+            (properties->memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0;
+
+        // Host heaps and smaller device-local ones are not where textures go.
+        if (local && budgets[heap].budget > memory.budget) {
+            memory = {.budget = budgets[heap].budget, .used = budgets[heap].usage};
+        }
+    }
+
+    return memory;
+}
+
 void VulkanBackend::finish() {
     vk::detail::flush_and_wait();
 }

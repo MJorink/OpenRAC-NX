@@ -63,6 +63,10 @@ public:
     [[nodiscard]] virtual Limits limits() const = 0;
     [[nodiscard]] virtual bool takes(Format format) const = 0;
     [[nodiscard]] virtual int samples_for(int wanted) const = 0;
+
+    // A backend that cannot tell gives no budget.
+    [[nodiscard]] virtual Memory memory() const { return {}; }
+
     virtual void finish() = 0;
 
     // ---- Programs (program.h) ----

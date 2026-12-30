@@ -33,6 +33,9 @@ namespace {
 // What limits() gives in place of the device's, for a test of a smaller device.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): one for the whole device
 std::optional<Limits> g_test_limits;
+// What memory() gives in place of the device's, for a test of a full device.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): one for the whole device
+std::optional<Memory> g_test_memory;
 
 // The backend of the open device.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): one for the whole device
@@ -112,6 +115,19 @@ bool takes(Format format) {
 
 int samples_for(int wanted) {
     return ready() ? backend().samples_for(wanted) : 1;
+}
+
+Memory memory() {
+    // A test's memory stands for the device's.
+    if (g_test_memory) {
+        return *g_test_memory;
+    }
+
+    return ready() ? backend().memory() : Memory{};
+}
+
+void set_test_memory(const std::optional<Memory>& memory) {
+    g_test_memory = memory;
 }
 
 void finish() {

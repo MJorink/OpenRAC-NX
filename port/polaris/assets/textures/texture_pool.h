@@ -358,6 +358,9 @@ public:
     static constexpr std::uint32_t kKeepPcsx2Frames = 1200;
     // Textures made again a frame once their PCSX2 picture is read (end_frame).
     static constexpr int kPcsx2RemakesPerFrame = 4;
+    // The share of the GPU's memory budget in use past which no drawn picture (set_drawn) is
+    // added. The rest is for the frame's own images, which the game cannot draw without.
+    static constexpr std::uint64_t kPictureMemoryPercent = 75;
     // The bytes of drawn pictures (set_drawn) a frame sends to the GPU while the game plays. Past
     // them, a texture is made of the game's own texels for now, and of its picture in a later
     // frame; the first picture of a frame always goes. prepare() is not held to it. A 2048 x 2048
@@ -506,6 +509,15 @@ private:
     // Whether entry `e`'s drawn picture waits for a later frame (kDrawnBytesPerFrame); else its
     // bytes are counted to this frame.
     bool picture_waits(const Entry& e);
+    // The bytes entry `e`'s drawn picture takes on the GPU, with the smaller copies made of it.
+    static std::uint64_t drawn_picture_bytes(const Entry& e);
+    // Whether the GPU has room for entry `e`'s drawn picture (kPictureMemoryPercent); true for an
+    // entry without one.
+    static bool picture_fits(const Entry& e);
+    // Lets go of entry `e`'s drawn picture for good: the game's own texels are drawn.
+    static void drop_picture(Entry& e);
+    // Warns once a run that the GPU has no room for a pack's picture.
+    static void warn_no_room();
     // The textures made of their image while their drawn picture waited: made again at their next
     // draw.
     void remake_waiting_pictures();
@@ -519,7 +531,8 @@ private:
     // used this frame and starts its animation.
     unsigned draw_texture(Entry& entry, bool used);
     // Makes `texture` from `image`, as entry `e`'s own is made (its smaller copies and filters).
-    void upload_image(const Entry& e, const Rgba8Image& image, gpu::Texture& texture) const;
+    // False when the device has no room for it.
+    bool upload_image(const Entry& e, const Rgba8Image& image, gpu::Texture& texture) const;
     // Makes entry `e`'s texture from its blocks. False when the GPU cannot take them (then it is
     // made of RGBA8).
     bool upload_blocks(Entry& e) const;

@@ -17,6 +17,7 @@ public:
     [[nodiscard]] Limits limits() const override;
     [[nodiscard]] bool takes(Format format) const override;
     [[nodiscard]] int samples_for(int wanted) const override;
+    [[nodiscard]] Memory memory() const override;
     void finish() override;
     [[nodiscard]] unsigned make_program(const ProgramSource& source, std::string& log) override;
     void free_program(unsigned program) override;

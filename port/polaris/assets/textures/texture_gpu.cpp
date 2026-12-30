@@ -284,6 +284,58 @@ bool TexturePool::picture_waits(const Entry& e) {
     return false;
 }
 
+std::uint64_t TexturePool::drawn_picture_bytes(const Entry& e) {
+    // One level of blocks is decoded for a texture with a chain (create_gpu).
+    if (e.drawn_blocks && !(e.mipmaps && e.blocks->levels.size() == 1)) {
+        return uploaded_block_bytes(*e.blocks, e.mipmaps);
+    }
+
+    const int width = e.drawn_blocks ? e.blocks->width : e.sharp->width;
+    const int height = e.drawn_blocks ? e.blocks->height : e.sharp->height;
+
+    return e.mipmaps ? chain_bytes(width, height) : texel_bytes(width, height);
+}
+
+bool TexturePool::picture_fits(const Entry& e) {
+    // Only a drawn picture has the game's texels to draw in its place.
+    if (e.sharp == nullptr && !e.drawn_blocks) {
+        return true;
+    }
+
+    const gpu::Memory memory = gpu::memory();
+    constexpr std::uint64_t kWhole = 100;  // percent
+
+    // A device that does not say how much it has gets every picture.
+    return memory.budget == 0
+           || memory.used + drawn_picture_bytes(e)
+                  <= memory.budget / kWhole * kPictureMemoryPercent;
+}
+
+void TexturePool::drop_picture(Entry& e) {
+    // A pack KTX2's blocks (set_blocks) are the entry's own, not a drawn picture's.
+    if (e.drawn_blocks) {
+        e.blocks = nullptr;
+        e.drawn_blocks = false;
+    }
+
+    e.sharp = nullptr;
+    e.gpu_only = false;
+    e.picture_gone = false;
+}
+
+void TexturePool::warn_no_room() {
+    static bool told = false;
+
+    // Warned once per run.
+    if (!told) {
+        told = true;
+        log::warn(
+            "texture pack: the GPU's memory is nearly full; the game's own textures are drawn for "
+            "the pictures that do not fit"
+        );
+    }
+}
+
 void TexturePool::create_gpu(Entry& e) {
     e.texture = {};
     e.gpu_blocks = false;
@@ -291,11 +343,13 @@ void TexturePool::create_gpu(Entry& e) {
 
     // A level picture let go of cannot be sent again: the game's own texture is drawn.
     if (e.picture_gone) {
-        e.sharp = nullptr;
-        e.blocks = nullptr;
-        e.drawn_blocks = false;
-        e.gpu_only = false;
-        e.picture_gone = false;
+        drop_picture(e);
+    }
+
+    // Pictures leave the GPU room for the frame's own images.
+    if (!picture_fits(e)) {
+        drop_picture(e);
+        warn_no_room();
     }
 
     // A picture past this frame's budget: the game's texels for now, the picture in a later frame.
@@ -337,8 +391,12 @@ void TexturePool::create_gpu(Entry& e) {
     }
 
     // Upload RGBA8 when no blocks were uploaded: the sharper picture when there is one.
-    if (!e.gpu_blocks) {
-        upload_image(e, e.sharp != nullptr ? *e.sharp : e.image, e.texture);
+    if (!e.gpu_blocks && !upload_image(e, e.sharp != nullptr ? *e.sharp : e.image, e.texture)
+        && e.sharp != nullptr) {
+        // The device had no room for the picture: the game's smaller texels take its place.
+        drop_picture(e);
+        warn_no_room();
+        upload_image(e, e.image, e.texture);
     }
 }
 
@@ -391,11 +449,11 @@ gpu::TextureDesc TexturePool::describe(
     };
 }
 
-void TexturePool::upload_image(
+bool TexturePool::upload_image(
     const Entry& e, const Rgba8Image& image, gpu::Texture& texture
 ) const {
     // Its smaller copies, when it has them, are made from the first level.
-    texture.make(
+    return texture.make(
         describe(e, gpu::Format::Rgba8, image.width, image.height),
         std::as_bytes(std::span(image.pixels))
     );

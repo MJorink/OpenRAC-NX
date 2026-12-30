@@ -299,6 +299,8 @@ is available, down to 256 MB (512 MB on desktop). `pcsx2_pack_precache`
 fills it at the start, smallest files first. Both switches are also in the Developer tab.
 When the cache is full the log says so once: a DDS (DXT) pack takes 4 to 8 times less memory
 than PNG.
+On the GPU, pictures are added while less than three quarters of its memory budget is in use;
+past that the game's own textures are drawn, and the log says so once.
 Regular OpenRAC texture packs take priority. Mip level files (`-mip1`) are
 not needed: the game makes its own. A region that reaches past the texture's
 edge, depth formats, and movie frames keep the original textures. Some older level exports lost raw palette alpha values above
