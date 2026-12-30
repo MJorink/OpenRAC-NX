@@ -4,38 +4,36 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
 ## Next step
 1. Parked by the player (2026-12-28), to look at again later, not to apply now: `temp-logs/bench/tools/ties-nearest-first.patch`
    (see Tried): about 0.6 fps on novalis, but 1-11 pixels a picture change where ties meet at equal depth.
-2. The GPU is still the limit in the heavy stretches at stock, and recording comes before it: a ms of either counts. Short
-   novalis, average: mobys 2.6 ms, shrubs 2.3, ties 1.9 + 1.2 their depth, terrain 1.7. Next: split the mobys' and
-   shrubs' time into vertices and fragments, the two largest. Recording, by the render worker's samples (short novalis,
-   2026-12-29; it waits 46% of the time): `prepare_draw` 7.0% (spread thin), `memmove` 4.6, `draw_layer` 3.8, `draw_visible_layer` 3.8.
-   Veldin from tick 6900 is fragments: effect quads 2.4M (3.2 ms).
+2. The GPU is still the limit in the heavy stretches at stock. `OPENRAC_DK_PASS_CUT` times a pass without its fragments. Short
+   novalis, average ms, of it vertices (and clipping): mobys 1.8, about 1.1 (+0.3); shrubs 2.3, 1.2 (+0.2); ties 1.9, 0.8 (+0.2) + 1.2
+   their depth, 0.4; terrain 1.7, 0.1. A static vertex: 8 ns, 1.1-1.2 vertices a triangle. Next: the shrubs, whose cutout and
+   translucent passes draw the same 43k triangles twice (0.44 ms of vertices each), and the mobys' lighting (0.3 ms).
+   Veldin from tick 6900 is fragments, and has 60 of its 97 uneven swaps: effect quads 2.4M (3.2 ms).
 3. Effect quads: 1.39 ms a million fragments, of it 0.4 blending, 0.3 texture, the rest about 0.015 an instruction. Left:
    a program per blend or without the second texture (-0.07 each, estimated); cutting quads to what their texture
    shows (46% of the fragments have alpha 0), which may change single pixels, as leaving out w does (-0.07).
 
 SD card: do not use a run with `grep -E 'cannot (be )?read|a WAD (output|stream)' run.log` (four had; none since it was reseated).
 ## Baseline
-Handheld, folders in `temp-logs/bench`. Stock: 2026-12-29, 29e724205, three runs each (the range where they differ),
-`*-orphan-frame` (before: `*-alloc-frame`, 58.51-58.53 and 58.58-58.70 fps). Raised: 2026-12-28, 5fe9bbcd1, one run each, `*-packed-frame` (its stock: 57.66 and 55.79-56.24 fps).
+Handheld, folders in `temp-logs/bench`. Stock: 2026-12-30, 464f8c09c, three runs each (the range where they differ),
+`*-palette-frame` (before: `*-orphan-frame`, 58.51-58.53 and 58.93-58.99 fps). Raised: 2026-12-28, 5fe9bbcd1, one run each, `*-packed-frame`.
 
 | | veldin raised | novalis raised | veldin stock | novalis stock |
 |---|---|---|---|---|
-| fps | 60.01 | 60.00 | 58.51-58.53 | 58.93-58.99 |
-| even | 97.0% | 98.4% | 84.1-85.8% | 92.5-92.6% |
-| p95 / p99 | 17.5 / 17.8 | 17.3 / 17.6 | 18.5 / 30.8 | 17.9 / 28.8 |
-| max ms | 29.2 | 28.7 | 33.4-34.5 | 33.4-33.9 |
-| over 1.25 | 8 | 7 | 196-204 | 137-138 |
-| over 2 | 0 | 0 | 2-6 | 1 |
-| tick p95 | 3.4 | 6.2 | 15.0-15.2 | 14.6-14.9 |
-| record avg | 4.7 | 6.4 | 6.5 | 7.8 |
-| gpu avg | 7.2 | 7.0 | 12.9-13.1 | 12.9-13.1 |
-| gpu worst window | 9.0 | 8.7 | 18.0-18.1 | 17.3 |
-
+| fps | 60.01 | 60.00 | 59.35 | 59.26-59.34 |
+| even | 97.0% | 98.4% | 88.1% | 94.1-94.5% |
+| p95 / p99 | 17.5 / 17.8 | 17.3 / 17.6 | 17.9 / 29.3 | 17.7 / 27.3 |
+| max ms | 29.2 | 28.7 | 34.0-34.5 | 32.2-32.7 |
+| over 1.25 | 8 | 7 | 96-98 | 91-101 |
+| over 2 | 0 | 0 | 3-7 | 0 |
+| tick p95 | 3.4 | 6.2 | 12.3-12.4 | 13.7-14.2 |
+| record avg | 4.7 | 6.4 | 6.4 | 7.8 |
+| gpu avg | 7.2 | 7.0 | 12.1-12.4 | 12.3-12.9 |
+| gpu worst window | 9.0 | 8.7 | 18.0-18.3 | 16.0-16.1 |
 (p95, p99: the highest of the three.) `tick` counts from when it was due: at stock it includes lateness.
 
 ## The game thread on novalis (stock)
-
-- Quick comparisons: `--env OPENRAC_CONTROL_FRAMES=2100` ends novalis after the first heavy stretch (70 s; 59.47 fps).
+- Quick comparisons: `--env OPENRAC_CONTROL_FRAMES=2100` ends novalis after the first heavy stretch (70 s; 59.91 fps).
 - Profile there at b5bc4ddfb: 29% waits and locks, then nothing over 3% (`Voice::run` 2.8, `memmove` 2.6). `bench run`
   does not fetch `pc-samples.txt`: take it off the card (`/switch/openrac`) by FTP after the run.
 - MSAA does nothing in the deko3d renderer: GL_MAX_SAMPLES is 1 (`dkgl_gl.cpp`), so all numbers are at 1 sample.
@@ -54,13 +52,15 @@ image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing bui
 
 - Kept: the strip clipper and shadow volumes reuse their memory (short novalis: recording 9.9 -> 8.8 ms, even 82 -> 96%): the worker waited
   for the allocator's lock, shared with the game thread. Groups out of view left alone in `draw_layer`: -0.15 ms.
-  `renderer.h` includes `shadow_volume.h`: a change to either rebuilds nearly everything (7 min; one .cpp: 1 min).
+  `renderer.h` includes `shadow_volume.h`: a change to either, or to `gl.h`, rebuilds nearly everything (7 min; one .cpp: 1 min).
+- Kept: the mobys' joints from uniform buffers too (short novalis: mobys 2.59 -> 1.83 ms, gpu 12.90 -> 12.22, 59.47 -> 59.91 fps). A struct
+  a joint: uam then makes one address of it, not four. The same for the light sets: 14 instructions of 560, not built.
 - Kept: the static stage's light colours from uniform buffers (short novalis: gpu 13.22 -> 12.89 ms, 59.06 -> 59.35 fps).
   A storage buffer: half of that. The texture with `& 1023, >> 10`: 0.15 ms. uam rounds an address in a uniform buffer
   down to 16 bytes: `v[i][j & 3]` reads `v[i].x`. Look at a run's pictures before its times: that wrong version was fast too.
 - Kept: the solid ties' depth ahead of the terrain and sky (`OPENRAC_DEPTH_FIRST=0` without; gpu passes on novalis 12.72 -> 11.72
   ms, recording +0.4). With the terrain in it too: slower (56.9 for 58.2 fps short).
-  Without the ties that cover few pixels a triangle (`ties-depth-cover.patch`): what it saves comes back in the colour passes. Nearest-first (step 1) was measured without it.
+  Without the ties that cover few pixels a triangle (`ties-depth-cover.patch`): no gain; nearest-first was measured without it.
 - Kept: no render graph for raster passes (`OPENRAC_RASTER_GRAPH=1` with; recording 10.7 -> 9.8 ms on short novalis); a group's uniforms sent only when they change (-0.3 ms).
 - Novalis' pictures from tick 550 on vary between runs in one small moving object, without the above too: compare several runs.
 - Kept: effect quads in fewer instructions, done where alpha is 0 (`effect_quad.frag`; veldin 57.66 -> 57.83 fps).
