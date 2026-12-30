@@ -1293,6 +1293,9 @@ void LevelScene::set_palette(const std::vector<JointColumns>& matrices) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+        if (gl::glKeepLinearCopy != nullptr) {
+            gl::glKeepLinearCopy();
+        }
     }
     // Whole rows: the matrices, then zeros to the end of the last row.
     constexpr std::size_t kPerRow = kPaletteWidth / 4;

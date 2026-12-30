@@ -131,6 +131,21 @@ def lights_from_buffers(vert):
         raise RuntimeError(f"light texture not as expected: declared {n} times, read {m} times")
     return vert
 
+JOINTS = """struct Joint { vec4 c0; vec4 c1; vec4 c2; vec4 c3; };
+layout(binding = 2, std140) uniform Joints { Joint joints[1024]; } joint_columns[14];"""
+
+def joints_from_buffers(vert):
+    """`vert` reading the joints' columns from dkgl's linear copy of the palette texture, as lights_from_buffers
+    reads the lights: the same floats, sooner than texels. A struct a joint, so that uam makes one address of it."""
+    vert, n = re.subn(r"^layout\(binding = \d+\) uniform sampler2D palette_texture;$", JOINTS, vert, flags=re.M)
+    vert, m = re.subn(r"int (\w+) = 4 \* (\(\w+ \+ int\(joints\.[xyzw]\)\));\n( +)ivec2 (\w+) = ivec2\(\1 % 1024, \1 / 1024\);",
+                      r"uint \4 = uint\2;", vert)
+    vert, k = re.subn(r"texelFetch\(palette_texture, (\w+)(?: \+ ivec2\((\d), 0\))?, 0\)",
+                      lambda f: f"joint_columns[{f[1]} >> 10].joints[{f[1]} & 1023u].c{f[2] or 0}", vert)
+    if (n, m, k) != (1, 4, 16):
+        raise RuntimeError(f"palette texture not as expected: declared {n} times, {m} joints, {k} columns read")
+    return vert
+
 def twins(vert, frag):
     """The lighter stages of a mesh program, {twin: (vertex, fragment)}, from lighter_vertex's and SPIRV-Cross's GLSL; empty for
     another program, and for one whose fragment stage reads more than the game's own look needs."""
@@ -152,8 +167,7 @@ def twins(vert, frag):
             v = replace_once(v, "if (abs(moby_light.w) > 0.5)", "if (true)")
         v = v.replace("out float gl_ClipDistance[2];\n", "")
         v = re.sub(r"^ +gl_ClipDistance\[[01]\] = \w+;\n", "", v, flags=re.M)
-        if twin == "static":
-            v = lights_from_buffers(v)
+        v = lights_from_buffers(v) if twin == "static" else joints_from_buffers(v)
         out[twin] = drop_unread_outputs(v, f), f
         if twin == "static" and "discard;" not in f:
             out["depth"] = drop_unread_outputs(v, ""), None

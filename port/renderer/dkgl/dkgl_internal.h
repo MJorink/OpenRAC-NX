@@ -27,7 +27,7 @@ using namespace openrac::gl;
 
 inline constexpr unsigned kSlots = 2;                 // frames in flight
 inline constexpr unsigned kSwapImages = 3;            // swapchain images
-// Where dk_pack.py's static twin reads the light texture: an array of uniform buffers of 64 KiB.
+// Where dk_pack.py's static twin reads the light texture, and its moby twin the joint palette: an array of uniform buffers of 64 KiB.
 inline constexpr std::uint32_t kLinearBinding = 2, kLinearBuffers = 14;
 inline constexpr std::uint32_t kRingBytes = 48u << 20;  // per slot: uniforms, dynamic data, uploads
 inline constexpr std::uint32_t kCmdChunk = 1u << 20;  // command memory, grown in chunks
@@ -197,7 +197,8 @@ struct Program {
     Reflection reflection;
     ProgramRole role = ProgramRole::Other;
     int skinning_offset = -1;
-    int light_sampler = -1;  // the uniform index of light_texture, which the static twin reads as buffers
+    // The uniform indices of light_texture and palette_texture, which the static and the moby twin read as buffers.
+    int light_sampler = -1, palette_sampler = -1;
     std::vector<std::uint8_t> uniforms;  // the default block's bytes
     bool uniforms_dirty = true;
     std::array<int, 64> units{};  // a sampler uniform's unit, by uniform index (first 64)

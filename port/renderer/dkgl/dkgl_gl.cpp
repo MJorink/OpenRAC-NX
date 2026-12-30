@@ -673,16 +673,17 @@ bool prepare_draw(Program*& p, Target& t, DkCmdBuf& c) {
     const bool cache = state_cache();
     const int kind = g->state.vertex_kind;
     int twin = p->twins[kind].valid ? kind : 0;
-    // The static twin reads the light texture's linear copy; without one the program's own stages.
+    // The static twin reads the light texture's linear copy, the moby twin the palette's; without one the program's own stages.
     DkGpuAddr linear = 0;
     std::uint32_t linear_bytes = 0;
-    if (twin == 1 && p->light_sampler >= 0) {
-        const auto unit = std::size_t(std::max(p->units[std::size_t(p->light_sampler)], 0));
-        const Texture* lights = unit < kUnits ? g->textures.find(g->state.textures[unit]) : nullptr;
-        if (lights != nullptr && lights->image) {
-            if (lights->image->linear) {
-                linear = lights->image->linear.gpu();
-                linear_bytes = lights->image->linear.size;
+    const int linear_sampler = twin == 1 ? p->light_sampler : twin == 2 ? p->palette_sampler : -1;
+    if (linear_sampler >= 0) {
+        const auto unit = std::size_t(std::max(p->units[std::size_t(linear_sampler)], 0));
+        const Texture* texels = unit < kUnits ? g->textures.find(g->state.textures[unit]) : nullptr;
+        if (texels != nullptr && texels->image) {
+            if (texels->image->linear) {
+                linear = texels->image->linear.gpu();
+                linear_bytes = texels->image->linear.size;
             } else {
                 twin = 0;
             }
@@ -1316,8 +1317,9 @@ void upload(Image& image, int level, int x, int y, int w, int h, const RingSlice
     const DkImageRect rect{std::uint32_t(x), std::uint32_t(y), 0, std::uint32_t(w), std::uint32_t(h), 1};
     dkCmdBufCopyBufferToImage(c, &src, &view, &rect, 0);
     if (image.linear && level == 0) {
-        const auto row = std::uint32_t(w) * 4, stride = std::uint32_t(image.width) * 4;
-        const DkGpuAddr to = image.linear.gpu() + std::uint32_t(y) * stride + std::uint32_t(x) * 4;
+        const std::uint32_t texel = image.format == DkImageFormat_RGBA32_Float ? 16 : 4;
+        const auto row = std::uint32_t(w) * texel, stride = std::uint32_t(image.width) * texel;
+        const DkGpuAddr to = image.linear.gpu() + std::uint32_t(y) * stride + std::uint32_t(x) * texel;
         if (pitch == row && row == stride) {
             dkCmdBufCopyBuffer(c, staged.gpu, to, row * std::uint32_t(h));
         } else {
@@ -1422,12 +1424,13 @@ void OPENRAC_GLAPI tex_image_2d(GLenum, GLint level, GLint internal, GLsizei w, 
             const bool target = level == 0 && pixels == nullptr && (depth || std::int64_t(w) * h >= 256 * 256);
             t->image = make_image(f.dk, w, h, 1, true, target);
             t->internal = GLenum(internal);
-            const auto bytes = std::uint64_t(w) * std::uint64_t(h) * 4;
-            if (t->image && t->keep_linear && f.dk == DkImageFormat_RGBA8_Unorm) {
+            const auto bytes = std::uint64_t(w) * std::uint64_t(h) * std::uint64_t(f.bytes);
+            if (t->image && t->keep_linear
+                && (f.dk == DkImageFormat_RGBA8_Unorm || f.dk == DkImageFormat_RGBA32_Float)) {
                 if (bytes <= std::uint64_t(kLinearBuffers) * DK_UNIFORM_BUF_MAX_SIZE) {
                     t->image->linear = allocate(g->buffer_heap, std::uint32_t(bytes), DK_UNIFORM_BUF_ALIGNMENT);
                 }
-                log::info("dkgl: light texture of {}x{}: {}", w, h,
+                log::info("dkgl: {} texture of {}x{}: {}", f.dk == DkImageFormat_RGBA8_Unorm ? "light" : "palette", w, h,
                           t->image->linear ? "read as uniform buffers" : "read as a texture");
             }
         }

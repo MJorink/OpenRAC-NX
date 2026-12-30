@@ -1059,10 +1059,12 @@ bool load_program(Program& p, const std::string& vertex, const std::string& frag
     }
     p.uniforms_dirty = true;
     p.units.fill(0);
-    p.light_sampler = -1;
+    p.light_sampler = p.palette_sampler = -1;
     for (std::size_t i = 0; i < std::min(p.reflection.uniforms.size(), p.units.size()); ++i) {
         if (p.reflection.uniforms[i].name == "light_texture") {
             p.light_sampler = int(i);
+        } else if (p.reflection.uniforms[i].name == "palette_texture") {
+            p.palette_sampler = int(i);
         }
     }
     return true;
