@@ -21,6 +21,7 @@
 #include "polaris/enhanced/tools/baker/output/report_storage.h"
 #include "polaris/enhanced/tools/baker/pipeline/bake_json.h"
 #include "polaris/enhanced/tools/baker/pipeline/stage_file.h"
+#include "polaris/enhanced/tools/baker/sources/activation.h"
 #include "polaris/enhanced/tools/baker/sources/interior_inputs.h"
 #include "polaris/enhanced/tools/baker/sources/interior_sources.h"
 #include "polaris/enhanced/tools/baker/sources/interior_stage.h"
@@ -619,6 +620,7 @@ Result<bool> prepare_level_interiors(
         }
 
         const auto authoring = level / "lighting-environments.json";
+
         const bool placed_lighting =
             uses_placed_lighting(bake_json::document(level / "manifest.json")["game"].string());
         const auto generation = generation_identity(*source, authoring, placed_lighting);

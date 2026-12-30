@@ -7,19 +7,12 @@
 
 #include <filesystem>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "common/result.h"
 #include "polaris/enhanced/lighting/interiors.h"
 
 namespace openrac::lighting {
-
-// Bump when the reading or use of Up Your Arsenal's placed lights changes its bakes.
-inline constexpr unsigned kPlacedLightingRevision = 1;
-
-// Whether a level of `game` ("rac1" to "rac4") takes its rooms' light from its placed mobys.
-[[nodiscard]] bool uses_placed_lighting(std::string_view game);
 
 // Hashes one source with bounded streaming memory, reporting read failures without a partial digest.
 [[nodiscard]] Result<std::string> bake_source_identity(const std::filesystem::path& path);

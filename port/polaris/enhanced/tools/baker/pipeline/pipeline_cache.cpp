@@ -17,6 +17,7 @@
 #include "polaris/enhanced/tools/baker/pipeline/stage_file.h"
 #include "polaris/enhanced/tools/baker/planning/coverage_hints.h"
 #include "polaris/enhanced/tools/baker/planning/structure_hints.h"
+#include "polaris/enhanced/tools/baker/sources/activation.h"
 #include "polaris/enhanced/tools/baker/sources/emission_textures.h"
 #include "polaris/enhanced/tools/baker/sources/interior_inputs.h"
 #include "polaris/enhanced/tools/baker/sources/interior_stage.h"

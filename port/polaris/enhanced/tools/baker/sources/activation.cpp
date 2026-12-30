@@ -907,6 +907,31 @@ bool bake_identity_supported(std::string_view game, std::string_view version) {
            || ((game == "rac3" || game == "rac4") && (version == "pal" || version == "ntsc"));
 }
 
+bool uses_placed_lighting(std::string_view game) {
+    return game == "rac3" || game == "rac4";
+}
+
+bool has_current_placed_lighting(std::string_view game, const std::filesystem::path& directory) {
+    const auto path = directory / "openrac-bake.json";
+    std::error_code missing;
+
+    // A single bake made by hand has no stamp.
+    if (!uses_placed_lighting(game) || !std::filesystem::is_regular_file(path, missing)) {
+        return true;
+    }
+
+    json::Value stamp;
+    std::string error;
+
+    // A stamp that does not parse says nothing for its bake.
+    if (!json::parse_file(path.string(), stamp, error)) {
+        return false;
+    }
+
+    return !stamp["regions"]["interior_lighting"].boolean()
+           || stamp["placed_lighting_revision"].number() == kPlacedLightingRevision;
+}
+
 int highest_level(std::string_view game) {
     // Deadlocked's levels go to 74, its co-op and split-screen copies included.
     if (game == "rac4") {

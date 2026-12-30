@@ -30,6 +30,19 @@ bool bake_identity_supported(std::string_view game_version);
 // Commando, 53 for Up Your Arsenal (its multiplayer maps).
 int highest_level(std::string_view game);
 
+// Bump when the reading or use of Up Your Arsenal's placed lights changes its bakes.
+inline constexpr unsigned kPlacedLightingRevision = 1;
+
+// Whether a level of `game` ("rac1" to "rac4") takes its rooms' light from its placed mobys.
+[[nodiscard]] bool uses_placed_lighting(std::string_view game);
+
+// Whether the bake of a level of `game` in `directory` has its rooms' light, by the stamp the baker
+// left there: one from before the placed mobys lit them has black interiors. A bake without a stamp
+// passes (launcher/core bakes.rs, current_placed_lighting, keeps the same rule).
+[[nodiscard]] bool has_current_placed_lighting(
+    std::string_view game, const std::filesystem::path& directory
+);
+
 // The lighting inputs a bake is made for; the runtime checks a bake against them.
 struct ProbeActivation {
     BakeSettings bake;       // Bake settings.

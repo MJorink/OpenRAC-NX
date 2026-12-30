@@ -13,6 +13,7 @@
 #include <span>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 
 #include "assets/disc/checksum.h"
 #include "assets/world/gameplay.h"
@@ -353,10 +354,6 @@ assets::Game gameplay_game(std::string_view game) {
     return assets::Game::Rac1;
 }
 }  // namespace
-
-bool uses_placed_lighting(std::string_view game) {
-    return game == "rac3" || game == "rac4";
-}
 
 Result<std::string> bake_source_identity(const std::filesystem::path& path) {
     // Read failures must not become reusable cache identities.

@@ -44,6 +44,35 @@ void test_profile_report_includes_local_emission() {
     CHECK(report["playable_space"]["player_height"].number() == 2.5);
 }
 
+// A bake whose stamp is from before the placed mobys lit the rooms is refused, for the later games.
+void test_bakes_without_placed_lighting_are_stale() {
+    const auto unique = std::chrono::steady_clock::now().time_since_epoch().count();
+
+    const auto root = std::filesystem::temp_directory_path()
+                      / ("openrac_placed_lighting_" + std::to_string(unique));
+
+    CHECK(std::filesystem::create_directory(root));
+
+    const auto stamp = [&](const char* text) {
+        std::ofstream output(root / "openrac-bake.json");
+        output << text;
+    };
+
+    CHECK(has_current_placed_lighting("rac3", root));
+    stamp(R"({"regions":{"interior_lighting":true}})");
+    CHECK(!has_current_placed_lighting("rac3", root));
+    CHECK(!has_current_placed_lighting("rac4", root));
+    CHECK(has_current_placed_lighting("rac1", root));
+    CHECK(has_current_placed_lighting("rac2", root));
+    stamp(R"({"regions":{"interior_lighting":true},"placed_lighting_revision":1})");
+    CHECK(has_current_placed_lighting("rac3", root));
+    stamp(R"({"regions":{"interior_lighting":false}})");
+    CHECK(has_current_placed_lighting("rac3", root));
+    stamp("{");
+    CHECK(!has_current_placed_lighting("rac3", root));
+    std::filesystem::remove_all(root);
+}
+
 // Inspection reports the same padded payload size as all three GPU-ready texture planes.
 void test_bake_report_counts_gpu_payload() {
     ProbeGrid grid;
@@ -104,6 +133,7 @@ void test_lattice_grid_bounds() {
 
 int main() {
     test_profile_report_includes_local_emission();
+    test_bakes_without_placed_lighting_are_stale();
     test_bake_report_counts_gpu_payload();
     test_lattice_grid_bounds();
     scene::LevelData level;

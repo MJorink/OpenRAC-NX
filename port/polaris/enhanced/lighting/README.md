@@ -146,6 +146,8 @@ RAM, or `--memory-mib`. This controls admission rather than enforcing a hard res
 `--update` compares exports, level format, baker and options against `openrac-bake.json`, replacing
 stale data only after verification. The game uses `--probes <data>/probes/<version>` to load
 `level_NN/sparse.orpg`; missing/currently invalid bakes retain original lighting.
+An Up Your Arsenal or Deadlocked bake from before its placed objects lit the rooms (no
+`placed_lighting_revision` in `openrac-bake.json`) is invalid: its interiors are black.
 
 ## Bake a level
 
