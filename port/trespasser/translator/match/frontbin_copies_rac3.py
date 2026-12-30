@@ -105,6 +105,10 @@ def blocks(source: Path, folders: list[str], overrides: dict[str, str] | None = 
         if path.relative_to(source).as_posix() in skip:
             continue
         text = path.read_text(encoding="utf-8", errors="surrogateescape")
+        # The unprepared front end also names calls and data only Japan and Korea have. Neither
+        # PAL nor NTSC-U defines a VERSION_ macro, so those names have no pair in their code.
+        if "VERSION_" in text:
+            text = prepare.for_its_version(text, set())
         file = path.relative_to(source).as_posix()
         for m in re.finditer(r"/\* localdecomp:start (func_(?:L\d\d_)?[0-9A-F]{8}) \*/\n(.*?)/\* localdecomp:end \1 \*/",
                              text, re.S):

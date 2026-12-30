@@ -33,6 +33,11 @@ def mtc1(rt: int, fs: int) -> int:
     return MTC1 | (rt << 16) | (fs << 11)
 
 
+def single(value: float) -> float:
+    """Round the expected result of one operation to a C float."""
+    return struct.unpack("<f", struct.pack("<f", value))[0]
+
+
 def float_words(value: float, reg: int = AT) -> list[int]:
     bits = struct.unpack("<I", struct.pack("<f", value))[0]
     return [i_type(LUI, 0, reg, bits >> 16), i_type(ORI, reg, reg, bits & 0xFFFF), mtc1(reg, 0)]
@@ -158,7 +163,8 @@ class Decide(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("clang"), "needs Clang")
 class Literals(unittest.TestCase):
-    def uses(self, body: str) -> list[dict]:
+    def uses(self, body: str, proved: str | None = None) -> list[dict]:
+        """Read the literals in a small function with Clang, as hostgen does."""
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "t.c"
             path.write_text("typedef float f32; extern int g(int);\n"
@@ -167,12 +173,73 @@ class Literals(unittest.TestCase):
                                  capture_output=True, text=True, check=True).stdout
         fn = next(d for d in json.loads(out)["inner"] if d.get("name") == "f")
         body_node = next(c for c in fn["inner"] if c["kind"] == "CompoundStmt")
-        return patched_c.literal_uses(body_node)
+        return patched_c.literal_uses(body_node, proved)
 
     def test_where_the_code_has_each_number(self):
         uses = self.uses("int a = 150; if (x <= 49) a = x - 25; a += g(30) + p[50]; x = x * 5 + x / 6 + (x & 3);")
         self.assertEqual([(u["value"], u["imm"]) for u in uses],
                          [(150, 150), (49, 50), (25, -25), (30, 30), (50, None), (5, None), (6, 6), (3, 3)])
+
+    def test_a_fraction_has_one_place_to_patch(self):
+        """The patch replaces the whole fraction, leaving another use of its denominator alone."""
+        uses = self.uses("y *= 1.0f / 50.0f; y += 50.0f;")
+        self.assertEqual(len(uses), 2)
+        change, why = patched_c.decide(uses, float_words(1 / 50), float_words(1 / 60))
+        self.assertEqual(why, "")
+        self.assertEqual(patched_c.apply(uses, change), 1)
+        self.assertEqual(uses[0]["node"]["kind"], "FloatingLiteral")
+        self.assertNotIn("inner", uses[0]["node"])
+        self.assertEqual(float(uses[0]["node"]["value"]), single(1 / 60))
+        self.assertEqual(float(uses[1]["node"]["value"]), 50)
+
+    def test_a_proved_operand_keeps_its_number(self):
+        """A proof about a numerator still names that numerator while both operands match."""
+        proof = patched_c.fingerprint([float_use(3, folded=True), float_use(10, folded=True)])
+        uses = self.uses("y += 3.0f / 10.0f;", proof)
+        patched_c.apply(uses, patched_c.parse_change(f"#0>f{patched_c.float_bits(2):08X}"))
+        self.assertEqual([float(u["node"]["value"]) for u in uses], [2, 10])
+        changed = self.uses("y += 3.0f / 20.0f;", proof)
+        self.assertEqual([u["bits"] for u in changed], [patched_c.float_bits(3 / 20)])
+
+    def test_angle_and_frame_macros_round_at_each_operation(self):
+        """Rates, squared rates and squared angles have the compiler's single precision at each step."""
+        uses = self.uses("""
+            #define ANGLE(d) ((d) * (3.1415927f / 180.0f))
+            #define STEP (1.0f / 60.0f)
+            #define STEP2 (1.0f / 3600.0f)
+            y += ANGLE(20.0f);
+            y += -(ANGLE(720.0f) * STEP);
+            y += ANGLE(720.0f) * STEP2;
+            y += ANGLE(20.0f) * ANGLE(20.0f);
+            y += 35.0f * STEP;
+            y += -35.0f * STEP;
+        """)
+        degree = single(single(3.1415927) / 180)
+        angle = single(20 * degree)
+        turn = single(720 * degree)
+        expected = [angle, -single(turn * single(1 / 60)), single(turn * single(1 / 3600)),
+                    single(angle * angle), single(35 * single(1 / 60)), -single(35 * single(1 / 60))]
+        self.assertEqual([patched_c.bits_float(u["bits"]) for u in uses], expected)
+        self.assertEqual([u["sign"] for u in uses], [1, -1, 1, 1, 1, -1])
+
+    def test_only_the_compiled_version_counts(self):
+        """The chosen macro argument has the same fingerprint as the literal it replaces."""
+        uses = self.uses("""
+            #define REGION(other, east, west) (other)
+            #define PICK(special, normal) (normal)
+            #define EXTRA(text)
+            y += REGION(PICK(7.0f, 50.0f / 60.0f), 8.0f, 9.0f);
+            EXTRA(y *= 2.0f;)
+            x += PICK(13, 25);
+        """)
+        plain = self.uses(f"y += {single(50 / 60)}f; x += 25;")
+        self.assertEqual(patched_c.fingerprint(uses), patched_c.fingerprint(plain))
+
+    def test_a_variable_or_zero_divisor_is_not_a_rate(self):
+        """A division that the compiler cannot reduce keeps its operands."""
+        uses = self.uses("y += 7.0f / y; y += 3.0f / 0.0f; y += 1.0 / 50.0;")
+        self.assertEqual([u["kind"] for u in uses], ["float"] * 3 + ["double"] * 2)
+        self.assertTrue(uses[1]["folded"] and uses[2]["folded"])
 
     def test_floats(self):
         uses = self.uses("f32 z = y * 0.02f; z = -0.5f * y + 50; z = 2.0f * 3.0f;")

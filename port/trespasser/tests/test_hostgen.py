@@ -5085,6 +5085,39 @@ class Places(unittest.TestCase):
                                        "--out", str(out), "--jobs", "1", "--quiet", *options]), 0)
         return out
 
+    def test_the_compiled_versions_addresses_and_frame_time(self):
+        """The two Western versions keep a zero shift. A turn per frame is one rounded constant."""
+        source = """
+            #define PICK(common, jp, kr) (common)
+            #define ADDRESS(n) ((n) + PICK(0, 0x8000, 0x4000))
+            #define ANGLE(d) ((d) * (3.1415927f / 180.0f))
+            #define STEP (1.0f / 60.0f)
+            int flag(void) { return *(int *)ADDRESS(0x1D4990); }
+            float rate(void) { return ANGLE(720.0f) * STEP; }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            out = self.generate(Path(tmp), source, "", {"ps2_float": "every"})
+            text = (out / "a.c").read_text()
+        self.assertIn(f"({0x1D4990}) + (0)", text)
+        self.assertIn("0.209439531f", text)
+
+    def test_writing_the_literal_table_is_separate_from_a_build(self):
+        """A current build must still write the table. The probe must leave no build stamp."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = self.generate(root, "int f(void) { return 1; }\n", "", {"retail_patches": {}})
+            stamp = out / "inputs.sha256"
+            self.assertTrue(stamp.is_file())
+            table = root / "numbers.tsv"
+            stage = SimpleNamespace(patched=object(), from_interface=False)
+            with (mock.patch.object(hostgen, "is_up_to_date", return_value=True),
+                  mock.patch.object(hostgen, "translate_from_assembly", return_value=(stage, {}, []))):
+                result = hostgen.main(["--game", str(root / "hostgen.json"), "--source", str(root / "game"),
+                                       "--out", str(out), "--jobs", "1", "--quiet", "--patched-c-out", str(table)])
+            self.assertEqual(result, 0)
+            self.assertTrue(table.is_file())
+            self.assertFalse(stamp.exists())
+
     def test_a_call_whose_target_differs_by_level_is_looked_up_by_the_level(self):
         # Deadlocked: 425 calls in code several levels share go to another function in some level than
         # in the one the C was read from. The nearest place gave levels 1 and up their neighbour's

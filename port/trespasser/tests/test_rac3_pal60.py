@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.name == "trespasser")))
 from translator.mips import asmc  # noqa: E402
@@ -322,6 +323,15 @@ class FrameHeight(unittest.TestCase):
     def test_the_height_of_the_2d_shapes_is_pals_at_60_hz(self):
         pal = [7, *FRAME_HEIGHT, 1, 0x3F7AE148]  # another 0.98 is left
         self.assertEqual(frame_height(pal), {5: FULL_HEIGHT})
+
+    def test_the_disc_has_split_screen_levels_missing_from_the_pal_dump(self):
+        """The last two maps have the same height factor in their data. Ignore a match in code."""
+        body = struct.pack("<5I", *FRAME_HEIGHT)
+        parts = [retail.Part("lit", 0x1000, body, False), retail.Part("text", 0x2000, body, True)]
+        with (tempfile.TemporaryDirectory() as tmp, mock.patch.object(rac3_pal60, "catalogue", return_value={}),
+              mock.patch.object(rac3_pal60, "core_data", return_value=([], []))):
+            rows = rac3_pal60.program_words(Path(tmp), {54: parts, 55: parts})
+        self.assertEqual(rows, [(level, 0x1010, FRAME_HEIGHT[-1], FULL_HEIGHT) for level in (54, 55)])
 
     def test_every_program_has_it(self):
         rows = re.findall(r"\{(-?\d+), 0x\w+u, 0x3F7AE148u, 0x3F8097B4u\}", WORDS.read_text(encoding="utf-8"))

@@ -40,6 +40,8 @@ import struct
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from translator.lower import ee_products
+
 LUI, ORI, ADDIU, SLTI, SLTIU, ANDI, XORI, DADDIU = 0x0F, 0x0D, 0x09, 0x0A, 0x0B, 0x0C, 0x0E, 0x19
 IMMEDIATE_OPS = {ADDIU: True, SLTI: True, SLTIU: True, DADDIU: True, ANDI: False, ORI: False, XORI: False}
 SP = 29
@@ -89,14 +91,40 @@ def _is_constant(n: dict) -> bool:
     return _strip(n).get("kind") in ("IntegerLiteral", "FloatingLiteral", "CharacterLiteral")
 
 
-def literal_uses(body: dict) -> list[dict]:
-    """Every number literal of a function's body, in the AST's order, with what the code makes of it:
+def _fraction(n: dict) -> bool:
+    """A quotient or a product of it, such as degrees times pi / 180 times a frame's duration."""
+    n = _strip(n)
+    if n.get("kind") != "BinaryOperator" or not _is_float(_type(n)):
+        return False
+    # A plain product may have a proof for just one factor, so keep its two places.
+    return n["opcode"] == "/" or n["opcode"] == "*" and any(map(_fraction, _inner(n)))
+
+
+def _fold_fraction(n: dict) -> None:
+    """Make a constant fraction one patchable literal after Clang selected the version's macros."""
+    value = ee_products.value_of(n, {})
+    if value is None:
+        return
+    # Keep a minus outside the literal, as in the tree of the equivalent decimal constant.
+    literal = {"kind": "FloatingLiteral", "type": n["type"], "value": repr(abs(value))}
+    if value < 0:
+        n.update(kind="UnaryOperator", opcode="-", inner=[literal])
+        return
+    n.pop("inner")
+    n.pop("opcode")
+    n.update(literal)
+
+
+def literal_uses(body: dict, proved: str | None = None) -> list[dict]:
+    """Fold constant fractions in BODY. Read its literals in AST order with what the code makes of each:
     "kind" float (a float's value, "bits"), int (an integer, "value", and "imm", the immediate its
     instruction has, or None where that cannot be told) or double; "sign" -1 under a unary minus;
     "folded" where the compiler works it out with another literal. "node" is the literal's node."""
     out: list[dict] = []
 
     def visit(n: dict, parents: list[dict]) -> None:
+        if fold and n.get("kind") == "BinaryOperator" and _fraction(n):
+            _fold_fraction(n)
         kind = n.get("kind")
         if kind in ("IntegerLiteral", "FloatingLiteral"):
             out.append(_use(n, parents))
@@ -106,6 +134,14 @@ def literal_uses(body: dict) -> list[dict]:
                 visit(c, parents)
         parents.pop()
 
+    # A numbered proof can change one operand of a quotient. Keep that numbering while it matches.
+    if proved:
+        fold = False
+        visit(body, [])
+        if fingerprint(out) == proved:
+            return out
+        out.clear()
+    fold = True
     visit(body, [])
     return out
 

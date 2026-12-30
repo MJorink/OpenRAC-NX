@@ -2741,9 +2741,10 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
     # "c": the functions among them whose C takes the new words in its literals (patched_c.py), kept
     # as C; none while --patched-c-out writes the table again ("sizes": the core programs' functions'
     # sizes it reads their code by, rac3-decomp's config/inventory.tsv).
-    program.patched_c = {}
-    if patches.get("c") and not getattr(args, "patched_c_out", None):
-        program.patched_c = patched_c.read(args.game.parent / patches["c"])
+    rows = patched_c.read(args.game.parent / patches["c"]) if patches.get("c") else {}
+    # Both the probe and the build must count the operands of a numbered proof the same way.
+    program.proved_literals = {name: fp for name, (fp, change) in rows.items() if change.get("n")}
+    program.patched_c = {} if getattr(args, "patched_c_out", None) else rows
     program.literals_apart = set(args.literals_apart.read_text().split()) if getattr(args, "literals_apart", None) else set()
     for name in program.literals_apart:
         program.patched_c[name] = ("", {"f": {}, "i": {}})
@@ -3955,7 +3956,8 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
         digest = inputs_digest(source, args.game.resolve(), cfg, args.only + ["--allow-unreadable"] * args.allow_unreadable
                                + ["--ps2-floats"] * args.ps2_floats,
                                cache=out / "inputs.cache")
-        if not args.asm_interface_out and not args.links_out and not args.changed_since and is_up_to_date(out, digest, source, cfg) and not (
+        writing_table = args.asm_interface_out or args.links_out or args.patched_c_out
+        if not writing_table and not args.changed_since and is_up_to_date(out, digest, source, cfg) and not (
                 args.program_out and not args.program_out.is_file()):
             if not args.quiet:
                 print(f"hostgen: {out} is up to date")
@@ -4159,6 +4161,9 @@ def translate(args: argparse.Namespace, cfg: dict, source: Path, address_view: b
                         (cfg.get("retail_patches") or {}).get("c_left_out", {}),
                         args.game.parent / cfg["retail_patches"]["c"] if cfg["retail_patches"].get("c") else None,
                         args.patched_c_uses)
+        # The probe reads every patched function from assembly, including those that keep their C.
+        # Its calls and signatures would fail the build's checks. Leave no build stamp for it.
+        return 0
     if cfg.get("vu0_assembly_from_retail") and vu0_refused is None:
         refused = vu0_refusals(reports)
         moves = vu0_moves(program, refused)
@@ -4287,11 +4292,7 @@ def translate(args: argparse.Namespace, cfg: dict, source: Path, address_view: b
     # The guard judges code translated from the disc: a build without it (OPENRAC_HOSTGEN_NO_DISC,
     # CI) translates none, its functions stubs with no derived signature, so its findings and its
     # allow list's use would be those of the stubs, not the game's.
-    # Nor the run that writes the 60 Hz table again (--patched-c-out): it translates every patched
-    # function from its code only to read that code, so a call between one of them and a function
-    # with C disagrees there as it does in no build (rac3-pal's level 01 and 18 callers of
-    # func_L01_003415F8 and func_L18_00351908, whose C returns nothing).
-    if a_cfg.get("signature_check") and summary.get("functions_from_assembly") and not args.patched_c_out:
+    if a_cfg.get("signature_check") and summary.get("functions_from_assembly"):
         # signature_guard: before the stamp, so the next build says it again.
         sig_allow = a_cfg.get("signature_allow", {})
         drops = summary.get("assembly_signature_drops", {})

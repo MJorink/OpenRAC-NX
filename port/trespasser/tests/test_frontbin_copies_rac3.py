@@ -143,6 +143,17 @@ class BlocksTest(unittest.TestCase):
             both = fc.blocks(Path(tmp), ["src/frontbin", "src/us/frontbin"], skip=own)
             self.assertNotIn("us();", both["func_003822C8"][1])
 
+    def test_a_call_only_another_version_makes_has_no_pair(self):
+        """PAL's copy has no instruction for the call in the Korean arm."""
+        block = ("/* localdecomp:start func_003822C8 */\nvoid func_003822C8(void) {\n"
+                 "#ifdef VERSION_KR\n    func_00382300();\n#else\n    func_0038CB78();\n#endif\n"
+                 "}\n/* localdecomp:end func_003822C8 */\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "a.c").write_text(block)
+            _, text = fc.blocks(Path(tmp), ["."])["func_003822C8"]
+        self.assertIn("func_0038CB78", text)
+        self.assertNotIn("func_00382300", text)
+
     def test_a_prepared_copys_aliases(self):
         # clangast.py's names for what a file declares twice or not at all, ahead of the definition on its line. The
         # port's own C at the file's end has one in its heading too when the file declares the function before it.

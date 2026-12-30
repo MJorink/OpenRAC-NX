@@ -1164,13 +1164,22 @@ def core_data(path: Path, inventory: Path, name: str) -> tuple[list[int], list]:
     return addresses, out
 
 
-def program_words(source: Path) -> list[tuple[int, int, int, int]]:
+def program_words(source: Path, levels: dict[int, list[retail.Part]]) -> list[tuple[int, int, int, int]]:
     """(program, address, PAL's word, NTSC-U's) of the timing numbers in the programs' data."""
     pal, us = source / "baserom", source / "baserom/us"
     pal_cat = catalogue(source / "config/levels/functions.tsv")
     us_cat = catalogue(source / "config/us/levels/functions.tsv")
+    catalogued = {level for _, places in pal_cat.values() for level in places}
     out = []
     for level in range(64):
+        # The PAL dump stops at 53. Its disc also has split-screen maps 54 and 55. The height
+        # factor has its own pattern in the data and needs no function addresses or US twin.
+        if level not in catalogued:
+            for part in levels.get(level, []):
+                if not part.code:
+                    data = unpacked(part.data)
+                    out += [(level, part.base + 4 * k, data[k], word) for k, word in frame_height(data).items()]
+            continue
         ours, theirs = level_file(pal / "levels", level), level_file(us / "levels", level)
         if ours is None or theirs is None:
             continue
@@ -1313,7 +1322,8 @@ def main(argv: list[str] | None = None) -> int:
           + ", ".join(f"{n} {why}" for why, n in sorted(seen.items())))
     images = [image_of(source / "baserom", name) for name in IMAGES]
     mp_data, mp_code = mp_boot_words(images)
-    programs, settings = program_words(source) + mp_data, settings_words(images)
+    programs = program_words(source, retail.read_wad_levels(images[0])) + mp_data
+    settings = settings_words(images)
     print(f"rac3_pal60: {len(programs)} data words, {len(settings)} moby settings, "
           f"{len(mp_code)} words of the multiplayer executable's code")
     if args.write:

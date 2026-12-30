@@ -757,7 +757,8 @@ class Unit:
             elif kind == "FunctionDecl" and has_body(decl):
                 patched = self._patched_symbol(decl)
                 if decl.get("_file") == self.unit and patched in getattr(self.program, "patched_c_probe", ()):
-                    uses = patched_c.literal_uses(next(c for c in _inner(decl) if c.get("kind") == "CompoundStmt"))
+                    body = next(c for c in _inner(decl) if c.get("kind") == "CompoundStmt")
+                    uses = self._patch_uses(body, patched)
                     self.report.patched_c_uses[patched] = (
                         patched_c.fingerprint(uses), patched_c.serial(uses))
                 if not self._mine(decl):
@@ -993,6 +994,10 @@ class Unit:
             return sym
         return self.program.grouped(self.unit, sym)
 
+    def _patch_uses(self, body: dict, name: str) -> list[dict]:
+        """The places of NAME's numbers in the C, including those an earlier proof names."""
+        return patched_c.literal_uses(body, getattr(self.program, "proved_literals", {}).get(name))
+
     def _patched_symbol(self, decl: dict) -> str:
         """The function whose "retail_patches" words a definition's literals can have, "" for none. A level's copy of a
         front-end function with a type of its own is a call of that C (front_L01_004050C0, hostgen.py
@@ -1101,7 +1106,7 @@ class Unit:
                 and not body.get("_patched_c")):
             # hostgen.json "retail_patches" words in this C's literals (patched_c.py)
             fp, change = self.program.patched_c[patched]
-            uses = patched_c.literal_uses(body)
+            uses = self._patch_uses(body, patched)
             if fp and patched_c.fingerprint(uses) != fp:
                 raise SystemExit(f"{self.unit}: {sym}: its C is not the one the retail_patches \"c\" table "
                                  f"was written from: write the table again with the disc (hostgen.py "
@@ -1110,7 +1115,7 @@ class Unit:
             body["_patched_c"] = True
         if inline is None and not static and sym in self.program.literals_apart:
             # --literals-apart: discdiff.py --search tries other numbers in their places
-            for k, use in enumerate(patched_c.literal_uses(body)):
+            for k, use in enumerate(self._patch_uses(body, patched)):
                 use["node"]["_apart"] = k
         self.fn.body_node = body
         self.fn.sibling_named = self._sibling_named(body)
