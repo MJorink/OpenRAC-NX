@@ -499,6 +499,14 @@ struct Hud_QuickSelect_Draw {
     using fn = int32_t (*)(uint32_t);
 };
 
+// A broken crate's choice of ammunition: picks among the owned items that hold ammo (those below their capacity first), writes the item id to item_out and returns how many pickups drop.
+struct Crate_PickAmmoDrop {
+    static constexpr const char* id = "rac2.crate.pick_ammo_drop";
+    static constexpr const char* name = "Crate_PickAmmoDrop";
+    static constexpr const char* signature = "i32(u32,u32)";
+    using fn = int32_t (*)(uint32_t, uint32_t);
+};
+
 // Counts a hoverbike race won (race_increment_course_win_count; Barlow's and Joba's race controllers share it): adds one to course's win count, the byte g_game_flag_table[0x4D + course] on Barlow (level 4) or [0x57 + course] on Joba (level 11), courses 0 to 4. The controller calls it as the hero crosses the line first, then pays the course's prize for that count (its third at most) and saves. A replacement sees each race won; one that does not call the original leaves the win uncounted, and no prize is paid for a first win.
 struct Race_Win {
     static constexpr const char* id = "rac2.race.win";
@@ -575,6 +583,9 @@ namespace hooks {
         using get_hit = rac2::Moby_GetHitMessage;
         using post_hit = rac2::Moby_PostHit;
     }  // namespace combat
+    namespace crate {
+        using pick_ammo_drop = rac2::Crate_PickAmmoDrop;
+    }  // namespace crate
     namespace hero {
         using update_collection_progress = rac2::Hero_UpdateCollectionProgress;
     }  // namespace hero

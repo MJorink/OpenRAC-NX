@@ -67,6 +67,7 @@ type HookPoint =
     | "rac2.hud.quick_select.init"
     | "rac2.hud.quick_select.update"
     | "rac2.hud.quick_select.draw"
+    | "rac2.crate.pick_ammo_drop"
     | "rac2.race.win"
     | "rac2.arena.maktar_win"
     | "rac2.arena.joba_win"
@@ -81,6 +82,7 @@ type HookPoint =
     | "Bolt_Collect"
     | "Bolt_SpawnPickup"
     | "Bolt_SpawnPickups"
+    | "Crate_PickAmmoDrop"
     | "FollowCamera_ReadStick"
     | "Hero_ApproachSpeed"
     | "Hero_NanotechSteps"
@@ -267,6 +269,8 @@ type Hud_QuickSelect_InitFn = (panel: number) -> ()
 type Hud_QuickSelect_UpdateFn = (selector: number) -> ()
 -- rac2.hud.quick_select.draw (Hud_QuickSelect_Draw) i32(u32): Draws the paused quick select (weapon_wheel_draw): the slots' icons, the chosen weapon's name and ammo. Returns the panel's width.
 type Hud_QuickSelect_DrawFn = (panel: number) -> number
+-- rac2.crate.pick_ammo_drop (Crate_PickAmmoDrop) i32(u32,u32): A broken crate's choice of ammunition: picks among the owned items that hold ammo (those below their capacity first), writes the item id to item_out and returns how many pickups drop.
+type Crate_PickAmmoDropFn = (crate: number, item_out: number) -> number
 -- rac2.race.win (Race_Win) void(i32): Counts a hoverbike race won (race_increment_course_win_count; Barlow's and Joba's race controllers share it): adds one to course's win count, the byte g_game_flag_table[0x4D + course] on Barlow (level 4) or [0x57 + course] on Joba (level 11), courses 0 to 4. The controller calls it as the hero crosses the line first, then pays the course's prize for that count (its third at most) and saves. A replacement sees each race won; one that does not call the original leaves the win uncounted, and no prize is paid for a first win.
 type Race_WinFn = (course: number) -> ()
 -- rac2.arena.maktar_win (Arena_MaktarWin) void(u32,i32): Counts a Megacorp Games challenge won on Maktar Nebula (scene_start_count_views): moby is the arena controller, challenge its number (0 to 13). The first win of challenge 0 plays its scene (the Electrolyzer's); any other win pays its prize (Arena_Prize) and plays a cheer. Then it adds one to the challenge's win count, the byte of g_game_flag_table that arena_get_challenge_save_index gives (0x31 to 0x3B and 0x91 to 0x93), and saves. A replacement sees each challenge won.

@@ -14,6 +14,7 @@ rac2.collectibles.platinum_count	ntsc:002B0DB8	PlatinumBolts_CountTotal,func_002
 rac2.combat.count_kill	ntsc:002A6AE0	Moby_CountKill,func_002A6AE0,func_002A74D8,func_002A7930
 rac2.combat.get_hit	ntsc:002A9640	Moby_GetHitMessage,func_002A9640,func_002AA0A8,func_002AA4A8
 rac2.combat.post_hit	ntsc:002A8E20	Moby_PostHit,func_002A8E20,func_002A9838,func_002A9C88
+rac2.crate.pick_ammo_drop	ntsc:002A68A8	Crate_PickAmmoDrop,func_002A68A8,func_002A72A0,func_002A76F8
 rac2.hero.update_collection_progress	ntsc:L00:002D5EB8	Hero_UpdateCollectionProgress,func_L00_002D5EB8,func_L00_002D6258,func_L00_002D6408
 rac2.hud.quick_select.draw	ntsc:0028C6D0	Hud_QuickSelect_Draw,func_0028C6D0,func_0028D0C0,func_0028D110
 rac2.hud.quick_select.init	ntsc:0028BDB0	Hud_QuickSelect_Init,func_0028BDB0,func_0028C778,func_0028C7F0

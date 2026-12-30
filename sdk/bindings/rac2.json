@@ -903,6 +903,21 @@
       "about": "Draws the paused quick select (weapon_wheel_draw): the slots' icons, the chosen weapon's name and ammo. Returns the panel's width."
     },
     {
+      "id": "rac2.crate.pick_ammo_drop",
+      "name": "Crate_PickAmmoDrop",
+      "signature": "i32(u32,u32)",
+      "params": [
+        "crate",
+        "item_out"
+      ],
+      "symbols": {
+        "ntsc": "func_002A68A8",
+        "pal": "func_002A72A0",
+        "ntsc2": "func_002A76F8"
+      },
+      "about": "A broken crate's choice of ammunition: picks among the owned items that hold ammo (those below their capacity first), writes the item id to item_out and returns how many pickups drop."
+    },
+    {
       "id": "rac2.race.win",
       "name": "Race_Win",
       "signature": "void(i32)",

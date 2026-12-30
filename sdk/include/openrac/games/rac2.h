@@ -469,6 +469,13 @@ typedef void (*openrac_rac2_Hud_QuickSelect_Update)(uint32_t selector);
 #define OPENRAC_RAC2_SIG_Hud_QuickSelect_Draw "i32(u32)"
 typedef int32_t (*openrac_rac2_Hud_QuickSelect_Draw)(uint32_t panel);
 
+/* Crate_PickAmmoDrop: A broken crate's choice of ammunition: picks among the owned items that
+ * hold ammo (those below their capacity first), writes the item id to item_out and returns how
+ * many pickups drop. */
+#define OPENRAC_RAC2_HOOK_Crate_PickAmmoDrop "Crate_PickAmmoDrop"
+#define OPENRAC_RAC2_SIG_Crate_PickAmmoDrop "i32(u32,u32)"
+typedef int32_t (*openrac_rac2_Crate_PickAmmoDrop)(uint32_t crate, uint32_t item_out);
+
 /* Race_Win: Counts a hoverbike race won (race_increment_course_win_count; Barlow's and Joba's
  * race controllers share it): adds one to course's win count, the byte g_game_flag_table[0x4D +
  * course] on Barlow (level 4) or [0x57 + course] on Joba (level 11), courses 0 to 4. The

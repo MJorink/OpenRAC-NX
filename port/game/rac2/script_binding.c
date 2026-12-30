@@ -8,7 +8,7 @@
 
 #include "openrac/script_binding.h"
 
-static const openrac_script_point k_points[67];
+static const openrac_script_point k_points[68];
 
 /* Shape S0: void(i32) (amount). */
 typedef void (*S0_fn)(int32_t);
@@ -560,63 +560,82 @@ static void S27_call(void* original, const openrac_script_value* v, openrac_scri
 }
 #define S27_POINT(N, I) static openrac_script_link k_##N##_links[OPENRAC_SCRIPT_LINKS]; S27_THUNK(N, I, 0) S27_THUNK(N, I, 1) S27_THUNK(N, I, 2) S27_THUNK(N, I, 3) S27_THUNK(N, I, 4) S27_THUNK(N, I, 5) S27_THUNK(N, I, 6) S27_THUNK(N, I, 7) static void* const k_##N##_thunks[OPENRAC_SCRIPT_LINKS] = {(void*)N##_0, (void*)N##_1, (void*)N##_2, (void*)N##_3, (void*)N##_4, (void*)N##_5, (void*)N##_6, (void*)N##_7};
 
-/* Shape S28: void(i32) (course). */
-typedef void (*S28_fn)(int32_t);
-static const uint8_t k_S28_kinds[] = {OPENRAC_SV_I32};
-static const char* const k_S28_names[] = {"course"};
+/* Shape S28: i32(u32,u32) (crate, item_out). */
+typedef int32_t (*S28_fn)(uint32_t, uint32_t);
+static const uint8_t k_S28_kinds[] = {OPENRAC_SV_U32, OPENRAC_SV_U32};
+static const char* const k_S28_names[] = {"crate", "item_out"};
 static void S28_call(void* original, const openrac_script_value* v, openrac_script_value* r) {
-    (void)r;
-    ((S28_fn)original)((int32_t)v[0].i);
+    r->i = ((S28_fn)original)((uint32_t)v[0].i, (uint32_t)v[1].i);
 }
-#define S28_THUNK(N, I, K) static void N##_##K(int32_t course) { \
+#define S28_THUNK(N, I, K) static int32_t N##_##K(uint32_t crate, uint32_t item_out) { \
+    openrac_script_value v[2] = {{0, 0.0}}; \
+    v[0].i = (int64_t)crate; \
+    v[1].i = (int64_t)item_out; \
+    openrac_script_value r = {0, 0.0}; \
+    if (!openrac_script_dispatch(&k_points[I], &k_##N##_links[K], v, &r)) { \
+        return ((S28_fn)k_##N##_links[K].original)(crate, item_out); \
+    } \
+    return (int32_t)r.i; \
+}
+#define S28_POINT(N, I) static openrac_script_link k_##N##_links[OPENRAC_SCRIPT_LINKS]; S28_THUNK(N, I, 0) S28_THUNK(N, I, 1) S28_THUNK(N, I, 2) S28_THUNK(N, I, 3) S28_THUNK(N, I, 4) S28_THUNK(N, I, 5) S28_THUNK(N, I, 6) S28_THUNK(N, I, 7) static void* const k_##N##_thunks[OPENRAC_SCRIPT_LINKS] = {(void*)N##_0, (void*)N##_1, (void*)N##_2, (void*)N##_3, (void*)N##_4, (void*)N##_5, (void*)N##_6, (void*)N##_7};
+
+/* Shape S29: void(i32) (course). */
+typedef void (*S29_fn)(int32_t);
+static const uint8_t k_S29_kinds[] = {OPENRAC_SV_I32};
+static const char* const k_S29_names[] = {"course"};
+static void S29_call(void* original, const openrac_script_value* v, openrac_script_value* r) {
+    (void)r;
+    ((S29_fn)original)((int32_t)v[0].i);
+}
+#define S29_THUNK(N, I, K) static void N##_##K(int32_t course) { \
     openrac_script_value v[1] = {{0, 0.0}}; \
     v[0].i = (int64_t)course; \
     openrac_script_value r = {0, 0.0}; \
     if (!openrac_script_dispatch(&k_points[I], &k_##N##_links[K], v, &r)) { \
-        ((S28_fn)k_##N##_links[K].original)(course); \
-        return; \
-    } \
-}
-#define S28_POINT(N, I) static openrac_script_link k_##N##_links[OPENRAC_SCRIPT_LINKS]; S28_THUNK(N, I, 0) S28_THUNK(N, I, 1) S28_THUNK(N, I, 2) S28_THUNK(N, I, 3) S28_THUNK(N, I, 4) S28_THUNK(N, I, 5) S28_THUNK(N, I, 6) S28_THUNK(N, I, 7) static void* const k_##N##_thunks[OPENRAC_SCRIPT_LINKS] = {(void*)N##_0, (void*)N##_1, (void*)N##_2, (void*)N##_3, (void*)N##_4, (void*)N##_5, (void*)N##_6, (void*)N##_7};
-
-/* Shape S29: void(u32,i32) (moby, challenge). */
-typedef void (*S29_fn)(uint32_t, int32_t);
-static const uint8_t k_S29_kinds[] = {OPENRAC_SV_U32, OPENRAC_SV_I32};
-static const char* const k_S29_names[] = {"moby", "challenge"};
-static void S29_call(void* original, const openrac_script_value* v, openrac_script_value* r) {
-    (void)r;
-    ((S29_fn)original)((uint32_t)v[0].i, (int32_t)v[1].i);
-}
-#define S29_THUNK(N, I, K) static void N##_##K(uint32_t moby, int32_t challenge) { \
-    openrac_script_value v[2] = {{0, 0.0}}; \
-    v[0].i = (int64_t)moby; \
-    v[1].i = (int64_t)challenge; \
-    openrac_script_value r = {0, 0.0}; \
-    if (!openrac_script_dispatch(&k_points[I], &k_##N##_links[K], v, &r)) { \
-        ((S29_fn)k_##N##_links[K].original)(moby, challenge); \
+        ((S29_fn)k_##N##_links[K].original)(course); \
         return; \
     } \
 }
 #define S29_POINT(N, I) static openrac_script_link k_##N##_links[OPENRAC_SCRIPT_LINKS]; S29_THUNK(N, I, 0) S29_THUNK(N, I, 1) S29_THUNK(N, I, 2) S29_THUNK(N, I, 3) S29_THUNK(N, I, 4) S29_THUNK(N, I, 5) S29_THUNK(N, I, 6) S29_THUNK(N, I, 7) static void* const k_##N##_thunks[OPENRAC_SCRIPT_LINKS] = {(void*)N##_0, (void*)N##_1, (void*)N##_2, (void*)N##_3, (void*)N##_4, (void*)N##_5, (void*)N##_6, (void*)N##_7};
 
-/* Shape S30: void(u32) (answer). */
-typedef void (*S30_fn)(uint32_t);
-static const uint8_t k_S30_kinds[] = {OPENRAC_SV_U32};
-static const char* const k_S30_names[] = {"answer"};
+/* Shape S30: void(u32,i32) (moby, challenge). */
+typedef void (*S30_fn)(uint32_t, int32_t);
+static const uint8_t k_S30_kinds[] = {OPENRAC_SV_U32, OPENRAC_SV_I32};
+static const char* const k_S30_names[] = {"moby", "challenge"};
 static void S30_call(void* original, const openrac_script_value* v, openrac_script_value* r) {
     (void)r;
-    ((S30_fn)original)((uint32_t)v[0].i);
+    ((S30_fn)original)((uint32_t)v[0].i, (int32_t)v[1].i);
 }
-#define S30_THUNK(N, I, K) static void N##_##K(uint32_t answer) { \
-    openrac_script_value v[1] = {{0, 0.0}}; \
-    v[0].i = (int64_t)answer; \
+#define S30_THUNK(N, I, K) static void N##_##K(uint32_t moby, int32_t challenge) { \
+    openrac_script_value v[2] = {{0, 0.0}}; \
+    v[0].i = (int64_t)moby; \
+    v[1].i = (int64_t)challenge; \
     openrac_script_value r = {0, 0.0}; \
     if (!openrac_script_dispatch(&k_points[I], &k_##N##_links[K], v, &r)) { \
-        ((S30_fn)k_##N##_links[K].original)(answer); \
+        ((S30_fn)k_##N##_links[K].original)(moby, challenge); \
         return; \
     } \
 }
 #define S30_POINT(N, I) static openrac_script_link k_##N##_links[OPENRAC_SCRIPT_LINKS]; S30_THUNK(N, I, 0) S30_THUNK(N, I, 1) S30_THUNK(N, I, 2) S30_THUNK(N, I, 3) S30_THUNK(N, I, 4) S30_THUNK(N, I, 5) S30_THUNK(N, I, 6) S30_THUNK(N, I, 7) static void* const k_##N##_thunks[OPENRAC_SCRIPT_LINKS] = {(void*)N##_0, (void*)N##_1, (void*)N##_2, (void*)N##_3, (void*)N##_4, (void*)N##_5, (void*)N##_6, (void*)N##_7};
+
+/* Shape S31: void(u32) (answer). */
+typedef void (*S31_fn)(uint32_t);
+static const uint8_t k_S31_kinds[] = {OPENRAC_SV_U32};
+static const char* const k_S31_names[] = {"answer"};
+static void S31_call(void* original, const openrac_script_value* v, openrac_script_value* r) {
+    (void)r;
+    ((S31_fn)original)((uint32_t)v[0].i);
+}
+#define S31_THUNK(N, I, K) static void N##_##K(uint32_t answer) { \
+    openrac_script_value v[1] = {{0, 0.0}}; \
+    v[0].i = (int64_t)answer; \
+    openrac_script_value r = {0, 0.0}; \
+    if (!openrac_script_dispatch(&k_points[I], &k_##N##_links[K], v, &r)) { \
+        ((S31_fn)k_##N##_links[K].original)(answer); \
+        return; \
+    } \
+}
+#define S31_POINT(N, I) static openrac_script_link k_##N##_links[OPENRAC_SCRIPT_LINKS]; S31_THUNK(N, I, 0) S31_THUNK(N, I, 1) S31_THUNK(N, I, 2) S31_THUNK(N, I, 3) S31_THUNK(N, I, 4) S31_THUNK(N, I, 5) S31_THUNK(N, I, 6) S31_THUNK(N, I, 7) static void* const k_##N##_thunks[OPENRAC_SCRIPT_LINKS] = {(void*)N##_0, (void*)N##_1, (void*)N##_2, (void*)N##_3, (void*)N##_4, (void*)N##_5, (void*)N##_6, (void*)N##_7};
 
 S0_POINT(Hero_TakeDamage, 0) /* rac2.player.take_damage */
 S1_POINT(Moby_GetHitMessage, 1) /* rac2.combat.get_hit */
@@ -679,14 +698,15 @@ S16_POINT(Moby_ItemRewardTrigger_Update, 57) /* rac2.moby.item_reward_trigger.up
 S25_POINT(Hud_QuickSelect_Init, 58) /* rac2.hud.quick_select.init */
 S26_POINT(Hud_QuickSelect_Update, 59) /* rac2.hud.quick_select.update */
 S27_POINT(Hud_QuickSelect_Draw, 60) /* rac2.hud.quick_select.draw */
-S28_POINT(Race_Win, 61) /* rac2.race.win */
-S29_POINT(Arena_MaktarWin, 62) /* rac2.arena.maktar_win */
-S29_POINT(Arena_JobaWin, 63) /* rac2.arena.joba_win */
-S16_POINT(Moby_CrystalPickup_Update, 64) /* rac2.moby.crystal_pickup.update */
-S30_POINT(ModVendor_Buy, 65) /* rac2.mod_vendor.buy */
-S20_POINT(ShipVendor_Buy, 66) /* rac2.ship_vendor.buy */
+S28_POINT(Crate_PickAmmoDrop, 61) /* rac2.crate.pick_ammo_drop */
+S29_POINT(Race_Win, 62) /* rac2.race.win */
+S30_POINT(Arena_MaktarWin, 63) /* rac2.arena.maktar_win */
+S30_POINT(Arena_JobaWin, 64) /* rac2.arena.joba_win */
+S16_POINT(Moby_CrystalPickup_Update, 65) /* rac2.moby.crystal_pickup.update */
+S31_POINT(ModVendor_Buy, 66) /* rac2.mod_vendor.buy */
+S20_POINT(ShipVendor_Buy, 67) /* rac2.ship_vendor.buy */
 
-static const openrac_script_point k_points[67] = {
+static const openrac_script_point k_points[68] = {
     {"rac2.player.take_damage", "void(i32)", 1, k_S0_kinds, k_S0_names, OPENRAC_SV_VOID, k_Hero_TakeDamage_links, k_Hero_TakeDamage_thunks, S0_call},
     {"rac2.combat.get_hit", "u32(u32,u32,i32)", 3, k_S1_kinds, k_S1_names, OPENRAC_SV_U32, k_Moby_GetHitMessage_links, k_Moby_GetHitMessage_thunks, S1_call},
     {"rac2.combat.post_hit", "void(u32,u32)", 2, k_S2_kinds, k_S2_names, OPENRAC_SV_VOID, k_Moby_PostHit_links, k_Moby_PostHit_thunks, S2_call},
@@ -748,15 +768,16 @@ static const openrac_script_point k_points[67] = {
     {"rac2.hud.quick_select.init", "void(u32)", 1, k_S25_kinds, k_S25_names, OPENRAC_SV_VOID, k_Hud_QuickSelect_Init_links, k_Hud_QuickSelect_Init_thunks, S25_call},
     {"rac2.hud.quick_select.update", "void(u32)", 1, k_S26_kinds, k_S26_names, OPENRAC_SV_VOID, k_Hud_QuickSelect_Update_links, k_Hud_QuickSelect_Update_thunks, S26_call},
     {"rac2.hud.quick_select.draw", "i32(u32)", 1, k_S27_kinds, k_S27_names, OPENRAC_SV_I32, k_Hud_QuickSelect_Draw_links, k_Hud_QuickSelect_Draw_thunks, S27_call},
-    {"rac2.race.win", "void(i32)", 1, k_S28_kinds, k_S28_names, OPENRAC_SV_VOID, k_Race_Win_links, k_Race_Win_thunks, S28_call},
-    {"rac2.arena.maktar_win", "void(u32,i32)", 2, k_S29_kinds, k_S29_names, OPENRAC_SV_VOID, k_Arena_MaktarWin_links, k_Arena_MaktarWin_thunks, S29_call},
-    {"rac2.arena.joba_win", "void(u32,i32)", 2, k_S29_kinds, k_S29_names, OPENRAC_SV_VOID, k_Arena_JobaWin_links, k_Arena_JobaWin_thunks, S29_call},
+    {"rac2.crate.pick_ammo_drop", "i32(u32,u32)", 2, k_S28_kinds, k_S28_names, OPENRAC_SV_I32, k_Crate_PickAmmoDrop_links, k_Crate_PickAmmoDrop_thunks, S28_call},
+    {"rac2.race.win", "void(i32)", 1, k_S29_kinds, k_S29_names, OPENRAC_SV_VOID, k_Race_Win_links, k_Race_Win_thunks, S29_call},
+    {"rac2.arena.maktar_win", "void(u32,i32)", 2, k_S30_kinds, k_S30_names, OPENRAC_SV_VOID, k_Arena_MaktarWin_links, k_Arena_MaktarWin_thunks, S30_call},
+    {"rac2.arena.joba_win", "void(u32,i32)", 2, k_S30_kinds, k_S30_names, OPENRAC_SV_VOID, k_Arena_JobaWin_links, k_Arena_JobaWin_thunks, S30_call},
     {"rac2.moby.crystal_pickup.update", "void(u32)", 1, k_S16_kinds, k_S16_names, OPENRAC_SV_VOID, k_Moby_CrystalPickup_Update_links, k_Moby_CrystalPickup_Update_thunks, S16_call},
-    {"rac2.mod_vendor.buy", "void(u32)", 1, k_S30_kinds, k_S30_names, OPENRAC_SV_VOID, k_ModVendor_Buy_links, k_ModVendor_Buy_thunks, S30_call},
+    {"rac2.mod_vendor.buy", "void(u32)", 1, k_S31_kinds, k_S31_names, OPENRAC_SV_VOID, k_ModVendor_Buy_links, k_ModVendor_Buy_thunks, S31_call},
     {"rac2.ship_vendor.buy", "void(u32,u32)", 2, k_S20_kinds, k_S20_names, OPENRAC_SV_VOID, k_ShipVendor_Buy_links, k_ShipVendor_Buy_thunks, S20_call},
 };
 
-static const openrac_script_alias k_aliases[277] = {
+static const openrac_script_alias k_aliases[281] = {
     {"Arena_JobaWin", "rac2.arena.joba_win"},
     {"Arena_MaktarWin", "rac2.arena.maktar_win"},
     {"Arena_Prize", "rac2.arena.prize"},
@@ -765,6 +786,7 @@ static const openrac_script_alias k_aliases[277] = {
     {"Bolt_Collect", "rac2.bolt.collect"},
     {"Bolt_SpawnPickup", "rac2.bolt.spawn_pickup"},
     {"Bolt_SpawnPickups", "rac2.bolt.spawn_pickups"},
+    {"Crate_PickAmmoDrop", "rac2.crate.pick_ammo_drop"},
     {"FollowCamera_ReadStick", "rac2.camera.follow.read_stick"},
     {"Hero_ApproachSpeed", "rac2.player.approach_speed"},
     {"Hero_NanotechSteps", "rac2.player.nanotech_steps"},
@@ -851,10 +873,13 @@ static const openrac_script_alias k_aliases[277] = {
     {"func_0029ADA0", "rac2.save.serialize"},
     {"func_0029B738", "rac2.save.serialize"},
     {"func_0029BB90", "rac2.save.serialize"},
+    {"func_002A68A8", "rac2.crate.pick_ammo_drop"},
     {"func_002A6AE0", "rac2.combat.count_kill"},
     {"func_002A6C58", "rac2.moby.record_death"},
+    {"func_002A72A0", "rac2.crate.pick_ammo_drop"},
     {"func_002A74D8", "rac2.combat.count_kill"},
     {"func_002A7650", "rac2.moby.record_death"},
+    {"func_002A76F8", "rac2.crate.pick_ammo_drop"},
     {"func_002A7930", "rac2.combat.count_kill"},
     {"func_002A7AA8", "rac2.moby.record_death"},
     {"func_002A8E20", "rac2.combat.post_hit"},
@@ -1042,8 +1067,8 @@ static const openrac_script_field k_fields[1] = {
 };
 
 static const openrac_script_binding k_binding = {
-    "rac2", 3, k_discs, 67, k_points, 0, k_fields, NULL,
-    277, k_aliases,
+    "rac2", 3, k_discs, 68, k_points, 0, k_fields, NULL,
+    281, k_aliases,
 };
 
 const openrac_script_binding* openrac_game_script_binding(void) {
