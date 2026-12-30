@@ -50,8 +50,15 @@ enum {
 #define HERO_SOURCE 0x24D0u
 /* The flag a hero carries, 0 for none (seen in game code: hero_attack_input_mp). */
 #define HERO_FLAG 0x251Cu
+/* The moby under the hero's feet (seen in game code: vehicle_pad_update). */
+#define HERO_GROUND 0x2CCu
 /* The seat record shared by driver and gunner (seen in game code: vehicle_update_seats). */
 #define HERO_VEHICLE 0x2528u
+
+/* A trip into a base sets this byte (seen in game code: vehicle_pad_net_event). */
+enum {
+    kHeroInBase = 0x1A15u
+};
 
 /* The game's numbers of the weapons (seen in game code: hero_ammo_use_mp). */
 enum mind_weapon {
@@ -173,7 +180,7 @@ struct mind {
     float goal[3];
     gaddr object; /* The task's moby, 0 for none. */
     unsigned task_until;
-    struct mp_nav_route route; /* The group's approach to the enemy flag. */
+    struct mp_nav_route route; /* The approach to the enemy flag or generator. */
     int carrying, captures;    /* Last flag and scoreboard readings. */
     unsigned dropped;          /* Wait briefly for a score after losing the flag. */
 
@@ -243,11 +250,11 @@ int mind_turret_hostile(gaddr turret);
 
 /* Returns 1 for a Ranger. */
 int mind_turret_walks(gaddr turret);
-/* Returns how near a hero wakes a node's small turret, 0 for any other turret. */
+/* Returns the range at which a small turret keeps its target, 0 for any other turret. */
 float mind_turret_reach(gaddr turret);
 /* Returns 1 for a node's small turret that sleeps: it takes no harm until somebody is near. */
 int mind_turret_sleeps(gaddr turret);
-/* Returns 1 for a node's small turret. */
+/* Returns 1 for a small turret that can shoot players on foot. */
 int mind_turret_small(gaddr turret);
 
 /* Writes where to aim at a turret or a Ranger. */
@@ -269,6 +276,9 @@ void mind_judge(int slot, float ahead, float out[3]);
 void mind_goal_reset(void);
 /* Chooses the task and walks its way: sets the pad's `move` and `jump`. */
 void mind_goal(void);
+/* Sends a free Siege raider to an open generator. With nearby set, only the final approach
+ * can interrupt the current task. Returns 1 for the raid or a health pickup on the way. */
+int mind_choose_raid(int nearby);
 /* Makes a hurt bot run away from `from`, to health when some is near. */
 void mind_flee(const float from[3]);
 /* Goes to `place` by the known floors. Returns 1 when it is there. */
@@ -293,6 +303,8 @@ int mind_spawn_node(void);
 
 /* Returns 1 for a bold bot near the other team's flag: it takes it or dies there. */
 int mind_commits(void);
+/* Returns 1 for a Siege raider on the final approach or inside the generator room. */
+int mind_raids_core(void);
 
 /* Lays a mine where the bot looks, when it has one and nobody is about. */
 void mind_lay_mine(void);

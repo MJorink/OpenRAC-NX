@@ -51,6 +51,7 @@ int mp_nav_step(const float from[3], const float to[3], float fall);
 struct mp_nav_link {
     float from[3], to[3];
     enum mp_nav_step step;
+    float base_radius; /* How far around a base landing to look for its floor, zero elsewhere. */
 };
 
 /* The most pads of a map. */
@@ -59,10 +60,11 @@ struct mp_nav_link {
 /* Tells the graph which pads the bot can use now, MP_NAV_LINKS at most. */
 void mp_nav_links(const struct mp_nav_link* links, int count);
 
-/* Raiders in the same group prefer the same side of the line between the flags. */
+/* Raiders can prefer a flank between flags or enter the enemy base in Siege. */
 struct mp_nav_route {
     int raid, flank; /* Left, centre or right when raiding. */
     float home[3];
+    int core; /* Only a trip to the generator may use the base entrance. */
 };
 
 /* Finds the way from `from` to `to`, or to the known place nearest to it. Returns how many points
@@ -92,7 +94,7 @@ struct mp_nav_watcher {
 /* Replaces the previous list of places that are dangerous to cross. */
 void mp_nav_watch(const struct mp_nav_watcher* watchers, int count);
 
-/* Writes a random place of the graph to `out`. Returns 0 while there is none. */
+/* Writes a random place above the fall limit to `out`. Returns 0 while there is none. */
 int mp_nav_random(unsigned number, float out[3]);
 
 #endif /* OPENRAC_RAC3_MP_BOT_NAV_H */

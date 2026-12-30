@@ -23,8 +23,6 @@
 #define VEHICLE_TYPE 0x2FCu
 #define VEHICLE_HEALTH 0x308u
 #define HERO_TEAM 0x2548u
-/* A player standing on a teleporter gets that prompt instead of a vehicle. */
-#define HERO_GROUND 0x2CCu
 #define MOBY_CLASS 0xAAu
 #define TELEPORT_CLASS 0x10C3
 /* A passenger aims independently of the driver (seen in game code: hover_vehicle_gunner_update). */
@@ -237,8 +235,9 @@ static gaddr choose_seat(void) {
 
 /* Takes the walking route to a seat, releasing Triangle between requests. */
 int mind_board(void) {
-    /* A flag or wheel has first claim on the pad. */
-    if (mind.tick < mind.ride.again || GREF(gaddr, mind.hero + HERO_FLAG) || mind.wrench) {
+    /* A flag, a wheel or the run to an open base has first claim on the pad. */
+    if (mind.tick < mind.ride.again || GREF(gaddr, mind.hero + HERO_FLAG) || mind.wrench
+        || mind_raids_core()) {
         mind.ride.seat = 0;
         return 0;
     }

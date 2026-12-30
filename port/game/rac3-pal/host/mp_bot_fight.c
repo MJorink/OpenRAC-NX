@@ -185,9 +185,12 @@ static void take_weapon(float away, int but) {
 void mind_take_weapon(float away) {
     const unsigned since = mind.tick - fight.weapon_since;
 
-    /* An empty weapon is changed at once, a good one now and then. */
-    if (!loaded(mind.held) ? since > RELEASE_TICKS
-                           : since > WEAPON_KEPT && mind.tick % WEAPON_EVERY == 0) {
+    /* A wrench counts as loaded but cannot answer a rifle on the way into a base. */
+    const int change = (unsigned)mind.held >= WEAPONS || !loaded(mind.held)
+                       || (away >= habits[mind.held].far && mind_raids_core());
+
+    /* Allow the last switch to finish. A usable weapon is reconsidered less often. */
+    if (change ? since > RELEASE_TICKS : since > WEAPON_KEPT && mind.tick % WEAPON_EVERY == 0) {
         take_weapon(away, WEAPON_NONE);
     }
 }
@@ -588,6 +591,11 @@ static int fight_turret(void) {
     mind_take_weapon(away);
     mind_shoot_at(place);
 
+    /* Keep the stick on the route to the open entrance. */
+    if (mind_raids_core()) {
+        return 0;
+    }
+
     /* A Ranger is shot on the way: it is not worth a stop. Nor is a turret for whoever is after a
      * flag: only a runner gets past it alive. */
     if (mind_turret_walks(mind.turret) || mind.task == TASK_CARRY
@@ -725,6 +733,13 @@ static int run_flag(void) {
 int mind_fight(void) {
     fight.weaves = 0;
 
+    const int raid = mind_raids_core();
+
+    /* Keep the view on a climb. From the start of the trip the generator gets the next shot. */
+    if (raid && (mind.held_fast || GREF(uint8_t, mind.hero + kHeroInBase))) {
+        return 0;
+    }
+
     /* Cross midfield in both directions. A scout still fights at the wheel. */
     if (mind.mode == MODE_CTF
         && (mind.route.raid || mind.carrying
@@ -742,12 +757,27 @@ int mind_fight(void) {
         return fight_turret();
     }
 
-    /* Without a foe only a shot can be a danger. */
+    /* A sidestep can miss the pad. */
     if (mind.foe < 0) {
-        return dodge();
+        return !raid && dodge();
     }
 
     const struct mind_foe* f = &mind.foes[mind.foe];
+    const unsigned reaction = (unsigned)mind.traits->reaction;
+
+    /* A raider can start reacting to a hit before turning to see who fired. */
+    if (raid
+        && (!f->visible
+            || (mind.tick - f->seen_since < reaction && mind.tick - mind.hurt < reaction))) {
+        /* Face the last hit without hunting or firing blind. */
+        if (mind.foe == mind.hurt_by) {
+            mind_judge(mind.foe, 0, mind.look);
+            mind.look[2] += MIND_CHEST;
+            mind.look_tense = 1;
+        }
+
+        return 0;
+    }
 
     /* A bot that flees does not hunt. */
     if (!f->visible && mind.tick < fight.flee_until) {
@@ -763,6 +793,11 @@ int mind_fight(void) {
     mind_take_weapon(f->distance);
     cycle_weapon(f->distance);
     shoot(f->distance);
+
+    /* Strafing around the guard would take the raider off the pad. */
+    if (raid) {
+        return 0;
+    }
 
     /* Staying alive comes first. */
     if (dodge() || hide(f->place, f->distance, f->seat)) {

@@ -196,10 +196,22 @@ static int open_at(const float from[3], const float to[3], float height) {
     return !mp_ray_cast(a, b, 0, hit);
 }
 
-/* Returns 1 when a floor of the map's material `material` at the height `z` ends a life. */
-static int deadly_floor(int material, float z) {
-    return material == MATERIAL_WATER || material == MATERIAL_LAVA || material == MATERIAL_MUD
-           || z <= GREF(float, OPENRAC_LDATA(39, DEATH_HEIGHT));
+/* Returns the link number for a place on a base landing floor, or zero elsewhere.
+ * Entry protects the player below the death height (seen in game code: vehicle_pad_net_event,
+ * hero_l39_update_state_mp). */
+static int base_link(const float hit[3]) {
+    /* Only a pad leading into a base grants protection there. */
+    for (int i = 0; i < nav.link_count; i++) {
+        const struct mp_nav_link* link = &nav.links[i];
+
+        /* Keep the search on the landing level so a pit inside the base still stops the bot. */
+        if (link->base_radius > 0 && fabsf(hit[2] - link->to[2]) <= STAND_FALL
+            && hypotf(hit[0] - link->to[0], hit[1] - link->to[1]) <= link->base_radius) {
+            return i + 1;
+        }
+    }
+
+    return 0;
 }
 
 /* Finds the floor under (`x`, `y`) between the heights `from` and `to`. Returns 0 for none. */
@@ -220,8 +232,12 @@ static int floor_under(float x, float y, float from, float to, float* z) {
         return 0;
     }
 
-    /* Nobody stands on what kills. */
-    if (deadly_floor(mp_ray_material(), hit[2])) {
+    const int material = mp_ray_material();
+    const float death = GREF(float, OPENRAC_LDATA(39, DEATH_HEIGHT));
+
+    /* A base protects against the fall limit alone. Never drop through it from above. */
+    if (material == MATERIAL_WATER || material == MATERIAL_LAVA || material == MATERIAL_MUD
+        || (hit[2] <= death && (from > death || !base_link(hit)))) {
         return 0;
     }
 
@@ -783,7 +799,7 @@ void mp_nav_grow(const float place[3]) {
 }
 
 int mp_nav_grown(void) {
-    return nav.count > 0 && nav.next == nav.count;
+    return nav.count > 0 && nav.next == nav.count && !nav.links_new;
 }
 
 /* How many cells around a place its node is looked for in. */
@@ -1030,8 +1046,9 @@ static int search_way(int from, int to, const struct crossing* cross, int slider
 
         const int link = nav.nodes[n].link;
 
-        /* The pad that stands here. */
-        if (!slider && link != 0 && nav.heap_count < NODES_MOST) {
+        /* Only a generator run may enter a base. The return pad is open to any walker. */
+        if (!slider && link != 0 && nav.heap_count < NODES_MOST
+            && (nav.links[link - 1].base_radius == 0 || (cross->route && cross->route->core))) {
             reach(n, nav.link_to[link - 1], nav.length[n] + LINK_COST, to);
         }
     }
@@ -1075,12 +1092,35 @@ int mp_nav_way(
         return 0;
     }
 
+    /* A gate can change the pad indices after this tick's growth and just before the search. */
+    if (!slider && nav.links_new) {
+        /* Wait for collision rather than search without the pads. */
+        if (!rays_begin()) {
+            return 0;
+        }
+
+        place_links();
+        mp_ray_end();
+    }
+
     const int start = nearest_node(from);
     int goal = nearest_node(to);
 
     /* The hero stands outside the graph. */
     if (start == NO_NODE) {
         return 0;
+    }
+
+    /* A kept graph may know only the roof above the generator. Head for the landing
+     * while the rest of the room grows from it. */
+    if (!slider && route && route->core && !mp_nav_grown()
+        && (goal == NO_NODE || fabsf(nav.nodes[goal].z - to[2]) > STAND_FALL)) {
+        const int link = base_link(to);
+
+        /* A missing landing leaves the ordinary search for the nearest floor. */
+        if (link && nav.link_to[link - 1] != NO_NODE) {
+            goal = nav.link_to[link - 1];
+        }
     }
 
     /* A place far from every known floor: the nearest of all of them is the goal. */
@@ -1209,7 +1249,19 @@ int mp_nav_random(unsigned number, float out[3]) {
         return 0;
     }
 
-    node_place((int)(number % (unsigned)nav.count), out);
+    const float death = GREF(float, OPENRAC_LDATA(39, DEATH_HEIGHT));
+    const int start = (int)(number % (unsigned)nav.count);
 
-    return 1;
+    /* A kept graph can include rooms from a Siege raid, even in a match without base pads. */
+    for (int i = 0; i < nav.count; i++) {
+        const int n = (start + i) % nav.count;
+
+        /* Only an explicit raid should take a bot below the fall limit. */
+        if (nav.nodes[n].z > death) {
+            node_place(n, out);
+            return 1;
+        }
+    }
+
+    return 0;
 }

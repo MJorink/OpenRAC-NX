@@ -82,9 +82,15 @@
 /* How near to a pad's middle to stand, and how often its button is pressed. */
 #define PAD_NEAR 0.5f
 #define PAD_EVERY 30
-/* Not 0 while a teleporter takes the hero, which lasts a second (seen in game code:
- * player_start_vehicle_board, hero_update_state_mp). */
+/* Leave time to release Triangle, but retry six times a second under fire. */
+#define ENTRY_EVERY (MIND_SECOND / 6)
+/* A hit can leave the flag set after the countdown stops (seen in game code:
+ * player_start_vehicle_board, hero_take_hit_mp, hero_update_state_mp). */
 #define HERO_TELEPORTS 0x13D4u
+#define HERO_TRIP_LEFT 0x13D8u
+/* Air time limit at 60 Hz (vehicle_pad_update, mp/pal60_c.tsv). */
+#define HERO_AIR_FRAMES 0x2DEu
+#define PAD_AIR_FRAMES 14
 #define STATE_GONE 0xFD
 
 /* The match's teams (seen in game code: mp_match_update). */
@@ -125,6 +131,14 @@
 /* A bot stands this far from a base that it shoots. */
 #define CORE_NEAR 16.0f
 
+/* Run the last ten seconds to the entrance. After two seconds without damage try a closer shot.
+ * After eight, leave and try again later. */
+enum {
+    kRaidSeconds = 10,
+    kCloseIn = 2 * MIND_SECOND,
+    kLeaveCore = 8 * MIND_SECOND
+};
+
 /* How many things it remembers not to go for again. */
 #define GIVEN_UP 4
 /* How far a hurt bot runs. */
@@ -143,7 +157,7 @@
 #define BOOTS_ANGLE 0.22f
 /* The longest jump of a way. */
 #define JUMP_REACH 7.0f
-/* The way has to end this near to its place. */
+/* The tolerance for a missed step or destination. */
 #define WAY_MISSES 5.0f
 /* A place this much higher than the end of the way is on top of a wall. */
 #define OVER_WALL 3.2f
@@ -165,7 +179,7 @@
 #define NEARLY_THERE 25.0f
 /* The longest detour for a node on the way to the flag. */
 #define NODE_DETOUR 45.0f
-/* This near to the other team's flag nothing else matters. */
+/* This near to the other team's flag or open core nothing else matters. */
 #define COMMIT_LENGTH 60.0f
 /* The share of a thing's distance that counts even when it lies on the way. */
 #define ON_THE_WAY 0.4f
@@ -189,6 +203,12 @@ static struct {
     float strength;        /* Last reading of the home base's bar. */
     unsigned defend_until; /* How long to respond to a loss of strength. */
     unsigned base_again;   /* Try a different objective after a failed route. */
+    unsigned core_since;   /* First tick in range or last damage to the generator. */
+    float core_health;     /* Health when that timer started. */
+    gaddr entrance;        /* Surface pad of the base under attack. */
+    unsigned enter_again;  /* Release Triangle between attempts at the entrance. */
+    int trip_left;         /* Updates remaining in the teleport state. */
+    unsigned trip_changed; /* Last tick the countdown advanced. */
     unsigned pad_since;    /* Time spent waiting for one pad to work. */
     float pad[3];
     float pad_left;       /* Moving closer is progress even on a long approach. */
@@ -233,6 +253,7 @@ static struct {
 void mind_goal_reset(void) {
     memset(&go, 0, sizeof go);
     mind.route.raid = 0;
+    mind.route.core = 0;
     mind.task = TASK_ROAM;
     mind.task_until = 0;
     mind.object = 0;
@@ -348,24 +369,34 @@ static void leap_end(gaddr moby, float out[3]) {
     out[2] = fmaxf(out[2], GREF(float, moby + MOBY_POSITION + 8)) + 1.0f;
 }
 
-/* Returns the teleporter that `moby` leads to, or 0 for one that is not the bot's to use (seen in
- * game code: vehicle_pad_update). */
-static gaddr teleport_end(gaddr moby) {
+/* Returns the team's Base Light. Its position is the approach to the base. */
+static gaddr base_light(int team);
+
+/* Returns the pad that `moby` leads to, or 0 for a locked pad, and marks base landings on `link`
+ * (seen in game code: vehicle_pad_update, vehicle_pad_net_event). */
+static gaddr teleport_end(gaddr moby, struct mp_nav_link* link) {
     const int map = openrac_game_loaded_overlay();
     const int target = GREF(int32_t, variables(moby) + TELEPORT_TARGET);
     const int base = GREF(int32_t, variables(moby) + TELEPORT_BASE);
-    const gaddr core = base >= 0 ? mp_map_moby(map, (unsigned)base, 0) : 0;
+    const gaddr light = base >= 0 ? mp_map_moby(map, (unsigned)base, 0) : 0;
 
     /* Nobody carries a flag through one. */
     if (target < 0 || GREF(gaddr, mind.hero + HERO_FLAG) != 0) {
         return 0;
     }
 
+    const gaddr end = mp_map_moby(map, (unsigned)target, TELEPORT_CLASS);
+
+    /* A missing destination must not mark the next link as a base entrance. */
+    if (!end) {
+        return 0;
+    }
+
     /* A base's own teleporter serves its team, but in Deathmatch everybody. */
-    if (core != 0 && variables(core) != 0 && (mind.mode == MODE_CTF || mind.mode == MODE_SIEGE)) {
+    if (light && variables(light) && (mind.mode == MODE_CTF || mind.mode == MODE_SIEGE)) {
         const gaddr teams = GREF(gaddr, rac3_mp_wide_mode() + MATCH_TEAMS);
-        const int number = GREF(int32_t, variables(core) + CORE_TEAM);
-        const int open = mind.mode == MODE_SIEGE && GREF(int32_t, variables(core) + CORE_OPEN) != 0;
+        const int number = GREF(int32_t, variables(light) + CORE_TEAM);
+        const int open = mind.mode == MODE_SIEGE && GREF(int32_t, variables(light) + CORE_OPEN);
 
         /* A closed teleporter works only for the team that holds its base. */
         if (!open
@@ -373,9 +404,16 @@ static gaddr teleport_end(gaddr moby) {
                 || GREF(int32_t, teams + TEAMS_BASE_TEAM + 4u * (unsigned)number) != mind.team)) {
             return 0;
         }
+
+        /* Keep the landing and the walk out on the graph even during another errand.
+         * Allow one firing distance to the generator and one beyond it. */
+        if (open && light == base_light(1 - mind.team)) {
+            go.entrance = moby;
+            link->base_radius = 2 * CORE_NEAR;
+        }
     }
 
-    return mp_map_moby(map, (unsigned)target, TELEPORT_CLASS);
+    return end;
 }
 
 /* Tells the graph which pads the bot can use now. */
@@ -401,7 +439,7 @@ static void offer_pads(void) {
             continue;
         }
 
-        const gaddr end = teleport_end(moby);
+        const gaddr end = teleport_end(moby, link);
 
         /* The place is a little above the end, so that the floor under it is found. */
         if (end != 0) {
@@ -417,44 +455,96 @@ static void offer_pads(void) {
     mp_nav_links(links, count);
 }
 
-/* Stands on the pad of the way's next point and uses it. */
-static void use_pad(const struct mp_nav_point* point) {
-    const float x = point->pad[0] - mind.at[0], y = point->pad[1] - mind.at[1];
+/* Returns 1 while the pad is taking the hero. Only state 0x66 counts down. */
+static int teleporting(void) {
+    /* The game clears the flag on arrival. */
+    if (!GREF(int32_t, mind.hero + HERO_TELEPORTS)) {
+        go.trip_left = 0;
+        return 0;
+    }
+
+    /* Keep the ordinary pad rules outside Siege. */
+    if (mind.mode != MODE_SIEGE) {
+        return 1;
+    }
+
+    const int left = GREF(int32_t, mind.hero + HERO_TRIP_LEFT);
+
+    /* Allow one repeated sample between hero updates. */
+    if (left != go.trip_left) {
+        go.trip_left = left;
+        go.trip_changed = mind.tick;
+    }
+
+    return mind.tick - go.trip_changed <= 1;
+}
+
+/* Stands on a pad and uses it. */
+static void use_pad(const float pad[3], enum mp_nav_step step, int entrance) {
+    const float x = pad[0] - mind.at[0], y = pad[1] - mind.at[1];
     const float away = hypotf(x, y);
 
     /* A pad on another floor or one that never fires must not hold the bot forever. */
-    if (!go.pad_since || mind_distance(go.pad, point->pad) > PAD_NEAR
-        || away < go.pad_left - PAD_NEAR) {
-        memcpy(go.pad, point->pad, sizeof go.pad);
+    if (!go.pad_since || mind_distance(go.pad, pad) > PAD_NEAR || away < go.pad_left - PAD_NEAR) {
+        memcpy(go.pad, pad, sizeof go.pad);
         go.pad_since = mind.tick;
         go.pad_left = away;
     } else if (mind.tick - go.pad_since > CIRCLE_SECONDS * MIND_SECOND) {
         /* Mark the approach as blocked and try a different objective. */
-        mp_nav_avoid(point->pad, CIRCLE_RADIUS);
+        mp_nav_avoid(pad, CIRCLE_RADIUS);
         go.lost = 1;
         go.length = 0;
         go.pad_since = 0;
         return;
     }
 
-    /* In the air of the leap the pad does the rest. */
-    if (fabsf(mind.at[2] - point->pad[2]) > 1.5f) {
+    /* Press on first contact even at the rim (seen in game code: vehicle_pad_update).
+     * Release between presses and let the game finish the trip. */
+    const int on_pad = entrance && GREF(gaddr, mind.hero + HERO_GROUND) == go.entrance;
+
+    /* An attack must not compete with the press. */
+    if (on_pad) {
+        mind.fire = 0;
+        mind.wrench = 0;
+
+        /* A hit may have interrupted the previous attempt. */
+        if (mind.tick >= go.enter_again
+            && GREF(int16_t, mind.hero + HERO_AIR_FRAMES) < PAD_AIR_FRAMES) {
+            mind.use = 1;
+            go.enter_again = mind.tick + ENTRY_EVERY;
+        }
+    }
+
+    /* A leap carries the hero by itself. A hop onto a base pad still needs steering. */
+    if (!entrance && fabsf(mind.at[2] - pad[2]) > 1.5f) {
         go.stuck_since = mind.tick;
         return;
     }
 
-    /* The bot walks to the middle of the pad first. */
+    /* Keep moving towards the middle even after a press at the rim. */
     if (away > PAD_NEAR) {
         mind.move[0] = x / away;
         mind.move[1] = y / away;
+
+        /* Hop over a raised rim with three quarters of a second of running left. */
+        if (entrance && !on_pad && away < 0.75f * WALK_SPEED && pad[2] - mind.at[2] > PAD_NEAR) {
+            mind.jump = 1;
+        }
+
+        return;
+    }
+
+    /* Standing over the pad is not enough. Try to land on it if the floor took the contact. */
+    if (entrance) {
+        mind.jump = !on_pad && mind.tick - go.pad_since == STUCK_TICKS;
         return;
     }
 
     /* Jump, or press the teleporter's button, again and again until it takes. */
-    if (point->step == MP_NAV_LEAP) {
+    if (step == MP_NAV_LEAP) {
         mind.jump = 1;
         mind.leap = 1;
-    } else if (GREF(int32_t, mind.hero + HERO_TELEPORTS) == 0) {
+    } else if (!teleporting()) {
         /* A press at the end of the trip would count on the other teleporter and lead back. */
         mind.use = mind.tick % PAD_EVERY < CRANK_PRESS;
     }
@@ -497,8 +587,9 @@ static void watch_feet(void) {
 
 /* Notices a bot that runs to and fro before what it cannot pass. */
 static void watch_circles(void) {
-    /* Whoever got away from the place, or has a fight there, does not. */
-    if (mind_distance(mind.at, go.circle_at) > CIRCLE_LENGTH || mind.look_tense) {
+    /* Most fights explain a stop. A raider shooting on the run still needs to make progress. */
+    if (mind_distance(mind.at, go.circle_at) > CIRCLE_LENGTH
+        || (mind.look_tense && !mind_raids_core())) {
         memcpy(go.circle_at, mind.at, sizeof go.circle_at);
         go.circle_since = mind.tick;
         return;
@@ -579,14 +670,26 @@ static void use_boots(void) {
 
 /* Finds the way to a place when it is due, and passes the points the bot has reached. */
 static void follow_way(const float place[3]) {
+    const int core = place == mind.goal && mind.task == TASK_CORE && mind.object
+                     && GREF(uint16_t, mind.object + MOBY_CLASS) == BASE_GENERATOR;
+    /* Another bot's graph can arrive mid-walk. Retry a short way to the wrong floor soon,
+     * but give a long way cut at MP_NAV_POINTS its usual time. */
+    const int wrong_floor = core && go.length > 0 && go.length < MP_NAV_POINTS
+                            && fabsf(go.way[go.length - 1].at[2] - place[2]) > WAY_MISSES;
+    /* After a push or charge, find a way from here instead of running back up the ramp. */
+    const int pushed = core && go.at < go.length && go.way[go.at].step == MP_NAV_WALK
+                       && mind_distance(mind.at, go.way[go.at].at) > WAY_MISSES;
+
     /* A new way for a new place, and now and then, as the map grows. The bots of one machine search
      * at different ticks. */
     const int old =
         mind_distance(go.to, place) > 3.0f || go.at >= go.length || mind.tick - go.made > WAY_KEPT;
 
-    /* An old way is searched again, but not every tick. */
-    if (old && mind.tick - go.made > 12) {
+    /* Keep twelve ticks between searches unless the bot starts or leaves a raid.
+     * An errand must never follow the old way into the base. */
+    if (core != mind.route.core || ((old || wrong_floor || pushed) && mind.tick - go.made > 12)) {
         offer_pads();
+        mind.route.core = core;
         const struct mp_nav_route* route = place == mind.goal ? &mind.route : NULL;
 
         go.length = mp_nav_way(mind.at, place, go.way, route, 0);
@@ -657,7 +760,7 @@ int mind_walk(const float place[3], float near_enough) {
     if (go.at < go.length && go.way[go.at].step >= MP_NAV_LEAP) {
         mind.move[0] = 0;
         mind.move[1] = 0;
-        use_pad(&go.way[go.at]);
+        use_pad(go.way[go.at].pad, go.way[go.at].step, 0);
         watch_circles();
         return 0;
     }
@@ -775,7 +878,6 @@ static gaddr node_crank(gaddr moby) {
     return index >= 0 ? mp_map_moby(openrac_game_loaded_overlay(), (unsigned)index, 0) : 0;
 }
 
-/* Returns the team's Base Light. Its position is the approach to the base. */
 static gaddr base_light(int team) {
     const gaddr teams = GREF(gaddr, rac3_mp_wide_mode() + MATCH_TEAMS);
 
@@ -797,6 +899,15 @@ static gaddr base_light(int team) {
     return 0;
 }
 
+/* Checks both the health and the replicated destruction event (seen in game code:
+ * base_core_think, base_core_net_event). */
+static int live_generator(gaddr core) {
+    const int destroyed = 2;
+
+    return core && variables(core) && GREF(uint8_t, core + MOBY_STATE) != destroyed
+           && GREF(float, variables(core) + CORE_HEALTH) > 0;
+}
+
 /* Returns the live generator behind an open gate (seen in game code: mp_node_send_events). */
 static gaddr generator(gaddr light) {
     /* The structure group must fall first. */
@@ -813,7 +924,8 @@ static gaddr generator(gaddr light) {
 
     const gaddr core = mp_map_moby(openrac_game_loaded_overlay(), (unsigned)index, BASE_GENERATOR);
 
-    return core && variables(core) && GREF(float, variables(core) + CORE_HEALTH) > 0 ? core : 0;
+    /* The gate stays open after destruction. */
+    return live_generator(core) ? core : 0;
 }
 
 /* Keep pairs and trios together by assigning the last slots to home defence. */
@@ -1428,6 +1540,32 @@ static float way_cost(const float place[3]) {
            + (1 - ON_THE_WAY) * (away + mind_distance(place, aim) - mind_distance(mind.at, aim));
 }
 
+/* Covers the last sixty units to the core and the approach to a pad far above it. */
+static int near_base(const float core[3]) {
+    /* An exposed generator can have no entrance at all. */
+    if (mind_distance(mind.at, core) <= COMMIT_LENGTH) {
+        return 1;
+    }
+
+    /* Only a known entrance extends the run beyond that distance. */
+    if (!go.entrance) {
+        return 0;
+    }
+
+    float pad[3];
+
+    mind_read_place(go.entrance + MOBY_POSITION, pad);
+
+    return mind_distance(mind.at, pad) < kRaidSeconds * WALK_SPEED;
+}
+
+int mind_raids_core(void) {
+    /* A closed gate also uses TASK_CORE. Its guns still need a fight. */
+    return mind.mode == MODE_SIEGE && mind.task == TASK_CORE && mind.object && !defender()
+           && GREF(uint16_t, mind.object + MOBY_CLASS) == BASE_GENERATOR
+           && (GREF(uint8_t, mind.hero + kHeroInBase) || near_base(mind.goal));
+}
+
 int mind_commits(void) {
     const gaddr flag = go.flags[mind.team != 1];
     float place[3];
@@ -1442,8 +1580,9 @@ int mind_commits(void) {
     return mind_distance(mind.at, place) < COMMIT_LENGTH;
 }
 
-/* Goes for a weapon, ammunition or health that is worth the way. */
-static int think_things(int healing) {
+/* Goes for a weapon, ammunition or health that is worth the way. A raid only takes supplies
+ * that bring the bot closer to the open base. */
+static int think_things(int healing, const float core[3]) {
     float most = 0, best[3];
     gaddr found = 0;
 
@@ -1472,6 +1611,11 @@ static int think_things(int healing) {
         }
 
         mind_read_place(go.things[i] + MOBY_POSITION, place);
+
+        /* Leave anything behind the raider for the next wave. */
+        if (core && mind_distance(place, core) >= mind_distance(mind.at, core)) {
+            continue;
+        }
 
         /* Leave together. Only stop to gear up within two seconds of the group. */
         if (mind.mode == MODE_CTF && !healing && mind_distance(mind.at, place) > 2 * WALK_SPEED) {
@@ -1520,7 +1664,7 @@ void mind_flee(const float from[3]) {
         {mind.at[0] + x * ahead - y * side, mind.at[1] + y * ahead + x * side, mind.at[2]};
 
     /* Health on the way is the better place. */
-    if (think_things(1)) {
+    if (think_things(1, NULL)) {
         return;
     }
 
@@ -1569,7 +1713,7 @@ static void think(void) {
     const int carries = GREF(gaddr, mind.hero + HERO_FLAG) != 0;
 
     /* A flag in the hand comes first, then things to pick up, then the goal of the mode. */
-    if ((carries && think_flags()) || think_things(mind.health < FULL_HEALTH * 0.3f)
+    if ((carries && think_flags()) || think_things(mind.health < FULL_HEALTH * 0.3f, NULL)
         || (mind.mode == MODE_CTF && think_flags()) || (mind.mode == MODE_SIEGE && think_siege())) {
         return;
     }
@@ -1596,6 +1740,86 @@ static int has_wheel(gaddr crank) {
     const gaddr vars = crank != 0 ? variables(crank) : 0;
 
     return vars != 0 && GREF(int32_t, vars + CRANK_HOLDER) == mind.slot;
+}
+
+/* Takes a health box or a fallen player's pack before the last run. */
+static int raid_health(const float core[3]) {
+    /* Give a box time to open and give its health. A pack can disappear in one tick. */
+    if (mind.task == TASK_FETCH && mind.object && mind.tick < mind.task_until) {
+        const int kind = GREF(uint16_t, mind.object + MOBY_CLASS);
+
+        /* Keep walking until the pickup, a failed route or the usual time limit. */
+        if (kind == HEALTH_CLASS || (kind == PACK_CLASS && thing_worth(mind.object) > 0)) {
+            return 1;
+        }
+    }
+
+    /* A player may have dropped a pack since the last search. */
+    if (mind.tick - go.looked > OBJECTS_EVERY) {
+        find_objects();
+    }
+
+    return think_things(1, core);
+}
+
+int mind_choose_raid(int nearby) {
+    /* Keep home guards and the delay after a failed approach. */
+    if (mind.mode != MODE_SIEGE || defender() || mind.tick < go.base_again) {
+        return 0;
+    }
+
+    /* Finish the turn in hand. */
+    if (mind.task == TASK_CRANK && has_wheel(mind.object)) {
+        return 0;
+    }
+
+    const gaddr core = generator(base_light(1 - mind.team));
+
+    if (!core) {
+        return 0;
+    }
+
+    const int underway = mind.task == TASK_CORE && mind.object == core;
+    const int heal = !nearby && mind.health < RAID_HEALTH * FULL_HEALTH;
+
+    /* Only a planning tick can interrupt the approach for health. */
+    if (underway && !heal) {
+        return 1;
+    }
+
+    /* An already open base can take priority before the first ordinary task scans the pads. */
+    if (!go.looked) {
+        find_objects();
+    }
+
+    /* A bot on another errand may have last checked the pads before the gate opened. */
+    if (!go.entrance && go.pad_count) {
+        offer_pads();
+    }
+
+    float place[3];
+
+    mind_read_place(core + MOBY_POSITION, place);
+
+    const int close = near_base(place);
+
+    /* Distant objectives still wait for the planning tick. */
+    if (nearby && !close) {
+        return 0;
+    }
+
+    /* Without health on the way, press on. Never turn back under the guns. */
+    if ((heal && !close && raid_health(place)) || underway) {
+        return 1;
+    }
+
+    /* A failed errand or a seat on the way to it must not cancel the new three to five
+     * second assignment. */
+    go.lost = 0;
+    mind.ride.seat = 0;
+    set_task(TASK_CORE, core, place, 3, 5);
+
+    return 1;
 }
 
 /* Presses the wrench's button now and then: it takes the wrench out, takes a wheel, and lets go of
@@ -1734,10 +1958,67 @@ static void guard(void) {
     }
 }
 
+/* The pad event sets the base byte immediately. Only arrival clears the trip flag. */
+static int in_base(void) {
+    return GREF(uint8_t, mind.hero + kHeroInBase) && !GREF(int32_t, mind.hero + HERO_TELEPORTS);
+}
+
+/* Sends a raider inside the room back to the entrance it came through. */
+static void leave_core(void) {
+    mind.task_until = 0;
+    go.core_since = 0;
+
+    /* An interrupted entry needs no way out. */
+    if (!go.entrance || !in_base()) {
+        return;
+    }
+
+    float surface[3];
+
+    /* Leave time for the walk back and the return press before trying another attack. */
+    mind_read_place(go.entrance + MOBY_POSITION, surface);
+    go.lost = 0;
+    set_task(TASK_ROAM, 0, surface, CIRCLE_SECONDS, CIRCLE_SECONDS);
+    go.base_again = mind.task_until;
+}
+
+/* Runs straight onto the pad over the last few clear steps, even after a push. */
+static int enter_base(const float eyes[3]) {
+    /* A trip already under way needs no more presses or surface waypoints. */
+    if (teleporting()) {
+        go.length = 0;
+        go.pad_since = 0;
+        return 1;
+    }
+
+    /* A hit can leave the hero upstairs with the base byte already set. Retry the entrance. */
+    if (!go.entrance || in_base()) {
+        return 0;
+    }
+
+    float pad[3];
+
+    mind_read_place(go.entrance + MOBY_POSITION, pad);
+    const float above[3] = {pad[0], pad[1], pad[2] + MIND_EYES};
+    /* A jump already aimed at this pad can rise higher than a wall. */
+    const int landing = go.pad_since && mind_distance(go.pad, pad) <= PAD_NEAR;
+
+    /* Stay on the path until within a short hop. Do not cut through walls or between floors. */
+    if (GREF(gaddr, mind.hero + HERO_GROUND) != go.entrance
+        && (mind_distance(mind.at, pad) > JUMP_REACH || pad[2] - mind.at[2] > MIND_EYES
+            || (!landing && mind.at[2] - pad[2] > OVER_WALL) || !mp_nav_clear(eyes, above))) {
+        return 0;
+    }
+
+    use_pad(pad, MP_NAV_TELEPORT, 1);
+
+    return 1;
+}
+
 /* Shoots the other base from where it can be seen. */
 static void shoot_core(void) {
     const float eyes[3] = {mind.at[0], mind.at[1], mind.at[2] + MIND_EYES};
-    const float core[3] = {mind.goal[0], mind.goal[1], mind.goal[2] + 1.5f};
+    const float core[3] = {mind.goal[0], mind.goal[1], mind.goal[2] + MIND_EYES};
 
     /* The gate itself takes no shots. Circle it to bring the next turret into view. */
     if (GREF(uint16_t, mind.object + MOBY_CLASS) == BASE_LIGHT) {
@@ -1751,16 +2032,52 @@ static void shoot_core(void) {
         return;
     }
 
-    /* The core is still too far to be hit. */
-    if (mind_distance(mind.at, core) > CORE_NEAR && !mind_walk(mind.goal, CORE_NEAR)) {
+    /* A different attacker may have finished the raid between planning ticks. */
+    if (!live_generator(mind.object)) {
+        leave_core();
         return;
     }
 
-    mind_shoot_at(core);
+    /* A raider directly above the core still needs a route while the room joins the graph. */
+    if (mind_distance(mind.at, core) > CORE_NEAR) {
+        go.core_since = 0;
 
-    /* Something of the base is before the core: walk on. */
-    if (mind.tick % 8 == 0 && !mp_nav_clear(eyes, core)) {
-        mind_walk(mind.goal, 3.0f);
+        /* Follow the graph around obstacles until the entrance is in reach. */
+        if (!enter_base(eyes)) {
+            mind_walk(mind.goal, 0);
+        }
+
+        return;
+    }
+
+    const float health = GREF(float, variables(mind.object) + CORE_HEALTH);
+
+    /* The first shot and each hit give the current position a chance. */
+    if (!go.core_since || health < go.core_health) {
+        go.core_since = mind.tick;
+        go.core_health = health;
+    }
+
+    const unsigned idle = mind.tick - go.core_since;
+
+    /* A blocked shot or an empty gun must not keep a raider here forever. */
+    if (idle >= kLeaveCore) {
+        go.lost = 1;
+        leave_core();
+        return;
+    }
+
+    /* The generator itself can stop the ray. A floor or wall must still stop the shot. */
+    const int clear = mp_nav_clear_past(eyes, core, mind.object);
+
+    /* A short-range weapon may need a few steps off the pad. */
+    if (!clear || idle >= kCloseIn) {
+        mind_walk(mind.goal, PAD_NEAR);
+    }
+
+    /* Keep firing on the way in while the shot is clear. */
+    if (clear) {
+        mind_shoot_at(core);
     }
 }
 
@@ -1823,15 +2140,14 @@ static void leave_unreached(void) {
     }
 }
 
-/* Chooses the next job. Offset each bot's planning ticks to spread path searches. */
-static void plan(void) {
-    const int due = (mind.tick + 7u * (unsigned)mp_bot_number()) % THINK_EVERY == 0;
-
+/* Returns whether to reconsider the current task after checking the route. */
+static int review_route(void) {
     /* Keep the destination while finding the seat. A failed path belongs to
      * the vehicle, so it must not blacklist a flag or node. */
     if (mind.ride.seat) {
+        /* Keep following a seat that is still on the way. */
         if (!go.lost && !GREF(gaddr, mind.hero + HERO_FLAG)) {
-            return;
+            return 0;
         }
 
         mind.ride.seat = 0;
@@ -1846,6 +2162,11 @@ static void plan(void) {
         go.length = 0;
         go.lost = 0;
         mind.task_until = 0;
+    }
+
+    /* A failed walk inside the room needs the return pad before the next errand. */
+    if (go.lost && mind.task == TASK_CORE) {
+        leave_core();
     }
 
     /* A lost path to the base needs another approach, too. */
@@ -1870,6 +2191,19 @@ static void plan(void) {
         mind.task_until = 0;
     }
 
+    return 1;
+}
+
+/* Chooses the next job. Offset each bot's planning ticks to spread path searches. */
+static void plan(void) {
+    /* A vehicle already on the way takes priority over a new errand. */
+    if (!review_route()) {
+        return;
+    }
+
+    /* Seven ticks between bots spread the path searches across planning intervals. */
+    const int due = (mind.tick + 7u * (unsigned)mp_bot_number()) % THINK_EVERY == 0;
+
     drop_errand();
 
     /* A new carrier cannot finish an old pickup errand. Recheck before each scoring step. */
@@ -1892,8 +2226,9 @@ static void plan(void) {
     if (carrying != go.carrying) {
         go.carrying = carrying;
         think();
-    } else if (due && !(mind.mode == MODE_SIEGE && defend_base()) && mind.tick >= mind.task_until
-               && !nearly_there()) {
+    } else if (due && !(mind.mode == MODE_SIEGE && (mind_choose_raid(0) || defend_base()))
+               && mind.tick >= mind.task_until && !nearly_there()) {
+        /* Only ordinary errands wait for the last destination. */
         think();
     }
 }

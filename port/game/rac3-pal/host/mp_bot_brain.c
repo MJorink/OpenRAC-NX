@@ -293,7 +293,10 @@ static void stay_dead(uint16_t* buttons) {
         if (mind.foe < 0) {
             const int fell = mind.tick - mind.hurt > FELL_AFTER;
 
-            mp_nav_avoid(fell ? brain.stood : mind.at, fell ? FELL_RADIUS : SHOT_RADIUS);
+            /* Remember a fall, but a gun covering the only entrance cannot be walked around. */
+            if (fell || !mind_raids_core()) {
+                mp_nav_avoid(fell ? brain.stood : mind.at, fell ? FELL_RADIUS : SHOT_RADIUS);
+            }
         }
 
         /* Let the next raid route around this fight too. */
@@ -585,6 +588,9 @@ static void play_tick(int map, uint16_t* buttons, uint8_t analog[4]) {
         tell();
         return;
     }
+
+    /* A fight can take every planning tick while the gate opens beside the bot. */
+    mind_choose_raid(1);
 
     /* The task walks while the fight does not need the feet. */
     if (!mind_fight()) {

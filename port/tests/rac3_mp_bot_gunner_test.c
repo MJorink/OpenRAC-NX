@@ -22,6 +22,11 @@
 #define SLOT 1
 #define FOE 0
 
+/* The second defender occupies the slot after the bot. */
+enum {
+    kGuard = 2
+};
+
 /* The two heroes, what the net says of them, the turret and its moby. */
 #define HEROES 0x1000u
 #define HERO_BYTES 0x3000u
@@ -73,7 +78,7 @@ gaddr mp_map_moby(int map, unsigned index, int cls) {
 }
 
 gaddr rac3_mp_wide_hero(int slot) {
-    return slot == SLOT || slot == FOE ? hero_of(slot) : 0;
+    return slot == SLOT || slot == FOE || slot == kGuard ? hero_of(slot) : 0;
 }
 
 /* The turret's body is in every line to who sits in it. */
@@ -118,6 +123,11 @@ float mind_wrap(float angle) {
 
 int mind_commits(void) {
     return 1;
+}
+
+/* Starts the Siege trials on the approach to an open base. */
+int mind_raids_core(void) {
+    return mind.mode == MODE_SIEGE && mind.task == TASK_CORE;
 }
 
 int mind_board(void) {
@@ -362,6 +372,120 @@ static void test_raid(void) {
     }
 }
 
+/* Checks that the route keeps the feet while the raider turns and returns fire. */
+static void test_raid_under_fire(void) {
+    begin(TASK_CORE, (float)M_PI, 0);
+    mind.mode = MODE_SIEGE;
+    mind.held = WEAPON_WRENCH;
+    tick();
+
+    /* A hit from behind gives a direction, but no blind shot. */
+    assert(!tick_hit() && mind.hurt_by == FOE);
+    assert(mind.look_tense && mind.look[0] < mind.at[0] && !mind.fire);
+
+    mind.yaw = (float)M_PI;
+    int fired = 0;
+
+    /* Remember the attacker throughout the turn, still taking time to react. */
+    for (int i = 1; i < traits.reaction; i++) {
+        assert(!tick() && mind.foe == FOE && !mind.fire);
+    }
+
+    /* Once ready, trade the wrench for the loaded rifle without waiting for a weapon check. */
+    assert(!tick() && mind.foes[FOE].visible && mind.held == WEAPON_N60);
+
+    /* Give the weapon time to fire, still leaving the stick free for the entrance. */
+    for (int i = 0; i < MIND_SECOND; i++) {
+        assert(!tick() && mind.look_tense);
+        fired |= mind.fire;
+    }
+
+    assert(fired);
+
+    /* The room gets the next shot even if the guard is still in the last sight sample. */
+    GREF(uint8_t, mind.hero + kHeroInBase) = 1;
+    assert(!tick() && !mind.look_tense && !mind.fire);
+}
+
+/* An exposed gun can be shot before the bot crosses into its range. */
+static void test_raid_gun(void) {
+    begin(TASK_CORE, 0, 0);
+    mind.mode = MODE_SIEGE;
+    mind.turrets[mind.turret_count++] = TURRET_MOBY;
+    /* A small hostile turret in its firing state (seen in node_turret_update). */
+    GREF(uint16_t, TURRET_MOBY + 0xAAu) = 0x1A63;
+    GREF(uint8_t, TURRET_MOBY + 0x20u) = 4;
+    GREF(gaddr, TURRET_MOBY + 0x68u) = TURRET;
+    GREF(float, TURRET + 0x30u) = 20;
+    GREF(float, TURRET + 0x250u) = 16;
+    const float place[3] = {mind.at[0] + 20, mind.at[1] + 2, mind.at[2]};
+
+    memcpy(G(TURRET_MOBY + 0x10u), place, sizeof place);
+    int fired = 0;
+
+    /* A guard in sight must not draw the shots meant for the gun. */
+    for (int i = 0; i < MIND_SECOND; i++) {
+        assert(!tick());
+        fired |=
+            i > MIND_SECOND / 2 && mind.fire && mind.foes[FOE].visible && mind.look[1] == place[1];
+    }
+
+    assert(fired);
+    mind.at[0] += 10;
+    assert(!tick() && mind.look[1] == place[1]);
+
+    /* A direct hit from the guard still gets an answer. */
+    assert(!tick_hit() && mind.look[1] == mind.at[1]);
+
+    /* A hit without a player must not renew the guard's claim on the shot. */
+    GREF(int32_t, mind.hero + HERO_ATTACKER) = -1;
+    mind.health--;
+    assert(!tick() && mind.look[1] == place[1]);
+
+    /* A passing Ranger is closer, but the gun still covers the pad. */
+    const gaddr ranger = TURRET_MOBY + 0x100u;
+    const float closer[3] = {mind.at[0] + 5, mind.at[1], mind.at[2]};
+
+    mind.turrets[mind.turret_count++] = ranger;
+    GREF(uint16_t, ranger + 0xAAu) = 0x109F;
+    GREF(gaddr, ranger + 0x68u) = TURRET;
+    memcpy(G(ranger + 0x10u), closer, sizeof closer);
+
+    /* Allow a new turret scan. */
+    for (int i = 0; i < MIND_SECOND; i++) {
+        assert(!tick() && mind.turret == TURRET_MOBY);
+    }
+
+    /* A folded gun has no body to hit. */
+    GREF(uint8_t, TURRET_MOBY + 0x20u) = 1;
+    assert(!tick() && mind.look[1] == mind.at[1]);
+}
+
+/* Checks that a nearer guard does not distract the raider from a visible attacker. */
+static void test_raid_target(void) {
+    begin(TASK_CORE, 0, 0);
+    mind.mode = MODE_SIEGE;
+    const gaddr guard = hero_of(kGuard);
+    const float place[3] = {mind.at[0] + AWAY / 2, mind.at[1], mind.at[2]};
+
+    /* Both guards are alive and in sight. */
+    GREF(gaddr, guard + HERO_NET) = NETS;
+    memcpy(G(guard + HERO_POSITION), place, sizeof place);
+
+    /* Give the nearer guard time to draw fire. */
+    for (int i = 0; i < MIND_SECOND; i++) {
+        tick();
+    }
+
+    assert(mind.foe == kGuard);
+    assert(!tick_hit() && mind.foe == FOE);
+    assert(mind.look[0] > place[0]);
+
+    /* A fallen attacker is no target. */
+    GREF(gaddr, hero_of(FOE) + HERO_NET) = 0;
+    assert(!tick() && mind.foe == kGuard);
+}
+
 /* Checks the range and target tiebreaker. A distant rider is beyond rocket range. */
 static void test_armour(void) {
     begin(TASK_ROAM, 0, 1);
@@ -390,6 +514,9 @@ int main(void) {
     test_turns_to_gunner();
     test_runs_on();
     test_raid();
+    test_raid_under_fire();
+    test_raid_gun();
+    test_raid_target();
     test_crossing();
     test_loss();
     free(openrac_guest_base);

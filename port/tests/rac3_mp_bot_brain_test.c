@@ -57,6 +57,7 @@ static gaddr match = kMode;
 
 /* Each tick of play looks up the hero in the first slot. */
 static unsigned hero_reads;
+static int dead, raiding, avoided;
 
 /* Returns the mode table while the test map provides one. */
 gaddr rac3_mp_wide_mode(void) {
@@ -106,9 +107,9 @@ void rac3_mp_log(const char* format, ...) {
     (void)format;
 }
 
-/* Keeps the hero alive so death cannot hide a tick after the match. */
+/* Keeps the hero alive through the rematch test. */
 int openrac_rac3_mp_dead(void) {
-    return 0;
+    return dead;
 }
 
 /* Leaves the spawn at home. */
@@ -118,7 +119,7 @@ int mind_spawn_node(void) {
 
 /* Releases the old seat without reading the vehicle. */
 void mind_dismount(const char* reason) {
-    assert(strcmp(reason, "end") == 0);
+    assert(strcmp(reason, dead ? "death" : "end") == 0);
     mind.ride.current = 0;
 }
 
@@ -130,6 +131,17 @@ int mind_drive(void) {
 /* Leaves the pad to the task. */
 int mind_fight(void) {
     return 0;
+}
+
+/* Leaves the task alone on a map without bases. */
+int mind_choose_raid(int nearby) {
+    (void)nearby;
+    return 0;
+}
+
+/* Marks the final approach for the test of deaths beside the entrance. */
+int mind_raids_core(void) {
+    return raiding;
 }
 
 /* Makes both a button and a stick reveal a replay of the last pad. */
@@ -169,10 +181,11 @@ void mp_nav_grow(const float place[3]) {
     (void)place;
 }
 
-/* Leaves the whole floor available. */
+/* Counts the places a bot will avoid on its next life. */
 void mp_nav_avoid(const float place[3], float radius) {
     (void)place;
     (void)radius;
+    avoided++;
 }
 
 /* Allows an unobstructed view. */
@@ -258,11 +271,37 @@ static void test_rematch(void) {
     assert(hero_reads == 2 && !mind.object && mind.tick == MIND_SECOND + 1);
 }
 
+/* Checks that fire at the entrance does not block the next run through the same pad. */
+static void test_raid_death(void) {
+    uint16_t buttons = UINT16_MAX;
+    uint8_t analog[kAxes] = {0};
+
+    /* The hero took a hit without seeing an opponent. */
+    dead = raiding = 1;
+    mind.foe = -1;
+    mind.hurt = mind.tick;
+    GREF(int32_t, kClock)++;
+    mp_bot_play(kMap, &buttons, analog);
+    assert(!avoided);
+
+    /* The same death on an ordinary errand still marks the spot. */
+    dead = raiding = 0;
+    GREF(int32_t, kClock)++;
+    check_pad(1);
+    dead = 1;
+    mind.foe = -1;
+    mind.hurt = mind.tick;
+    GREF(int32_t, kClock)++;
+    mp_bot_play(kMap, &buttons, analog);
+    assert(avoided == 1);
+}
+
 /* Runs the two matches without loading the game. */
 int main(void) {
     openrac_guest_base = calloc(1, GUEST_RAM_SIZE);
     assert(openrac_guest_base);
     test_rematch();
+    test_raid_death();
     free(openrac_guest_base);
 
     return 0;

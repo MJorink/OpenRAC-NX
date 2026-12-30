@@ -21,7 +21,7 @@
 #include "openrac/game_host.h"
 #include "openrac/kept_data.h"
 
-/* The game's memory, where the graph reads how low a hero may fall: 0 here. */
+/* The game's memory, where the graph reads how low a hero may fall. */
 #define MEMORY 0x02000000u
 #define MAP 40
 #define MATERIAL_ROCK 1
@@ -31,6 +31,15 @@
 #define PLATEAU 130.0f
 #define TOWER (FLOOR + 10)
 #define LEDGE (FLOOR + 2.5f)
+
+/* The sealed room mirrors the plateau below ground, with the fall limit halfway down. */
+static const float kRoomFloor = FLOOR - (PLATEAU - FLOOR);
+static const float kDeathHeight = FLOOR - (PLATEAU - FLOOR) / 2;
+
+/* The only level datum the graph reads has a slot in the test's guest memory. */
+enum {
+    kDeathSlot = 0x100
+};
 
 /* The step of a ray on its way through the map. */
 #define RAY_STEP 0.05f
@@ -89,6 +98,7 @@ int mp_ray_begin(rac3_coll_line_fn line) {
     return 1;
 }
 
+/* Finds the first solid surface between two points on the test map. */
 int mp_ray_cast(const float from[3], const float to[3], int skip, float hit[3]) {
     const float x = to[0] - from[0], y = to[1] - from[1], z = to[2] - from[2];
     const int steps = 1 + (int)(sqrtf(x * x + y * y + z * z) / RAY_STEP);
@@ -98,7 +108,12 @@ int mp_ray_cast(const float from[3], const float to[3], int skip, float hit[3]) 
     /* Small steps, so that no wall is jumped over. */
     for (int i = 0; i <= steps; i++) {
         const float part = (float)i / (float)steps;
-        const float height = height_at(from[0] + part * x, from[1] + part * y);
+        float height = height_at(from[0] + part * x, from[1] + part * y);
+
+        /* The same footprint has a second floor reachable only from inside the room. */
+        if (from[2] < kDeathHeight && height != 0) {
+            height = kRoomFloor;
+        }
 
         /* Under the ground: this is where the ray met it. */
         if (from[2] + part * z <= height) {
@@ -138,10 +153,12 @@ rac3_coll_line_fn mp_ping_line(int map) {
     return NULL;
 }
 
+/* Maps the graph's fall limit to its slot in guest memory. */
 gaddr openrac_relocate_level_data(int level, gaddr address) {
     (void)level;
+    (void)address;
 
-    return address;
+    return kDeathSlot;
 }
 
 int openrac_game_loaded_overlay(void) {
@@ -301,6 +318,101 @@ static void test_pad(void) {
     mp_nav_links(NULL, 0);
 }
 
+/* Checks that the walk crosses floors once, using the pad in the requested direction. */
+static void check_base_trip(
+    const float start[3], const float end[3], const float pad[3], const struct mp_nav_route* route
+) {
+    struct mp_nav_point way[MP_NAV_POINTS];
+    const int length = mp_nav_way(start, end, way, route, 0);
+    int trips = 0;
+
+    assert(length > 0 && distance(way[length - 1].at, end) < GOAL_REACH);
+
+    /* The floor directly above the goal cannot substitute for the room. */
+    for (int i = 0; i < length; i++) {
+        /* A second trip would take the bot back outside. */
+        if (way[i].step == MP_NAV_TELEPORT) {
+            assert(distance(way[i].pad, pad) < GOAL_REACH);
+            trips++;
+        }
+    }
+
+    assert(trips == 1);
+}
+
+/* Checks that a base pad opens a room below the death height without making pits safe. */
+static void test_base_room(void) {
+    /* The entrance is offset from the goal, which lies directly below the starting point. */
+    const float entrance[3] = {520, 510, FLOOR};
+    const float exit_pad[3] = {524, 505, kRoomFloor};
+    const float core[3] = {left_of_wall[0], left_of_wall[1], kRoomFloor};
+    const float eyes[3] = {core[0], core[1], core[2] + 1};
+    /* The far corner lies outside the room and the pit lies within its search radius. */
+    const float corner[3] = {555, 555, eyes[2]};
+    const float lava[3] = {545, 505, eyes[2]};
+
+    struct mp_nav_link links[2] = {{.step = MP_NAV_TELEPORT}, {.step = MP_NAV_TELEPORT}};
+    const struct mp_nav_route raid = {.core = 1};
+    struct mp_nav_point way[MP_NAV_POINTS];
+
+    /* Begin with a kept surface graph from a match before the gate opened. */
+    mp_nav_reset();
+    mp_nav_grow(left_of_wall);
+    assert(mp_nav_grown());
+
+    memcpy(links[0].from, entrance, sizeof entrance);
+    memcpy(links[0].to, exit_pad, sizeof exit_pad);
+    memcpy(links[1].from, exit_pad, sizeof exit_pad);
+    memcpy(links[1].to, entrance, sizeof entrance);
+    GREF(float, kDeathSlot) = kDeathHeight;
+    mp_nav_links(links, 2);
+    grow();
+    assert(!mp_nav_step(eyes, eyes, GOAL_REACH));
+
+    /* The base now admits attackers and protects them around the landing. */
+    links[0].base_radius = PLATEAU - FLOOR;
+    mp_nav_links(links, 2);
+    assert(!mp_nav_grown());
+
+    /* On the very tick the gate opens, only the landing is known below the roof. */
+    const int length = mp_nav_way(left_of_wall, core, way, &raid, 0);
+
+    assert(length > 0 && way[length - 1].step == MP_NAV_TELEPORT);
+    assert(!mp_nav_grown());
+    grow();
+    check_base_trip(left_of_wall, core, entrance, &raid);
+    assert(mp_nav_way(left_of_wall, core, way, NULL, 0) == 0);
+
+    /* Removing a pad and putting it back first in the list changes the link numbers. */
+    const struct mp_nav_link reordered[] = {links[1], links[0]};
+
+    mp_nav_links(links, 1);
+    check_base_trip(left_of_wall, core, entrance, &raid);
+    mp_nav_links(reordered, 2);
+    check_base_trip(core, left_of_wall, exit_pad, NULL);
+    assert(mp_nav_step(eyes, eyes, GOAL_REACH));
+    assert(!mp_nav_step(corner, corner, GOAL_REACH));
+    assert(!mp_nav_step(lava, lava, GOAL_REACH));
+
+    /* A pad removed between ticks must not lead to a room still in the graph. */
+    mp_nav_links(NULL, 0);
+    assert(mp_nav_way(left_of_wall, core, way, &raid, 0) == 0);
+    assert(!mp_nav_step(eyes, eyes, GOAL_REACH));
+
+    /* Try every saved node as a roaming destination in a match without the pads. */
+    mp_nav_reset();
+    mp_nav_grow(left_of_wall);
+
+    /* The saved byte count bounds the number of nodes without depending on their layout. */
+    for (unsigned i = 0; i < kept_size; i++) {
+        float place[3];
+
+        assert(mp_nav_random(i, place) && place[2] > kDeathHeight);
+    }
+
+    GREF(float, kDeathSlot) = 0;
+}
+
 /* A kept graph is whole after one tick, but not on another map and not when it is damaged. */
 static void test_kept(void) {
     assert(kept_size != 0);
@@ -439,6 +551,7 @@ static void test_missing_writer(void) {
     assert(mp_nav_grown() && kept_size == 0);
 }
 
+/* Runs the navigation checks on the test map. */
 int main(void) {
     openrac_guest_base = calloc(1, MEMORY);
     assert(openrac_guest_base != NULL);
@@ -446,6 +559,7 @@ int main(void) {
     test_around();
     test_routes();
     test_pad();
+    test_base_room();
     test_kept();
     test_taste();
     test_watch();

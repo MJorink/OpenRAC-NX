@@ -53,10 +53,11 @@
 #define WALK (7.0f / MIND_SECOND)
 #define SECONDS(n) ((n) * MIND_SECOND)
 
-/* The ticks a teleporter takes, those between two presses of a bot, and how near the hero has to be
- * (seen in game code: hero_update_state_mp, vehicle_pad_update). */
+/* The 60 Hz trip countdown, ordinary press interval and simulated contact distance
+ * (vehicle_pad_net_event, hero_update_state_mp, mp/pal60_c.tsv). */
 #define HERO_TELEPORTS 0x13D4u
-#define TRIP_TICKS 60
+#define HERO_TRIP_LEFT 0x13D8u
+#define TRIP_TICKS MIND_SECOND
 #define PRESS_TICKS 30
 #define PAD_REACH 1.0f
 
@@ -76,6 +77,10 @@ static const float beyond[3] = {140, 100, 35};
 
 static struct {
     int on;    /* The way of this match leads through it. */
+    int base;  /* The entrance leads to a protected room. */
+    int raid;  /* This search may enter the room. */
+    int stuck; /* An approach step was marked as blocked. */
+    int grows; /* The graph has not yet placed the pads. */
     int left;  /* The ticks until the hero is at the other end. */
     int trips; /* How often it went through. */
     int now, before;
@@ -133,10 +138,18 @@ const struct mp_map_tables* mp_map_tables_of(int map) {
     return &row;
 }
 
+/* Simulates cover between the bot and a vehicle or generator. */
 int mp_nav_clear_past(const float from[3], const float to[3], uint32_t skip) {
     (void)from;
     (void)to;
-    assert(skip == moby_of(0));
+
+    /* A shot must ignore the target's own collision, as a seat check ignores the vehicle. */
+    if (mind.task == TASK_CORE) {
+        assert(skip == mind.object);
+    } else {
+        assert(skip == moby_of(0));
+    }
+
     return !hidden;
 }
 
@@ -166,7 +179,7 @@ gaddr mp_map_moby(int map, unsigned index, int cls) {
 
     const int kind = GREF(uint16_t, moby_of((int)index) + MOBY_CLASS);
 
-    /* The last two slots exist only on the flag map with nodes. */
+    /* The last two slots can hold flags or a base. */
     if ((index >= 2 * NODES && !kind) || (cls && kind != cls)) {
         return 0;
     }
@@ -211,6 +224,7 @@ void mind_lay_mine(void) {}
 
 void mind_shoot_at(const float place[3]) {
     (void)place;
+    mind.fire = 1;
 }
 
 int mind_turret_hostile(gaddr turret) {
@@ -237,22 +251,35 @@ static int avoided_pad;
 
 void mp_nav_avoid(const float place[3], float radius) {
     avoided_pad |= trip.on && mind_distance(place, ends[0]) < PAD_REACH;
+    trip.stuck |= trip.on && mind_distance(place, ends[0]) > PAD_REACH;
     (void)radius;
 }
 
 int mp_nav_clear(const float from[3], const float to[3]) {
     (void)from;
     (void)to;
-    return 1;
+    return !hidden;
 }
 
+/* Keeps the graph unfinished for the first search after a gate opens. */
 int mp_nav_grown(void) {
-    return 1;
+    return !trip.grows;
 }
 
+/* Checks the base entrance that the bot offers to the graph. */
 void mp_nav_links(const struct mp_nav_link* links, int count) {
-    (void)links;
-    (void)count;
+    trip.base = 0;
+
+    /* An ordinary pad does not let a bot stand below the map's fall limit. */
+    for (int i = 0; i < count; i++) {
+        /* The entry link has to reach the lower pad and cover the generator. */
+        if (links[i].step == MP_NAV_TELEPORT && links[i].base_radius > 0) {
+            assert(mind_distance(links[i].from, ends[0]) < PAD_REACH);
+            assert(mind_distance(links[i].to, ends[1]) <= PAD_REACH);
+            assert(links[i].base_radius >= ends[1][0] - ends[0][0]);
+            trip.base = 1;
+        }
+    }
 }
 
 int mp_nav_random(unsigned number, float out[3]) {
@@ -280,10 +307,17 @@ int mp_nav_way(
     const struct mp_nav_route* route,
     int slider
 ) {
-    (void)route;
     int length = 0;
 
-    memset(out, 0, 2 * sizeof *out);
+    memset(out, 0, 3 * sizeof *out);
+    trip.raid = route && route->core;
+
+    /* Before the pads join, the nearest reachable point is on the roof. */
+    if (trip.grows) {
+        memcpy(out->at, to, sizeof out->at);
+        out->at[2] = from[2];
+        return mind_distance(from, out->at) > PAD_REACH;
+    }
 
     /* The way ends at the foot of the wall, where the bot stands. */
     if (wall.on && to[2] > from[2] + 1) {
@@ -311,9 +345,18 @@ int mp_nav_way(
         out[length++].at[1] = 10;
     }
 
-    if (trip.on && upstairs(from)) {
-        memcpy(out[length].at, ends[1], sizeof out->at);
-        memcpy(out[length].pad, ends[0], sizeof out->pad);
+    /* Either end can be the start of a trip. */
+    if (trip.on && upstairs(from) != upstairs(to)) {
+        const int end = !upstairs(from);
+
+        /* On a long approach the first step can be missed after a push. */
+        if (trip.raid && !end && ends[0][0] - from[0] > WALK * MIND_SECOND) {
+            memcpy(out[length].at, from, sizeof out->at);
+            out[length++].at[0] += 2 * PAD_REACH;
+        }
+
+        memcpy(out[length].at, ends[!end], sizeof out->at);
+        memcpy(out[length].pad, ends[end], sizeof out->pad);
         out[length++].step = MP_NAV_TELEPORT;
     }
 
@@ -543,14 +586,21 @@ static void teleport(void) {
     trip.before = trip.now;
     trip.now = mind.use;
 
+    /* Ignore further presses until the trip finishes. */
     if (trip.left > 0) {
-        if (--trip.left == 0) {
+        GREF(int32_t, HERO + HERO_TRIP_LEFT) = --trip.left;
+
+        /* Switch floors only on arrival. */
+        if (!trip.left) {
             memcpy(mind.at, ends[!end], sizeof mind.at);
             GREF(int32_t, HERO + HERO_TELEPORTS) = 0;
             trip.trips++;
         }
     } else if (pressed && mind_distance(mind.at, ends[end]) < PAD_REACH) {
-        trip.left = TRIP_TICKS - 1;
+        /* The event sets the base byte before the hero moves (vehicle_pad_net_event). */
+        GREF(uint8_t, HERO + kHeroInBase) = trip.base && !end;
+        trip.left = TRIP_TICKS;
+        GREF(int32_t, HERO + HERO_TRIP_LEFT) = trip.left;
         GREF(int32_t, HERO + HERO_TELEPORTS) = 1;
     }
 }
@@ -602,10 +652,15 @@ static void check_wall(void) {
     wall.on = 0;
 }
 
+/* The planning interval of the first bot in mp_bot_goal.c. */
+enum {
+    kPlanTicks = 45
+};
+
 /* Runs the next planning pass with the same positions, as for a standing hero. */
 static void decide(void) {
     /* The first bot plans every 45 ticks. */
-    mind.tick += 45 - mind.tick % 45;
+    mind.tick += kPlanTicks - mind.tick % kPlanTicks;
     mind.task_until = 0;
     mind_goal();
 }
@@ -638,24 +693,477 @@ static void test_spread(void) {
     }
 }
 
+/* Base links and health (seen in game code: mp_node_send_events, base_core_think,
+ * vehicle_pad_update). */
+enum {
+    kAirFrames = 0x2DE,
+    kBaseTeam = 0x88,
+    kGate = 0x40,
+    kGenerator = 0xB4,
+    kHealth = 0x30,
+    kLightClass = 0xCBE,
+    kCoreClass = 0x1C57,
+    kPadClass = 0x10C3,
+    kPadBase = 0x1C
+};
+
+/* Places a closed enemy base in two consecutive slots within shooting distance. */
+static void place_base(int light) {
+    const int core = light + 1;
+
+    GREF(int32_t, TEAMS + TEAMS_BASE) = light;
+    GREF(int32_t, TEAMS + kBaseTeam) = 1;
+    GREF(gaddr, moby_of(light) + MOBY_VARIABLES) = variables_of(light);
+    GREF(uint16_t, moby_of(light) + MOBY_CLASS) = kLightClass;
+    GREF(int32_t, variables_of(light) + kGenerator) = core;
+    GREF(gaddr, moby_of(core) + MOBY_VARIABLES) = variables_of(core);
+    GREF(uint16_t, moby_of(core) + MOBY_CLASS) = kCoreClass;
+    GREF(float, variables_of(core) + kHealth) = 1;
+}
+
 /* Checks that a base light directs an attack and only its unlocked generator takes fire. */
 static void test_generator(void) {
     begin(0);
     mind.nodes = 0;
-    /* The two first objects stand in for mp_node_send_events' light and its generator. */
-    GREF(int32_t, TEAMS + TEAMS_BASE) = 0;
-    GREF(int32_t, TEAMS + 0x88u) = 1;
-    GREF(uint16_t, moby_of(0) + MOBY_CLASS) = 0x0CBE;
-    GREF(int32_t, variables_of(0) + 0xB4u) = 1;
-    GREF(uint16_t, moby_of(1) + MOBY_CLASS) = 0x1C57;
-    GREF(float, variables_of(1) + 0x30u) = 100;
+    place_base(0);
     decide();
     assert(mind.task == TASK_CORE && mind.object == moby_of(0));
+    assert(!mind_raids_core());
 
     /* The structure group fell. */
-    GREF(int32_t, variables_of(0) + 0x40u) = 1;
+    GREF(int32_t, variables_of(0) + kGate) = 1;
     decide();
     assert(mind.task == TASK_CORE && mind.object == moby_of(1));
+}
+
+/* Checks that a raider breaks off a trip to a node to shoot an exposed generator. */
+static void test_open_generator(void) {
+    /* The columns and their cranks fill the first two groups of slots. */
+    const int light = 2 * NODES;
+    const int core = light + 1;
+
+    begin(0);
+    place_base(light);
+    decide();
+    assert(mind.task == TASK_CRANK && !mind.fire);
+
+    /* The gate opens before the current errand expires. */
+    GREF(int32_t, variables_of(light) + kGate) = 1;
+    mind.tick += kPlanTicks;
+    mind_goal();
+    assert(mind.task == TASK_CORE && mind.object == moby_of(core) && mind.fire);
+
+    /* A different attacker lands the last shot before the next decision. */
+    GREF(float, variables_of(core) + kHealth) = 0;
+    mind.fire = 0;
+    ++mind.tick;
+    mind_goal();
+    assert(!mind.fire && !mind.task_until);
+    decide();
+    assert(mind.task == TASK_CRANK && !mind.fire);
+}
+
+/* Checks that a raider walks on instead of shooting the floor above a nearby generator. */
+static void test_hidden_generator(void) {
+    begin(0);
+    place_base(0);
+    GREF(int32_t, variables_of(0) + kGate) = 1;
+    /* Half the wall height along each axis puts a separate floor within shooting range. */
+    const float offset = WALL_HEIGHT / 2;
+
+    GREF(float, moby_of(1) + MOBY_POSITION) = offset;
+    mind.at[2] = offset;
+    hidden = 1;
+    decide();
+    assert(mind.task == TASK_CORE && !mind.fire);
+    assert(mind.move[0] > 0);
+}
+
+/* Starts a raid directly above the core and returns its health in the test's guest memory. */
+static float* start_generator_trip(void) {
+    /* The two pads take the nodes' slots, the base follows both wheels. */
+    const int light = 2 * NODES;
+    const int core = light + 1;
+    const int ends_count = sizeof ends / sizeof ends[0];
+
+    begin(0);
+    mind.nodes = 0;
+    memset(&trip, 0, sizeof trip);
+    trip.on = 1;
+    trip.grows = 1;
+    place_base(light);
+    GREF(int32_t, variables_of(light) + kGate) = 1;
+    memcpy(mind.at, ends[0], sizeof mind.at);
+
+    /* Replace the two columns with the entrance and the unrestricted return pad. */
+    for (int i = 0; i < ends_count; i++) {
+        GREF(uint16_t, moby_of(i) + MOBY_CLASS) = kPadClass;
+        memcpy(G(moby_of(i) + MOBY_POSITION), ends[i], sizeof ends[i]);
+        GREF(int32_t, variables_of(i)) = 1 - i;
+        /* Only the surface pad belongs to the base. */
+        GREF(int32_t, variables_of(i) + kPadBase) = i == 0 ? light : -1;
+    }
+
+    /* The core lies under the surface pad, within range of the lower pad. */
+    const float target[3] = {ends[0][0], ends[0][1], ends[1][2]};
+
+    memcpy(G(moby_of(core) + MOBY_POSITION), target, sizeof target);
+    decide();
+    assert(trip.base && !mind.fire);
+    assert(mind_raids_core());
+    trip.grows = 0;
+
+    return &GREF(float, variables_of(core) + kHealth);
+}
+
+/* Checks that leaving a raid for a short errand does not change the open gate. */
+static void test_raid_detour(void) {
+    start_generator_trip();
+
+    /* Start two seconds out on the graph, then flee for half a planning interval. */
+    mind.at[0] -= WALK * SECONDS(2);
+    decide();
+    assert(trip.base && mind.move[0] > 0);
+    mind_flee(ends[0]);
+    mind.tick += kPlanTicks / 2;
+    tick();
+    assert(mind.task == TASK_ROAM && mind.move[0] < 0 && trip.base && !trip.raid);
+
+    /* Neither way should be followed after a change of task, even on the very next tick. */
+    decide();
+    assert(mind.task == TASK_CORE && mind.move[0] > 0 && trip.base && trip.raid);
+    mind_flee(ends[0]);
+    tick();
+    assert(mind.task == TASK_ROAM && mind.move[0] < 0 && trip.base && !trip.raid);
+    trip.on = 0;
+}
+
+/* Checks that a saved graph arriving during the walk can replace a way to the roof. */
+static void test_raid_roof(void) {
+    start_generator_trip();
+
+    /* Put the core three seconds to the left of the entrance, beyond its direct approach. */
+    mind.at[0] -= WALK * SECONDS(2);
+    mind.goal[0] -= WALK * SECONDS(3);
+    memcpy(G(mind.object + MOBY_POSITION), mind.goal, sizeof mind.goal);
+    trip.grows = 1;
+    decide();
+    assert(mind.move[0] < 0);
+
+    /* Half a planning interval later the pad is reachable and the roof still lies ahead. */
+    trip.grows = 0;
+    mind.tick += kPlanTicks / 2;
+    tick();
+    assert(mind.move[0] > 0 && trip.raid);
+    trip.on = 0;
+}
+
+/* Runs one tick with fresh buttons and checks that only the room sees any shots. */
+static void raid_tick(void) {
+    mind.use = 0;
+    mind.fire = 0;
+    /* The game reports the pad underfoot before it accepts Triangle. */
+    GREF(gaddr, HERO + HERO_GROUND) = mind_distance(mind.at, ends[0]) < PAD_REACH ? moby_of(0) : 0;
+    tick();
+    assert(!mind.fire || (trip.trips == 1 && !upstairs(mind.at)));
+    teleport();
+}
+
+/* Checks that the raider heals on the way and never turns back once at the base. */
+static void test_raid_health(void) {
+    start_generator_trip();
+    mind.at[0] -= 95;
+    mind_goal_reset();
+
+    /* Two open health boxes, one behind and one ahead (seen in pickup_update). */
+    for (int i = 0; i < NODES; i++) {
+        const gaddr box = moby_of(NODES + i);
+
+        GREF(uint16_t, box + MOBY_CLASS) = 0x1AF2;
+        GREF(uint8_t, box + 0x20u) = 4;
+        memcpy(G(box + MOBY_POSITION), mind.at, sizeof mind.at);
+        GREF(float, box + MOBY_POSITION) += i ? 15 : -3;
+    }
+
+    decide();
+    assert(mind.task == TASK_CORE);
+    mind.health = 9;
+    decide();
+    assert(mind.task == TASK_FETCH && mind.object == moby_of(NODES + 1));
+    mind.tick += kPlanTicks;
+    mind_goal();
+    assert(mind.task == TASK_FETCH && mind.object == moby_of(NODES + 1));
+
+    /* Once healed, go straight back to the raid. */
+    mind.health = 15;
+    mind.tick += kPlanTicks;
+    mind_goal();
+    assert(mind.task == TASK_CORE);
+
+    /* A pack can appear on the route and be taken by somebody else. */
+    const gaddr pack = moby_of(NODES);
+
+    GREF(uint16_t, pack + MOBY_CLASS) = 0x1AFC;
+    GREF(uint8_t, pack + 0x20u) = 1;
+    GREF(float, pack + MOBY_POSITION) = mind.at[0] + 5;
+    mind.health = 8;
+    decide();
+    assert(mind.task == TASK_FETCH && mind.object == pack);
+    GREF(uint8_t, pack + 0x20u) = 3;
+    mind.tick += kPlanTicks;
+    mind_goal();
+    assert(mind.task == TASK_CORE && mind.move[0] > 0);
+
+    /* Another hit in the open is no reason to go back for a box. */
+    mind.health = 6;
+    memcpy(mind.at, ends[0], sizeof mind.at);
+    raid_tick();
+    assert(mind.task == TASK_CORE && mind.use);
+    trip.on = 0;
+}
+
+/* Checks that a raider runs all the way to the press even with a teammate far behind. */
+static void test_run_to_pad(void) {
+    start_generator_trip();
+    /* One guard and two attackers. Six seconds of covered ground lead to the entrance. */
+    mind.team_size = 3;
+    mind.at[0] -= WALK * SECONDS(6);
+    mind_goal_reset();
+    hidden = 1;
+    struct mind_foe* mate = &mind.foes[0];
+
+    mate->friend_of = 1;
+    mate->alive = 1;
+
+    /* The teammate is several seconds behind and out of sight of the entrance. */
+    for (int i = 0; i < MIND_TRAIL; i++) {
+        memcpy(mate->trail[i], mind.at, sizeof mind.at);
+        mate->trail[i][0] -= WALK * SECONDS(4);
+    }
+
+    decide();
+    assert(mind.task == TASK_CORE && mind.move[0] > 0);
+
+    /* Every tick advances, including the first one after a push away from the pad. */
+    for (int i = 0; i < SECONDS(7); i++) {
+        const float left = ends[0][0] - mind.at[0];
+
+        /* The last second is in the open. */
+        hidden = left > WALK * MIND_SECOND;
+        raid_tick();
+
+        /* Contact must take the very first press. */
+        if (left < PAD_REACH) {
+            assert(mind.use);
+            break;
+        }
+
+        assert(!mind.use && mind.move[0] > 0);
+
+        /* A bump in the last second must not send the bot back to an old waypoint. */
+        if (i == SECONDS(5)) {
+            mind.at[0] -= PAD_REACH;
+        }
+    }
+
+    assert(mind.use && mind.task == TASK_CORE);
+    trip.on = 0;
+}
+
+/* Checks that a raider can get past a missed step and a blocked ramp while shooting. */
+static void test_raid_ramp(void) {
+    start_generator_trip();
+    mind.at[0] -= WALK * SECONDS(6);
+    decide();
+    assert(mind.move[0] > 0);
+
+    /* A push past the first step calls for a new way from the landing point. */
+    mind.at[0] += WALK * SECONDS(2);
+    mind.tick += kPlanTicks / 2;
+    tick();
+    assert(mind.move[0] > 0);
+
+    /* A raider bouncing off the same obstacle is stuck even with its eyes on a foe. */
+    for (int i = 0; i < SECONDS(6); i++) {
+        mind.tick++;
+        mind.look_tense = 1;
+        mind.at[1] = ends[0][1] + (i / MIND_SECOND % 2 ? PAD_REACH : -PAD_REACH);
+        mind_goal();
+    }
+
+    assert(trip.stuck && mind.task == TASK_CORE);
+    trip.on = 0;
+}
+
+/* Checks the gate before a fight can take the planning tick away from a nearby raider. */
+static void test_gate_on_errand(void) {
+    start_generator_trip();
+    const gaddr core = mind.object;
+
+    /* The last search for a pickup saw the gate closed. */
+    mind_goal_reset();
+    mind.task = TASK_FETCH;
+    mind.ride.seat = CAR;
+    mind.team_size = 3;
+    mind.rank = 1;
+    assert(!mind_choose_raid(1));
+    mind.rank = 0;
+    assert(mind_choose_raid(1));
+    assert(mind.task == TASK_CORE && mind.object == core && !mind.ride.seat);
+    assert(mind_raids_core());
+    raid_tick();
+    assert(mind.use);
+    trip.on = 0;
+}
+
+/* Checks the lip of a raised entrance and a push away from the first press. */
+static void test_pad_rim(void) {
+    start_generator_trip();
+
+    /* Half a second from the pad and below its top, the bot needs a hop. */
+    mind.at[0] -= WALK * MIND_SECOND / 2;
+    mind.at[2] -= MIND_CHEST;
+    mind.tick += kPlanTicks;
+    mind.jump = 0;
+    raid_tick();
+    assert(mind.jump && mind.move[0] > 0 && !mind.use);
+
+    /* At the top of a double jump the pad is well below the hero. Keep steering to it. */
+    mind.at[2] = ends[0][2] + 4 * PAD_REACH;
+    mind.jump = 0;
+    raid_tick();
+    assert(mind.move[0] > 0 && !mind.use);
+
+    /* The pad takes a press on contact. A missed one must be released before the next. */
+    memcpy(mind.at, ends[0], sizeof mind.at);
+    raid_tick();
+    assert(mind.use && !mind.jump);
+    mind.at[0] -= 2 * PAD_REACH;
+    raid_tick();
+    assert(!mind.use && mind.move[0] > 0 && !trip.left);
+
+    /* Back on the pad, do not spend half a second waiting for a press. */
+    memcpy(mind.at, ends[0], sizeof mind.at);
+
+    /* Stop when the game accepts a fresh edge. */
+    for (int i = 0; i < PRESS_TICKS && !trip.left; i++) {
+        raid_tick();
+    }
+
+    assert(trip.left);
+    trip.on = 0;
+}
+
+/* Checks that a broken entrance gets several presses before the bot gives up. */
+static void test_failed_entrance(void) {
+    start_generator_trip();
+    GREF(gaddr, HERO + HERO_GROUND) = moby_of(0);
+    avoided_pad = 0;
+    int presses = 0;
+
+    /* The game never answers. Count the attempts in the first second. */
+    for (int i = 0; i < MIND_SECOND; i++) {
+        mind.use = 0;
+        tick();
+        presses += mind.use;
+    }
+
+    assert(presses > 2 && !avoided_pad);
+    play(SECONDS(5));
+    assert(avoided_pad && !mind_choose_raid(1));
+    trip.on = 0;
+}
+
+/* Checks the first step onto the entrance, between presses and off centre. */
+static void test_entrance_press(void) {
+    start_generator_trip();
+
+    /* Halfway between presses, three quarters of the way to the rim. */
+    mind.tick += PRESS_TICKS / 2;
+    mind.at[0] -= 0.75f * PAD_REACH;
+
+    /* Contact before the air counter clears cannot take a press. */
+    GREF(int16_t, HERO + kAirFrames) = 14;
+    raid_tick();
+    assert(!mind.use);
+    GREF(int16_t, HERO + kAirFrames)--;
+
+    /* Standing on the rim is enough for the prompt (seen in game code: vehicle_pad_update). */
+    raid_tick();
+    assert(mind.use);
+    raid_tick();
+    assert(trip.left && !mind.use);
+
+    /* Only the return trip may press Triangle again. */
+    raid_tick();
+    assert(!mind.use);
+    trip.on = 0;
+}
+
+/* Checks a hit that ends the teleport state but leaves both pad fields set. */
+static void test_interrupted_trip(void) {
+    float* health = start_generator_trip();
+    int hit = 0;
+
+    /* Interrupt both crossings. Only another press can restart the stopped countdown. */
+    for (int i = 0; i < SECONDS(5) && trip.trips < 2; i++) {
+        raid_tick();
+
+        /* The hit throws the hero off the entrance before it can finish the trip. */
+        if (trip.trips == hit && trip.left == TRIP_TICKS / 2) {
+            trip.left = 0;
+            hit++;
+            mind.at[0] -= 2 * PAD_REACH;
+        }
+
+        /* Once the event has reached the bot, it must leave a running trip alone. */
+        if (trip.left > 0 && trip.left < TRIP_TICKS) {
+            assert(!mind.use);
+        }
+
+        /* The first shot in the room sends the bot home. */
+        if (mind.fire) {
+            *health = 0;
+        }
+    }
+
+    assert(hit == 2 && trip.trips == 2 && upstairs(mind.at));
+    trip.on = 0;
+}
+
+/* Checks that the raider returns through the pad after the last hit. */
+static void test_generator_trip(void) {
+    float* health = start_generator_trip();
+
+    /* Allow a press and a trip each way, with one planning interval to turn around. */
+    for (int i = 0; i < 2 * (PRESS_TICKS + TRIP_TICKS) + kPlanTicks; i++) {
+        raid_tick();
+
+        /* The first shot destroys the core. */
+        if (mind.fire) {
+            assert(*health > 0);
+            *health = 0;
+        }
+    }
+
+    /* One entry and one return. */
+    assert(!*health && trip.trips == 2 && upstairs(mind.at));
+    trip.on = 0;
+}
+
+/* Checks that an ineffective shot brings the raider closer, then sends it back out. */
+static void test_ineffective_raid(void) {
+    start_generator_trip();
+    int advanced = 0;
+
+    /* Fifteen seconds cover both trips, a walk each way and the wait for damage. */
+    for (int i = 0; i < SECONDS(15) && trip.trips < 2; i++) {
+        raid_tick();
+        advanced |= mind.fire && mind_distance(mind.at, ends[1]) > PAD_REACH;
+    }
+
+    assert(advanced && upstairs(mind.at));
+    trip.on = 0;
 }
 
 /* Checks the guard's response to the home bar falling during an errand. */
@@ -1176,6 +1684,7 @@ static void test_mounted_gun(void) {
     }
 }
 
+/* Runs the goal and vehicle checks on the same block of guest memory. */
 int main(void) {
     openrac_guest_base = calloc(1, MEMORY);
     assert(openrac_guest_base != NULL);
@@ -1193,6 +1702,20 @@ int main(void) {
     test_broken_pad();
     test_spread();
     test_generator();
+    test_open_generator();
+    test_hidden_generator();
+    test_raid_detour();
+    test_raid_roof();
+    test_raid_health();
+    test_run_to_pad();
+    test_raid_ramp();
+    test_gate_on_errand();
+    test_pad_rim();
+    test_failed_entrance();
+    test_entrance_press();
+    test_interrupted_trip();
+    test_generator_trip();
+    test_ineffective_raid();
     test_base_alarm();
     test_flag_roles();
     test_rally();
