@@ -279,11 +279,6 @@ static int is_thing(int kind) {
     return is_ammo(kind) || is_box(kind) || kind == PACK_CLASS;
 }
 
-/* Returns 1 for a class of turret (seen in game code: node_turret_update, gatling_turret_update). */
-static int is_turret(int kind) {
-    return kind == 0x1A63 || kind == 0x1BBD || kind == 0x16FE || kind == 0x1AD6 || kind == 0x109F;
-}
-
 /* Finds the map's objects. */
 static void find_objects(void) {
     const int map = openrac_game_loaded_overlay();
@@ -312,7 +307,7 @@ static void find_objects(void) {
             go.nodes[go.node_count++] = moby;
         } else if (kind == FLAG_OF_TEAM_0 || kind == FLAG_OF_TEAM_1) {
             go.flags[kind == FLAG_OF_TEAM_1] = moby;
-        } else if (is_turret(kind) && mind.turret_count < MIND_TURRETS) {
+        } else if (mind_turret_class(kind) && mind.turret_count < MIND_TURRETS) {
             mind.turrets[mind.turret_count++] = moby;
         } else if ((kind == LEAP_CLASS || kind == TELEPORT_CLASS) && go.pad_count < MP_NAV_LINKS) {
             go.pads[go.pad_count++] = moby;

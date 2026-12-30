@@ -358,9 +358,21 @@ static void watch_shots(void) {
     }
 }
 
+/* Seen in game code: node_turret_update, gatling_turret_update. */
+int mind_turret_class(int kind) {
+    return kind == NODE_TURRET_CLASS || kind == 0x1BBD || kind == 0x16FE || kind == GATLING_CLASS
+           || kind == RANGER_CLASS;
+}
+
 int mind_turret_hostile(gaddr turret) {
     const int kind = GREF(uint16_t, turret + MOBY_CLASS),
               state = GREF(uint8_t, turret + MOBY_STATE);
+
+    /* The map is gone, or something else has its place. */
+    if (!mind_turret_class(kind)) {
+        return 0;
+    }
+
     const gaddr vars = GREF(gaddr, turret + MOBY_VARIABLES);
 
     /* This turret does not shoot. */
@@ -461,6 +473,9 @@ void mind_sense(void) {
     /* Turrets do not move, so they are looked at rarely. */
     if (mind.tick % TURRETS_EVERY == 0) {
         watch_turrets();
+    } else if (mind.turret && !mind_turret_hostile(mind.turret)) {
+        /* But one can fall, or leave with its map, in between. */
+        mind.turret = 0;
     }
 
     float least = INFINITY;

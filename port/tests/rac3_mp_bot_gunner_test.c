@@ -34,6 +34,15 @@ enum {
 #define DATAS 0x8100u
 #define TURRET 0x9000u
 #define TURRET_MOBY 0xA000u
+/* A base's gun, which nobody sits in (seen in game code: gatling_turret_update). */
+#define GUN_MOBY 0xB000u
+#define GUN_BYTES 0x100u
+#define GUN_VARIABLES 0xC000u
+#define GUN_CLASS 0x1AD6
+#define GUN_HEALTH 0x30u
+#define MOBY_POSITION 0x10u
+#define MOBY_VARIABLES 0x68u
+#define MOBY_CLASS 0xAAu
 /* The heroes' fields (seen in game code: hero_record_attacker_mp, vehicle_update_seats). */
 #define HERO_POSITION 0xA0u
 #define HERO_VEHICLE 0x2528u
@@ -506,6 +515,34 @@ static void test_armour(void) {
     assert(mind.held == WEAPON_FLUX);
 }
 
+/* A turret whose map is gone, its memory cleared, is let go in the same tick. */
+static void test_turret_gone(void) {
+    const float place[3] = {100 + AWAY, 100, 100};
+
+    begin(TASK_ROAM, (float)M_PI, 0);
+    memcpy(G(GUN_MOBY + MOBY_POSITION), place, sizeof place);
+    GREF(uint16_t, GUN_MOBY + MOBY_CLASS) = GUN_CLASS;
+    GREF(gaddr, GUN_MOBY + MOBY_VARIABLES) = GUN_VARIABLES;
+    GREF(float, GUN_VARIABLES + GUN_HEALTH) = HEALTH;
+    mind.turrets[0] = GUN_MOBY;
+    mind.turret_count = 1;
+
+    /* It is found within a second. */
+    for (int i = 0; i < MIND_SECOND && !mind.turret; i++) {
+        tick();
+    }
+
+    assert(mind.turret == GUN_MOBY);
+
+    memset(G(GUN_MOBY), 0xEE, GUN_BYTES);
+
+    /* Longer than from one look at the turrets to the next. */
+    for (int i = 0; i < MIND_SECOND; i++) {
+        tick();
+        assert(!mind.turret);
+    }
+}
+
 int main(void) {
     openrac_guest_base = calloc(1, MEMORY);
     assert(openrac_guest_base != NULL);
@@ -519,6 +556,7 @@ int main(void) {
     test_raid_target();
     test_crossing();
     test_loss();
+    test_turret_gone();
     free(openrac_guest_base);
 
     return 0;

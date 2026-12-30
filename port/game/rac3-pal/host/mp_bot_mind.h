@@ -245,6 +245,8 @@ float mind_distance(const float a[3], const float b[3]);
 /* Reads a place from the game's memory. */
 void mind_read_place(gaddr from, float out[3]);
 
+/* Returns 1 for the class of a turret or a Ranger. */
+int mind_turret_class(int kind);
 /* Returns 1 for a turret or a Ranger of the other team, or of nobody, that still stands. */
 int mind_turret_hostile(gaddr turret);
 

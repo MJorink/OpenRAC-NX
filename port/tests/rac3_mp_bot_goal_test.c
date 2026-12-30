@@ -227,6 +227,10 @@ void mind_shoot_at(const float place[3]) {
     mind.fire = 1;
 }
 
+int mind_turret_class(int kind) {
+    return kind == 0x1A63 || kind == 0x1AD6;
+}
+
 int mind_turret_hostile(gaddr turret) {
     (void)turret;
     return 0;
