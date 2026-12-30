@@ -757,6 +757,25 @@ describe("A controller", () => {
     expect(await top()).toBe(left);
   });
 
+  it("moves the bar with a slow download, and gives the button its gold back after it", async () => {
+    await open("devbuild&update&updateslow&modal=update");
+    await page.getByRole("button", { name: "Update", exact: true }).click();
+    const left = page.locator(".acts .light span").first();
+    const percent = async () => Number.parseInt((await left.textContent()) ?? "", 10);
+
+    await expect.poll(percent, settled).toBeLessThan(3);
+    await expect.poll(percent, settled).toBeGreaterThan(30);
+    await page.getByRole("heading", { name: "Confirm the update" }).waitFor();
+    const goldEnd = () =>
+      page
+        .getByRole("dialog")
+        .locator(".acts")
+        .evaluate((el) => parseFloat(el.style.getPropertyValue("--gold-end")));
+
+    // The button is 58 % of the row, and the gold under it ends with it.
+    await expect.poll(goldEnd, settled).toBeCloseTo(42, 0);
+  });
+
   it("says why an update stopped, and offers it again", async () => {
     await open("devbuild&update&updatefail&modal=update");
     const screen = page.getByRole("dialog");

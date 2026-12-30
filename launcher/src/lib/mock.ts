@@ -5212,12 +5212,16 @@ const MOCK_COMMITS = [
 const MOCK_PACKAGE = 260_634_195;
 
 /** The preview's install: a download of a few seconds, then installing; ?updatefail stops
- *  it part way, as a lost connection would. Nothing restarts in a browser. */
+ *  it part way, as a lost connection would, and ?updateslow makes it a slow one.
+ *  Nothing restarts in a browser. */
 export async function mockInstall(onProgress?: UpdateProgressCallback): Promise<void> {
   const total = MOCK_PACKAGE;
 
-  for (let done = 0; done <= total; done += total / 20) {
-    await new Promise((r) => setTimeout(r, 120));
+  // Android tells how far it is four times a second: at first in small steps on a slow download.
+  const slow = (done: number) => query.has("updateslow") && done < total * 0.05;
+
+  for (let done = 0; done <= total; done += total / (slow(done) ? 250 : 20)) {
+    await new Promise((r) => setTimeout(r, slow(done) ? 250 : 120));
     if (query.has("updatefail") && done > total * 0.4)
       throw new Error("the download stopped: the connection was lost");
     onProgress?.({
