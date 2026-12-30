@@ -934,6 +934,42 @@ void test_the_pad_hides_when_left_alone() {
 
 // Checks that the options button presses nothing of the game's and sits clear of Select and
 // Start.
+// Checks that a pad cut down to its options button gives the game nothing, and comes back whole.
+void test_only_the_options_button_is_left() {
+    TouchPad touch;
+
+    touch.set_aspect(16.0f / 9.0f);
+    touch.set_menu_button(true);
+    const TouchControl cross = control(touch, TouchControl::Kind::Button, Button::Cross);
+    const TouchControl options = control(touch, TouchControl::Kind::Menu);
+    const std::size_t all = touch.controls().size();
+
+    // A finger that holds Cross as the game stops taking touch presses nothing more.
+    touch.finger_down(1, cross.x, cross.y);
+    CHECK(read(touch).held(Button::Cross));
+    touch.set_options_only(true);
+    CHECK(read(touch) == Pad{});
+    CHECK(touch.controls().size() == 1);
+
+    // Nothing where Cross was, no camera and no stick under a finger, and the drawer still opens.
+    touch.finger_down(2, cross.x, cross.y);
+    touch.finger_down(3, 0.7f, 0.3f);
+    touch.finger_move(3, 0.8f, 0.3f);
+    touch.finger_down(4, 0.2f, 0.7f);
+    touch.finger_move(4, 0.2f, 0.5f);
+    CHECK(read(touch) == Pad{});
+    CHECK(!touch.take_menu_press());
+    touch.finger_down(5, options.x, options.y);
+    CHECK(touch.take_menu_press());
+
+    // The controls come back with the game's touch, and the old fingers hold none of them.
+    touch.set_options_only(false);
+    CHECK(touch.controls().size() == all);
+    CHECK(read(touch) == Pad{});
+    touch.finger_down(6, cross.x, cross.y);
+    CHECK(read(touch).held(Button::Cross));
+}
+
 void test_the_options_button() {
     // The options button: nothing until the window has a drawer to open, then a press of its own,
     // none of the game's buttons, and no stick brought under it.
@@ -1470,6 +1506,7 @@ int main() {
     test_the_stick_comes_to_the_thumb();
     test_the_pad_hides_when_left_alone();
     test_the_options_button();
+    test_only_the_options_button_is_left();
     test_a_finger_on_the_right_turns_the_camera();
     test_no_control_covers_another();
     test_the_controls_size();

@@ -288,6 +288,9 @@ public:
     // False: the keyboard table no longer presses its player's buttons (a mod took the keyboard).
     void set_keyboard_table(bool on) { m_keyboard_table = on; }
 
+    // True: the keyboard presses no player's buttons at all (an online room that takes none).
+    void set_keyboard_refused(bool on) { m_keyboard_refused = on; }
+
     // The game's dead zones on its sticks' axes (pad.h): the sticks are pushed out past them. None
     // by default.
     void set_stick_dead_zones(const StickDeadZones& dead_zones) { m_dead_zones = dead_zones; }
@@ -521,6 +524,7 @@ private:
     std::array<MenuChord, kPadPorts> m_menu_chord{};   // each port's Start+Select
     KeyboardMouse m_km;                                // the keyboard and mouse for the mods
     bool m_keyboard_table = true;                      // the keyboard presses its player's pad
+    bool m_keyboard_refused = false;                   // it presses nobody's (an online room)
     // Typing (set_typing()): on, whether it was this that turned SDL's text input on, and the
     // codes typed and not taken yet.
     bool m_typing = false;

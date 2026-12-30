@@ -6,7 +6,9 @@
  * console says a line to everybody, one to its team and a quick phrase, and marks a place. What it
  * has at the end:
  *
- *   line CHANNEL TEXT | mark SLOT KIND X | voice COUNT | map NUMBER */
+ *   line CHANNEL TEXT | mark SLOT KIND X | voice COUNT | map NUMBER | devices REFUSED */
+#include "rac4_mp_live_talk.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -17,7 +19,14 @@
 #include "openrac/game_host.h"
 #include "openrac/mp_server.h"
 #include "openrac/social.h"
-#include "rac4_mp_live_talk.h"
+
+/* A room's admission rules (game/rac4-ntsc/host/mp_client.c). */
+enum {
+    POLICY_VERSION = 1,
+    EVERY_PLATFORM = 31,
+    CONTROLLERS = 15, /* the bits of the four kinds */
+    TALK_FLAG = 4     /* its players may talk */
+};
 
 struct openrac_online_session openrac_online;
 
@@ -117,6 +126,11 @@ static int packet(void* user, int kind, openrac_net_reader body) {
         return 1;
     }
 
+    if (kind == PACKET_PARTY && openrac_net_read_u8(&body) == PARTY_RULES) {
+        mp_talk_rules(body);
+        return 1;
+    }
+
     if (kind == PACKET_CHAT || kind == PACKET_CHAT2 || kind == PACKET_CARD || kind == PACKET_ROSTER
         || kind == PACKET_VOICE_ROSTER) {
         mp_talk_receive(kind, body);
@@ -128,10 +142,36 @@ static int packet(void* user, int kind, openrac_net_reader body) {
 
 void live_talk_open(struct mp_client* client) {
     link = client;
-    client->extensions |= EXT_PING | EXT_VOICE | EXT_VOICE_MUTE;
+    client->extensions |= EXT_PING | EXT_VOICE | EXT_VOICE_MUTE | EXT_ROOM_RULES;
     client->events.packet = packet;
     mp_talk_use(&TALK);
     mp_ping_use(&PINGS);
+}
+
+int live_talk_create(struct mp_client* client, const struct mp_advert* advert) {
+    uint8_t rest[64];
+    size_t size = 0;
+
+    /* As mp_client_create, but for the devices. */
+    openrac_net_put_u8(rest, &size, POLICY_VERSION);
+    openrac_net_put_text(rest, &size, MP_FAMILY);
+    openrac_net_put_u8(rest, &size, client->locals);
+    openrac_net_put_u8(rest, &size, advert->capacity);
+    openrac_net_put_text(rest, &size, advert->name);
+    openrac_net_put_u8(rest, &size, client->admin ? TALK_FLAG : 0);
+    openrac_net_put_u8(rest, &size, EVERY_PLATFORM);
+    openrac_net_put_u8(rest, &size, CONTROLLERS);
+    openrac_net_put_u8(rest, &size, 0);
+    openrac_net_put_u8(rest, &size, 0);
+
+    /* No ping limit, and voice. */
+    if (client->admin) {
+        openrac_net_put_i32(rest, &size, 1 << 8);
+    }
+
+    openrac_net_put_text(rest, &size, "");
+
+    return mp_client_create2(client, advert, rest, size);
 }
 
 /* Before anybody leaves: the server then takes all marks away. */
@@ -191,6 +231,12 @@ void live_talk_turn(int64_t since) {
             }
             case 4:
                 tell_marks();
+                printf(
+                    "devices %d%d%d\n",
+                    !openrac_game_takes(0),
+                    !openrac_game_takes(OPENRAC_INPUT_KEYS),
+                    !openrac_game_takes(OPENRAC_INPUT_TOUCH)
+                );
                 break;
             default:
                 break;

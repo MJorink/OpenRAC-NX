@@ -1256,7 +1256,7 @@ static void hello(openrac_transport* stream) {
                     ? 15 | EXT_RESULTS | EXT_FILTERS | EXT_FAIRPLAY | EXT_NOTICES | EXT_ROOMS
                           | EXT_INVITES | EXT_ADMIN | EXT_SCORE_PING | EXT_MODERATOR
                           | EXT_VOICE_MUTE | EXT_QUICK_MATCH | EXT_STATE_REPEAT | EXT_STATE_COMPACT
-                          | EXT_MAPS | EXT_LATE_JOIN | EXT_BOTS
+                          | EXT_MAPS | EXT_LATE_JOIN | EXT_BOTS | EXT_ROOM_RULES
                     : EXT_RESULTS | EXT_FILTERS)
         );
         /* The hub extension mask stays unchanged. */
@@ -2563,6 +2563,86 @@ static void test_chat_return(void) {
     mp_net_party_gone();
     assert(openrac_online.history[3].shown == openrac_online.history[3].time);
     openrac_online.lines = openrac_online.match = openrac_online.hud.visible = 0;
+}
+
+/* Gives the room code the server's PARTY_RULES with `count` bytes of `bytes`. */
+static void room_rules(const uint8_t* bytes, size_t count) {
+    uint8_t body[4] = {PARTY_RULES};
+
+    memcpy(body + 1, bytes, count);
+    mp_net_on_party(&(reader){body, count + 1});
+}
+
+/* A room for controllers: the keys and the screen stay out of its match and off the card, and the
+ * player is told once. The room's rules outlive a lost link and end with the room. */
+static void test_room_rules(void) {
+    static const uint8_t PADS = 15, NOTHING = 0, UNKNOWN = 64;
+    const int old_input = openrac_online.input;
+    const int old_card = sending.input;
+
+    setup();
+    openrac_online.lines = 0;
+    overlay = 39;
+    openrac_online.input = OPENRAC_INPUT_KEYS;
+    sending.input = 1;
+    follow_rules(&(mp_talk_state){.in_room = 0});
+    /* The rules come before the room is in. */
+    room_rules(&PADS, 1);
+    assert(openrac_room_takes(OPENRAC_INPUT_KEYS) && !openrac_online.room.play);
+    follow_rules(&(mp_talk_state){.in_room = 1});
+    /* The key pressed on the way in does not reach the card. The staging menus take the keys. */
+    assert(openrac_online.input == 1);
+    assert(!openrac_room_takes(OPENRAC_INPUT_KEYS) && !openrac_room_takes(OPENRAC_INPUT_TOUCH));
+
+    for (int pad = 0; pad < OPENRAC_INPUT_KEYS; ++pad) {
+        assert(openrac_room_takes(pad));
+    }
+
+    assert(openrac_game_takes(OPENRAC_INPUT_KEYS));
+
+    const mp_talk_state play = {.in_room = 1, .started = 1, .map = 1};
+
+    follow_rules(&play);
+    assert(!openrac_game_takes(OPENRAC_INPUT_KEYS) && !openrac_game_takes(OPENRAC_INPUT_TOUCH));
+    assert(openrac_game_takes(0) && !openrac_online.lines);
+
+    /* Two presses in a match are one line, and a broken packet changes nothing. */
+    for (int press = 0; press < 2; ++press) {
+        openrac_online.room.refused |= 1u << OPENRAC_INPUT_KEYS;
+        room_rules(press ? &NOTHING : &UNKNOWN, 1);
+        follow_rules(&play);
+    }
+
+    room_rules(NULL, 0);
+    follow_rules(&play);
+    assert(openrac_online.lines == 1);
+    assert(!strcmp(openrac_online.history[0].text, "Keyboard and mouse are off in this game."));
+    assert(!openrac_game_takes(OPENRAC_INPUT_KEYS));
+
+    /* The next match tells again. */
+    follow_rules(&(mp_talk_state){.in_room = 1});
+    follow_rules(&play);
+    openrac_online.room.refused = 1u << OPENRAC_INPUT_TOUCH;
+    follow_rules(&play);
+    assert(openrac_online.lines == 2);
+
+    /* The link is lost with the room kept, then the room is gone. */
+    overlay = 40;
+    room.in = room.started = 1;
+    mp_chat_close();
+    assert(!openrac_online.match && !openrac_game_takes(OPENRAC_INPUT_KEYS));
+    room.in = 0;
+    mp_chat_close();
+    assert(openrac_game_takes(OPENRAC_INPUT_KEYS) && openrac_room_takes(OPENRAC_INPUT_KEYS));
+
+    /* The next room's server says nothing: every device plays. */
+    follow_rules(&play);
+    assert(openrac_game_takes(OPENRAC_INPUT_KEYS) && openrac_game_takes(OPENRAC_INPUT_TOUCH));
+    follow_rules(&(mp_talk_state){.in_room = 0});
+    overlay = 39;
+    openrac_online.input = old_input;
+    sending.input = old_card;
+    openrac_online.lines = 0;
 }
 
 static void admission(void) {
@@ -8800,6 +8880,7 @@ int main(int argc, char** argv) {
     chat_test();
     named_room_test();
     test_a_refusal_says_why_once();
+    test_room_rules();
     test_quick_only_shows_presets_sent_as_text();
     int pair[2];
 

@@ -151,6 +151,7 @@ bool read_window_events() {
     g->controls.poll(static_cast<double>(SDL_GetTicks()) / 1000.0);
     // The online menus have their own key table even when no mod took the keyboard.
     g->input.set_keyboard_table(!g->keyboard_taken && !openrac_online.front_input);
+    refuse_devices();
     choose_stick_dead_zones();
     g->input.update();
     input_latency::sampled(g->input.pad(0).buttons);  // [debug tools] OPENRAC_INPUT_LATENCY

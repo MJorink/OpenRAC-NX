@@ -394,6 +394,14 @@ static int packet(void* user, int kind, openrac_net_reader body) {
             mp_ping_take(body);
             return 1;
 
+        case PACKET_PARTY:
+            if (openrac_net_read_u8(&body) != PARTY_RULES) {
+                return 0;
+            }
+
+            mp_talk_rules(body);
+            return 1;
+
         default:
             return 0;
     }
@@ -401,7 +409,7 @@ static int packet(void* user, int kind, openrac_net_reader body) {
 
 void rac4_talk_open(void) {
     static const struct rac4_mp_part part =
-        {.extensions = EXT_PING | EXT_VOICE | EXT_VOICE_MUTE, .packet = packet};
+        {.extensions = EXT_PING | EXT_VOICE | EXT_VOICE_MUTE | EXT_ROOM_RULES, .packet = packet};
 
     if (!t.parted) {
         t.parted = rac4_mp_part(&part);

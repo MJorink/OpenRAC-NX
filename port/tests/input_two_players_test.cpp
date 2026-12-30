@@ -425,6 +425,28 @@ void test_player_two_does_not_switch_the_device() {
     unplug(input, a);
 }
 
+// Player 2's keys press nothing in a match that takes no keyboard, and do again after it.
+void test_a_refused_keyboard_presses_nothing() {
+    Input input;
+    const SDL_JoystickID a = attach("a");
+
+    pump(input);
+    tap(input, a);
+    input.set_local_players(2);
+    CHECK(input.keyboard_player() == 1);
+
+    // Before, in and after the match.
+    for (const bool refused : {false, true, false}) {
+        input.set_keyboard_refused(refused);
+        hold_key(input, SDL_SCANCODE_SPACE, true);
+        CHECK(input.pad(1).held(Button::Cross) != refused);
+        CHECK(!input.pad(0).held(Button::Cross));
+        hold_key(input, SDL_SCANCODE_SPACE, false);
+    }
+
+    unplug(input, a);
+}
+
 // Player 1 was on the keyboard and mouse, a controller connected, as the second player joins and
 // has the keyboard: player 1 is on the controller at once.
 void test_player_one_leaves_the_keyboard_to_player_two() {
@@ -761,6 +783,7 @@ int main() {
     test_the_keyboard_is_player_two();
     test_a_key_held_as_player_two_joins();
     test_player_two_does_not_switch_the_device();
+    test_a_refused_keyboard_presses_nothing();
     test_player_one_leaves_the_keyboard_to_player_two();
     test_the_screen_beside_one_controller();
     test_player_two_joins_a_player_on_the_screen();

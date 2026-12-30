@@ -488,18 +488,29 @@ int pad_type(SDL_JoystickID id) {
     }
 }
 
+// Notes the keys or the touch screen (`input`) as the player's device. A room that does not take it
+// lets the player go once the card names it, so there the card keeps the controller, and the
+// device works the port's menus and the chat only.
+void use_device(int input) {
+    if (openrac_room_takes(input)) {
+        openrac_online.input = input;
+    } else if (!openrac_game_takes(input) && !wants_cursor()) {
+        openrac_online.room.refused |= 1u << input;
+    }
+}
+
 // The active-device switch handles mouse motion, including the settling
 // period after a cursor warp. Retain the exact pad family and distinguish
 // the virtual touch pad from a physical controller.
 void observe_device(const SDL_Event& event) {
     if (event.type == SDL_EVENT_FINGER_DOWN) {
-        openrac_online.input = 5;
+        use_device(OPENRAC_INPUT_TOUCH);
     } else if (event.type == SDL_EVENT_KEY_DOWN
                || (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN
                    && event.button.which != SDL_TOUCH_MOUSEID)
                || (event.type == SDL_EVENT_MOUSE_MOTION && event.motion.which != SDL_TOUCH_MOUSEID
                    && frontend::keyboard_mouse_in_use())) {
-        openrac_online.input = 4;
+        use_device(OPENRAC_INPUT_KEYS);
     } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
         openrac_online.input = pad_type(event.gbutton.which);
     } else if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION
@@ -682,7 +693,7 @@ bool ping_event(const SDL_Event& e) {
     int local = 0;
     PingHold start;
 
-    if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat
+    if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && openrac_game_takes(OPENRAC_INPUT_KEYS)
         && shortcuts::hit(shortcuts::Id::TeamPing, e.key)) {
         local = input && input->keyboard_player() == 1 ? 1 : 0;
         start.key = e.key.scancode;
@@ -1395,7 +1406,8 @@ void update_chat() {
     update_voice_hud();
 #endif
     if (ping_enabled()) {
-        openrac_online.ping.touch = hud.touch && !chat_captures(0);
+        openrac_online.ping.touch =
+            hud.touch && openrac_game_takes(OPENRAC_INPUT_TOUCH) && !chat_captures(0);
     } else {
         ping_cancel();
     }

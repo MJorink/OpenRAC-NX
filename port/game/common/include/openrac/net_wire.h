@@ -78,7 +78,8 @@ enum {
     PARTY_ACTION,
     PARTY_RECEIPT,
     PARTY_EVIDENCE,
-    PARTY_ROLES
+    PARTY_ROLES,
+    PARTY_RULES /* what the room takes, after PARTY_INFO: the devices' bits */
 };
 
 /* PACKET_UI's opcodes (OpenRAC/Server README, "Lobby screens"): the lobby screens' description. */
@@ -147,11 +148,12 @@ enum {
 #define EXT_MODERATOR 0x1000 /* Read MP_MODERATOR in the rosters EXT_ADMIN extends. */
 #define EXT_VOICE_MUTE 0x2000
 #define EXT_STATE_REPEAT 0x8000 /* Movement datagrams repeat what is not confirmed. */
-#define EXT_MAPS 0x10000 /* Custom maps, game link only. Constant, as a resume compares it. */
+#define EXT_MAPS 0x10000      /* Custom maps, game link only. Constant, as a resume compares it. */
 #define EXT_LATE_JOIN 0x20000 /* Joins a running match its host opened. */
 #define EXT_BOTS 0x40000      /* May bring bots into its room. */
 #define EXT_STATE_COMPACT 0x80000 /* The short form of those datagrams (openrac/net_state.h). */
 #define EXT_CAMPAIGN 0x100000     /* Rooms that play Deadlocked's campaign together. */
+#define EXT_ROOM_RULES 0x200000   /* Reads PARTY_RULES. */
 #define OFFER_ROOMS 16
 #define OFFER_INVITES 32
 #define OFFER_RECONNECT 64

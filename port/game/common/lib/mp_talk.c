@@ -21,6 +21,8 @@
 #define CHAT_REFUSED 3
 /* The longest body of a packet written here: a line of 128 bytes or a card. */
 #define TALK_BODY 512
+/* A bit for each device a card can name (PACKET_CARD). */
+#define MP_EVERY_DEVICE 63
 
 static const mp_talk_game* talk;
 
@@ -1046,6 +1048,62 @@ void mp_talk_receive(int packet, reader body) {
     }
 }
 
+/* What the room said of itself (PARTY_RULES), which comes before the game has the room. */
+static struct {
+    unsigned inputs; /* the devices it takes, 0 for a server that does not say */
+    int in;          /* the room was there at the last look */
+    unsigned told;   /* the devices the player was told of in this match */
+} device_rules;
+
+void mp_talk_rules(openrac_net_reader body) {
+    const unsigned inputs = body.n ? (unsigned)openrac_net_read_u8(&body) : 0;
+
+    /* A server that knows more devices than this port is not understood. */
+    if (!inputs || inputs > MP_EVERY_DEVICE) {
+        chat_log("drop=rules", here().session, (int)inputs);
+        return;
+    }
+
+    device_rules.inputs = inputs;
+}
+
+/* Tells the player once a match that device `input` does nothing in it. */
+static void tell_refused(int input, const char* english) {
+    const unsigned bit = 1u << input;
+
+    if (openrac_online.room.refused & ~device_rules.told & bit) {
+        device_rules.told |= bit;
+        mp_talk_event(NULL, english);
+    }
+}
+
+/* Publishes the rules of the room `at` tells of, and ends them with it. */
+static void follow_rules(const mp_talk_state* at) {
+    if (device_rules.in && !at->in_room) {
+        device_rules.inputs = 0;
+    }
+
+    device_rules.in = at->in_room;
+    openrac_online.room.inputs = at->in_room ? device_rules.inputs : 0;
+    openrac_online.room.play = at->in_room && at->map;
+
+    if (!openrac_online.room.play) {
+        openrac_online.room.refused = device_rules.told = 0;
+        /* A key pressed on the way in must not reach the card: the one sent let the player in. */
+        const int input = openrac_online.input;
+
+        if ((input == OPENRAC_INPUT_KEYS || input == OPENRAC_INPUT_TOUCH)
+            && !openrac_room_takes(input) && sending.input >= 0) {
+            openrac_online.input = sending.input;
+        }
+
+        return;
+    }
+
+    tell_refused(OPENRAC_INPUT_KEYS, "Keyboard and mouse are off in this game.");
+    tell_refused(OPENRAC_INPUT_TOUCH, "Touch controls are off in this game.");
+}
+
 /* Publish only the last device in the debounce interval. Mod admission has
  * already refused every nonempty inventory before opening the game link. */
 static void send_card(int input, int visible) {
@@ -1120,6 +1178,9 @@ static void voice_tick(void) {
 
 void mp_talk_tick(void) {
     const mp_talk_state at = here();
+
+    follow_rules(&at);
+
     if (!openrac_online.active || !at.ready) {
         return;
     }
@@ -1195,6 +1256,9 @@ void mp_talk_open(void) {
 }
 
 void mp_talk_close(void) {
+    const mp_talk_state at = here();
+
+    follow_rules(&at);
     mp_talk_end_feed();
     memset(&city_rooms, 0, sizeof city_rooms);
     memset(&city_chat, 0, sizeof city_chat);

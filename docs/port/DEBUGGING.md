@@ -631,6 +631,7 @@ These variables are read by `openrac-<game>` at run time. Unless said otherwise,
 | `OPENRAC_LIVE_HOME` | path | Sets the Deadlocked test client's data folder. | `port/tests/rac4_mp_live_udp.cpp` |
 | `OPENRAC_LIVE_LEAVE` | seconds | Sets the second when the Deadlocked test client leaves the match early. | `port/tests/rac4_mp_live_test.c` |
 | `OPENRAC_LIVE_LOG` | any (set) | Writes the Deadlocked test client's chat activity to stderr. | `port/tests/rac4_mp_front_live_test.c` |
+| `OPENRAC_LIVE_PADS` | any (set) | Makes the Deadlocked test client's room take controllers only. | `port/tests/rac4_mp_live_test.c` |
 | `OPENRAC_LIVE_SIGN` | command | Runs this command to answer a Deadlocked test login challenge. | `port/tests/rac4_mp_live_udp.cpp` |
 | `OPENRAC_LIVE_SLEEP` | seconds | Sets the second when the Deadlocked test client stops responding. | `port/tests/rac4_mp_live_test.c` |
 | `OPENRAC_LIVE_TALK` | any (set) | Turns on chat and pings in the Deadlocked test match. | `port/tests/rac4_mp_live_test.c` |

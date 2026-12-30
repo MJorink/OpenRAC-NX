@@ -20,7 +20,9 @@
  *
  * The multiplayer maps (40 on), by the local player mp_fixes.c follows: none (the match's end) is
  * "dialog", its pause menu "menu", a seat in a vehicle the driver's or "gunner" (hint "seats":
- * R2 swaps seats), dead "default", else on foot as above with the player's own camera mode. The
+ * R2 swaps seats), dead "default", else on foot as above with the player's own camera mode.
+ *
+ * A movie is "cutscene" in every program, the title's loop too: only Start ends one. The
  * multiplayer menu (39) and everything else outside a level is "front_end".
  * Installed with the tools (tools.c, rac3_install_tools).
  */
@@ -87,6 +89,7 @@
 #define MP_CAMERA_MODES RAC3_MADDR(0x001A58B4u)
 #define MP_SLOTS 8
 
+int rac3_movie_plays(void);            /* movie.c */
 int rac3_level_mode(uint32_t* mode);   /* tools.c */
 gaddr rac3_mp_touch_player(void);      /* mp_fixes.c */
 int rac3_mp_player_dead(gaddr player); /* mp_fixes.c */
@@ -240,6 +243,12 @@ int rac3_touch(const char** context, const char* hints[OPENRAC_TOUCH_HINTS_MAX])
     const int level = openrac_game_loaded_overlay();
     const char* hint = NULL;
     uint32_t mode = 0;
+
+    /* A movie holds up its program, whose own state still says what came before it. */
+    if (rac3_movie_plays()) {
+        *context = "cutscene";
+        return 0;
+    }
 
     /* A multiplayer map follows its local player. */
     if (level >= FIRST_MP_MAP) {

@@ -1246,6 +1246,9 @@ void mp_net_on_party(reader* r) {
         case PARTY_LIST2:
             on_list(r, op == PARTY_LIST2);
             break;
+        case PARTY_RULES:
+            mp_talk_rules(*r);
+            break;
         case PARTY_CHANNEL2:
         case PARTY_RESERVED:
         case PARTY_RECEIPT:

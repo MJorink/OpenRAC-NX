@@ -330,10 +330,25 @@ struct openrac_match_hud {
     uint16_t glyphs[256];
 };
 
+/* The devices of a player's card (openrac_online_session's `input`) that are no controller. */
+enum {
+    OPENRAC_INPUT_KEYS = 4, /* keyboard and mouse */
+    OPENRAC_INPUT_TOUCH = 5 /* the touch screen */
+};
+
 struct openrac_online_session {
     int active, match, staging, extended, input;
     /* The online menus read keys and clicks directly. Keep them off the first player's pad. */
     int front_input;
+
+    /* What the room this console is in says of devices (lib/mp_talk.c). It holds while a lost link
+     * comes back. */
+    struct {
+        unsigned inputs;  /* a bit for each device it takes, 0 for all of them */
+        int play;         /* its match is on, so a device it does not take gives the game nothing */
+        unsigned refused; /* such a device was used in the match, a bit each; set by the window */
+    } room;
+
     struct openrac_match_hud hud;
     const struct openrac_mp_tab* tab; /* Optional online menu services for this game. */
 
@@ -398,6 +413,17 @@ struct openrac_online_session {
 };
 
 extern struct openrac_online_session openrac_online;
+
+/* Returns whether the room takes device `input` (0 to 5). Every device outside a room. */
+static inline int openrac_room_takes(int input) {
+    return !openrac_online.room.inputs || (openrac_online.room.inputs & (1u << input)) != 0;
+}
+
+/* Returns whether device `input` plays the game now. The port's own menus and the chat take every
+ * device all the same. */
+static inline int openrac_game_takes(int input) {
+    return !openrac_online.room.play || openrac_room_takes(input);
+}
 
 /* Seconds left on a server voice mute. Zero permits capture and -1 waits for the server. */
 static inline int openrac_voice_mute_seconds(int64_t now) {

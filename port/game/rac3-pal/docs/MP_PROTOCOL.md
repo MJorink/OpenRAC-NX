@@ -596,6 +596,7 @@ row there first and then here, also when another game uses it.
 | HELLO u32 | 262144 | EXT_BOTS | Run [bots](MP_ROOMS.md#6-bots) for this console's own game |
 | HELLO u32 | 524288 | EXT_STATE_COMPACT | Requires EXT_STATE_REPEAT. The short form of [repeated movement](#repeated-movement) |
 | HELLO u32 | 1048576 | EXT_CAMPAIGN | Ratchet: Deadlocked's campaign together. This game does not send it |
+| HELLO u32 | 2097152 | EXT_ROOM_RULES | Reads PARTY [RULES](#room-policy-and-moderation) |
 | TCP 6 features u8 | 1 | FEATURE_KICK | Host kick |
 | TCP 6 features u8 | 2 | FEATURE_RESUME | Server supports session return |
 | TCP 6 features u8 | 4 | FEATURE_ADVERT | Party adverts |
@@ -2334,6 +2335,7 @@ the Medius advert nor the public suffix contains credentials or device ids.
 | 23 RECEIPT | S→C | operation u8, accepted u8 (0 or 1) |
 | 24 EVIDENCE | S→C | sender session i32, CHAT2 message i32, evidence id i64, 32 raw digest bytes |
 | 25 ROLES | S→C | count u8, then session i32, available operation bits u16 and public player key string (empty for guest) per member |
+| 26 RULES | S→C | inputs u8, the mask of CREATE2. After INFO, for `EXT_ROOM_RULES`. The keyboard, mouse and touch it leaves out do nothing in the match (`mp_talk_rules`) |
 
 The public suffix contains revision i32, flags u8, phase u8 (0 staging, 1
 started), reserved seats u8, platforms u8, inputs u8, host RTT i16, estimated

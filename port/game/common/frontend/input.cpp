@@ -55,6 +55,13 @@ bool g_mouse_with_gamepad = true;
 
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
+// True while the player is on the keyboard and mouse. False while the online room's match takes none:
+// then the labels and the cursor are the gamepad's.
+bool on_keyboard_mouse() {
+    return g->input.active_device() == platform::ActiveDevice::KeyboardMouse
+           && openrac_game_takes(OPENRAC_INPUT_KEYS) != 0;
+}
+
 // Tells the button labels which device to show: the keys or a pad, and the make of the first
 // controller connected. `keyboard_mouse` is true while the player is on the keyboard and mouse.
 void publish_button_device(bool keyboard_mouse) {
@@ -202,8 +209,7 @@ void point_at_picture(KeyboardMouseView& view, SDL_Window* w) {
     view.pointer_y = (py - static_cast<float>(box.y)) / static_cast<float>(box.height);
     // The menus follow the cursor only while the player is on the keyboard and mouse: a mouse left
     // over the window does not move them under a gamepad.
-    view.pointer_inside = g->input.active_device() == platform::ActiveDevice::KeyboardMouse
-                          && SDL_GetMouseFocus() == w && view.pointer_x >= 0.0f
+    view.pointer_inside = on_keyboard_mouse() && SDL_GetMouseFocus() == w && view.pointer_x >= 0.0f
                           && view.pointer_x <= 1.0f && view.pointer_y >= 0.0f
                           && view.pointer_y <= 1.0f;
 }
@@ -436,6 +442,14 @@ void draw_touch_pad(int window_width, int window_height) {
     }
 }
 
+void refuse_devices() {
+    g->input.set_keyboard_refused(openrac_game_takes(OPENRAC_INPUT_KEYS) == 0);
+    // The drawer's layout editor still shows every control.
+    g->input.touch_pad().set_options_only(
+        openrac_game_takes(OPENRAC_INPUT_TOUCH) == 0 && !debug_overlay::touch_editing()
+    );
+}
+
 void set_prompt_device(int device) {
     g_prompt_device = device;
 }
@@ -486,7 +500,7 @@ void apply_mouse_capture() {
 
     SDL_Window* w = g->window->sdl();
     const bool focused = (SDL_GetWindowFlags(w) & SDL_WINDOW_INPUT_FOCUS) != 0;
-    const bool keyboard_mouse = g->input.active_device() == platform::ActiveDevice::KeyboardMouse;
+    const bool keyboard_mouse = on_keyboard_mouse();
 
     publish_button_device(keyboard_mouse);
     // On a gamepad too, where a mouse is connected; never on a phone or tablet, whose touch screen
@@ -494,7 +508,8 @@ void apply_mouse_capture() {
 #if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
     const bool mouse_beside_pad = false;
 #else
-    const bool mouse_beside_pad = g_mouse_with_gamepad && SDL_HasMouse();
+    const bool mouse_beside_pad =
+        g_mouse_with_gamepad && SDL_HasMouse() && openrac_game_takes(OPENRAC_INPUT_KEYS) != 0;
 #endif
     const bool capture =
         focused && !debug_menu::is_open()
@@ -530,7 +545,7 @@ void apply_mouse_capture() {
 }
 
 bool keyboard_mouse_in_use() {
-    return g && g->input.active_device() == platform::ActiveDevice::KeyboardMouse;
+    return g && on_keyboard_mouse();
 }
 
 bool typing() {
@@ -560,12 +575,16 @@ KeyboardMouseView keyboard_mouse() {
             || debug_overlay::takes_input()
     };
 
+    const bool refused = openrac_game_takes(OPENRAC_INPUT_KEYS) == 0;
+
     // The keyboard is another player's (players.h): the port's own keyboard table presses its pad, and
-    // a mod on pad 0 reads nothing held.
-    if (g->input.keyboard_player() > 0) {
+    // a mod on pad 0 reads nothing held. Nor does it in a match that takes no keyboard and mouse.
+    if (g->input.keyboard_player() > 0 || refused) {
         static platform::KeyboardMouse none;
 
         none.tick = g->input.keyboard_mouse().tick;
+        // The controller's gyro still aims in such a match, and needs the window in front.
+        none.focused = refused && g->input.keyboard_mouse().focused;
         view.state = &none;
         return view;
     }

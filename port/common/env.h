@@ -144,6 +144,7 @@ enum class Var : std::uint16_t {
     LiveHome,
     LiveLeave,
     LiveLog,
+    LivePads,
     LiveSign,
     LiveSleep,
     LiveTalk,

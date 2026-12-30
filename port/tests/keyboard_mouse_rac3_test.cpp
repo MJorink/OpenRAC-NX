@@ -572,6 +572,41 @@ void keys() {
     CHECK(r.held(kbm::kCross));
 }
 
+// The title's movie says "Press START" and ends on nothing else: Enter, Space, Escape and a click
+// are Start there, and Cross in the menu after it, where a key still held presses nothing.
+void test_a_movie_ends_on_the_keys() {
+    constexpr int kKeyEscape = 41;  // The key's HID usage.
+
+    // Each key that confirms or goes back.
+    for (const int key : {kKeyEnter, kKeySpace, kKeyEscape}) {
+        g_context = "front_end";
+        CHECK(load() == 0);
+        tick();
+        read_pad();
+        g_context = "cutscene";
+        tick();
+        CHECK(!read_pad().held(kbm::kStart));
+        tick();
+        g_input.keys[key] = OPENRAC_KEY_HELD | OPENRAC_KEY_PRESSED;
+        Report r = read_pad();
+
+        CHECK(r.held(kbm::kStart) && !r.held(kbm::kCross));
+        g_context = "front_end";
+        tick();
+        g_input.keys[key] = OPENRAC_KEY_HELD;
+        r = read_pad();
+        CHECK(!r.held(kbm::kStart) && !r.held(kbm::kCross) && !r.held(kbm::kTriangle));
+    }
+
+    g_context = "cutscene";
+    tick();
+    read_pad();
+    tick();
+    g_input.pointer_inside = 1;
+    g_input.mouse_held = g_input.mouse_pressed = OPENRAC_MOUSE_LEFT;
+    CHECK(read_pad().held(kbm::kStart));
+}
+
 // Checks that opening the online menus stops even a cached Enter press from also pressing Cross.
 void test_online_menu_keys() {
     g_context = "menu";
@@ -1352,6 +1387,7 @@ int main() {
     contexts();
     loading();
     keys();
+    test_a_movie_ends_on_the_keys();
     test_online_menu_keys();
     typing_presses_nothing();
     follow_camera();

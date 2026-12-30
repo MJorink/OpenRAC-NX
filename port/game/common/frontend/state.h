@@ -903,6 +903,10 @@ bool window_key(const SDL_Event& event);
 // Draws the on-screen pad over the frame, inside the screen's safe area (frontend/input.cpp).
 void draw_touch_pad(int window_width, int window_height);
 
+// Keeps the keyboard and the touch screen from the game while an online room's match does not take
+// them (openrac_game_takes). Once a frame, before the pads are read (frontend/input.cpp).
+void refuse_devices();
+
 // Captures the cursor as the mods ask for it, while nothing else has the mouse
 // (frontend/input.cpp).
 void apply_mouse_capture();

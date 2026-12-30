@@ -114,7 +114,7 @@ other keys.
 In menus: arrows, WASD or the wheel move; Page Up and Page Down change the page
 (L2 and R2); Enter or left click confirm;
 Escape, Backspace or right click go back; E is Circle. Space, Enter or Escape
-skip scenes. A key held while the game changes screen is ignored until you let
+skip scenes and movies, and leave a title screen that says "Press START". A key held while the game changes screen is ignored until you let
 it go.
 
 **Typing:** while UYA's on-screen keyboard is up you type on your own. Letters
@@ -162,6 +162,25 @@ Select as words, which stay; the four round buttons are drawn as your keys.
   changes seats.
 - **Respawn map.** WASD or the mouse picks the place, a click respawns.
 - **After a pause.** A movement key you still hold keeps working.
+
+## Online rooms that take no keyboard or touch
+
+In UYA and Deadlocked the host picks which devices a room takes: *All*, *Pads and
+touch*, or *Keyboard and mouse only*. A device the room does not take cannot
+play its match:
+
+- The keys, the mouse and the team ping key do nothing in the match, for both
+  players of a split screen. The controller's gyro still aims. The cursor is free
+  and the icons are the pad's.
+- The on-screen pad shows only its options button, and the team ping swipe is off.
+- The first press of such a device tells you so in the chat, once a match.
+- The port's menu, the online menus and the chat still take every device.
+- The player's card keeps the controller, so a key pressed by mistake no longer
+  puts you out of the room.
+
+The server names the devices when you enter (`PARTY_RULES` in
+[MP_PROTOCOL.md](../../port/game/rac3-pal/docs/MP_PROTOCOL.md#room-policy-and-moderation)).
+An older server does not, and then nothing is blocked.
 
 ## Key icons
 

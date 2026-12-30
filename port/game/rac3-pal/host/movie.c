@@ -312,11 +312,24 @@ static void movie_overlay(const uint8_t* rgba, int width, int height, int blanks
     func_0012D938(0x10009000u, list & 0x0FFFFFFFu);
 }
 
+/* Set while the native player has a movie on. */
+static int s_plays;
+
+int rac3_movie_plays(void) {
+    return s_plays;
+}
+
 /* Plays the movie through the native player with `m`'s list drawn over each frame. */
 static int play(const MovieList* m, int a, int b, int channel) {
     s_list = *m;
     s_allocator = GREF(uint32_t, GS_ALLOCATOR);
-    return openrac_game_play_movie_over((uint32_t)a, (uint32_t)b, channel, 1, movie_overlay);
+    s_plays = 1;
+    const int skipped =
+        openrac_game_play_movie_over((uint32_t)a, (uint32_t)b, channel, 1, movie_overlay);
+
+    s_plays = 0;
+
+    return skipped;
 }
 
 /* The boot program's movie entry (0x003AFC48), described in the file comment; `alloc` and `flag`

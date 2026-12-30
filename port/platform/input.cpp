@@ -1809,7 +1809,9 @@ void Input::refresh_pads() {
 
         // A mod that took the keyboard presses pad 0 only: as player 2 the keys keep the table.
         // While the game types (set_typing()) the keys type, and press no button.
-        if (keyboard_here && (m_keyboard_table || port != 0) && !m_capturing && !m_typing) {
+        // Nor where an online room takes no keyboard.
+        if (keyboard_here && (m_keyboard_table || port != 0) && !m_capturing && !m_typing
+            && !m_keyboard_refused) {
             apply_keys(m_bindings[static_cast<std::size_t>(port)], keys, pad);
         }
 

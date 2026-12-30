@@ -10,7 +10,8 @@
  *
  * OPENRAC_LIVE_LEAVE is the second in which this console goes early, OPENRAC_LIVE_SLEEP the one in
  * which it stops for SLEEP_S, longer than the server waits for a silent link. OPENRAC_LIVE_TALK: this
- * console also chats and marks places (rac4_mp_live_talk.c). */
+ * console also chats and marks places (rac4_mp_live_talk.c). OPENRAC_LIVE_PADS: the room takes
+ * controllers only. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -219,19 +220,20 @@ static void play(int number) {
 }
 
 int main(int argc, char** argv) {
-    const struct mp_events events =
-        {.ready = on_ready,
-         .closed = on_closed,
-         .refused = on_refused,
-         .entered = on_changed,
-         .changed = on_changed,
-         .left = on_left,
-         .host = on_host,
-         .message = on_message,
-         .object = on_object,
-         .world = world_of,
-         .rules = accept_rules,
-         .datagrams = {.setup = live_udp_setup, .send = live_udp_send, .receive = live_udp_receive}};
+    const struct mp_events events = {
+        .ready = on_ready,
+        .closed = on_closed,
+        .refused = on_refused,
+        .entered = on_changed,
+        .changed = on_changed,
+        .left = on_left,
+        .host = on_host,
+        .message = on_message,
+        .object = on_object,
+        .world = world_of,
+        .rules = accept_rules,
+        .datagrams = {.setup = live_udp_setup, .send = live_udp_send, .receive = live_udp_receive}
+    };
     struct mp_advert game =
         {.mode = MODE_DEATHMATCH,
          .level = 44,
@@ -254,10 +256,13 @@ int main(int argc, char** argv) {
     int number = 0;
     const char* nap = openrac_env_string("OPENRAC_LIVE_SLEEP");
     const int talks = openrac_env_string("OPENRAC_LIVE_TALK") != NULL;
+    const int pads = openrac_env_string("OPENRAC_LIVE_PADS") != NULL;
 
     mp_client_init(&client, &events);
     mp_objects_init(
-        &objects, &client, &(struct mp_object_host){NULL, memory_of, wide_of, on_row, on_field, on_row}
+        &objects,
+        &client,
+        &(struct mp_object_host){NULL, memory_of, wide_of, on_row, on_field, on_row}
     );
 
     if (talks) {
@@ -286,7 +291,9 @@ int main(int argc, char** argv) {
         if (!client.room.in && !client.entering && !started && now - asked > 1000) {
             asked = now;
 
-            if (host) {
+            if (host && pads) {
+                live_talk_create(&client, &game);
+            } else if (host) {
                 mp_client_create(&client, &game);
             } else if (client.game_count) {
                 mp_client_join(&client, client.games[0].code);

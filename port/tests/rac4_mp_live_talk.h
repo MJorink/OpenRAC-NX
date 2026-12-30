@@ -5,13 +5,16 @@
 
 #include <stdint.h>
 
+struct mp_advert;
 struct mp_client;
 
 /* Between mp_client_init and mp_client_open. */
 void live_talk_open(struct mp_client* client);
 /* Each frame; `since` is how long the match runs in milliseconds, below 0 before it. */
 void live_talk_turn(int64_t since);
-/* Prints the chat, the marks and the voices this console has. */
+/* Asks for a room of the advert's that takes controllers only. Returns 0 when it cannot. */
+int live_talk_create(struct mp_client* client, const struct mp_advert* advert);
+/* Prints the devices the match does not take, the chat, the marks and the voices this console has. */
 void live_talk_report(void);
 
 #endif

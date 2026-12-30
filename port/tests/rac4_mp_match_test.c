@@ -1103,7 +1103,7 @@ static void letters(void) {
 }
 
 static void chat(void) {
-    CHECK(part.extensions == (EXT_PING | EXT_VOICE | EXT_VOICE_MUTE));
+    CHECK(part.extensions == (EXT_PING | EXT_VOICE | EXT_VOICE_MUTE | EXT_ROOM_RULES));
     letters();
     CHECK(strcmp(openrac_online.quick[1], "Take the nodes") == 0);
 
@@ -1116,6 +1116,24 @@ static void chat(void) {
     );
     CHECK(openrac_online.lines >= 2);
     CHECK(openrac_online.send(0, -1, "On it") && sent.kind == PACKET_CHAT2);
+
+    /* A room for controllers: the keys stay out of the match, until the room is gone. */
+    CHECK(openrac_game_takes(OPENRAC_INPUT_KEYS) && openrac_game_takes(OPENRAC_INPUT_TOUCH));
+    frame[length++] = PARTY_RULES;
+    frame[length++] = 15;
+    CHECK(arrives(PACKET_PARTY));
+    rac4_talk_tick();
+    CHECK(!openrac_game_takes(OPENRAC_INPUT_KEYS) && !openrac_game_takes(OPENRAC_INPUT_TOUCH));
+    CHECK(openrac_game_takes(1));
+    client.room.in = 0;
+    rac4_talk_tick();
+    CHECK(openrac_game_takes(OPENRAC_INPUT_KEYS));
+    client.room.in = 1;
+    rac4_talk_tick();
+    CHECK(openrac_game_takes(OPENRAC_INPUT_KEYS) && openrac_online.match);
+    /* The rest of the party's packets are the front end's. */
+    frame[length++] = PARTY_ROLES;
+    CHECK(!arrives(PACKET_PARTY));
 
     /* A blocked player is not heard. */
     const int lines = openrac_online.lines;

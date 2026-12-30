@@ -197,6 +197,10 @@ public:
     // Whether the player is moving the controls.
     [[nodiscard]] bool editing() const { return m_editing; }
 
+    // While on, only the options button stays and the game gets nothing: an online room that takes
+    // no touch. A change lets every finger go.
+    void set_options_only(bool on);
+
     // The lines the group being dragged has snapped to, for the editing screen to show: across
     // (0..1 of the window's width) and down (0..1 of its height); below 0, none.
     [[nodiscard]] float guide_x() const { return m_guide_x; }
@@ -338,6 +342,8 @@ private:
     // Pushes `pad`'s right stick as the finger turning the camera does, faster for a full
     // sideways swipe past 100% camera speed; a camera at rest leaves the right stick alone.
     void apply_look(Pad& pad, const StickDeadZone& dead_zone) const;
+    // Takes every control but the options button out of a set just made (set_options_only()).
+    void keep_options_button();
     // Makes the controls of the style and actions now (the stick's place kept while a thumb holds
     // it).
     void rebuild();
@@ -407,6 +413,8 @@ private:
     bool m_visible = false;
     // Whether the player is moving the controls (set_editing()).
     bool m_editing = false;
+    // Whether only the options button is left (set_options_only()).
+    bool m_options_only = false;
     // The snapped lines (guide_x(), guide_y()); below 0, none.
     float m_guide_x = -1.0f;
     float m_guide_y = -1.0f;

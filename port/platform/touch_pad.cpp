@@ -408,6 +408,17 @@ void TouchPad::arc_controls() {
     }
 }
 
+void TouchPad::keep_options_button() {
+    // From the last control on, so an index still to come is not moved by one taken out.
+    for (std::size_t i = m_controls.size(); i-- > 0;) {
+        // Every other control is the game's.
+        if (m_controls[i].kind != Kind::Menu) {
+            m_controls.erase(m_controls.begin() + static_cast<std::ptrdiff_t>(i));
+            m_members.erase(m_members.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+    }
+}
+
 void TouchPad::rebuild() {
     // A thumb on the stick keeps it where it is: its index and place come over to the new set.
     std::optional<std::pair<float, float>> stick;
@@ -428,6 +439,11 @@ void TouchPad::rebuild() {
         arc_controls();
     } else {
         classic_controls();
+    }
+
+    // The game takes no touch: its controls go.
+    if (m_options_only) {
+        keep_options_button();
     }
 
     m_held_since.assign(m_controls.size(), 0);
@@ -1014,6 +1030,15 @@ void TouchPad::release_all() {
     take_waiting();
 }
 
+void TouchPad::set_options_only(bool on) {
+    // The same answer again keeps the fingers where they are.
+    if (on != m_options_only) {
+        m_options_only = on;
+        release_all();
+        rebuild();
+    }
+}
+
 void TouchPad::set_menu_button(bool on) {
     m_menu_button = on;
 
@@ -1228,9 +1253,10 @@ void TouchPad::apply_look(Pad& pad, const StickDeadZone& dead_zone) const {
 }
 
 void TouchPad::apply(Pad& pad, const StickDeadZones& dead_zones) const {
-    // While editing, the pad gives the game nothing.
-    if (m_editing) {
-        return;  // the fingers move the controls, not Ratchet
+    // While editing the fingers move the controls, not Ratchet; nor does a room without touch let
+    // them.
+    if (m_editing || m_options_only) {
+        return;
     }
 
     // Each control adds what it holds: buttons, or the left stick's axes.

@@ -92,6 +92,9 @@ void mp_talk_tick(void);
 /* Takes ROSTER, CARD, CHAT, CHAT2, WHISPER, VOICE_ROSTER and ROOMS (its first four operations).
  * CHAT is the only one for a server that does not speak the others. */
 void mp_talk_receive(int packet, openrac_net_reader body);
+/* Takes PARTY_RULES: the devices the room takes. One it does not take stays off the player's card
+ * and out of the match, and still works the port's own menus and the chat. */
+void mp_talk_rules(openrac_net_reader body);
 /* The link is gone. The history stays for the next one. */
 void mp_talk_close(void);
 /* The player signed out: nothing of the session stays. */

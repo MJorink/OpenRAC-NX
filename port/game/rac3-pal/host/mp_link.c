@@ -489,11 +489,12 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
     /* Discovery stays at 48. The game link adds structured notices (CLIENT_CHAT is always set). */
     const int extensions =
         EXT_RESULTS | EXT_FILTERS
-        | (l == &srv ? EXT_SECURE_UDP | EXT_VOICE | EXT_RELAY_STATE | EXT_PING | EXT_FAIRPLAY
-                           | EXT_NOTICES | EXT_ROOMS | EXT_INVITES | EXT_ADMIN | EXT_SCORE_PING
-                           | EXT_MODERATOR | EXT_VOICE_MUTE | EXT_QUICK_MATCH | EXT_STATE_REPEAT
-                           | EXT_STATE_COMPACT | EXT_MAPS | EXT_LATE_JOIN | EXT_BOTS
-                     : 0);
+        | (l == &srv
+               ? EXT_SECURE_UDP | EXT_VOICE | EXT_RELAY_STATE | EXT_PING | EXT_FAIRPLAY
+                     | EXT_NOTICES | EXT_ROOMS | EXT_INVITES | EXT_ADMIN | EXT_SCORE_PING
+                     | EXT_MODERATOR | EXT_VOICE_MUTE | EXT_QUICK_MATCH | EXT_STATE_REPEAT
+                     | EXT_STATE_COMPACT | EXT_MAPS | EXT_LATE_JOIN | EXT_BOTS | EXT_ROOM_RULES
+               : 0);
     const int flags = (l == &srv ? CLIENT_RESUMES : 0) | CLIENT_SLOTS | CLIENT_KEEPS_ALIVE
                       | CLIENT_KEYS | CLIENT_INTEGRITY | CLIENT_POLICY | CLIENT_CHAT
                       | CLIENT_EXTENDED;

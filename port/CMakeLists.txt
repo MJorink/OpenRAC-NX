@@ -745,6 +745,10 @@ openrac_add_c_test(load_exec
 openrac_add_c_test(rac3_load_exec
   SOURCES tests/rac3_load_exec_test.c game/rac3-pal/host/exec.c game/common/lib/load_exec.c
   INCLUDES . runtime/include game/common/include game/rac3-pal/host)
+# Up Your Arsenal's movies, and the on-screen pad's context while one plays.
+openrac_add_c_test(rac3_movie NO_STRICT_ALIASING DISCARD_UNUSED
+  SOURCES tests/rac3_movie_test.c game/rac3-pal/host/movie.c game/rac3-pal/host/touch.c
+  INCLUDES . runtime/include game/common/include game/rac3-pal/host)
 # Program-table selection at the real rac3 loader boundary, using synthetic records.
 openrac_add_test(rac3_program
   SOURCES tests/rac3_program_test.cpp game/rac3-pal/host/program.c game/rac3-pal/host/pal60_data.c
