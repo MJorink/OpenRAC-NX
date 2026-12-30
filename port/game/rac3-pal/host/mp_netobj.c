@@ -502,9 +502,40 @@ typedef struct {
     uint32_t complete; /* Clients with every local hero here. */
 } MapHeroes;
 
+/* The level callback and the binding it clears (seen in game code: net_detach_player,
+ * net_attach_player, mp_player_remove_client). */
+enum {
+    kDetachCallback = ATTACH_CALLBACK + sizeof(gaddr),
+    kPlayerLocal = 0x1A0,
+    kPlayerAttached = 0x1A6,
+    kHeroSlot = 0x2544,
+    kHeroNetworkPlayer = 0x2558
+};
+
+/* Frees the hero and passes on control of its objects while the room holds the player's seat. */
+static void release_away_hero(gaddr player, gaddr hero, int client) {
+    const gaddr detach = GREF(gaddr, kDetachCallback);
+
+    /* The object can outlive the hero or be waiting for a new binding in the same slot. */
+    if (!hero || !detach || GREF(int32_t, player) != client
+        || GREF(gaddr, hero + kHeroNetworkPlayer) != player) {
+        return;
+    }
+
+    /* Only the level part of net_detach_player runs. A returning client needs its active record. */
+    GFN(void (*)(gaddr), detach)(player);
+    GREF(int16_t, player + kPlayerAttached) = 0;
+}
+
 /* Tries the map constructor again for a player whose data arrived after the first sweep. */
 static int attach_hero(int slot, const member* m, int me, gaddr entry) {
     const gaddr p = net_player(slot);
+
+    /* A reserved seat cannot answer a gun's handover while its console is away. */
+    if (dme.playing && m && m->away && m->index != me) {
+        release_away_hero(p, GREF(gaddr, entry), m->index);
+        return 0;
+    }
 
     /* Ask again even after release. A missing player object can outlast the start message. */
     if (!m || !player_bound(slot, m, p)) {
@@ -518,7 +549,7 @@ static int attach_hero(int slot, const member* m, int me, gaddr entry) {
     }
 
     /* The game can already have attached this player (seen in game code: level_main_loop_mp). */
-    if (m->index != me && !GREF(int16_t, p + 0x1A0) && !GREF(int16_t, p + 0x1A6)
+    if (m->index != me && !GREF(int16_t, p + kPlayerLocal) && !GREF(int16_t, p + kPlayerAttached)
         && !GREF(gaddr, entry)) {
 #ifdef RAC3_PAL
         GFN(void (*)(int), 0x00199878u)((int)p);
@@ -541,7 +572,8 @@ static int attach_hero(int slot, const member* m, int me, gaddr entry) {
     const gaddr hero = GREF(gaddr, entry);
 
     /* Match both NetPlayer and slot (seen in game code: func_L39_0061C118). */
-    return hero && GREF(gaddr, hero + 0x2558) == p && GREF(int32_t, hero + 0x2544) == slot;
+    return hero && GREF(gaddr, hero + kHeroNetworkPlayer) == p
+           && GREF(int32_t, hero + kHeroSlot) == slot;
 }
 
 /* The settings arrays read by state 17 (seen in game code: level_main_loop_mp). */

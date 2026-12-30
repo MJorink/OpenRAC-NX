@@ -871,6 +871,13 @@ static void attach(int player_address) {
     events[event_count++] = 100;
 }
 
+/* Models the map releasing its player while the room keeps the slot for a reconnect. */
+static void detach_hero(gaddr player) {
+    assert(player == net_player(1));
+    assert(mp_net_map_player(1));
+    GREF(gaddr, mp_net_map_players() + sizeof(gaddr)) = 0;
+}
+
 static int dispatches;
 
 static int lobby_dispatch(int a, int b, int c, int buf, int length, int end) {
@@ -898,9 +905,10 @@ static int lobby_dispatch(int a, int b, int c, int buf, int length, int end) {
     return length - 2;
 }
 
-/* The next callback after the four used for party changes. */
+/* Map callbacks after the four used for party changes. */
 enum {
-    kMapEventHandler = 5
+    kMapEventHandler = 5,
+    kRemoveHero
 };
 
 /* Records the events a late join sends to a map object, in delivery order. */
@@ -938,6 +946,8 @@ openrac_host_fn openrac_guest_function(gaddr addr) {
             return (openrac_host_fn)host_change;
         case kMapEventHandler: /* Map object's event handler. */
             return (openrac_host_fn)record_map_event;
+        case kRemoveHero: /* Release a remote hero. */
+            return (openrac_host_fn)detach_hero;
         case 0x19B8D8:
         case 0x19B798:
             return (openrac_host_fn)medius_host;
@@ -3576,7 +3586,7 @@ static void staging_edits(void) {
 
 /* Run the late PlayerData path after a release has arrived. An empty slot
  * or a PlayerData object without its NetPlayer binding cannot count as a hero. */
-static void late_hero(void) {
+static void start_late_hero(void) {
     setup();
     overlay = 40;
     room.host = 20;
@@ -3607,6 +3617,39 @@ static void late_hero(void) {
     GREF(int16_t, net_player(1) + 0x1A2) = 1;
     assert(mp_net_obj_reconcile() && !dme.held_start && GREF(int16_t, at(GS_STATE, 0)) == 8);
     assert(mp_net_obj_reconcile() && event_count == 1 && events[0] == 100);
+}
+
+/* Checks that a reserved slot cannot hold a hero or its objects while its console is away. */
+static void test_away_hero(void) {
+    start_late_hero();
+    GREF(gaddr, kDetachCallback) = kRemoveHero;
+    room.m[1].away = 1;
+
+    /* The room can migrate before the reconnect window ends. */
+    room.host = srv.session;
+    assert(mp_net_obj_reconcile() && !mp_net_map_player(1));
+    assert(mp_net_obj_reconcile() && !mp_net_map_player(1));
+    assert(mp_net_map_player(0) && GREF(int16_t, at(GS_CLIENT, 1)) == 1);
+    assert(event_count == 1);
+
+    /* The same player data allows exactly one new attachment. */
+    room.m[1].away = 0;
+    assert(mp_net_obj_reconcile() && mp_net_map_player(1));
+    assert(mp_net_obj_reconcile() && event_count == 2);
+
+    /* The fake level has no unload pass to free the second attachment. */
+    detach_hero(net_player(1));
+    GREF(int16_t, net_player(1) + kPlayerAttached) = 0;
+    GREF(gaddr, kDetachCallback) = 0;
+    GREF(gaddr, ATTACH_CALLBACK) = 0;
+    mp_net_party_gone();
+    GREF(gaddr, SETTINGS) = 0;
+    overlay = MENU_PROGRAM;
+}
+
+/* Checks the attached count while another console loads. */
+static void late_hero(void) {
+    start_late_hero();
 
     /* Another late player still loads. The map waits for as many heroes as the match has here,
      * and counts that player only once it runs its units. */
@@ -9017,6 +9060,7 @@ int main(int argc, char** argv) {
     news_records();
     test_advert_fields();
     staging_edits();
+    test_away_hero();
     late_hero();
     late_scores();
     test_all_maps_loaded();
