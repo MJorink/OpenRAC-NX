@@ -69,13 +69,15 @@ def colour_entries(gameplay: bytes, word: int = 0x94) -> dict[int, bytes]:
 
 
 def decode_slots(entry: bytes, count: int) -> list[tuple[int, int, int, int]]:
-    """The entry's COUNT slot colours, RGBA bytes (0x80 = 1.0), before lighting."""
+    """The entry's COUNT slot colours, RGBA bytes (0x80 = 1.0), before lighting. An entry can hold
+    fewer than its class has (Aranos' monitors: 210 of 214). The game copies what is there and lights
+    whatever its memory held after it; here those slots get the entry's base colour."""
     word, = struct.unpack_from("<I", entry, 0)
     base = (word & 0xFF, (word >> 8) & 0xFF, (word >> 16) & 0xFF, 0x80)
     shift = word >> 24
+    held = min(count, (len(entry) - 4) // 2)
     slots = []
-    for i in range(count):
-        h, = struct.unpack_from("<H", entry, 4 + 2 * i)
+    for h in struct.unpack_from(f"<{held}H", entry, 4) + (0,) * (count - held):
         fields = ((h & 31) << 3, ((h >> 5) & 31) << 3, ((h >> 10) & 31) << 3, (h >> 15) << 7)
         slots.append(tuple(min(255, b + (v >> shift)) for b, v in zip(base, fields)))
     return slots

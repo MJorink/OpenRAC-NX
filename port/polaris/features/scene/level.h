@@ -66,9 +66,10 @@ inline constexpr int kManifestFormat = 4;
 // in the flights too; 23 with the skeleton of a class whose bind pose has a sheared joint; 24 with
 // the ties' second pass that covers their faces (Hrugis Cloud's strut lamps).
 // Rac1 and Going Commando, 25 with authored terrain, tie, shrub and moby LODs. Going Commando's 26
-// with the ties' second pass as the reflection it is (Feltzin's stations).
+// with the ties' second pass as the reflection it is (Feltzin's stations); 27 with the colours of the
+// ties that have fewer of them than their class (Aranos' monitors).
 inline constexpr int kRac1ManifestFormat = 25;
-inline constexpr int kManifestFormatNewest = 26;
+inline constexpr int kManifestFormatNewest = 27;
 
 // One vertex of the level's shared vertex array, as every model's primitives index it.
 struct Vertex {

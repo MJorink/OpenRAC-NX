@@ -323,6 +323,8 @@ private:
     // How the game lights mobys by its point lights, and where those are, 0 for nowhere.
     scene::PointLightRules m_point_rules{};
     gaddr m_point_bank = 0;
+    // Where the level's fixed point lights are (GameProfile::fixed_point_lights), 0 for none.
+    gaddr m_fixed_lights = 0;
 
     // The tick's mobys as they are read, as TickMobys has them.
     std::vector<scene::Instance> m_live;

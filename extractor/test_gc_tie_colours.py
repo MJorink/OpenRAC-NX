@@ -55,6 +55,13 @@ class SlotTests(unittest.TestCase):
         self.assertEqual(colours.slot_positions(data)[3], 10)
         self.assertEqual((colours.position_scale(data), colours.slot_brightness(data, 0)), (2.0, []))
 
+    def test_a_short_entry_gives_the_rest_its_base_colour(self):
+        data = tie(b"".join(struct.pack("<3hH", 0, 0, 0, i) for i in range(4)), 4)
+        short = struct.pack("<I2H", 0x00302010, 1, 1 << 5)
+        self.assertEqual(colours.decode_slots(short, 4),
+                         [(24, 32, 48, 0x80), (16, 40, 48, 0x80), (16, 32, 48, 0x80), (16, 32, 48, 0x80)])
+        self.assertEqual(len(colours.vertex_colours(short, data, IDENTITY, DARK)), 4)
+
     def test_entries_are_found_by_their_header_word(self):
         data = struct.pack("<II", 0, 8) + struct.pack("<hH2H", 7, 2, 1, 2) + struct.pack("<h", -1) + bytes(4)
         self.assertEqual(colours.colour_entries(data, 4), {7: struct.pack("<2H", 1, 2)})

@@ -499,6 +499,15 @@ public:
         return scene::PointLightRules::None;
     }
 
+    // Where the level's fixed point lights are, which MobyProc adds to the moving ones for the mobys
+    // that take them (add_fixed_lights in frontend/moby_look.cpp has the layout); 0 for a game or a
+    // level with none.
+    [[nodiscard]] virtual std::uint32_t fixed_point_lights(
+        std::span<const std::uint8_t> /*ram*/
+    ) const {
+        return 0;
+    }
+
     // The light bank MobyProc sends to the scratchpad (16 directional sets of 0x40 bytes, then the
     // 8 point lights), in the program loaded now, for a game whose programs each carry a copy of
     // their own that the executable's address does not relocate to (Up Your Arsenal: the boot

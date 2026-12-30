@@ -84,6 +84,7 @@ MobyReader::MobyReader(
 
     m_animate = animate;
     m_point_bank = m_point_rules != scene::PointLightRules::None ? light_bank_in_ram() : 0;
+    m_fixed_lights = m_point_bank != 0 ? g->render.profile->fixed_point_lights(m_ram) : 0;
 #ifdef OPENRAC_LIGHT_AUTHORING
     m_attached_catalog = enhanced_graphics_available()
                              ? enhanced::current_object_lights(g->render.level.game)
@@ -212,6 +213,7 @@ FrameZoom MobyReader::find_frame_zoom() {
     // A level's world under a menu is not the frame's camera: the menu's own cameras are
     // (frontend/menu_layers.h).
     std::vector<float> own_tans;
+
     own_tans.reserve(g->moby_cameras.size());
 
     // The tangent of each own camera's view.

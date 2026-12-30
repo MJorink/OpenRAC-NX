@@ -120,7 +120,8 @@ FORMAT = 4
 # faces (ties.multipass_layer): Hrugis Cloud's red and yellow strut lamps, missing before.
 # Rac1 and Going Commando, 25: the authored terrain, tie, shrub and moby LODs.
 # Going Commando 26: that second pass's normals, for the reflection it is; read as STs before, it
-# drew stripes over Feltzin's stations.
+# drew stripes over Feltzin's stations. 27: the ties whose colour entry is shorter than their class
+# (gc_tie_colours.decode_slots): Aranos' monitors were white.
 # Deadlocked, 5: the moby classes' animations (moby_anim.packed_keys), and their bind matrices the
 # right way round (they were transposed, so a joint turned in the bind pose bent its mesh); and the
 # moby classes its missions load (missions.py). 6: the missions' instances ("missions"), and every
@@ -132,7 +133,7 @@ FORMAT = 4
 # classes (manifest "moby_palettes"): his suit is red, not palette 0's blue, which the second player's is.
 # 8: the moby classes of the scenes in co-op's levels too, which play the story's (wads.scene_level): the
 # screen after the first lesson was empty without Gleeman Vox.
-GAME_FORMATS = {"rac1": 25, "rac2": 26, "rac3": 23, "rac4": 8}
+GAME_FORMATS = {"rac1": 25, "rac2": 27, "rac3": 23, "rac4": 8}
 
 
 def levels_format(game: str) -> int:

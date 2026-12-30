@@ -883,12 +883,14 @@ target_link_libraries(openrac_viewer_lib INTERFACE openrac_scene_renderer openra
   openrac_enhanced_textures)
 
 # MobyProc's distance test and fade (game/common/moby_proc.h) and the wind in trees and bushes
-# (game/common/scenery_sway.h), which the games' profiles share, and the reader of each game's draw
-# distance exceptions (game/common/draw_distance_list.h).
+# (game/common/scenery_sway.h), which the games' profiles share, the reader of each game's draw
+# distance exceptions (game/common/draw_distance_list.h), the point lights on the mobys
+# (game/common/moby_point_light.h) and the colours of the ties (game/common/tie_colours.h).
 add_library(openrac_game_moby_proc STATIC
   game/common/moby_proc.cpp game/common/draw_distance_list.cpp game/common/scenery_sway.cpp
   game/common/sound_slots.cpp game/common/level_walls.cpp game/common/level_grid.cpp
-  game/common/sound_world.cpp)
+  game/common/sound_world.cpp game/common/moby_point_light.cpp
+  game/common/tie_colours.cpp)
 target_include_directories(openrac_game_moby_proc PRIVATE runtime/include)
 target_link_libraries(openrac_game_moby_proc PUBLIC openrac_scene_renderer)
 openrac_warnings(openrac_game_moby_proc)
@@ -935,6 +937,7 @@ openrac_add_test(camera_target LIBS openrac_game_rac1_profile)
 openrac_add_test(rac1_diagnostics LIBS openrac_game_rac1_profile)
 openrac_add_test(rac1_game_state LIBS openrac_game_rac1_profile)
 openrac_add_test(moby_fade LIBS openrac_game_rac1_profile openrac_ps2float)
+openrac_add_test(moby_point_light LIBS openrac_game_moby_proc)
 openrac_add_test(shrub_proc LIBS openrac_game_rac1_profile openrac_ps2float)
 openrac_add_test(water_interactions LIBS openrac_game_rac1_profile)
 # Ratchet & Clank's built-in keyboard and mouse (game/rac1/keyboard_mouse): its logic alone, with

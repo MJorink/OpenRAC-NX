@@ -34,8 +34,8 @@ control protocol), `touch/` (the on-screen pad's data) and `include/openrac/` (t
 - `mod_ui.h`, `mod_menu.h`, `mod_overlay.h`, `mod_touch.h`: what mods add to menus, the picture
   and the on-screen pad.
 - `mod_play.h`, `mod_play_queries.h`: the mods' play calls (multiplayer) and their queries.
-- `moby_proc.h`, `draw_distance_list.h`, `particle_texture_cache.h`: shared render helpers for
-  mobys and particles.
+- `moby_proc.h`, `moby_point_light.h`, `tie_colours.h`, `draw_distance_list.h`,
+  `particle_texture_cache.h`: shared render helpers for mobys, ties and particles.
 
 `mod_weapon_wheel.inc`, `mod_weapon_native.inc` and `frontend/special_acquisition.inc` are parts
 of one source file each, included once; they are not interfaces.

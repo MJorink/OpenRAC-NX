@@ -30,6 +30,7 @@
 #include "game/common/lib/effect_texture.h"
 #include "game/common/moby_proc.h"
 #include "game/common/scenery_sway.h"
+#include "game/common/tie_colours.h"
 #include "openrac/guest.h"
 #include "polaris/core/math.h"
 
@@ -104,6 +105,9 @@ struct Release {
     // The words with the Giant Clank battles' lists of ties and of shrubs, one list for each
     // building (scenery_hidden_by_distance).
     std::array<std::uint32_t, 2> building_lists;
+    // The words with the number of the level's fixed point lights and where they are
+    // (fixed_point_lights).
+    std::array<std::uint32_t, 2> fixed_lights;
 };
 
 // USA v1.01's, as the decompilation names them.
@@ -153,6 +157,7 @@ constexpr Release kNtsc{
     0x001B1B90u,
     0x00189E20u,
     {0x001A9014u, 0x001A901Cu},
+    {0x001B1994u, 0x001B1998u},
 };
 // clang-format on
 
@@ -901,6 +906,17 @@ public:
         return scene::PointLightRules::ByLuminance;
     }
 
+    [[nodiscard]] std::uint32_t fixed_point_lights(
+        std::span<const std::uint8_t> ram
+    ) const override {
+        const auto [count, table] = m_release.fixed_lights;
+
+        // The table stays from the level before when this one has no lights.
+        return host::read_guest<std::int32_t>(ram, openrac_relocate_data(count)) > 0
+                   ? host::read_guest<std::uint32_t>(ram, openrac_relocate_data(table))
+                   : 0;
+    }
+
     // LoadDiscTableTexture records the equipped paint at level load and the previewed paint
     // in the Ship Shack. For paints 18-255 it records the number without reading the disc.
     [[nodiscard]] scene::TextureVariants texture_variants(
@@ -986,6 +1002,13 @@ public:
     // gp + 0x30A8 (LightShrubs, 0x2E2C4C).
     [[nodiscard]] std::array<std::uint32_t, 4> scenery_matrices() const override {
         return m_release.scenery_matrices;
+    }
+
+    // The colours light_controller_update gives its ties: Aranos' lamps, blue and pulsing.
+    [[nodiscard]] scene::TieColours tie_colours(
+        std::span<const std::uint8_t> ram, std::span<const std::uint8_t> records
+    ) const override {
+        return host::read_tie_colours(ram, records, openrac_relocate_data(m_release.sway[0]));
     }
 
     // TieProc (0x2F1010) reads its class table at 0x216280 and the class count at gp + 0x31C0,

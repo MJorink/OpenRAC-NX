@@ -60,7 +60,7 @@ uniform vec4 light_sets[64];
 // A point-lit moby's third light (LevelScene::set_moby_point_lights): colour, then the direction
 // from the lights to it, for the record moby_light.x / 256 - 1 names. Going Commando's moby
 // program gives it no back light.
-uniform vec4 moby_point_lights[64];
+uniform vec4 moby_point_lights[128];
 #endif
 
 // MobyProc's scaling of a cross-faded light direction by VRSQRT of its squared length. A zero
@@ -398,7 +398,7 @@ void main() {
         fb = max(fb, -abs(cb.w) * fb);
         vec3 lit = moby_ambient.rgb + ca.rgb * fa + cb.rgb * fb;
         int point = (int(moby_light.x + 0.5) >> 8) - 1;
-        if (point >= 0 && point < 32) {
+        if (point >= 0 && point < 64) {
             vec3 dp = moby_point_lights[2 * point + 1].xyz;
             lit += moby_point_lights[2 * point].rgb * max(dot(-dp, nw), 0.0);
         }

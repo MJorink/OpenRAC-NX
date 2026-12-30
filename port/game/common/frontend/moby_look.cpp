@@ -15,6 +15,7 @@
 #include "common/log.h"
 #include "frontend.h"
 #include "game/common/frontend/moby_reader.h"
+#include "game/common/moby_point_light.h"
 #include "polaris/features/scene/moby_passes.h"
 #include "polaris/features/scene/moby_pose.h"
 
@@ -67,138 +68,9 @@ void apply_mod_material(scene::Instance& instance, const mods::MobyMaterial& mat
     }
 }
 
-// The point lights' sum for one moby (moby_point_light): their colours, their weighted directions,
-// the direction of the last light counted, and how many reach the moby.
-struct PointLightSum {
-    std::array<float, 3> colour{};     // The lights' colours, each times its weight.
-    std::array<float, 3> direction{};  // The unit directions, each times its weight.
-    std::array<float, 3> single{};     // The last light's unit direction.
-    int count = 0;                     // The lights that reach the moby.
-};
-
-// Sums the eight point lights at `points` (0x20 bytes each) that reach a moby whose sphere centre
-// is `centre`, as moby_point_light describes, weighting the directions by `rules`.
-PointLightSum sum_point_lights(
-    const std::uint8_t* points, const std::array<float, 4>& centre, scene::PointLightRules rules
-) {
-    PointLightSum sum;
-
-    // Each of the eight point lights, 0x20 bytes each.
-    for (std::uint32_t i = 0; i < 8; ++i) {
-        std::array<float, 8> light{};
-
-        std::memcpy(light.data(), points + static_cast<std::size_t>(i) * 0x20, sizeof(light));
-        std::uint64_t xy = 0;
-
-        std::memcpy(&xy, points + static_cast<std::size_t>(i) * 0x20 + 0x10, sizeof(xy));
-
-        // A light whose x and y are both 0 is left out.
-        if (xy == 0) {
-            continue;
-        }
-
-        const float reach = light[7] * 1024.0f;
-        std::array<float, 3> away{};
-        float squared = 0.0f;
-
-        // The vector from the light to the moby, in the moby's units (x 1024).
-        for (int c = 0; c < 3; ++c) {
-            away[c] = centre[c] - light[4 + c] * 1024.0f;
-            squared += away[c] * away[c];
-        }
-
-        // A light out of reach, or at the moby's centre, gives nothing.
-        if (!(squared - reach * reach <= 0.0f) || squared <= 0.0f) {
-            continue;
-        }
-
-        const float distance = std::sqrt(squared);
-        const float weight = 1.0f - distance * (1.0f / 1024.0f / light[7]);
-
-        // Going Commando weights a direction by its colour's (r + g + b) x 0.332, Ratchet & Clank
-        // by the light's 1 - distance / reach (boot 0x2122A8, vmaddaw by the weight in w).
-        const float pull =
-            rules == scene::PointLightRules::ByLuminance
-                ? (light[0] * weight + light[1] * weight + light[2] * weight) * 0.33203125f
-                : weight;
-
-        // The colour and the pull toward each light, over the three components.
-        for (int c = 0; c < 3; ++c) {
-            sum.colour[c] += light[c] * weight;
-            sum.single[c] = away[c] / distance;
-            sum.direction[c] += sum.single[c] * pull;
-        }
-
-        ++sum.count;
-    }
-
-    return sum;
-}
-
-// Returns the third light the moby program gives a moby from the point lights (Going Commando's
-// MobyProc; Ratchet & Clank's at boot 0x211808 is the same but for the weights): the eight after
-// the light bank's 16 sets, {colour, falloff, position, reach}, a light whose x and y are both 0
-// left out (0x2A51C8). Each light within reach of the moby's sphere centre (+0x00, units of
-// 1/1024) gives its colour times 1 - distance / reach, from it towards the moby (0x2A5810). One is
-// the light as it is, its colour at least 0; several are summed, the directions weighted as
-// `rules` says (sum_point_lights) and normalised (0x2A5960). Returns the colour (w 0) and world
-// direction (w 0), or nothing when no light reaches the moby.
-std::optional<std::array<float, 8>> moby_point_light(
-    std::span<const std::uint8_t> ram, gaddr bank, std::uint32_t moby, scene::PointLightRules rules
-) {
-    constexpr std::uint32_t kPoints = 16 * 0x40;
-
-    // The eight point lights after the 16 sets, and the moby's sphere, must be in memory.
-    if (bank == 0 || bank + kPoints + 8 * 0x20 > ram.size() || moby + 0x10 > ram.size()) {
-        return std::nullopt;
-    }
-
-    std::array<float, 4> centre{};
-
-    std::memcpy(centre.data(), ram.data() + moby, sizeof(centre));
-    const PointLightSum sum = sum_point_lights(ram.data() + bank + kPoints, centre, rules);
-    const std::array<float, 3>& colour = sum.colour;
-    std::array<float, 3> direction = sum.direction;
-    const std::array<float, 3>& single = sum.single;
-    const int count = sum.count;
-
-    // No light reaches the moby.
-    if (count == 0) {
-        return std::nullopt;
-    }
-
-    // One light alone gives its own direction, unweighted.
-    if (count == 1) {
-        direction = single;
-    }
-
-    std::array<float, 8> out{};
-
-    // The colour is never negative.
-    for (int c = 0; c < 3; ++c) {
-        out[c] = std::max(colour[c], 0.0f);
-    }
-
-    const float length = std::sqrt(
-        direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]
-    );
-
-    // Lights that cancel out leave no direction to light from.
-    if (!(length > 0.0f) || !std::isfinite(length)) {
-        return std::nullopt;
-    }
-
-    // The direction made unit, after the colour.
-    for (int c = 0; c < 3; ++c) {
-        out[4 + c] = direction[c] / length;
-    }
-
-    return out;
-}
-
 // The mobys whose point lights are drawn: as many as the shader's moby_point_lights holds
 // (mesh.vert).
-constexpr std::size_t kPointLitMobys = 32;
+constexpr std::size_t kPointLitMobys = 64;
 
 }  // namespace
 
@@ -301,8 +173,9 @@ void MobyReader::light(DrawnMoby& d) {
         // Up to kPointLitMobys mobys near a point light take it.
         if (m_point_bank != 0 && m_point_lit.size() < kPointLitMobys) {
             // A moby with no point light near it takes none.
-            if (const auto light =
-                    moby_point_light(m_ram, m_point_bank, d.moby.address, m_point_rules)) {
+            if (const auto light = host::moby_point_light(
+                    m_ram, m_point_bank, m_fixed_lights, d.moby.address, m_point_rules
+                )) {
                 m_point_lit.push_back(*light);
                 d.instance.moby_light[0] += 256.0f * static_cast<float>(m_point_lit.size());
             }

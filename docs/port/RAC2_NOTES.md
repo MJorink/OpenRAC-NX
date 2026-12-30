@@ -104,6 +104,12 @@ Measured from the programs, not assumed (release_carry.json has each):
   0x10 (the lift button's grey pulse and green, lamps, eyes). The export marks them light slot -2
   (`Format.moby_glow_tail`) and writes the gameplay file's 16 light sets the mobys are lit with
   (`Format.moby_lights`); format 9.
+- Fixed point lights: gameplay header word 0x80 (a count, 12 bytes, then the table the loader copies
+  to `g_circle_zones`). MobyProc (0x2A64B8) adds them to the moving point lights for the mobys with bit
+  0 of +0x7E: Aranos' green light on Ratchet. The table is 64 masks of 16 bytes for x and 64 for y, a
+  bit per light and a mask per 16 units, then 16 bytes a light: u16 position and reach x 64, colour
+  x 4096. Only levels 0, 1, 6 and 8 have any. The port reads the table from the game's memory
+  (`fixed_point_lights`, `game/common/moby_point_light.cpp`).
 - Tie colours: no 64 slot colours in the instance record. The gameplay file's header word 0x94
   holds one entry per instance (a base colour and shift, then 5:5:5:1 slot colours); the game lights
   the slots with the instance's directional set and spreads them over the vertices through the
