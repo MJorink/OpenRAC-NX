@@ -326,12 +326,15 @@ struct Context {
     // OPENRAC_DK_PASS_TIMING (see dkgl.h): names, open passes, and per-name sums since the last report.
     int pass_every=0;
     bool pass_stats=false;               // OPENRAC_DK_PASS_STATS=1
+    std::string pass_cut;                // OPENRAC_DK_PASS_CUT: ",NAME,NAME,"
+    bool pass_cut_vertices=false;        // its passes end after the vertex shader, not at the clipper
+    int pass_cut_open=0;                 // open passes it names
     unsigned pass_capacity=kPassReports; // reports a slot holds
     unsigned pass_marks=1;               // reports a mark takes
     std::vector<std::array<double,kPassStatCount>> pass_stat;  // per name, sums since the last report
     std::vector<std::array<std::uint64_t,2>> pass_draws;  // per name: draws, uniform uploads since the last report
     std::uint64_t pass_stat_rejected=0;
-    struct OpenPass { std::uint16_t name; int report; unsigned slot; std::uint64_t frame; std::uint64_t draws, uploads; };
+    struct OpenPass { std::uint16_t name; bool cut; int report; unsigned slot; std::uint64_t frame; std::uint64_t draws, uploads; };
     std::vector<std::string> pass_names;
     std::vector<OpenPass> pass_stack;
     std::vector<double> pass_ms;

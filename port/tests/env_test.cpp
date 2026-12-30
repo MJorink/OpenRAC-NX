@@ -388,6 +388,7 @@ void test_debugging_md_documents_the_table() {
         {"OPENRAC_NO_BETWEEN_WHEN_BEHIND", "port/game/common/frontend/interpolation.cpp"},
         {"OPENRAC_PACING_COUNTS", "port/game/common/frontend/interpolation.cpp"},
         {"OPENRAC_DK_LATE_ACQUIRE", "port/renderer/dkgl/dkgl_core.cpp"},
+        {"OPENRAC_DK_PASS_CUT", "port/renderer/dkgl/dkgl_core.cpp"},
         {"OPENRAC_DK_PASS_STATS", "port/renderer/dkgl/dkgl_core.cpp"},
         {"OPENRAC_DK_PASS_TIMING", "port/renderer/dkgl/dkgl_core.cpp"},
         {"OPENRAC_DK_TIMING", "port/renderer/dkgl/dkgl_core.cpp"},

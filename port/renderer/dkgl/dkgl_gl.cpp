@@ -259,6 +259,9 @@ void record_viewport_scissor(DkCmdBuf c, const Target& t) {
         w = std::clamp(s.scissor[0] + s.scissor[2], 0, t.width) - x;
         h = std::clamp(s.scissor[1] + s.scissor[3], 0, t.height) - y;
     }
+    if (g->pass_cut_open > 0 && !g->pass_cut_vertices) {  // OPENRAC_DK_PASS_CUT
+        x = y = w = h = 0;
+    }
     auto& sent = g->sent;
     const int scissor[4] = {x, y, w, h};
     if (state_cache() && sent.view_valid && std::memcmp(sent.viewport, s.viewport, sizeof sent.viewport) == 0
@@ -347,7 +350,8 @@ bool record_fixed_state(DkCmdBuf c, const Target& t) {
                                    | (cap(GL_DEPTH_TEST) ? 8u : 0u) | (cap(GL_STENCIL_TEST) ? 16u : 0u)
                                    | (clip(GL_CLIP_DISTANCE0) ? 32u : 0u) | (clip(GL_CLIP_DISTANCE1) ? 64u : 0u)
                                    | (t.depth != nullptr ? 128u : 0u) | (t.depth != nullptr && t.depth->stencil ? 256u : 0u)
-                                   | (t.colour != nullptr ? 512u : 0u);
+                                   | (t.colour != nullptr ? 512u : 0u)
+                                   | (g->pass_cut_open > 0 && g->pass_cut_vertices ? 1024u : 0u);
         put(&caps, 4);
         put(&s.cull_face, 4); put(&s.front_face, 4); put(&s.polygon_mode, 4);
         put(s.colour_mask, sizeof s.colour_mask);
@@ -371,6 +375,7 @@ bool record_fixed_state(DkCmdBuf c, const Target& t) {
     r.depthClampEnable = cap(kGlDepthClamp) ? 1 : 0;
     // GL's provoking vertex is the last.
     r.provokingVertex = DkProvokingVertex_Last;
+    r.rasterizerEnable = g->pass_cut_open > 0 && g->pass_cut_vertices ? 0 : 1;  // OPENRAC_DK_PASS_CUT
     dkCmdBufBindRasterizerState(c, &r);
 
     DkColorState cs;

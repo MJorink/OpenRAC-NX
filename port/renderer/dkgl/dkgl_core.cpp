@@ -1192,6 +1192,17 @@ bool open(const Config& config, std::string& error) {
                       "primitives in/out, fragment shader invocations, samples passed beside each pass mark; diagnostic, "
                       "each mark writes {} reports)",g->pass_marks);
         }
+        if(const auto* cut=std::getenv("OPENRAC_DK_PASS_CUT");cut && *cut) {
+            std::string_view names=cut;
+            constexpr std::string_view vertices="vertices:";
+            if(names.starts_with(vertices)) {
+                g->pass_cut_vertices=true;
+                names.remove_prefix(vertices.size());
+            }
+            g->pass_cut=","+std::string(names)+",";
+            log::info("dkgl: PICTURE WRONG ON PURPOSE: the passes \"{}\" are drawn {} (OPENRAC_DK_PASS_CUT)",names,
+                      g->pass_cut_vertices ? "without rasterization" : "with an empty scissor");
+        }
         log::info("dkgl: per-pass GPU timestamps every {} frames (OPENRAC_DK_PASS_TIMING; at most {} marks a frame, "
                   "read after each slot's own fence)",g->pass_every,g->pass_capacity/g->pass_marks);
     }
@@ -1636,7 +1647,9 @@ void pass_begin(std::string_view name) {
     } else {
         ++g->pass_dropped;
     }
-    g->pass_stack.push_back({id, report, g->slot, g->frame, g->counters.draws, g->counters.uniform_uploads});
+    const bool cut = !g->pass_cut.empty() && g->pass_cut.find("," + std::string(name) + ",") != std::string::npos;
+    g->pass_cut_open += cut ? 1 : 0;
+    g->pass_stack.push_back({id, cut, report, g->slot, g->frame, g->counters.draws, g->counters.uniform_uploads});
 }
 
 void pass_end() {
@@ -1645,6 +1658,7 @@ void pass_end() {
     }
     const Context::OpenPass open = g->pass_stack.back();
     g->pass_stack.pop_back();
+    g->pass_cut_open -= open.cut ? 1 : 0;
     // Begun in another frame (a present between), or its begin was dropped: nothing to pair.
     if (open.report < 0 || open.slot != g->slot || open.frame != g->frame) {
         return;
