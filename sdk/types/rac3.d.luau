@@ -20,6 +20,9 @@ type HookPoint =
     | "rac3.bolt.spawn_pickups"
     | "rac3.bolt.spawn_pickup"
     | "rac3.bolt.collect"
+    | "rac3.hud.quick_select.init"
+    | "rac3.hud.quick_select.update"
+    | "rac3.hud.quick_select.draw"
     | "rac3.level.load"
     | "rac3.level.give_items"
     | "rac3.player.death_done"
@@ -32,6 +35,9 @@ type HookPoint =
     | "Hero_EnterMoveState"
     | "Hero_TakeDamage"
     | "Hero_Update"
+    | "Hud_QuickSelect_Draw"
+    | "Hud_QuickSelect_Init"
+    | "Hud_QuickSelect_Update"
     | "Item_Give"
     | "Item_Upgrade"
     | "Level_GiveItems"
@@ -77,6 +83,12 @@ type Bolt_SpawnPickupsFn = (moby: number, low: number, high: number, flags: numb
 type Bolt_SpawnPickupFn = (source: number, position: number, velocity: number, flags: number, value: number, counted: number) -> number
 -- rac3.bolt.collect (Bolt_Collect) i32(i32): A bolt coin collected (bolt_pickup_collect): its value added to the player's bolts (0x00142660), the bolt HUD shown for 180 frames and its sparkle. The coin's update calls it as it reaches the hero. A replacement can add more with openrac_api.bolts.
 type Bolt_CollectFn = (moby: number) -> number
+-- rac3.hud.quick_select.init (Hud_QuickSelect_Init) void(u32): Sets up the quick select's panel (quick_select_ring_init) as it opens, paused or not: the first page's eight slots from the player's quick select (0x001D4C60; the second page's eight are at 0x001D4C80), its size and fades, no slot chosen. Clank's own ring is not covered.
+type Hud_QuickSelect_InitFn = (panel: number) -> ()
+-- rac3.hud.quick_select.update (Hud_QuickSelect_Update) void(u32): The quick select each tick (quick_select_ring_update): while R1 is held (R2 in the other button layout) it shows the second page, the stick or the d-pad picks a slot, the gadget's class is loaded, and letting go of Triangle equips it and closes the panel. A short tap of Triangle, which takes the last gun, is not decided here but in the hero's own code (hero_quick_switch_button: let go within 17 ticks), so it stays the game's when this is replaced; a replacement equips nothing while no slot has been chosen, as the game does.
+type Hud_QuickSelect_UpdateFn = (selector: number) -> ()
+-- rac3.hud.quick_select.draw (Hud_QuickSelect_Draw) i32(u32): Draws the quick select (quick_select_ring_draw): the page's icons, the chosen item's name and ammo. Returns the panel's width.
+type Hud_QuickSelect_DrawFn = (panel: number) -> number
 -- rac3.level.load (Level_Load) i32(): The way to the next level (level_load, each level's copy): picks the transition for the level asked for, sets level_current (0x001D545C) and starts reading its files. Going Commando's rac2.level.load.
 type Level_LoadFn = () -> number
 -- rac3.level.give_items (Level_GiveItems) void(): A level's start (give_level_items): the standing items (the suit, the camera options, the thruster-pack) through Item_Give, then the level's own. Every level calls it as it starts.

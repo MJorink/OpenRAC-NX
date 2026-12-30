@@ -175,6 +175,30 @@ rac3.bolt.collect (Bolt_Collect) i32(i32): A bolt coin collected (bolt_pickup_co
 type Bolt_CollectFn = (moby: number) -> number
 ```
 
+### `Hud_QuickSelect_InitFn`
+
+rac3.hud.quick_select.init (Hud_QuickSelect_Init) void(u32): Sets up the quick select's panel (quick_select_ring_init) as it opens, paused or not: the first page's eight slots from the player's quick select (0x001D4C60; the second page's eight are at 0x001D4C80), its size and fades, no slot chosen. Clank's own ring is not covered.
+
+```lua
+type Hud_QuickSelect_InitFn = (panel: number) -> ()
+```
+
+### `Hud_QuickSelect_UpdateFn`
+
+rac3.hud.quick_select.update (Hud_QuickSelect_Update) void(u32): The quick select each tick (quick_select_ring_update): while R1 is held (R2 in the other button layout) it shows the second page, the stick or the d-pad picks a slot, the gadget's class is loaded, and letting go of Triangle equips it and closes the panel. A short tap of Triangle, which takes the last gun, is not decided here but in the hero's own code (hero_quick_switch_button: let go within 17 ticks), so it stays the game's when this is replaced; a replacement equips nothing while no slot has been chosen, as the game does.
+
+```lua
+type Hud_QuickSelect_UpdateFn = (selector: number) -> ()
+```
+
+### `Hud_QuickSelect_DrawFn`
+
+rac3.hud.quick_select.draw (Hud_QuickSelect_Draw) i32(u32): Draws the quick select (quick_select_ring_draw): the page's icons, the chosen item's name and ammo. Returns the panel's width.
+
+```lua
+type Hud_QuickSelect_DrawFn = (panel: number) -> number
+```
+
 ### `Level_LoadFn`
 
 rac3.level.load (Level_Load) i32(): The way to the next level (level_load, each level's copy): picks the transition for the level asked for, sets level_current (0x001D545C) and starts reading its files. Going Commando's rac2.level.load.

@@ -136,6 +136,16 @@
    "status": "differs",
    "port": "host C"
   },
+  "func_L01_0041D1E0": {
+   "is": "func_L01_0041AAC8",
+   "status": "differs",
+   "port": "hook"
+  },
+  "func_L01_0041D238": {
+   "is": "func_L01_0041AB20",
+   "status": "differs",
+   "port": "hook"
+  },
   "func_L01_0041FE80": {
    "is": "func_L01_0041D750",
    "status": "differs",

@@ -204,6 +204,45 @@
       "about": "A bolt coin collected (bolt_pickup_collect): its value added to the player's bolts (0x00142660), the bolt HUD shown for 180 frames and its sparkle. The coin's update calls it as it reaches the hero. A replacement can add more with openrac_api.bolts."
     },
     {
+      "id": "rac3.hud.quick_select.init",
+      "name": "Hud_QuickSelect_Init",
+      "signature": "void(u32)",
+      "params": [
+        "panel"
+      ],
+      "symbols": {
+        "pal": "func_L01_0041D1E0",
+        "ntsc": "func_L01_0041AAC8"
+      },
+      "about": "Sets up the quick select's panel (quick_select_ring_init) as it opens, paused or not: the first page's eight slots from the player's quick select (0x001D4C60; the second page's eight are at 0x001D4C80), its size and fades, no slot chosen. Clank's own ring is not covered."
+    },
+    {
+      "id": "rac3.hud.quick_select.update",
+      "name": "Hud_QuickSelect_Update",
+      "signature": "void(u32)",
+      "params": [
+        "selector"
+      ],
+      "symbols": {
+        "pal": "func_L01_0041D238",
+        "ntsc": "func_L01_0041AB20"
+      },
+      "about": "The quick select each tick (quick_select_ring_update): while R1 is held (R2 in the other button layout) it shows the second page, the stick or the d-pad picks a slot, the gadget's class is loaded, and letting go of Triangle equips it and closes the panel. A short tap of Triangle, which takes the last gun, is not decided here but in the hero's own code (hero_quick_switch_button: let go within 17 ticks), so it stays the game's when this is replaced; a replacement equips nothing while no slot has been chosen, as the game does."
+    },
+    {
+      "id": "rac3.hud.quick_select.draw",
+      "name": "Hud_QuickSelect_Draw",
+      "signature": "i32(u32)",
+      "params": [
+        "panel"
+      ],
+      "symbols": {
+        "pal": "func_L01_0041DC18",
+        "ntsc": "func_L01_0041B4E8"
+      },
+      "about": "Draws the quick select (quick_select_ring_draw): the page's icons, the chosen item's name and ammo. Returns the panel's width."
+    },
+    {
       "id": "rac3.level.load",
       "name": "Level_Load",
       "signature": "i32()",

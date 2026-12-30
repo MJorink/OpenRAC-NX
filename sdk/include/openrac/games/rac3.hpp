@@ -123,6 +123,30 @@ struct Bolt_Collect {
     using fn = int32_t (*)(int32_t);
 };
 
+// Sets up the quick select's panel (quick_select_ring_init) as it opens, paused or not: the first page's eight slots from the player's quick select (0x001D4C60; the second page's eight are at 0x001D4C80), its size and fades, no slot chosen. Clank's own ring is not covered.
+struct Hud_QuickSelect_Init {
+    static constexpr const char* id = "rac3.hud.quick_select.init";
+    static constexpr const char* name = "Hud_QuickSelect_Init";
+    static constexpr const char* signature = "void(u32)";
+    using fn = void (*)(uint32_t);
+};
+
+// The quick select each tick (quick_select_ring_update): while R1 is held (R2 in the other button layout) it shows the second page, the stick or the d-pad picks a slot, the gadget's class is loaded, and letting go of Triangle equips it and closes the panel. A short tap of Triangle, which takes the last gun, is not decided here but in the hero's own code (hero_quick_switch_button: let go within 17 ticks), so it stays the game's when this is replaced; a replacement equips nothing while no slot has been chosen, as the game does.
+struct Hud_QuickSelect_Update {
+    static constexpr const char* id = "rac3.hud.quick_select.update";
+    static constexpr const char* name = "Hud_QuickSelect_Update";
+    static constexpr const char* signature = "void(u32)";
+    using fn = void (*)(uint32_t);
+};
+
+// Draws the quick select (quick_select_ring_draw): the page's icons, the chosen item's name and ammo. Returns the panel's width.
+struct Hud_QuickSelect_Draw {
+    static constexpr const char* id = "rac3.hud.quick_select.draw";
+    static constexpr const char* name = "Hud_QuickSelect_Draw";
+    static constexpr const char* signature = "i32(u32)";
+    using fn = int32_t (*)(uint32_t);
+};
+
 // The way to the next level (level_load, each level's copy): picks the transition for the level asked for, sets level_current (0x001D545C) and starts reading its files. Going Commando's rac2.level.load.
 struct Level_Load {
     static constexpr const char* id = "rac3.level.load";
@@ -172,6 +196,13 @@ namespace hooks {
     namespace combat {
         using post_hit = rac3::Moby_PostHit;
     }  // namespace combat
+    namespace hud {
+        namespace quick_select {
+            using draw = rac3::Hud_QuickSelect_Draw;
+            using init = rac3::Hud_QuickSelect_Init;
+            using update = rac3::Hud_QuickSelect_Update;
+        }  // namespace quick_select
+    }  // namespace hud
     namespace item {
         using give = rac3::Item_Give;
         using upgrade = rac3::Item_Upgrade;
