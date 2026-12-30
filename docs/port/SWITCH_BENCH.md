@@ -4,8 +4,8 @@
 anisotropy, 2x draw distance), at clocks as close to stock as possible.
 
 Starting a session: read this page and [SWITCH_BENCH_STATUS.md](SWITCH_BENCH_STATUS.md), nothing more, then
-go on with the status page's next step. `git log` has the reasons for past changes. The other
-`docs/port/*SESSION*`, `CLAUDE_*` and `HANDOFF_*` pages are history: open one only for a question it answers.
+go on with the status page's next step. `git log` has the reasons for past changes. The
+session notes of October and November 2026 are out of the tree; v0.3.0's `docs/port` still has them.
 
 ## Commands
 

@@ -754,8 +754,9 @@ void render_scene(
             );
         }
     }
-    // OPENRAC_FLIGHT_POSE_AT_TICK=0 blends the flight between planets like other worlds again
-    // (docs/port/DKGL_SHIP_CANOPY_SOURCE_FIX_2026-10-29.md).
+    // OPENRAC_FLIGHT_POSE_AT_TICK=0 blends the flight between planets like other worlds again.
+    // The ship's canopy is effect geometry, which is not blended between ticks: beside a blended
+    // ship it came loose from it.
     static const bool flight_at_tick = [] {
         const char* v = std::getenv("OPENRAC_FLIGHT_POSE_AT_TICK");
         return v == nullptr || std::string_view(v) != "0";
