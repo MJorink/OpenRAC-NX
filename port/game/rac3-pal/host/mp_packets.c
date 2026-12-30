@@ -659,7 +659,7 @@ static void sign_challenge(void* record) {
 static const char* unsigned_login(const LoginProof* proof) {
     switch (proof->failure) {
         case OPENRAC_LOGIN_FAILURE_SILENT:
-            return "The launcher did not answer. Restart it and try again.";
+            return "The launcher did not answer. Restart the game from it and try again.";
         case OPENRAC_LOGIN_FAILURE_CLOCK:
             rac3_mp_log(
                 "[warning] rac3: online: this device's clock is %lld seconds %s the server's\n",

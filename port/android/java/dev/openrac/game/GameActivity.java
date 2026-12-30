@@ -6,6 +6,7 @@ package dev.openrac.game;
 import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
+import android.content.ServiceConnection;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -31,6 +32,7 @@ import android.view.WindowManager;
 
 import dev.openrac.launcher.FilesProvider;
 import dev.openrac.launcher.GamePrompt;
+import dev.openrac.launcher.LauncherLink;
 
 import java.io.File;
 import java.io.IOException;
@@ -71,6 +73,9 @@ public class GameActivity extends SDLActivity {
     private String debugLibrary;
     /** The activity's thread, where SDL's commands run (coverScreen after a style change). */
     private final Handler uiThread = new Handler(Looper.getMainLooper());
+
+    /** The process with the player's profile, null without online play. */
+    private ServiceConnection launcher;
 
     private static final int VOICE_PERMISSION = 701;
     private volatile boolean voicePaused = true;
@@ -183,7 +188,7 @@ public class GameActivity extends SDLActivity {
         Log.i(TAG, "starting lib" + library + ".so with " + String.join(" ", arguments));
         coverCutout();
         super.onCreate(savedInstanceState);
-        GamePrompt.attach(this);
+        launcher = LauncherLink.hold(this, Os.getenv("OPENRAC_SIGNER"), GamePrompt.window(this));
         preferFastestRefresh();
         coverScreen();
         // The game fades out to the launcher as it faded in (OpenracPlugin.launchGame).
@@ -552,6 +557,9 @@ public class GameActivity extends SDLActivity {
                 Log.w(TAG, "the game did not quit within " + QUIT_WAIT_MS + " ms: ending its process");
                 Process.killProcess(Process.myPid());
             }
+        }
+        if (launcher != null) {
+            unbindService(launcher);
         }
         super.onDestroy();
         // The game's state lives in its library's globals: a second play in the same process

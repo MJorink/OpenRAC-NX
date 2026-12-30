@@ -385,6 +385,39 @@ static void test_slow_open(void) {
     CHECK(!mp_account_waiting() && !mp_account_cancelled());
 }
 
+/* A launcher that never answers (Android froze it) cannot hold the player at the way in. */
+static void test_silent_launcher(void) {
+    /* Bringing a profile back ends the guest play of the test before. */
+    launcher.state = "empty 0 18 ok 0 0 0 0 0 0";
+    look();
+    choose(OPENRAC_FRONT_PROFILE_RESTORE, "", "abcd");
+    launcher.state = "ready 0 19 ok 4e6f7661 30343231 1 0 0 0";
+    look();
+    choose(OPENRAC_FRONT_PROFILE_PLAY, "", "");
+    launcher.gone = 1;
+    mp_account_begin();
+    CHECK(!look().ask);
+
+    /* One read stays out while the time runs. */
+    account_worker.defer = 1;
+    CHECK(!look().ask);
+    CHECK(look().ask && mp_account_waiting());
+
+    const int before = launcher.steps;
+
+    choose(OPENRAC_FRONT_PROFILE_PLAY, "", "");
+    CHECK(!mp_account_waiting() && !mp_account_cancelled());
+    CHECK(account_worker.guest && launcher.steps == before);
+
+    /* The late answer changes nothing, and the launcher is not asked again. */
+    launcher.gone = 0;
+    openrac_player_pump();
+    account_worker.defer = 0;
+    CHECK(look().phase == OPENRAC_FRONT_ACCOUNT_NONE);
+    mp_account_begin();
+    CHECK(!mp_account_waiting() && !look().ask);
+}
+
 /* Checks the password byte limit before anything reaches the launcher. */
 static void test_password_bytes(void) {
     const int before = launcher.steps;
@@ -470,6 +503,9 @@ int main(void) {
     test_slow_registration();
     test_slow_refresh();
     test_slow_open();
+    CHECK(account_worker.guest);
+    account_worker.guest = 0;
+    test_silent_launcher();
 
     return failed != 0;
 }

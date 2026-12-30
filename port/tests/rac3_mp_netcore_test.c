@@ -1616,7 +1616,7 @@ static void test_login_reason(void) {
         {OPENRAC_LOGIN_FAILURE_CHALLENGE, TEXT_LOGIN_REFUSED, ""},
         {OPENRAC_LOGIN_FAILURE_SILENT,
          TEXT_LOGIN_FAILED,
-         "The launcher did not answer. Restart it and try again."},
+         "The launcher did not answer. Restart the game from it and try again."},
         {OPENRAC_LOGIN_FAILURE_CLOCK,
          TEXT_LOGIN_FAILED,
          "Your device's clock is wrong. Set the right time and try again."},

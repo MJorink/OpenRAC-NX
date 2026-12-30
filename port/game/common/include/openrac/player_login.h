@@ -61,6 +61,9 @@ int openrac_player_social(const char* command, char* answer, size_t capacity);
 /* Whether the launcher has a profile to log in with. Without one the player is a guest. */
 int openrac_player_signed(void);
 
+/* Stops asking a launcher that does not answer: the player is a guest until the game ends. */
+void openrac_player_guest(void);
+
 /* Asks the launcher for consent to close the previous game on this server. */
 void openrac_player_conflict(void);
 

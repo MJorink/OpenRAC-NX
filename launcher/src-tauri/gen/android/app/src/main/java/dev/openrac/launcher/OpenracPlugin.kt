@@ -32,17 +32,6 @@ import java.util.zip.ZipInputStream
 import org.json.JSONObject
 
 @InvokeArg
-class ConflictArgs {
-  var server: String = ""
-}
-
-@InvokeArg
-class VaultArgs {
-  var seal: Boolean = false
-  var data: IntArray = intArrayOf()
-}
-
-@InvokeArg
 class LaunchArgs {
   lateinit var library: String
   var args: Array<String> = arrayOf()
@@ -101,33 +90,6 @@ private const val GPU_DRIVER_ENV = "OPENRAC_LAUNCHER_GPU_DRIVER"
  */
 @TauriPlugin
 class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
-  private val gamePrompt = GamePrompt.Channel()
-
-  @Command
-  fun gameConflict(invoke: Invoke) {
-    gamePrompt.ask(invoke.parseArgs(ConflictArgs::class.java).server) { yes ->
-      invoke.resolve(JSObject().apply { put("yes", yes) })
-    }
-  }
-
-  /** Keep the AES key in Android Keystore. Only Rust may request this operation. */
-  @Command
-  fun playerVault(invoke: Invoke) {
-    try {
-      val args = invoke.parseArgs(VaultArgs::class.java)
-      require(args.data.size == (if (args.seal) 32 else 60) && args.data.all { it in 0..255 })
-      val input = ByteArray(args.data.size) { args.data[it].toByte() }
-      val output = PlayerVault.crypt(args.seal, input)
-      input.fill(0)
-      val result = JSArray()
-      output.forEach { result.put(it.toInt() and 255) }
-      output.fill(0)
-      invoke.resolve(JSObject().apply { put("data", result) })
-    } catch (_: Exception) {
-      invoke.reject("Keystore unavailable")
-    }
-  }
-
   private val drivers: File get() = File(activity.filesDir, "gpu_drivers")
   private val selectedFile: File get() = File(drivers, "selected")
   // The library of the game started last, while it runs.
@@ -440,7 +402,6 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
       .putExtra(GameActivity.EXTRA_LIBRARY, args.library)
       .putExtra(GameActivity.EXTRA_ARGUMENTS, args.args)
       .putExtra(GameActivity.EXTRA_ENVIRONMENT, environment.map { (k, v) -> "$k=$v" }.toTypedArray())
-    gamePrompt.start(intent)
     // Recents keeps a picture of the launcher as it leaves: taken mid-way through the Play
     // animation, with the WebView's layers going away, it showed black blocks. Its card shows
     // the window's coal and the icon instead, until the launcher is back (MainActivity.onResume).

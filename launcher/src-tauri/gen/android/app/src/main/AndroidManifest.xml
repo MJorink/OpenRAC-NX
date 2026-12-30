@@ -98,6 +98,13 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- The player's profile, bound by the game and apart from the launcher, which Android can
+             end behind the game (LauncherLink.java). -->
+        <service
+            android:name=".LauncherLink"
+            android:process=":player"
+            android:exported="false" />
+
         <receiver
             android:name=".UpdateReceiver"
             android:exported="false" />

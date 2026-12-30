@@ -139,18 +139,19 @@ impl GameSigner {
         Some(proof)
     }
 
-    #[cfg(target_os = "android")]
-    pub fn listen(mut self, file: &std::path::Path) -> super::Result<String> {
+    /// Answers the game on `socket` until the next call.
+    #[cfg(any(target_os = "android", all(test, unix)))]
+    fn listen(mut self, socket: &std::path::Path) -> super::Result<()> {
         use std::io::{BufRead, BufReader, Read, Write};
         use std::os::unix::net::UnixListener;
         use std::sync::atomic::{AtomicUsize, Ordering};
         use std::time::Duration;
 
         static GENERATION: AtomicUsize = AtomicUsize::new(0);
-        let socket = file.with_file_name(format!("play-{}", hex::encode(super::random::<8>()?)));
-        let listener = UnixListener::bind(&socket).map_err(|_| "Could not start the game signer.")?;
+        // The name stays the same, so that a game finds a signer that starts again.
+        super::remove_file(socket)?;
+        let listener = UnixListener::bind(socket).map_err(|_| "Could not start the game signer.")?;
         listener.set_nonblocking(true).map_err(|_| "Could not start the game signer.")?;
-        let path = socket.to_string_lossy().into_owned();
         let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         std::thread::spawn(move || {
             while GENERATION.load(Ordering::SeqCst) == generation {
@@ -174,10 +175,30 @@ impl GameSigner {
                     _ => break,
                 }
             }
-            let _ = std::fs::remove_file(socket);
         });
-        Ok(path)
+        Ok(())
     }
+}
+
+/// Where a game on Android finds its signer, beside the launcher's settings `file`.
+#[cfg(any(target_os = "android", all(test, unix)))]
+pub fn socket(file: &std::path::Path, game: OnlineGame) -> std::path::PathBuf {
+    file.with_file_name(format!("play-{}.sock", game.id()))
+}
+
+/// Opens the profile beside `socket` and answers the game that `socket` names. Android runs this in
+/// a process of its own (src-tauri/src/player_service.rs), so it reads the settings by itself.
+#[cfg(any(target_os = "android", all(test, unix)))]
+pub fn serve(
+    desk: &Arc<Desk>,
+    path: &std::path::Path,
+    prompt: impl Fn(String, Box<dyn FnOnce(bool) + Send>) + Send + 'static,
+) -> super::Result<()> {
+    let game = OnlineGame::ALL.into_iter().find(|game| socket(path, *game) == path).ok_or("Unknown game.")?;
+    let config = crate::config::load(&path.with_file_name("launcher.json"));
+    let vault = path.with_file_name("player.key");
+    desk.open(&vault, config.multiplayer_server_host.trim(), config.multiplayer_server_port);
+    GameSigner::new(desk.clone(), &config.multiplayer_key).with_game(game).with_prompt(prompt).listen(path)
 }
 
 fn social_request(line: &str) -> Option<(u32, &str)> {
@@ -245,6 +266,35 @@ mod tests {
         }
         for refused in ["code", "become 41", "create 41 41 41", "create zz", "create 0a"] {
             assert_eq!(signer.answer(&format!("openrac-sign SOCIAL 8 account {refused}")), "refused", "{refused}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_game_reaches_a_signer_that_started_again() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixStream;
+        use std::path::Path;
+        use std::time::Duration;
+
+        fn ask(path: &Path) -> String {
+            let mut game = UnixStream::connect(path).unwrap();
+            game.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            writeln!(game, "openrac-sign SOCIAL 1 account state").unwrap();
+            let mut line = String::new();
+            BufReader::new(game).read_line(&mut line).unwrap();
+            line
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = socket(&dir.path().join("launcher.json"), OnlineGame::Rac4);
+        assert!(serve(&Arc::default(), &dir.path().join("play-rac9.sock"), |_, _| {}).is_err());
+        // The second one stands for a new process: it knows nothing of the first.
+        for _ in 0..2 {
+            serve(&Arc::default(), &path, |_, _| {}).unwrap();
+            // The signer before this one has stopped by now and must not take the socket with it.
+            std::thread::sleep(Duration::from_millis(150));
+            assert!(ask(&path).starts_with("social 1 ok empty "));
         }
     }
 

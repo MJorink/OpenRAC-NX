@@ -36,6 +36,12 @@ While the launcher is minimised, starting it again (its shortcut, or the Dock's
 icon on macOS) brings it back. A "shown" line read after the game ended
 changes nothing. The intro draws no touch pad and no overlay over the logo.
 
+An online game (rac3, rac4) asks the launcher about the player's profile until
+it ends, also when a shortcut or Steam started it. So on a desktop, closing the
+launcher during such a game only hides its window. Starting the launcher again
+shows it. If it stays closed, the launcher quits when the game ends. Quit in
+the macOS menu still ends it at once.
+
 ## Per system
 
 | System | Launcher minimised | Focus back on quit |

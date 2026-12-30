@@ -78,7 +78,12 @@ until the game acknowledges the displayed code.
 
 The launcher sets `OPENRAC_SIGNER` for both games: `pipe` on a desktop, the path
 of a private Unix socket on Android. The game writes a line that starts with
-`openrac-sign ` and reads one line back.
+`openrac-sign ` and reads one line back. On Android a process of its
+own answers (`LauncherLink.java`, `player_service.rs`). The game binds it,
+because Android can end or freeze the launcher behind a game. The launcher
+itself does not open the profile there. On a desktop the launcher keeps running
+behind the game, even with its window closed
+([LAUNCHER_SESSION.md](../../docs/port/LAUNCHER_SESSION.md)).
 
 - `GAME` and `HUB` carry a server's signed challenge. The answer is the login's
   proof, or `guest` without a profile. The game then sends its install id.
@@ -90,6 +95,7 @@ of a private Unix socket on Android. The game writes a line that starts with
     profile. `seen` clears the reminder after the player continues.
   - After ten seconds in `opening`, the game offers guest play. Choosing it
     sends `guest` to keep this game unsigned even if the device unlocks later.
+    A launcher that says nothing at all is not asked again until the game ends.
   - `create`, `adopt`, `restore`, `unlock`, `rename`, `website`, `approve`,
     `decline`, `others`, `leave`, `delete` and `refresh` start a step. SERIAL
     grows when it ends, and RESULT is `ok` or the word for what went wrong.

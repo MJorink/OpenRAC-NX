@@ -199,6 +199,11 @@ int main() {
     CHECK(openrac_player_failure(&ahead) == OPENRAC_LOGIN_FAILURE_CLOCK && ahead >= 600);
     CHECK(ask_at(now, "") == OPENRAC_LOGIN_FAILED);
     CHECK(openrac_player_failure(nullptr) == OPENRAC_LOGIN_FAILURE_SILENT);
+
+    // A guest by choice signs in without the silent launcher.
+    openrac_player_guest();
+    CHECK(ask_at(now, "proof\n") == OPENRAC_LOGIN_GUEST);
+    CHECK(!openrac_player_signed());
 #endif
     test_background_request();
 

@@ -64,6 +64,9 @@ offers *Return to game* and *Stop the game*.
 - **Files.** The launcher passes every path on the command line and in the
   environment (`--data`, `--levels`, `HOME`, `XDG_DATA_HOME`), so `main.cpp`
   has no Android paths.
+- **Online play.** A process of its own (`:player`, `LauncherLink.java`) keeps
+  the player's profile and signs in. The game binds it, so it runs as long as
+  the game, even when Android ends the launcher in the background.
 - **Older Android.** bionic has `backtrace()` only from Android 13 (API 33);
   Android 9 to 12 use a replacement built on `_Unwind_Backtrace`
   (`port/android/compat`). `memfd_create` goes through `syscall` below

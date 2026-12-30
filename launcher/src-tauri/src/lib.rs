@@ -11,6 +11,8 @@ use std::time::Duration;
 mod android;
 mod mod_tool;
 mod play_window;
+#[cfg(target_os = "android")]
+mod player_service;
 mod title_bar;
 
 use openrac_launcher_core::actions::{Platform, Scope};
@@ -533,30 +535,23 @@ async fn run_action(
         Scope::Version(key) if is_play => openrac_launcher_core::online::OnlineGame::find(key),
         _ => None,
     };
-    let signer = online.map(|game| {
-        open_profile(&state);
-        openrac_launcher_core::player::GameSigner::new(state.player.clone(), &config.multiplayer_key).with_game(game)
-    });
-    // Android runs the game in a separate app process.
+    // Android runs the game in a separate app process, which starts its signer (LauncherLink.java).
+    #[cfg(target_os = "android")]
+    if let Some(game) = online {
+        let file = state.config_file.as_deref().ok_or("No launcher folder.")?;
+        let socket = openrac_launcher_core::player::socket(file, game).to_string_lossy().into_owned();
+        plan.env.push((openrac_launcher_core::player::SIGNER_ENV.into(), socket));
+    }
     if is_play && Platform::current() == Platform::Android {
-        #[cfg(target_os = "android")]
-        if let Some(signer) = signer {
-            let path = state.config_file.as_deref().ok_or("No launcher folder.")?;
-            let signer = android::game_prompt(app.clone(), signer);
-            plan.env.push((openrac_launcher_core::player::SIGNER_ENV.into(), signer.listen(path)?));
-        }
         launcher_log::line(&format!("play: {}", openrac_launcher_core::jobs::command_line(&plan)));
         return android::launch(&app, &plan);
     }
-    let signer = signer.map(|signer| {
-        use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
-        let window = app.clone();
-        signer.with_prompt(move |server, reply| {
-            window.dialog().message(format!(
-                "You're already playing on server {server}. Close that game? If you choose Yes, join the same server again within a minute."
-            )).title("Online play").buttons(MessageDialogButtons::YesNo).show(reply);
-        })
-    });
+    #[cfg(not(desktop))]
+    let signer = None;
+    #[cfg(desktop)]
+    let signer = online.map(|game| game_signer(&app, game));
+    #[cfg(desktop)]
+    let needs_launcher = Mutex::new(online.map(|_| play_window::Online::new(&app)));
     let app_handle = app.clone();
     let title = plan.title.clone();
     launcher_log::line(&format!("run: {}", openrac_launcher_core::jobs::command_line(&plan)));
@@ -590,6 +585,9 @@ async fn run_action(
                         code.map_or("stopped by a signal (no exit code)".to_string(), |c| format!("exit code {c}"))
                     }
                 ));
+                // A launcher closed during the game quits here.
+                #[cfg(desktop)]
+                drop(needs_launcher.lock().unwrap().take());
                 if is_play {
                     // A game that crashed wrote no "leaving": its end brings the window back.
                     play_window.come_back(&app_handle);
@@ -2428,7 +2426,28 @@ async fn appear_online(state: State<'_, AppState>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || desk.appear_online()).await.map_err(|e| e.to_string())?
 }
 
+/// Answers the online game that starts about the player's profile, and asks the player in a dialog
+/// when they left a game open on another server.
+#[cfg(desktop)]
+fn game_signer<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    game: openrac_launcher_core::online::OnlineGame,
+) -> openrac_launcher_core::player::GameSigner {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    let state = app.state::<AppState>();
+    open_profile(&state);
+    let key = state.config.lock().unwrap().multiplayer_key.clone();
+    let window = app.clone();
+    let signer = openrac_launcher_core::player::GameSigner::new(state.player.clone(), &key);
+    signer.with_game(game).with_prompt(move |server, reply| {
+        window.dialog().message(format!(
+            "You're already playing on server {server}. Close that game? If you choose Yes, join the same server again within a minute."
+        )).title("Online play").buttons(MessageDialogButtons::YesNo).show(reply);
+    })
+}
+
 /// Opens the player's profile for the online game that starts. The game shows it and changes it.
+#[cfg(desktop)]
 fn open_profile(state: &AppState) {
     let Some(config_file) = &state.config_file else { return };
     let config = state.config.lock().unwrap().clone();
@@ -2437,6 +2456,7 @@ fn open_profile(state: &AppState) {
 }
 
 /// A player who hides from friends hides from Discord too, so a kept profile is read at the start.
+#[cfg(desktop)]
 fn follow_visibility(app: &tauri::AppHandle) {
     let handle = app.clone();
     let state = app.state::<AppState>();
@@ -3001,14 +3021,34 @@ fn play_from_shortcut<R: tauri::Runtime>(
     // The game opens with the logo here too; nobody reads its lines, so the window stays as it is.
     plan.env.extend(openrac_launcher_core::session::env(&openrac_launcher_core::session::new_id(), std::process::id()));
     launcher_log::line(&format!("play: {}", jobs::command_line(&plan)));
-    let mut child = jobs::spawn_detached(&plan, Some(&root)).map_err(shown)?;
-    let app = app.clone();
-    std::thread::spawn(move || {
-        let _ = child.wait();
+    let handle = app.clone();
+    let over = move || {
         SHORTCUT_PLAYS.fetch_sub(1, Ordering::SeqCst);
         if exit_after {
-            app.exit(0);
+            play_window::quit(&handle);
         }
+    };
+    // An online game needs the player's profile, as from the Play button.
+    if let Some(game) = openrac_launcher_core::online::OnlineGame::find(&key) {
+        let needs_launcher = play_window::Online::new(app);
+        let ended = Mutex::new(Some((over, needs_launcher)));
+        let sink = move |event| {
+            // Its output is only read, so that the game never waits for a full pipe.
+            if !matches!(event, Event::Exit { .. }) {
+                return;
+            }
+            if let Some((over, needs_launcher)) = ended.lock().unwrap().take() {
+                drop(needs_launcher);
+                over();
+            }
+        };
+        let signer = Some(game_signer(app, game));
+        return state.jobs.start_with_signer(&plan, Some(&root), signer, sink).map(drop).map_err(shown);
+    }
+    let mut child = jobs::spawn_detached(&plan, Some(&root)).map_err(shown)?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+        over();
     });
     Ok(())
 }
@@ -3125,7 +3165,6 @@ fn hold_text(hold: Option<&openrac_launcher_core::mod_updates::Hold>) -> String 
 /// ends with the game); otherwise the launcher was open already.
 #[cfg(desktop)]
 fn handle_play_request<R: tauri::Runtime>(app: &AppHandle<R>, arg: &str, own: bool) {
-    let window = app.get_webview_window("main");
     match play_from_shortcut(app, arg, own) {
         Ok(()) => {
             if own {
@@ -3142,11 +3181,7 @@ fn handle_play_request<R: tauri::Runtime>(app: &AppHandle<R>, arg: &str, own: bo
                 *PENDING_GAME.lock().unwrap() = Some(key.clone());
                 let _ = app.emit("open-game", key);
             }
-            if let Some(window) = window {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            play_window::open(app);
         }
     }
 }
@@ -4051,16 +4086,22 @@ fn with_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
             return;
         }
         forward_link(app, &args);
-        if let Some(window) = app.get_webview_window("main") {
-            let _ = window.unminimize();
-            let _ = window.show();
-            let _ = window.set_focus();
-        }
+        play_window::open(app);
     }));
     // A mod's own page (mod_tool.rs), served from its folder under an address of its own.
     let builder = builder.register_asynchronous_uri_scheme_protocol(mod_tool::SCHEME, |ctx, request, responder| {
         let app = ctx.app_handle().clone();
         tauri::async_runtime::spawn_blocking(move || responder.respond(mod_tool::serve(&app, &request)));
+    });
+    // An online game keeps the launcher running behind it.
+    #[cfg(desktop)]
+    let builder = builder.on_window_event(|window, event| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            if play_window::closing(window) {
+                launcher_log::line("the window closed; the launcher quits with the online game");
+                api.prevent_close();
+            }
+        }
     });
     let builder = builder
         .plugin(tauri_plugin_deep_link::init())
@@ -4143,6 +4184,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         mod_index: Mutex::new(None),
     });
     set_up_deep_links(app);
+    // Only a desktop has Discord. On Android another process keeps the profile (player_service.rs).
+    #[cfg(desktop)]
     follow_visibility(app.handle());
     #[cfg(desktop)]
     if let Some(game) = play {
@@ -4167,11 +4210,7 @@ fn listen_for_links(app: &tauri::App, pending: &Arc<Mutex<Option<String>>>) {
         *pending.lock().unwrap() = Some(link);
         let _ = handle.emit("modset-link", ());
         #[cfg(desktop)]
-        if let Some(window) = handle.get_webview_window("main") {
-            let _ = window.unminimize();
-            let _ = window.show();
-            let _ = window.set_focus();
-        }
+        play_window::open(&handle);
     });
 }
 
@@ -4356,5 +4395,10 @@ fn start_log(app: &tauri::App, config_file: Option<&Path>) {
             app.package_info().version,
             Platform::current()
         ));
+        // Android can end the launcher behind a game, and only the next start can say why.
+        #[cfg(target_os = "android")]
+        if let Ok(exit) = std::env::var("OPENRAC_LAST_EXIT") {
+            launcher_log::line(&format!("its last process ended: {}", exit.replace('\n', " ")));
+        }
     }
 }

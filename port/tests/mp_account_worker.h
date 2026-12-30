@@ -18,7 +18,12 @@ static struct {
     int defer;             /* Hold the answer for the next frame. */
     void* reply;           /* The worker's copy until the game pumps it. */
     void (*finish)(void*); /* The callback that consumes the copy. */
+    int guest;             /* The game went on without the launcher. */
 } account_worker = {.defer = 1};
+
+void openrac_player_guest(void) {
+    account_worker.guest = 1;
+}
 
 void openrac_player_pump(void) {
     void* reply = account_worker.reply;

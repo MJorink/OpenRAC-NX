@@ -42,6 +42,8 @@ static struct {
     int64_t step_deadline;
     int delayed;        /* Back can leave a submitted step or a code read running. */
     int slow;           /* Guest play is available despite a stalled key store. */
+    int heard;          /* The launcher answered during this visit. */
+    int alone;          /* The game chose guest play without the launcher, until it ends. */
     char pending[1100]; /* A single encoded command waiting for refresh. */
     int chosen;         /* they made or brought back a profile, and look at it now */
     int asked;          /* the last step, 0 for none, else its id and one more */
@@ -395,6 +397,7 @@ static void state_ready(void* record) {
     }
 
     account.reading = 0;
+    account.heard |= request->accepted;
 
     /* A lost or incomplete reply cannot dismiss the box or complete a pending change. */
     if (!request->accepted || !read_state(request->answer, &account.view)) {
@@ -423,13 +426,18 @@ static void state_ready(void* record) {
 }
 
 void mp_account_tick(int64_t now) {
+    /* A silent launcher holds each read for seconds, so the wait is counted here as well. */
+    if (account.view.phase == OPENRAC_FRONT_ACCOUNT_OPENING) {
+        follow_entry(now);
+    }
+
     /* Keep drawing while the worker waits for the launcher. */
     if (account.reading || now < account.next) {
         return;
     }
 
-    /* Only a game started without the launcher can skip the first reply. */
-    if (!openrac_env_string("OPENRAC_SIGNER")) {
+    /* Only a game without the launcher can skip the first reply. */
+    if (account.alone || !openrac_env_string("OPENRAC_SIGNER")) {
         account.view = (openrac_front_account){0};
         follow_entry(now);
         account.next = now + CALM_MS;
@@ -453,7 +461,7 @@ void mp_account_begin(void) {
     account.entry = account.guest && !account.unseen && !account.asked ? ENTRY_FREE : ENTRY_WAITS;
     /* Hide the previous visit's choice until the first poll returns. */
     account.view.phase = OPENRAC_FRONT_ACCOUNT_OPENING;
-    account.deadline = account.slow = 0;
+    account.deadline = account.slow = account.heard = 0;
     account.chosen = 0;
     account.need = MP_ACCOUNT_STAY;
 }
@@ -502,6 +510,8 @@ static void guest_ready(void* record) {
 
     /* A refusal leaves the choice open. */
     if (request->accepted && account.entry == ENTRY_WAITS) {
+        /* A launcher that starts again would not remember the choice. */
+        openrac_player_guest();
         account.guest = 1;
         account.entry = ENTRY_FREE;
     }
@@ -534,6 +544,15 @@ void mp_account_command(const openrac_front_command* command) {
             /* The signer must stay a guest even if the key store wakes up later. */
             if (account.slow) {
                 retire_read();
+
+                /* Nobody is there to accept the choice: the game keeps it by itself. */
+                if (!account.heard) {
+                    openrac_player_guest();
+                    account.alone = account.guest = 1;
+                    account.entry = ENTRY_FREE;
+                    return;
+                }
+
                 account.choosing_guest = 1;
 
                 /* A full queue leaves the choice available. */

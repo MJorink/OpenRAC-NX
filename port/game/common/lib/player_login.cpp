@@ -34,6 +34,7 @@
 #include <poll.h>
 #include <unistd.h>
 #ifdef __ANDROID__
+#include <cerrno>
 #include <sys/socket.h>
 #include <sys/un.h>
 #endif
@@ -42,6 +43,7 @@
 #include "assets/disc/checksum.h"
 #include "common/c_boundary.h"
 #include "common/joining_thread.h"
+#include "common/log.h"
 #include "common/staged_file.h"
 #include "openrac/game_host.h"
 #include "openrac/host_env.h"
@@ -117,6 +119,14 @@ std::string guest_id(std::string_view server) {
 
 // Set for the launcher worker's thread, which no frame of the game waits for.
 thread_local bool on_worker = false;
+
+// Set for the rest of the run once the player goes on without a launcher that says nothing.
+std::atomic<bool> g_guest = false;
+
+// Where the launcher answers, or null for a game that has none or no longer asks it.
+const char* launcher_signer() {
+    return g_guest ? nullptr : openrac_env_string("OPENRAC_SIGNER");
+}
 
 // Bounds a request even if the launcher exits during login. An edit of the friends list takes the
 // launcher several round trips to the hub (measured: 3.5 s to accept a request at 150 ms).
@@ -292,6 +302,27 @@ Requests& requests() {
     return owner;
 }
 
+#ifdef __ANDROID__
+// Logs when the launcher stops or starts answering, not every request. The pipe's lock is held.
+void tell_launcher(const char* problem, int error) {
+    static std::string last = "unknown";
+
+    // Polls repeat several times a second.
+    if (last == problem) {
+        return;
+    }
+
+    last = problem;
+
+    // An empty problem is an answer.
+    if (last.empty()) {
+        openrac::log::info("online: the launcher answers");
+    } else {
+        openrac::log::warn("online: the launcher does not answer: {} (errno {})", last, error);
+    }
+}
+#endif
+
 // Sends one line and reads its matching reply from the launcher.
 std::string ask(const char* signer, const std::string& request, std::string_view ticket = {}) {
     // A reply without a ticket belongs to exactly one request, even across a cancelled login.
@@ -301,6 +332,7 @@ std::string ask(const char* signer, const std::string& request, std::string_view
     // The app gives its :game process a socket in its private directory.
     sockaddr_un address{};
     if (std::strlen(signer) >= sizeof address.sun_path || signer[0] != '/') {
+        tell_launcher("bad socket path", 0);
         return {};
     }
     address.sun_family = AF_UNIX;
@@ -310,10 +342,14 @@ std::string ask(const char* signer, const std::string& request, std::string_view
         return {};
     }
     std::string answer;
-    if (connect(fd, reinterpret_cast<const sockaddr*>(&address), sizeof address) == 0
-        && send(fd, request.data(), request.size(), MSG_NOSIGNAL)
-               == static_cast<ssize_t>(request.size())) {
+    if (connect(fd, reinterpret_cast<const sockaddr*>(&address), sizeof address) != 0) {
+        tell_launcher("no connection", errno);
+    } else if (send(fd, request.data(), request.size(), MSG_NOSIGNAL)
+               != static_cast<ssize_t>(request.size())) {
+        tell_launcher("cannot send", errno);
+    } else {
         answer = reply(fd, ticket);
+        tell_launcher(answer.empty() ? "no reply" : "", 0);
     }
     close(fd);
     return answer;
@@ -384,7 +420,7 @@ extern "C" void openrac_player_pump(void) {
 
 // A game name travels as hex. Never pass newlines or arbitrary server data to the signer.
 extern "C" int openrac_player_social(const char* command, char* answer, size_t capacity) {
-    const char* signer = openrac_env_string("OPENRAC_SIGNER");
+    const char* signer = launcher_signer();
     if (!signer || !command || !answer || !capacity) {
         return 0;
     }
@@ -414,6 +450,10 @@ extern "C" int openrac_player_social(const char* command, char* answer, size_t c
     return 1;
 }
 
+extern "C" void openrac_player_guest(void) {
+    g_guest = true;
+}
+
 extern "C" int openrac_player_signed(void) {
     char state[512];
     if (!openrac_player_social("account state", state, sizeof state)) {
@@ -424,7 +464,7 @@ extern "C" int openrac_player_signed(void) {
 }
 
 extern "C" void openrac_player_conflict(void) {
-    if (const char* signer = openrac_env_string("OPENRAC_SIGNER")) {
+    if (const char* signer = launcher_signer()) {
         (void)ask(signer, "openrac-sign CONFLICT GAME\n");
     }
 }
@@ -457,7 +497,7 @@ extern "C" openrac_login_result openrac_player_answer(
         return failed(OPENRAC_LOGIN_FAILURE_CHALLENGE);
     }
 
-    const char* signer = openrac_env_string("OPENRAC_SIGNER");
+    const char* signer = launcher_signer();
     std::string value =
         signer ? ask(signer, "openrac-sign " + role + " " + std::string(text) + "\n") : "guest";
     const bool guest = value == "guest";
@@ -489,7 +529,7 @@ extern "C" openrac_login_failure openrac_player_failure(int64_t* ahead) {
 
 // Only fixed-length hex crosses the private pipe. The game never receives a decryption key.
 extern "C" int openrac_player_career(uint8_t* bytes, int write) {
-    const char* signer = openrac_env_string("OPENRAC_SIGNER");
+    const char* signer = launcher_signer();
     if (!signer || !bytes) {
         return -1;
     }

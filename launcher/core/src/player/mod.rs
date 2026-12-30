@@ -17,6 +17,8 @@ mod vault;
 pub use system::platform::VAULT;
 
 pub use desk::{Desk, ProfileVisibility};
+#[cfg(target_os = "android")]
+pub use pipe::{serve, socket};
 pub use pipe::{GameSigner, REQUEST, SIGNER_ENV};
 
 pub type Result<T> = std::result::Result<T, String>;

@@ -2,13 +2,88 @@
 //! shows frames, back when the player quits or the game ends. Never hidden: the player can open it
 //! during the game for its logs and settings. On Wayland it stays open, because Wayland does not
 //! let a program bring back a window it minimised itself.
+//!
+//! An online game asks the launcher about the player's profile until it ends. Closing the window
+//! meanwhile only hides it, and the launcher quits with the last online game.
 
+#[cfg(desktop)]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tauri::{AppHandle, Runtime};
 
 /// The plays that minimised the window now; it comes back when the last one is over.
 static MINIMISING: Mutex<usize> = Mutex::new(0);
+/// The online games that need the launcher.
+#[cfg(desktop)]
+static ONLINE: Mutex<usize> = Mutex::new(0);
+/// The player closed the window during an online game: it is hidden, and no game brings it back.
+#[cfg(desktop)]
+static CLOSED: AtomicBool = AtomicBool::new(false);
+
+/// Keeps the launcher running for one online game, until it is dropped.
+#[cfg(desktop)]
+pub struct Online<R: Runtime>(AppHandle<R>);
+
+#[cfg(desktop)]
+impl<R: Runtime> Online<R> {
+    pub fn new(app: &AppHandle<R>) -> Self {
+        *ONLINE.lock().unwrap() += 1;
+        Self(app.clone())
+    }
+}
+
+#[cfg(desktop)]
+impl<R: Runtime> Drop for Online<R> {
+    fn drop(&mut self) {
+        let mut online = ONLINE.lock().unwrap();
+        *online -= 1;
+        // The player closed the launcher earlier, and nothing needs it any more.
+        if *online == 0 && CLOSED.load(Ordering::SeqCst) {
+            self.0.exit(0);
+        }
+    }
+}
+
+/// The player closes the main window. True when an online game still needs the launcher: the
+/// window is hidden then and must not close.
+#[cfg(desktop)]
+pub fn closing<R: Runtime>(window: &tauri::Window<R>) -> bool {
+    let online = ONLINE.lock().unwrap();
+    if window.label() != "main" || *online == 0 {
+        return false;
+    }
+    CLOSED.store(true, Ordering::SeqCst);
+    let _ = window.hide();
+    true
+}
+
+/// Quits the launcher that a shortcut started, once no online game needs it.
+#[cfg(desktop)]
+pub fn quit<R: Runtime>(app: &AppHandle<R>) {
+    use tauri::Manager;
+    let online = ONLINE.lock().unwrap();
+    if *online == 0 {
+        app.exit(0);
+        return;
+    }
+    // Another game started from its window still runs: that one's end quits the launcher.
+    CLOSED.store(true, Ordering::SeqCst);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
+}
+
+/// Opens the launcher's window in front, wherever it was.
+#[cfg(desktop)]
+pub fn open<R: Runtime>(app: &AppHandle<R>) {
+    use tauri::Manager;
+    CLOSED.store(false, Ordering::SeqCst);
+    let Some(window) = app.get_webview_window("main") else { return };
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
 
 /// Where one play is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -70,11 +145,11 @@ impl Play {
     }
 }
 
-/// macOS: a click on the Dock's icon while the window is minimised for a game brings it back.
+/// macOS: a click on the Dock's icon while the window is away for a game brings it back.
 #[cfg(target_os = "macos")]
 pub fn reopen<R: Runtime>(app: &AppHandle<R>) {
-    if *MINIMISING.lock().unwrap() > 0 {
-        restore(app);
+    if CLOSED.load(Ordering::SeqCst) || *MINIMISING.lock().unwrap() > 0 {
+        open(app);
     }
 }
 
@@ -82,6 +157,10 @@ pub fn reopen<R: Runtime>(app: &AppHandle<R>) {
 #[cfg(desktop)]
 fn minimise<R: Runtime>(app: &AppHandle<R>) {
     use tauri::Manager;
+    // A hidden window would show up in the task bar.
+    if CLOSED.load(Ordering::SeqCst) {
+        return;
+    }
     // Wayland: the window would stay minimised after the game.
     #[cfg(target_os = "linux")]
     if std::env::var_os("WAYLAND_DISPLAY").is_some() {
@@ -92,10 +171,13 @@ fn minimise<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Brings the launcher's window back, in front.
+/// Brings the launcher's window back, in front, unless the player closed it.
 #[cfg(desktop)]
 fn restore<R: Runtime>(app: &AppHandle<R>) {
     use tauri::Manager;
+    if CLOSED.load(Ordering::SeqCst) {
+        return;
+    }
     let Some(window) = app.get_webview_window("main") else { return };
     let _ = window.unminimize();
     let _ = window.set_focus();
