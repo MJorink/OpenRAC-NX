@@ -117,7 +117,9 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
       // The copy goes into the app's own storage; a few hundred megabytes are left for the
       // levels the launcher writes next (about 1 GB, checked when they are written). A CHD is
       // unpacked into a larger plain image: the Rust side checks that size against `free`.
-      val dest = invoke.parseArgs(FolderArgs::class.java).path?.let(::File) ?: activity.filesDir
+      // A mod's .zip is picked with no arguments (android.rs pick_zip), which parse as null.
+      val args: FolderArgs? = invoke.parseArgs(FolderArgs::class.java)
+      val dest = args?.path?.let(::File) ?: activity.filesDir
       val free = StatFs(generateSequence(dest) { it.parentFile }.first { it.exists() }.path).availableBytes
       val packed = name.endsWith(".chd", ignoreCase = true)
       if (!packed && size > 0 && size + (256L shl 20) > free) {
