@@ -320,6 +320,9 @@ struct FrameRecording {
 
     // True when any command has an anchor.
     [[nodiscard]] bool anchored() const;
+    // Copies the commands for playback after the world strips have been decoded separately.
+    // Screen strips still index the original vertex ranges, so their recording stays whole.
+    [[nodiscard]] FrameRecording for_display() const;
     // Empties the recording and its build identity.
     void clear();
     // Rebuilds drawable views from submitted World commands and schedules their terminal post

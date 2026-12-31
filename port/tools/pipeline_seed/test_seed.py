@@ -90,11 +90,12 @@ class SeedTest(unittest.TestCase):
 
     def test_every_way_of_an_effect_is_there_without_a_run(self):
         programs = seed.Programs(self.programs(
-            "effects.tsv", "00000000000000ea\teffect tested quads\tenhanced=false\t0\t\t0,1,2\n"))
+            "effects.tsv", "00000000000000ea\teffect tested quads\tenhanced=false\t0\t\t0,1,2,4095\n"))
         ways = seed.ways_of([], programs)
         mixes = {(way["src_rgb"], way["dst_rgb"], way["equation"]) for way in ways if "blend" in way}
         self.assertEqual(mixes, set(seed.MIXES))
-        self.assertEqual({len(way["input"]) for way in ways}, {3})
+        # Ordinary vertices have two texture coordinates, weather the last place. gl_VertexID is no input.
+        self.assertEqual({tuple(entry[1] for entry in way["input"]) for way in ways}, {(106, 103, 37), (106, 106, 37)})
         # The plain renderer's alone, each key once.
         entries = seed.entries_of([], programs)
         self.assertEqual({entry[:2] for entry in entries}, {(0xEA, seed.PLAIN)})

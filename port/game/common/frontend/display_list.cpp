@@ -339,24 +339,32 @@ struct ListDecoder {
         return static_cast<std::uint32_t>(at + 1);
     }
 
-    // Adds the native strip command `c` names (openrac_frame_strip) to the tick's strips, with its
-    // vertices and image; a strip the recording does not hold whole is dropped.
-    void native_strip(const renderer::FrameCommand& c) {
-        // A native strip (openrac_frame_strip): its material and vertices as recorded,
-        // in order with the chain's own strips, its image kept with the tick's.
-        if (c.index >= recording->strips.size()) {
-            return;
+    // Appends a validated vertex range and its history in draw order, even for repeated commands.
+    void append_vertices(const renderer::StripRecord& record, const renderer::EffectStrip& strip) {
+        const auto first = recording->strip_vertices.begin() + record.first;
+
+        decoded.strip_vertices.insert(decoded.strip_vertices.end(), first, first + record.count);
+
+        // Where they were in the last picture, when the recording says so of all its strips.
+        if (recording->strip_previous.size() == recording->strip_vertices.size()) {
+            const auto from = recording->strip_previous.begin() + record.first;
+
+            decoded.strip_previous.insert(decoded.strip_previous.end(), from, from + record.count);
         }
 
-        const renderer::StripRecord& r = recording->strips[c.index];
-
-        // A strip whose vertices or image the recording does not hold is dropped.
-        if (r.first > recording->strip_vertices.size()
-            || r.count > recording->strip_vertices.size() - r.first
-            || (!r.untextured && !r.frame_copy && r.image >= recording->images.size())) {
-            return;
+        // A picture that moves over it, now of the strip's new place in the list and its view.
+        for (const renderer::PictureSlide& slide : recording->picture_slides) {
+            // The start and length together identify the projected strip.
+            if (slide.first == record.first && slide.before.size() == record.count) {
+                decoded.picture_slides.push_back({strip.first, strip.view, slide.before});
+            }
         }
+    }
 
+    // Applies the current view, depth chain and water motion to a validated native strip.
+    renderer::EffectStrip strip_state(
+        const renderer::FrameCommand& c, const renderer::StripRecord& r
+    ) {
         renderer::EffectStrip strip;
 
         strip.first = static_cast<std::uint32_t>(decoded.strip_vertices.size());
@@ -415,27 +423,30 @@ struct ListDecoder {
             strip.image = kept_image(r.image);
         }
 
-        // The strip's vertices, in recorded order.
-        for (std::uint32_t k = 0; k < r.count; ++k) {
-            const renderer::StripVertex& v = recording->strip_vertices[r.first + k];
+        return strip;
+    }
 
-            decoded.strip_vertices.push_back({v.x, v.y, v.z, v.s, v.t, v.rgba, v.q});
+    // Adds the native strip command `c` names (openrac_frame_strip) to the tick's strips, with its
+    // vertices and image; a strip the recording does not hold whole is dropped.
+    void native_strip(const renderer::FrameCommand& c) {
+        // A native strip (openrac_frame_strip): its material and vertices as recorded,
+        // in order with the chain's own strips, its image kept with the tick's.
+        if (c.index >= recording->strips.size()) {
+            return;
         }
 
-        // Where they were in the last picture, when the recording says so of all its strips.
-        if (recording->strip_previous.size() == recording->strip_vertices.size()) {
-            const auto from = recording->strip_previous.begin() + r.first;
+        const renderer::StripRecord& r = recording->strips[c.index];
 
-            decoded.strip_previous.insert(decoded.strip_previous.end(), from, from + r.count);
+        // A strip whose vertices or image the recording does not hold is dropped.
+        if (r.first > recording->strip_vertices.size()
+            || r.count > recording->strip_vertices.size() - r.first
+            || (!r.untextured && !r.frame_copy && r.image >= recording->images.size())) {
+            return;
         }
 
-        // A picture that moves over it, now of the strip's new place in the list and its view.
-        for (const renderer::PictureSlide& slide : recording->picture_slides) {
-            if (slide.first == r.first && slide.before.size() == r.count) {
-                decoded.picture_slides.push_back({strip.first, strip.view, slide.before});
-            }
-        }
+        const renderer::EffectStrip strip = strip_state(c, r);
 
+        append_vertices(r, strip);
         decoded.strips.push_back(strip);
     }
 
@@ -681,6 +692,7 @@ struct ListDecoder {
     // player's alone; those before a view's mobys are drawn before them.
     void take_strips() {
         // A whole world: its vertices are moved once, not each time there is no more room.
+        decoded.strips.reserve(recording->strips.size());
         decoded.strip_vertices.reserve(recording->strip_vertices.size());
         decoded.strip_previous.reserve(recording->strip_previous.size());
 

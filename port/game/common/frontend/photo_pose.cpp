@@ -12,11 +12,14 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "game/common/frontend/photo_hide.h"
 #include "game/common/frontend/photo_items.h"
+#include "game/common/frontend/weather.h"
 #include "openrac/game_host.h"
 #include "openrac/memory.h"
 #include "polaris/features/scene/moby_pose.h"
@@ -38,7 +41,8 @@ struct KeptItem {
     photo_items::Posed game;              // its matrix and pose then
     std::array<float, 4> sphere{};        // its bounding sphere then, in the world
     std::optional<photo_items::Item> on;  // the hero's joint it is on, none when it is loose
-    std::vector<std::size_t> quads;       // the effect quads that are its own (Clank's lamp's glow)
+    // Draw and flake within it (zero for ordinary effects such as Clank's lamp).
+    std::vector<std::pair<std::size_t, std::size_t>> quads;
 };
 
 // The pose drawn last, the game's own under it, and the blend between two.
@@ -320,6 +324,28 @@ std::vector<KeptItem> items_on_hero(const Kept& kept, std::size_t hero) {
     return items;
 }
 
+// Returns the smallest worn item enclosing the effect, if any.
+KeptItem* effect_item(
+    std::span<KeptItem> items,
+    std::span<const HiddenMobys> alone,
+    const renderer::EffectQuad& effect
+) {
+    KeptItem* owner = nullptr;
+
+    // Worn items can overlap in the same pose.
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        KeptItem& item = items[i];
+        const bool smaller = owner == nullptr || item.sphere[3] < owner->sphere[3];
+
+        // The quad is on it, as when photo mode hides it.
+        if (item.on && smaller && hides_quad(alone[i], effect)) {
+            owner = &item;
+        }
+    }
+
+    return owner;
+}
+
 // Gives each effect quad of the new tick `kept` that belongs to one of `items` to it: to the
 // smallest that takes it, as Clank's sphere has his lamp's glow in it too.
 void find_quads(const Kept& kept, std::vector<KeptItem>& items) {
@@ -335,36 +361,73 @@ void find_quads(const Kept& kept, std::vector<KeptItem>& items) {
         alone.push_back({{item.address}, {item.sphere}, drawn});
     }
 
-    // Each quad.
+    // Each item can cover part of a field, so its flakes are tested individually.
     for (std::size_t q = 0; q < kept.effects.size(); ++q) {
-        KeptItem* owner = nullptr;
+        const auto& draw = kept.effects[q];
 
-        // Each item on the hero.
-        for (std::size_t i = 0; i < items.size(); ++i) {
-            KeptItem& item = items[i];
-            const bool smaller = owner == nullptr || item.sphere[3] < owner->sphere[3];
+        // A field can cover more than one item.
+        for (std::size_t n = 0; n < quad_count(draw); ++n) {
+            // The pose starts at the captured endpoint.
+            const renderer::EffectQuad effect = draw.weather ? weather_quad(draw, n, 1.0f) : draw;
 
-            // The quad is on it, as when photo mode hides it.
-            if (item.on && smaller && hides_quad(alone[i], kept.effects[q])) {
-                owner = &item;
+            // An effect of the world, or of the hero's body, has none.
+            if (KeptItem* owner = effect_item(items, alone, effect)) {
+                owner->quads.emplace_back(q, n);
             }
         }
+    }
+}
 
-        // An effect of the world, or of the hero's body, has none.
-        if (owner != nullptr) {
-            owner->quads.push_back(q);
+// Moves a streak from the game's pose by the same offset as the item's other effects.
+void move_flake(
+    renderer::WeatherBatch& edited,
+    const renderer::WeatherBatch& source,
+    std::size_t n,
+    const KeptItem& item,
+    const std::array<float, 4>& sphere
+) {
+    auto& flake = edited.flakes[n];
+
+    // The streak keeps its orientation as the sphere moves.
+    for (std::size_t c = 0; c < flake.size(); ++c) {
+        const auto& start = source.flakes[n][c].current;
+
+        // Add the sphere displacement in world coordinates.
+        for (std::size_t axis = 0; axis < start.size(); ++axis) {
+            flake[c].current[axis] = start[axis] + sphere[axis] - item.sphere[axis];
         }
     }
 }
 
 // Moves `item`'s effect quads in `kept` as far as its middle moved, to `sphere`.
 void write_quads(Kept& kept, const KeptItem& item, const std::array<float, 4>& sphere) {
+    std::shared_ptr<renderer::WeatherBatch> edited;
+
     // Each of its quads, from where the game had it.
-    for (const std::size_t q : item.quads) {
+    for (const auto& [q, n] : item.quads) {
         // The list is the same tick's.
         if (q >= kept.effects.size() || q >= g_pose.effects.size()) {
             continue;
         }
+
+        auto& draw = kept.effects[q];
+        const auto& source = g_pose.effects[q];
+
+        // Only the affected batches need a private copy for this pose.
+        if (draw.weather && source.weather) {
+            // The item can own several flakes from one field.
+            if (edited != draw.weather) {
+                edited = std::make_shared<renderer::WeatherBatch>(*draw.weather);
+                draw.weather = edited;
+            }
+
+            move_flake(*edited, *source.weather, n, item, sphere);
+            // The draw's first corner alone says nothing about the rest of the field.
+            continue;
+        }
+
+        // The new corners can now occupy a place from the previous picture.
+        kept.prev_effect_corners.forget_matches();
 
         // Its four corners: it keeps facing as the game drew it.
         for (std::size_t c = 0; c < 4; ++c) {

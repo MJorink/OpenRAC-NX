@@ -31,6 +31,9 @@ struct HiddenMobys {
 // Whether `quad` belongs to one of `hidden`.
 bool hides_quad(const HiddenMobys& hidden, const renderer::EffectQuad& quad);
 
+// Collapses only flakes enclosed by a hidden moby at the displayed fraction of this tick.
+void hide_weather(const HiddenMobys& hidden, renderer::EffectQuad& draw, float alpha);
+
 // Whether `strip`, whose vertices are `vertices`, belongs to one of `hidden`.
 bool hides_strip(
     const HiddenMobys& hidden,

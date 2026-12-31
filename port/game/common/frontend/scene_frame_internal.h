@@ -26,7 +26,6 @@ struct SceneFrame {
     bool temporal = false;    // Temporal reconstruction is active for this scene.
     float picture_scale = 1;  // Width of the original picture inside the wider frame.
     bool has_camera = false;  // The world is drawn: the tick has a camera and set_camera kept one.
-    std::vector<renderer::EffectQuad> effects{};  // Effect quads moved between ticks, for input.
     // Attached strip vertices moved from the display list's tick to the displayed parent.
     std::vector<renderer::EffectVertex> strip_vertices{};
     std::vector<renderer::UiItem> hud_items{};  // Moved split HUD, leaving the recording intact.

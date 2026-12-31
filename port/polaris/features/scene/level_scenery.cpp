@@ -519,9 +519,15 @@ void LevelScene::apply_terrain_occlusion(const GameScenery& game) {
     }
 }
 
-void LevelScene::check_scenery_order(std::size_t k, const std::vector<std::array<float, 12>>& now) {
+bool LevelScene::check_scenery_order(std::size_t k, const std::vector<std::array<float, 12>>& now) {
     const Scenery& scenery = m_scenery[k];
     MovedScenery& moved = m_moved[k];
+
+    // A layer whose matrices did not match the first time stays as loaded.
+    if (moved.checked >= 0) {
+        return moved.checked != 0;
+    }
+
     const std::size_t count = scenery.source.size();
     std::size_t same = 0;
 
@@ -546,7 +552,6 @@ void LevelScene::check_scenery_order(std::size_t k, const std::vector<std::array
     }
 
     moved.state.assign(count, 0);
-    moved.matrix.assign(count, renderer::identity());
     moved.lit.assign(count, renderer::identity());
     moved.lit_set.assign(count, 0xFF);
     moved.lit_points.assign(count, {});
@@ -555,50 +560,8 @@ void LevelScene::check_scenery_order(std::size_t k, const std::vector<std::array
     if (kSceneryLayers[k] == Layer::Ties) {
         moved.lit_colour.assign(count, 0);
     }
-}
 
-std::uint8_t LevelScene::moved_state(
-    const Mat4& m, const std::array<float, 12>& g, bool gone, Mat4& w
-) {
-    // How far a matrix entry may be from the loaded one and still be taken for it: the export
-    // writes the game's floats, so only a move changes them.
-    constexpr float kSame = 1.0e-3f;
-    bool zero = true;
-    bool same = true;
-
-    // The game's matrix is three rows of four columns; the scene's is 4 by 4.
-    for (std::size_t c = 0; c < 4; ++c) {
-        // Zero unless a column other than the translation has a nonzero entry.
-        for (std::size_t r = 0; r < 3; ++r) {
-            const float v = g[(c * 3) + r];
-
-            zero = zero && (c == 3 || v == 0.0f);
-            same = same && std::abs(v - m[(c * 4) + r]) < kSame;
-        }
-    }
-
-    // Zeroed or hidden by the game (2), as loaded (0), or else moved (1).
-    if (zero || gone) {
-        return 2;
-    }
-
-    // As loaded.
-    if (same) {
-        return 0;
-    }
-
-    // A moved instance takes the game's matrix, made 4 by 4: the three rows of each column, then
-    // the fourth row of an affine matrix.
-    for (std::size_t c = 0; c < 4; ++c) {
-        // One entry of the column.
-        for (std::size_t r = 0; r < 3; ++r) {
-            w[(c * 4) + r] = g[(c * 3) + r];
-        }
-
-        w[(c * 4) + 3] = c == 3 ? 1.0f : 0.0f;
-    }
-
-    return 1;
+    return moved.checked != 0;
 }
 
 bool LevelScene::move_layer(std::size_t k, const GameScenery& game) {
@@ -608,33 +571,29 @@ bool LevelScene::move_layer(std::size_t k, const GameScenery& game) {
     const std::size_t count = scenery.source.size();
 
     // A layer with no instances, or a game list of another length, is drawn as loaded.
-    if (count == 0 || now.size() != count) {
-        return false;
-    }
-
     // The first time: the game's matrices must be the loaded instances', or the layer is
     // drawn as loaded (an edited level, another export's order).
-    if (moved.checked < 0) {
-        check_scenery_order(k, now);
-    }
-
-    // A layer whose matrices did not match the first time stays as loaded.
-    if (moved.checked == 0) {
+    if (count == 0 || now.size() != count || !check_scenery_order(k, now)) {
         return false;
     }
 
+    moved.matrices.update(scenery.source, now);
     const bool ties = kSceneryLayers[k] == Layer::Ties;
     // The ones the game hides by a bit of their record (GameScenery::tie_hidden): Dobbo
     // Orbit's buildings, whose ties stay where they stood once Giant Clank has knocked them
     // down, their collision mobys deleted.
     const auto& hidden = ties ? game.tie_hidden : game.shrub_hidden;
+    // Without matching spheres the lighting pass ignores the layer's point light lists.
+    const auto& lights = ties ? game.tie_lights : game.shrub_lights;
+    // Each list refers to the sphere of the same layer.
+    const auto& spheres = ties ? game.tie_spheres : game.shrub_spheres;
+    const bool listed = lights.size() == count && spheres.size() == count;
     bool changed = false;
 
     // Sort each instance: as loaded (0), moved (1), or zeroed or hidden by the game (2).
     for (std::size_t i = 0; i < count; ++i) {
-        const Mat4& m = scenery.source[i].matrix;
         const bool gone = hidden.size() == count && hidden[i] != 0;
-        const std::uint8_t state = moved_state(m, now[i], gone, moved.matrix[i]);
+        const std::uint8_t state = moved.matrices.state(i, gone);
 
         m_moved_count += state == 1;
         changed = changed || state != moved.state[i];
@@ -645,7 +604,15 @@ bool LevelScene::move_layer(std::size_t k, const GameScenery& game) {
             continue;
         }
 
-        const Mat4& where = state == 1 ? moved.matrix[i] : m;
+        // A stationary instance still using its loaded light set (0xFF) needs no light key.
+        // A scripted tie colour can change even with an empty point light list (0xFFFF).
+        if (state == 0 && moved.lit_set[i] == 0xFF && (!listed || lights[i] == 0xFFFF)
+            && (!ties || moved.lit_colour[i] == game.tie_colours.colour(i))) {
+            continue;
+        }
+
+        // A moved instance is lit at the game's position.
+        const Mat4 where = state == 1 ? moved.matrices.expanded(i) : scenery.source[i].matrix;
 
         // A shrub with relight data, or a tie with it.
         if (!ties && i < m_shrub_relight.size()) {
@@ -988,15 +955,15 @@ void LevelScene::add_moved_scenery(
             }
 
             Instance instance = scenery.source[i];
-            const Mat4& now = state == 1 ? moved.matrix[i] : instance.matrix;
-
-            // Between ticks the place is blended and the tick's lean put on it.
-            instance.matrix = swayed(k, i, at ? at(k, i, now) : now);
 
             // Only a moved instance leaves its place in the visibility grid.
             if (state == 1) {
+                instance.matrix = moved.matrices.expanded(i);
                 instance.occlusion = Pvs::kAlways;
             }
+
+            // Between ticks the place is blended and the tick's lean put on it.
+            instance.matrix = swayed(k, i, at ? at(k, i, instance.matrix) : instance.matrix);
 
             // A stable identity for the motion history: layer and place, apart from the mobys'
             // addresses (below 0x2000000).

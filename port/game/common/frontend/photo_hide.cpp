@@ -6,6 +6,10 @@
 #include "game/common/frontend/photo_hide.h"
 
 #include <algorithm>
+#include <memory>
+#include <utility>
+
+#include "game/common/frontend/weather.h"
 
 namespace openrac::frontend {
 namespace {
@@ -56,6 +60,37 @@ bool hides_quad(const HiddenMobys& hidden, const renderer::EffectQuad& quad) {
             return inside(sphere, c[0], c[1], c[2]);
         });
     });
+}
+
+void hide_weather(const HiddenMobys& hidden, renderer::EffectQuad& draw, float alpha) {
+    // Weather has no owner. Only a hidden sphere can cover it.
+    if (hidden.spheres.empty()) {
+        return;
+    }
+
+    std::shared_ptr<renderer::WeatherBatch> edited;
+
+    // Only the covered streaks collapse.
+    for (std::size_t n = 0; n < draw.weather->flakes.size(); ++n) {
+        // Use the same four displayed corners as the test for other ownerless effects.
+        if (!hides_quad(hidden, weather_quad(draw, n, alpha))) {
+            continue;
+        }
+
+        // The original remains shared by unedited frames and other views.
+        if (!edited) {
+            edited = std::make_shared<renderer::WeatherBatch>(*draw.weather);
+        }
+
+        auto& flake = edited->flakes[n];
+
+        flake.fill(flake.front());
+    }
+
+    // No change keeps the existing GPU buffer.
+    if (edited) {
+        draw.weather = std::move(edited);
+    }
 }
 
 bool hides_strip(

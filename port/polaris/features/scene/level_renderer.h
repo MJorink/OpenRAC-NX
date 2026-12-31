@@ -960,13 +960,10 @@ private:
     // Finds the ties whose back faces the game leaves out for a camera at `eye` with matrix `view`
     // (m_tie_front_only); returns whether they changed.
     bool choose_near_ties(const renderer::Vec3& eye, const renderer::Mat4& view);
-    // Checks that nine in ten matrices in `now` match layer `k` at load and sizes its movement
-    // and lighting caches on first use.
-    void check_scenery_order(std::size_t k, const std::vector<std::array<float, 12>>& now);
-    // Returns how the game holds an instance loaded with matrix `m` now that its matrix is `g`:
-    // as loaded (0), moved (1, `w` set to `g` made 4 by 4), or zeroed or `gone` (2).
-    static std::uint8_t moved_state(
-        const Mat4& m, const std::array<float, 12>& g, bool gone, Mat4& w
+    // Returns whether nine in ten matrices matched layer `k` at load. Sizes its movement and
+    // lighting caches on first use.
+    [[nodiscard]] bool check_scenery_order(
+        std::size_t k, const std::vector<std::array<float, 12>>& now
     );
     // Sorts scenery layer `k`'s instances by the game's matrices and lights again those moved or
     // reached; true when any instance's state changed.

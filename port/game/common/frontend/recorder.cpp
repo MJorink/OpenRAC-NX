@@ -153,25 +153,29 @@ bool whole_strip(const openrac_frame_strip_desc& d) {
     return !untextured || (d.flags & OPENRAC_STRIP_FOG) == 0;
 }
 
-// Appends `d`'s vertices to `vertices`.
+// Appends the validated strip `d` to `vertices` in draw order.
 void add_strip_vertices(
     const openrac_frame_strip_desc& d, std::vector<renderer::StripVertex>& vertices
 ) {
     const bool projected = (d.flags & OPENRAC_STRIP_PROJECTED) != 0;
+    const std::size_t first = vertices.size();
+
+    // Grow once per strip so the inner loop can write consecutive vertices without capacity checks.
+    vertices.resize(first + d.count);
 
     // Each vertex: its position's three floats, its texture's two, and its colour.
-    for (std::uint32_t k = 0; k < d.count; ++k) {
-        const std::size_t n = k;
+    for (std::size_t n = 0; n < d.count; ++n) {
+        // Only a projected image supplies a divisor for the texture coordinates.
+        const float divisor = projected ? d.q[n] : 1.0f;
 
-        vertices.push_back(
+        vertices[first + n] =
             {d.position[3 * n],
              d.position[3 * n + 1],
              d.position[3 * n + 2],
              d.st[2 * n],
              d.st[2 * n + 1],
-             d.rgba[k],
-             projected ? d.q[n] : 1.0f}
-        );
+             d.rgba[n],
+             divisor};
     }
 }
 
@@ -189,8 +193,12 @@ void add_strip_previous(const openrac_frame_strip_desc& d, renderer::FrameRecord
     // Not a reserve for each strip: it would take just that much, and move all of it every time.
     previous.resize(recording.strip_vertices.size());
 
+    // This strip supplies its own history when present.
+    const std::size_t first = previous.size() - d.count;
+    const std::size_t missing = d.previous ? first : previous.size();
+
     // The strips before the first that says so, and any other that does not, stay where they are.
-    for (std::size_t n = known; n < previous.size(); ++n) {
+    for (std::size_t n = known; n < missing; ++n) {
         const renderer::StripVertex& v = recording.strip_vertices[n];
 
         previous[n] = {v.x, v.y, v.z};
@@ -198,8 +206,7 @@ void add_strip_previous(const openrac_frame_strip_desc& d, renderer::FrameRecord
 
     // This one's vertices are the last.
     if (d.previous != nullptr) {
-        const std::size_t first = previous.size() - d.count;
-
+        // Three spatial coordinates per previous vertex.
         for (std::size_t n = 0; n < d.count; ++n) {
             previous[first + n] = {d.previous[3 * n], d.previous[3 * n + 1], d.previous[3 * n + 2]};
         }

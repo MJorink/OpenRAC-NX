@@ -9,6 +9,7 @@
 #include <optional>
 #include <set>
 #include <source_location>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -90,7 +91,7 @@ struct EffectRenderer::DrawPass {
     std::optional<DrawState> set;             // The state set now.
     bool fog_on = false;                      // The fog uniforms are on.
     bool quad_indices = false;                // The quads draw through indices.
-    bool quads_declared = false;              // The quads' pass is declared.
+    bool inputs_declared = false;             // The pass already covers this batch's inputs.
     bool pair_bound = false;                  // The pair unit holds a texture.
     bool drawable = true;                     // The state has its texture (add).
     int at = 0;                               // The next vertex in the stream.
@@ -98,6 +99,8 @@ struct EffectRenderer::DrawPass {
     unsigned plain_strips = 0;                // Strips drawn by the plain shader.
     unsigned strip_switches = 0;              // Shader switches among the strips.
     Shader* quad_shader = nullptr;            // The quads' shader (begin_quads).
+    std::size_t weather_index = 0;            // Next weather entry in prepared draw order.
+    const WeatherDraw* weather = nullptr;     // Prepared stream during its draw only.
     unsigned tested_quads = 0;                // Quads drawn with an alpha test.
     unsigned texture_splits = 0;              // Quad batches split by the texture.
     unsigned sampler_splits = 0;              // By the sampler.
@@ -301,7 +304,8 @@ struct EffectRenderer::DrawPass {
         }
 
         const RasterBuffer geometry[]{
-            {r.m_stream.id(), r.m_vertices.size() * sizeof(Vertex)},
+            // Weather draws read only the retained vertices.
+            weather ? weather->vertices : RasterBuffer{r.m_stream.id(), r.m_stream.size()},
             {r.m_quad_indices.id(), r.m_quad_capacity * 6 * sizeof(std::uint32_t)}
         };
         // A batch may have two alpha draws, but both borrow the same geometry and texture.
@@ -325,7 +329,7 @@ struct EffectRenderer::DrawPass {
         }
 
         // Enhanced batches use their enclosing snapshot and geometry scopes.
-        if (quads_declared || (has_colour_pass && renderer::enhanced_rendering_available())) {
+        if (inputs_declared || (has_colour_pass && renderer::enhanced_rendering_available())) {
             draw_alpha_passes();
         } else {
             record_batch();
@@ -526,7 +530,7 @@ struct EffectRenderer::DrawPass {
     }
 
     // Draws the strips, timed on the GPU, in their authored order.
-    void draw_strips() {
+    void draw_strip_batches() {
         std::optional<stats::Scope> strip_timing;
 
         // Empty strip lists need no GPU timer.
@@ -539,9 +543,7 @@ struct EffectRenderer::DrawPass {
             const EffectStrip& strip = input.strips[i];
 
             // A strip under three vertices, past the vertex list or not for this part is skipped.
-            if (strip.count < 3
-                || static_cast<std::size_t>(strip.first) + strip.count > input.strip_vertices.size()
-                || !r.draws(strip)) {
+            if (!r.accepts(strip, input)) {
                 continue;
             }
 
@@ -563,6 +565,74 @@ struct EffectRenderer::DrawPass {
         strip_timing.reset();
         stats::gauge("effect plain strips", plain_strips);
         stats::gauge("effect strip shader switches", strip_switches);
+    }
+
+    // Collects the liquids' still images in first-use order on the render thread. Returns false
+    // when a draw could change a texture after it was declared.
+    bool liquid_images(std::vector<EffectTexture>& images) const {
+        std::size_t index = 0;
+
+        // Only the accepted strips can use a texture.
+        for (const EffectStrip& strip : input.strips) {
+            // Strips in other passes do not change these bindings.
+            if (!r.accepts(strip, input)) {
+                continue;
+            }
+
+            // A clipped strip or one without its projection shader reads nothing.
+            if (prepared.strip_counts[index++] == 0
+                || (strip.projected && !r.m_projected_shader.id())) {
+                continue;
+            }
+
+            const EffectTexture texture = strip_texture(strip);
+            const TextureHandle image = texture.image;
+
+            // A missing or untextured draw reads no image.
+            if (image == 0) {
+                continue;
+            }
+
+            // A first use can start an animation or replace a texture with its mip chain.
+            if (state.textures.animated(image)
+                || (strip.state.mipmap && !state.textures.has_mipmaps(image))) {
+                return false;
+            }
+
+            images.push_back(texture);
+        }
+
+        return true;
+    }
+
+    // Declares stable liquids once, keeping every layer's state changes and draws in strip order.
+    void draw_strips() {
+        std::vector<EffectTexture> images;
+
+        // A material, frame copy or texture replacement can introduce reads between batches.
+        if (r.m_part != EffectPart::Liquids || r.m_material || prepared.strips_copy
+            || r.m_stream.size() == 0 || !prepared.layers.empty()
+            || renderer::enhanced_rendering_available()
+            || state.textures.has_upscaled_texture_colours() || texture_pack::dumping()
+            || !gpu::limits().ordered_passes || !liquid_images(images)) {
+            draw_strip_batches();
+            return;
+        }
+
+        const auto textures = pass_textures(images);
+        const RasterBuffer geometry{r.m_stream.id(), r.m_stream.size()};
+
+        // Preparing the images can change the sampler before the first strip.
+        r.m_applied = AppliedState{};
+        inputs_declared = true;
+        // The raster callback runs here on the render thread before the next pass can start.
+        raster_pass(
+            r.name(),
+            reads.target,
+            {{&geometry, 1}, textures, ColourAttachments::ColourDepth},
+            [this] { draw_strip_batches(); }
+        );
+        inputs_declared = false;
     }
 
     // Starts the quads: their GPU timing and shader, the near cut and the stream.
@@ -677,6 +747,19 @@ struct EffectRenderer::DrawPass {
         }
 
         count_split(wanted);
+
+        // Flush both sides of a weather draw without advancing the ordinary stream.
+        if (q.weather) {
+            flush();
+            weather = &prepared.weather[weather_index++];
+            weather->bind(shader);
+            add(wanted, 0, weather->indices, !q.untextured);
+            flush();
+            weather->unbind(shader, r.m_quad_inputs.id());
+            weather = nullptr;
+            return;
+        }
+
         const int count = quad_count(q);
 
         add(wanted, at, count, !q.untextured);
@@ -692,14 +775,8 @@ struct EffectRenderer::DrawPass {
     // switches.
     void draw_quads() {
         // Each quad this part draws, in the captured order.
-        for (const EffectQuad& q : prepared.quads ? input.effects : std::span<const EffectQuad>{}) {
-            // A quad that is not for this part or with no sample is skipped.
-            const auto index = static_cast<std::size_t>(&q - input.effects.data());
-
-            if (!r.draws(q, input)
-                || (!prepared.quad_visible.empty() && !prepared.quad_visible[index])) {
-                continue;
-            }
+        for (const std::size_t index : prepared.quad_order) {
+            const EffectQuad& q = input.effects[index];
 
             // An untextured quad without its shader cannot be drawn.
             if (q.untextured && r.m_untextured_shader.id() == 0) {
@@ -712,8 +789,8 @@ struct EffectRenderer::DrawPass {
         flush();
     }
 
-    // The textures the quads will sample, each once, by name.
-    std::vector<RasterTexture> quad_textures() {
+    // Prepares the images sampled in this pass and returns each GPU texture name once.
+    std::vector<RasterTexture> pass_textures(std::span<const EffectTexture> sampled) {
         std::vector<RasterTexture> textures;
         std::set<TextureHandle> images;
 
@@ -722,8 +799,8 @@ struct EffectRenderer::DrawPass {
             textures.push_back({reads.frame_copy});
         }
 
-        // Each quad's texture, once each.
-        for (const EffectTexture& texture : prepared.quad_textures) {
+        // Repeated draws of a picture share its upload.
+        for (const EffectTexture& texture : sampled) {
             // A panel is its own texture; an image is the pool's.
             if (texture.drawn != 0) {
                 textures.push_back({texture.drawn});
@@ -745,24 +822,38 @@ struct EffectRenderer::DrawPass {
     // where the pass can know them all now.
     void record_quads() {
         // The texture set stays stable through every batch.
-        if (prepared.quads_from < r.m_vertices.size() && !r.m_material
-            && !renderer::enhanced_rendering_available() && !texture_pack::dumping()) {
-            const std::vector<RasterTexture> textures = quad_textures();
+        if ((prepared.quads_from < r.m_vertices.size() || !prepared.weather.empty())
+            && !r.m_material && !renderer::enhanced_rendering_available()
+            && !texture_pack::dumping()) {
+            const auto textures = pass_textures(prepared.quad_textures);
 
-            const RasterBuffer geometry[]{
-                {r.m_stream.id(), r.m_vertices.size() * sizeof(Vertex)},
-                {r.m_quad_indices.id(), r.m_quad_capacity * 6 * sizeof(std::uint32_t)}
-            };
+            auto& geometry = r.m_quad_geometry;
+
+            geometry.clear();
+
+            // A view with weather alone has no ordinary vertices.
+            if (prepared.quads_from < r.m_vertices.size()) {
+                geometry.push_back({r.m_stream.id(), r.m_stream.size()});
+            }
+
+            // Every indexed draw starts in the same index buffer.
+            if (quad_indices) {
+                geometry.push_back({r.m_quad_indices.id(), r.m_quad_indices.size()});
+            }
+
+            // Each field keeps its own pair of endpoints.
+            for (const WeatherDraw& draw : prepared.weather) {
+                geometry.push_back(draw.vertices);
+            }
+
             // A newly prepared image can leave a different sampler binding than the strip batch
             // did.
             r.m_applied = AppliedState{};
-            quads_declared = true;
+            inputs_declared = true;
             raster_pass(
                 "effect quads",
                 reads.target,
-                {std::span(geometry).first(quad_indices ? 2 : 1),
-                 textures,
-                 ColourAttachments::ColourDepth},
+                {geometry, textures, ColourAttachments::ColourDepth},
                 [this] { draw_quads(); }
             );
         } else {

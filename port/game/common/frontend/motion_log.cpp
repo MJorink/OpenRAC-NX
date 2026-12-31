@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <format>
 #include <string>
@@ -19,6 +20,7 @@
 #include "game/common/frontend/geometry.h"
 #include "game/common/frontend/scene_frame_internal.h"
 #include "game/common/frontend/state.h"
+#include "game/common/frontend/weather.h"
 #include "polaris/core/renderer.h"
 
 namespace openrac::frontend {
@@ -238,27 +240,39 @@ std::string moby_motion(const Kept& k, float t) {
     return "moby none";
 }
 
-// Returns the biggest effect quad of `k` by its diagonal, none without quads; `biggest` gets its
-// diagonal, squared (-1 for none).
-const renderer::EffectQuad* biggest_quad(const Kept& k, float& biggest) {
-    biggest = -1.0f;
-    const renderer::EffectQuad* q = nullptr;
+// The largest quad and its place in a field, borrowed from the tick while writing the log.
+struct QuadSample {
+    const renderer::EffectQuad* draw = nullptr;  // None on an empty tick.
+    std::size_t flake = 0;                       // Zero for an ordinary effect.
+    float square = -1.0f;                        // Squared diagonal, negative until a quad wins.
+};
 
-    // Each quad's size is its diagonal from corner 0 to corner 3, squared.
-    for (const renderer::EffectQuad& e : k.effects) {
-        const float dx = e.corner[0][0] - e.corner[3][0];
-        const float dy = e.corner[0][1] - e.corner[3][1];
-        const float dz = e.corner[0][2] - e.corner[3][2];
-        const float d = dx * dx + dy * dy + dz * dz;
+// Returns the largest effect by its current diagonal.
+QuadSample biggest_quad(const Kept& k) {
+    QuadSample result;
 
-        // The biggest so far wins.
-        if (d > biggest) {
-            biggest = d;
-            q = &e;
+    // A field occupies one place in the list.
+    for (const auto& draw : k.effects) {
+        // Its individual flakes compete on the same terms as other effects.
+        for (std::size_t n = 0; n < quad_count(draw); ++n) {
+            // Opposite strip corners measure the diagonal of each flake independently.
+            const float* first =
+                draw.weather ? draw.weather->flakes[n].front().current.data() : draw.corner[0];
+            const float* last =
+                draw.weather ? draw.weather->flakes[n].back().current.data() : draw.corner[3];
+            const float dx = first[0] - last[0];
+            const float dy = first[1] - last[1];
+            const float dz = first[2] - last[2];
+            const float square = dx * dx + dy * dy + dz * dz;
+
+            // Keep the first in draw order on a tie.
+            if (square > result.square) {
+                result = {&draw, n, square};
+            }
         }
     }
 
-    return q;
+    return result;
 }
 
 // Returns the motion log's words for the unowned puff of `k` (a trail's or a particle's) that
@@ -318,6 +332,8 @@ std::string puff_motion(const Kept& k, float t) {
 struct QuadCounts {
     int with_id = 0;    // Quads with an id.
     int with_prev = 0;  // Of those, quads with corners last tick.
+    std::size_t flakes = 0;   // Weather quads without ids.
+    std::size_t matches = 0;  // Flakes present in both pictures.
     int owned = 0;      // Quads with a parent or an attachment.
 };
 
@@ -327,6 +343,13 @@ QuadCounts count_quads(const Kept& k) {
 
     // Count the quads with an id, with corners last tick, and with an owner.
     for (const renderer::EffectQuad& e : k.effects) {
+        // The grid matches weather independently of the motion key table.
+        if (e.weather) {
+            counts.flakes += e.weather->flakes.size();
+            // A cut discards the whole field for motion.
+            counts.matches += e.weather_follows ? e.weather->matched : 0;
+        }
+
         counts.with_id += e.id != 0 ? 1 : 0;
         counts.with_prev += e.id != 0 && k.prev_effect_corners.contains(e.motion_key()) ? 1 : 0;
         counts.owned += e.parent != 0 || e.attachment != 0 ? 1 : 0;
@@ -347,52 +370,87 @@ const char* quad_blend_word(bool known, std::uint32_t id) {
     return id == 0 ? "snap no-id" : "snap new";
 }
 
+// A quad's centre at the two endpoints of the frame.
+struct QuadMotion {
+    renderer::Vec3 now{};   // This tick.
+    renderer::Vec3 last{};  // The same when there is no previous picture.
+    bool follows = false;   // The view kept a source for motion.
+};
+
+// Returns the displayed quad's endpoints, averaging the four corners of each.
+QuadMotion quad_motion_of(const Kept& k, const QuadSample& sample) {
+    const auto& draw = *sample.draw;
+    QuadMotion motion;
+
+    // A field holds the endpoints directly. Ordinary quads use the slot history.
+    const auto before =
+        draw.id != 0 ? k.prev_effect_corners.find(draw.motion_key()) : k.prev_effect_corners.end();
+    motion.follows = draw.weather_follows || before != k.prev_effect_corners.end();
+
+    // Each of the four corners contributes a quarter of the middle.
+    for (std::size_t c = 0; c < 4; ++c) {
+        // Each world coordinate contributes at both ends.
+        for (std::size_t axis = 0; axis < motion.now.size(); ++axis) {
+            // Weather already holds the two positions in the vertex.
+            if (draw.weather) {
+                const auto& vertex = draw.weather->flakes[sample.flake][c];
+
+                motion.now[axis] += vertex.current[axis] * 0.25f;
+                motion.last[axis] += vertex.previous[axis] * 0.25f;
+                continue;
+            }
+
+            motion.now[axis] += draw.corner[c][axis] * 0.25f;
+
+            // Only named slots can have a preceding position.
+            if (motion.follows) {
+                motion.last[axis] += before->second[c][axis] * 0.25f;
+            }
+        }
+    }
+
+    // Camera cuts and new draws have no step.
+    if (!motion.follows) {
+        motion.last = motion.now;
+    }
+
+    return motion;
+}
+
 // Returns the motion log's words for the effect quads of `k` drawn `t` of the way between ticks:
 // the farthest puff, the counts, and the largest quad (the flight's planet, its world quad): its
 // id, owner, whether the last tick had it (drawn part way) and where its middle is drawn.
 std::string quad_motion(const Kept& k, float t) {
-    float biggest = -1.0f;
-    const renderer::EffectQuad* q = biggest_quad(k, biggest);
+    const QuadSample sample = biggest_quad(k);
+    const auto* q = sample.draw;
 
     // A tick without effect quads has none to describe.
-    if (q == nullptr) {
+    if (!q) {
         return "quad none";
     }
 
-    const auto before =
-        // A quad with no id has no last corners to look up.
-        q->id != 0 ? k.prev_effect_corners.find(q->motion_key()) : k.prev_effect_corners.end();
-    const bool known = before != k.prev_effect_corners.end();
-    float mid[3] = {0, 0, 0};
-    float was[3] = {0, 0, 0};
-
-    // Its middle, the average of its four corners, now and last tick.
-    for (int c = 0; c < 4; ++c) {
-        // Each of the three coordinates.
-        for (int i = 0; i < 3; ++i) {
-            mid[i] += q->corner[c][i] / 4.0f;
-            was[i] += known ? before->second[c][i] / 4.0f : q->corner[c][i] / 4.0f;
-        }
-    }
-
+    const auto [mid, was, known] = quad_motion_of(k, sample);
     // The quad moves part way only between ticks, and only with corners from last tick.
     const float tt = known && t < 1.0f ? t : 1.0f;
     const QuadCounts counts = count_quads(k);
     const std::string puff = puff_motion(k, t);
 
     return std::format(
-        "{}; quads {} ({} with an id, {} of them in the last tick, {} owned); biggest id "
+        "{}; quads {} ({} with an id, {} of them in the last tick, {} owned, {} flakes, "
+        "{} matched); biggest id "
         "{:#x} parent {:#x} {} size {:.1f} step {:.2f} at ({:.2f} {:.2f} "
         "{:.2f})",
         puff,
-        k.effects.size(),
+        effect_count(k.effects),
         counts.with_id,
         counts.with_prev,
         counts.owned,
+        counts.flakes,
+        counts.matches,
         q->id,
         q->parent,
         quad_blend_word(known, q->id),
-        std::sqrt(biggest),
+        std::sqrt(sample.square),
         std::sqrt(
             (mid[0] - was[0]) * (mid[0] - was[0]) + (mid[1] - was[1]) * (mid[1] - was[1])
             + (mid[2] - was[2]) * (mid[2] - was[2])

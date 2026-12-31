@@ -151,6 +151,51 @@ static int draw(const openrac_water_plane* water) {
     return openrac_water_plane_draw(water);
 }
 
+/* Checks both layers of each row pair with one constant wave in each fade group. */
+static void check_fade(const openrac_strip* strip) {
+    /* Each pair of strips joins the same rows, nearer vertex first. */
+    const int pair = strips / 2;
+
+    take(strip);
+
+    /* The two ends of a column lie on consecutive rows. */
+    for (int n = 0; n < 2; ++n) {
+        const int row = pair + n;
+        /* The high waves fade over the first 50 rows, the low ones over the next 50. */
+        const float high_part = fmaxf(0.0f, (float)(50 - row) / 50.0f);
+        const float low_part = fminf(1.0f, fmaxf(0.0f, (float)(100 - row) / 50.0f));
+        /* Each vertex has three floats with height last. */
+        const float* at = G(strip->positions + 12u * (gaddr)n);
+        /* Height two plus a unit low wave and a half unit high wave at their crests. */
+        const float expected = 2.0f + (low_part + 0.5f * high_part);
+
+        CHECK(at[2] == expected);
+    }
+}
+
+/* Checks the fade through the flat final rows without changing the other draws' waves. */
+static void test_row_fades(openrac_water_plane water) {
+    /* Wave four begins the second group of records, each 0x1C bytes long. */
+    const gaddr upper = WAVES + 4u * 0x1Cu;
+
+    /* A quarter turn in radians puts both waves at their maximum. */
+    const float crest = 1.5707963f;
+
+    /* Unit and half unit amplitudes at the start and phase at +0xC, with no drift. */
+    GREF(float, WAVES) = 1.0f;
+    GREF(float, WAVES + 0xCu) = crest;
+    GREF(float, upper) = 0.5f;
+    GREF(float, upper + 0xCu) = crest;
+    water.strip = check_fade;
+    /* Each of the 104 pairs draws two layers. */
+    CHECK(draw(&water) == 1 && strips == 208);
+    /* Clear both amplitudes and phases (+0xC) for the flat grid. */
+    GREF(float, WAVES) = 0.0f;
+    GREF(float, WAVES + 0xCu) = 0.0f;
+    GREF(float, upper) = 0.0f;
+    GREF(float, upper + 0xCu) = 0.0f;
+}
+
 /* The free camera's water laid again from what its strips follow it by: from the same place the same
  * strips, from another the same waves with its own reflection, and none from under the water. */
 static void check_laid_again(void) {
@@ -214,6 +259,8 @@ int main(void) {
          .begin = begin,
          .strip = take};
 
+    test_row_fades(water);
+
     /* 105 rows make 104 pairs of two layers, flat at the water's height, out to the horizon. */
     CHECK(draw(&water) == 1 && strips == 208 && plains == 104);
     CHECK(low == 2.0f && high == 2.0f && far_x > 900.0f);
@@ -230,6 +277,16 @@ int main(void) {
     water.white_texture = 0x16;
     CHECK(draw(&water) == 1 && plains == 0 && (first_colour & 0xFFu) == 0x30u);
     water.white_texture = -1;
+
+    /* Wave 4, the first high wave, has a constant crest of half a unit. Its group fades to
+     * zero halfway out, leaving the horizon flat at height 2. Each wave occupies 0x1C bytes. */
+    const gaddr crest = WAVES + 4u * 0x1Cu;
+
+    GREF(float, crest) = 0.5f;
+    /* A quarter turn at the phase field, with no spatial or time step. */
+    GREF(float, crest + 0x0Cu) = 1.5707963f;
+    CHECK(draw(&water) == 1 && low == 2.0f && high == 2.5f);
+    GREF(float, crest) = 0.0f;
 
     /* One wave of half a unit. */
     GREF(float, WAVES) = 0.5f;

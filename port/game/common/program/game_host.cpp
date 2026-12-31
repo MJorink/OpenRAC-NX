@@ -753,6 +753,29 @@ void openrac_game_effect_quad(const openrac_game_quad* quad) {
     });
 }
 
+void openrac_game_weather(
+    const openrac_game_quad* quad, const openrac_weather_flake* flakes, uint32_t count
+) {
+    c_boundary::call("openrac_game_weather", [&] {
+#ifdef OPENRAC_FRONTEND
+        // Only the window draws effects.
+        if (g_window && count != 0) {
+            const auto* ram = runtime::Memory::get().base();
+            frontend::effect_quad(
+                std::span<const std::uint8_t>(ram, runtime::Memory::get().ram_size()),
+                *quad,
+                {flakes, count}
+            );
+        }
+#else
+        // A headless program records no weather.
+        (void)quad;
+        (void)flakes;
+        (void)count;
+#endif
+    });
+}
+
 void openrac_game_sound_blast(gaddr position, float radius) {
     // The radius an ordinary blast hurts in, the largest worth a name, and the smallest, in the game's units. START
     // VALUES.

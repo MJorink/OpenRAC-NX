@@ -42,6 +42,7 @@
 #include "game/common/frontend/image_uploads.h"
 #include "game/common/frontend/state.h"
 #include "game/common/frontend/tick_picture.h"
+#include "game/common/frontend/weather.h"
 #include "game/common/mods.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -1317,7 +1318,11 @@ void water_explosion(const float* position, float radius, float strength) {
     }
 }
 
-void effect_quad(std::span<const std::uint8_t> ram, const openrac_game_quad& quad) {
+void effect_quad(
+    std::span<const std::uint8_t> ram,
+    const openrac_game_quad& quad,
+    std::span<const openrac_weather_flake> weather
+) {
     // The tick's capture reads the image through the 2D layer's cache, on this (the game's) thread.
     const EffectImageLookup lookup = [ram](const openrac_game_ui_image& image) {
         return recorder::effect_image(ram, image);
@@ -1331,7 +1336,14 @@ void effect_quad(std::span<const std::uint8_t> ram, const openrac_game_quad& qua
 
         // A quad drawn in a player's view is that view's.
         if (g->effects.size() > before) {
-            g->effects.back().view = g->recorder.open_view();
+            renderer::EffectQuad& drawn = g->effects.back();
+
+            drawn.view = g->recorder.open_view();
+
+            // Both pictures are borrowed only until this call returns.
+            if (!weather.empty()) {
+                capture_weather(drawn, weather);
+            }
         }
     }
 }

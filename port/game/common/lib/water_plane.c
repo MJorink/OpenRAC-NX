@@ -284,20 +284,32 @@ static uint8_t colour_byte(float v, float rounding) {
  * wave's angle grows by the same step, so each point's sine and cosine follow from those before it
  * by one rotation. */
 typedef struct Swell {
+    int count;              /* Waves that still reach this row. */
+    float amplitude[WAVES]; /* Faded amplitude shared by the row's points. */
     float sine[WAVES], cosine[WAVES];
     float step_sine[WAVES], step_cosine[WAVES];
 } Swell;
 
-/* Fills `swell` for the row that starts at (x, y) and goes on by `step`. */
-static void swell_begin(const Plane* p, float x, float y, Vec3 step, Swell* swell) {
+/* Fills `swell` for the row that starts at `first` and goes on by `step`. */
+static void swell_begin(const Plane* p, const Row* row, Vec3 first, Vec3 step, Swell* swell) {
     memset(swell, 0, sizeof *swell);
 
     /* Each wave of the level. */
     for (int i = 0; i < p->wave_count; ++i) {
+        /* The four high waves fade first, so every wave after a faded group is gone too. */
+        const float keep = i < 4 ? row->keep_low : row->keep_high;
+
+        /* Flat rows need no wave angles. */
+        if (keep <= 0.0f) {
+            break;
+        }
+
         const Wave* w = &p->waves[i];
-        const float theta = w->kx * x + w->ky * y + w->speed * p->time + w->phase;
+        const float theta = w->kx * first.x + w->ky * first.y + w->speed * p->time + w->phase;
         const float turn = w->kx * step.x + w->ky * step.y;
 
+        swell->count++;
+        swell->amplitude[i] = w->amplitude * keep;
         swell->sine[i] = sinf(theta);
         swell->cosine[i] = cosf(theta);
         swell->step_sine[i] = sinf(turn);
@@ -307,8 +319,8 @@ static void swell_begin(const Plane* p, float x, float y, Vec3 step, Swell* swel
 
 /* Takes `swell` to the row's next point. */
 static void swell_next(Swell* swell) {
-    /* All eight at once: a wave that is not there stays at 0. */
-    for (int i = 0; i < WAVES; ++i) {
+    /* Only the waves that contribute to this row need another rotation. */
+    for (int i = 0; i < swell->count; ++i) {
         const float sine = swell->sine[i], cosine = swell->cosine[i];
 
         swell->sine[i] = sine * swell->step_cosine[i] + cosine * swell->step_sine[i];
@@ -316,24 +328,15 @@ static void swell_next(Swell* swell) {
     }
 }
 
-/* Works out the grid point at (x, y) on `row`, where the waves are at `swell`: its height, the
+/* Works out the grid point at (x, y) where the waves are at `swell`: its height, the
  * surface's ST and colour, and the reflection's ST. */
-static void point_at(
-    const Plane* p, const Row* row, const Swell* swell, float x, float y, Point* out
-) {
+static void point_at(const Plane* p, const Swell* swell, float x, float y, Point* out) {
     float h = 0.0f, gx = 0.0f, gy = 0.0f;
 
     /* Sum the waves' heights and slopes at this place in the world. */
-    for (int i = 0; i < p->wave_count; ++i) {
-        const float keep = i < 4 ? row->keep_low : row->keep_high;
-
-        /* A wave this row has faded out adds nothing. */
-        if (keep <= 0.0f) {
-            continue;
-        }
-
+    for (int i = 0; i < swell->count; ++i) {
         const Wave* w = &p->waves[i];
-        const float a = w->amplitude * keep;
+        const float a = swell->amplitude[i];
 
         h += a * swell->sine[i];
         const float c = a * swell->cosine[i];
@@ -620,13 +623,13 @@ static void fill_row(const Plane* p, const Grid* grid, const Row* row, Point poi
     const Vec3 first = add(base, scale(step, (float)-SIDE));
     Swell swell;
 
-    swell_begin(p, first.x, first.y, step, &swell);
+    swell_begin(p, row, first, step, &swell);
 
     /* From one end of the row to the other, the centre included. */
     for (int j = -SIDE; j <= SIDE; ++j) {
         const Vec3 at = add(base, scale(step, (float)j));
 
-        point_at(p, row, &swell, at.x, at.y, &points[j + SIDE]);
+        point_at(p, &swell, at.x, at.y, &points[j + SIDE]);
         swell_next(&swell);
     }
 }
@@ -663,23 +666,22 @@ static int make_rows_around(Row* rows, const Water* water) {
     return make_rows(rows, 1.0f + fminf((water->plane.eye.z - water->plane.height) / 50.0f, 1.0f));
 }
 
-/* Writes the strip that joins two rows: the reflection's (`layer` 0) or the surface's (1). Each
- * column gives two vertices, the nearer row's first, so the strip zigzags between the rows. */
-static void join_rows(
-    const Water* water,
-    const Point* nearer,
-    const Point* farther,
-    int layer,
-    openrac_frame_strip_vertex* out
+/* Returns vertex `n` of the strip joining two rows for the reflection (layer 0) or surface (1).
+ * Each column gives two vertices, the nearer row's first, so the strip zigzags between the rows. */
+static openrac_frame_strip_vertex strip_vertex(
+    const Water* water, const Point* nearer, const Point* farther, int layer, int n
 ) {
-    /* Across the view, both rows' point at each column. */
-    for (int n = 0; n < STRIP; ++n) {
-        const Point* v = &(n % 2 ? farther : nearer)[n / 2];
+    /* Each column alternates between the two rows. */
+    const Point* v = &(n % 2 ? farther : nearer)[n / 2];
+    openrac_frame_strip_vertex out;
 
-        memcpy(out[n].position, v->position, sizeof out[n].position);
-        memcpy(out[n].st, layer ? v->surface_st : v->reflection_st, sizeof out[n].st);
-        out[n].rgba = layer ? v->surface_rgba : water->reflection_rgba;
-    }
+    memcpy(out.position, v->position, sizeof out.position);
+    /* The layers share positions but sample different textures. */
+    memcpy(out.st, layer ? v->surface_st : v->reflection_st, sizeof out.st);
+    /* Only the surface is shaded by the slope. */
+    out.rgba = layer ? v->surface_rgba : water->reflection_rgba;
+
+    return out;
 }
 
 /* Lays a free camera's water (`data`, a Water) for another place of that camera: an
@@ -719,8 +721,14 @@ static int lay_water(
             Point* farther = points[r % 2];
 
             fill_row(&water.plane, &grids[g], &rows[r], farther);
-            join_rows(&water, nearer, farther, 0, vertices);
-            join_rows(&water, nearer, farther, 1, vertices + STRIP);
+
+            /* Both layers use the same two rows, in reflection then surface order. */
+            for (int n = 0; n < STRIP; ++n) {
+                vertices[n] = strip_vertex(&water, nearer, farther, 0, n);
+                vertices[STRIP + n] = strip_vertex(&water, nearer, farther, 1, n);
+            }
+
+            /* The next pair follows both strips. */
             vertices += 2 * STRIP;
         }
     }
@@ -895,15 +903,15 @@ int openrac_water_plane_draw(const openrac_water_plane* w) {
                     set_layer(w, surface_tex0, surface_alpha, kTestSurface, kTex1);
                 }
 
-                openrac_frame_strip_vertex joined[STRIP];
-
-                join_rows(&water, nearer, farther, layer, joined);
-
                 /* The strip routine takes a vertex's three parts apart. */
                 for (int n = 0; n < STRIP; ++n) {
-                    memcpy(G(positions + 12u * (gaddr)n), joined[n].position, 12);
-                    memcpy(G(uvs + 8u * (gaddr)n), joined[n].st, 8);
-                    GREF(uint32_t, colours + 4u * (gaddr)n) = joined[n].rgba;
+                    const openrac_frame_strip_vertex v =
+                        strip_vertex(&water, nearer, farther, layer, n);
+
+                    /* The guest arrays hold three floats, two floats and a colour per vertex. */
+                    memcpy(G(positions + 12u * (gaddr)n), v.position, sizeof v.position);
+                    memcpy(G(uvs + 8u * (gaddr)n), v.st, sizeof v.st);
+                    GREF(uint32_t, colours + 4u * (gaddr)n) = v.rgba;
                 }
 
                 /* With no texture, and no white one for it, the layer is its colours alone. */

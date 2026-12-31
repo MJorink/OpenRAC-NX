@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <vector>
 
@@ -102,6 +103,59 @@ void check_quads() {
     }
 }
 
+// Checks that cutting off the last corner keeps both pieces in the original strip order.
+void test_quad_piece_order() {
+    // The last corner is twice as deep as the near plane, before the shader's small depth push.
+    constexpr float kBehind = 2.0f;
+    const auto pieces = cut_quad({at(0, 0, 0), at(1, 0, 0), at(0, 1, 0), at(1, 1, kBehind)});
+
+    // The cut meets the right and top edges halfway, within the depth push.
+    constexpr float kHalf = 0.5f;
+    constexpr float kTolerance = 1.0e-6f;
+    constexpr std::array kX{0.0f, 1.0f, 0.0f, 1.0f, 1.0f, kHalf, 0.0f, 0.0f};
+    constexpr std::array kY{0.0f, 0.0f, 1.0f, kHalf, kHalf, 1.0f, 1.0f, 1.0f};
+
+    CHECK(pieces.size() == kX.size());
+
+    // The second piece shares the first cut point and repeats its last corner.
+    for (std::size_t n = 0; n < std::min(pieces.size(), kX.size()); ++n) {
+        CHECK(std::abs(pieces[n].x - kX[n]) < kTolerance);
+        CHECK(std::abs(pieces[n].y - kY[n]) < kTolerance);
+    }
+}
+
+// Checks the order of a dropped triangle, two cut fans and the untouched tail of a strip.
+void test_strip_fan_order() {
+    // Clip w is x, with both sides at the centre. The eye plane bisects each crossing.
+    constexpr std::array<float, 16> kEye = {0, 0, 0, 1};
+    constexpr float kFront = 2.0e-3f;
+    constexpr std::size_t kHidden = 3;
+    std::array<EffectVertex, 7> strip{};  // Three behind, four ahead.
+
+    // The texture coordinate names the source corner, including across the cut.
+    for (std::size_t n = 0; n < strip.size(); ++n) {
+        // The first triangle lies behind the eye.
+        strip[n] = at(n < kHidden ? 0.0f : kFront, 0, 0);
+        strip[n].s = static_cast<float>(n);
+    }
+
+    std::vector<EffectVertex> out;
+
+    CHECK(clip_strip_near(kEye, strip, out));
+
+    // Halfway indices on edges 3-1, 2-3 and 4-2, then the two triangles wholly in front.
+    constexpr std::array kOrder{
+        2.0f, 2.5f, 3.0f, 3.0f, 2.5f, 3.0f, 3.0f, 3.0f, 4.0f, 3.0f, 4.0f, 5.0f, 4.0f, 5.0f, 6.0f
+    };
+
+    CHECK(out.size() == kOrder.size());
+
+    // The fan must keep the corner order for blending.
+    for (std::size_t n = 0; n < std::min(out.size(), kOrder.size()); ++n) {
+        CHECK(out[n].s == kOrder[n]);
+    }
+}
+
 // A strip that passes the camera: a floor 1 below an eye at 0 that looks along x, w the depth.
 void check_strips_past_the_camera() {
     // Clip x is world y, clip y is world z and w is world x (column-major).
@@ -187,33 +241,52 @@ void check_wide_picture() {
     CHECK(same == kClip);
 }
 
+// Checks that the cut interpolates a projected vertex's divisor.
+void test_projection_at_the_cut() {
+    // What a projected vertex is divided by is cut with it: halfway from 1 to 1.5 is 1.25.
+    EffectVertex out_of_view = at(3, 0, 0);
+
+    out_of_view.q = 1.5f;
+    float most = 0.0f;
+
+    // The new corners on the right edge have the largest divisor.
+    for (const EffectVertex& v : cut({at(-1, 0, 0), out_of_view, at(-1, 1, 0)})) {
+        most = std::max(most, v.q);
+    }
+
+    // Allow for rounding at the intersection.
+    constexpr float kTolerance = 1.0e-5f;
+
+    CHECK(std::abs(most - 1.25f) < kTolerance);
+}
+
+// Checks that a whole triangle keeps its input order.
+void test_whole_triangle_order() {
+    // Inside every plane: the triangle as it came.
+    constexpr float kHalf = 0.5f;
+    const auto out = cut({at(0, 0, 0), at(kHalf, 0, 0), at(0, kHalf, 0)});
+
+    // The last two corners lie halfway to the right and top planes.
+    constexpr std::size_t kCorners = 3;
+
+    CHECK(out.size() == kCorners);
+    CHECK(
+        out.size() == kCorners && out.front().x == 0 && out[1].x == kHalf && out.back().y == kHalf
+    );
+}
+
 }  // namespace
 
+// Runs the clipping and wide picture checks.
 int main() {
     check_quads();
+    test_quad_piece_order();
+    test_strip_fan_order();
     check_strips_past_the_camera();
     check_wide_picture();
+    test_projection_at_the_cut();
+    test_whole_triangle_order();
 
-    // What a projected vertex is divided by is cut with it: halfway from 1 to 1.5 is 1.25.
-    {
-        EffectVertex out_of_view = at(3, 0, 0);
-
-        out_of_view.q = 1.5f;
-        float most = 0.0f;
-
-        for (const EffectVertex& v : cut({at(-1, 0, 0), out_of_view, at(-1, 1, 0)})) {
-            most = std::max(most, v.q);
-        }
-
-        CHECK(std::abs(most - 1.25f) < 1.0e-5f);
-    }
-
-    // Inside every plane: the triangle as it came.
-    {
-        const auto out = cut({at(0, 0, 0), at(0.5f, 0, 0), at(0, 0.5f, 0)});
-        CHECK(out.size() == 3);
-        CHECK(out.size() == 3 && out[1].x == 0.5f && out[2].y == 0.5f);
-    }
     // All three past x = w: dropped.
     CHECK(cut({at(2, 0, 0), at(3, 0, 0), at(2, 1, 0)}).empty());
     // All three past y = -w once taken 3 times, though inside the plane itself: dropped.

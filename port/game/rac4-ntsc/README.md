@@ -24,7 +24,7 @@ A strict test run: `OPENRAC_STRICT=1 OPENRAC_UNCAPPED=1 OPENRAC_AUDIO_TICKED=1`,
 | `host/render.c`, `render.h` | the world's passes, handed to the native renderers; what MobyProc also does for the game (its drawn flags, wider in a wide picture); particles and strips |
 | `host/wide_view.c` | the draw callbacks' lists and the view tests, opened as wide as the picture and the field of view, and the 2D marks on points of the world, placed by the field of view |
 | `host/views.c`, `views.h` | the split screen: where each player's view lies, one above the other or side by side |
-| `host/snow.c` | the weather's flakes, dust and embers as world quads |
+| `host/snow.c` | snow, dust and embers in one ordered weather batch per view |
 | `host/render_panel.c` | screens in a scene, drawn into a texture (`common/lib/render_panel.h`) |
 | `host/coll_line.c` | the line query's bound (`common/lib/coll_line.c`) |
 | `draw_distance_places.tsv` | the places of mobys kept in store, which the draw distance setting leaves hidden; no campaign tie is hidden by its distance, so there is no list of classes |

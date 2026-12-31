@@ -2,7 +2,7 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * Deadlocked's snow (rac4-ntsc/host/snow.c) with no disc: a camera and a weather made up here, and the
- * quads the window gets: in view, one identity a flake from picture to picture, moved by the wind.
+ * quads the window gets: in view, one batch with both pictures, moved by the wind.
  */
 #include <math.h>
 #include <stdint.h>
@@ -85,14 +85,60 @@ enum {
     MOST = 20000
 };
 
-static openrac_game_quad quads[2][MOST];
-static int counts[2], now;
+/* Two alternating pictures per player, so the other view can draw in between. */
+static openrac_game_quad quads[4][MOST];
+static int counts[4], latest[2], now;
 
-void openrac_world_quad_draw(openrac_world_quad* quad, int found) {
+/* Fails the test if the synthetic grid could not be allocated. */
+_Noreturn void openrac_game_crash(const char* reason) {
+    fprintf(stderr, "%s\n", reason);
+    exit(1);
+}
+
+/* Checks that the image and settings reach the shared material once per field. */
+int openrac_world_quad_prepare(openrac_world_quad* quad, int found) {
     CHECK(found == OPENRAC_STRIP_IMAGE && quad->quad.image.width == 8);
     CHECK(quad->settings.blend == 0x44 && quad->settings.tests == 0x73001);
-    CHECK(quad->settings.depth == 0x31000118u && counts[now] < MOST && quad->quad.id != 0);
-    quads[now][counts[now]++] = quad->quad;
+    CHECK(quad->settings.depth == 0x31000118u);
+    return 1;
+}
+
+/* The preceding corners of the same player in draw order, copied before the call returns. */
+static int matches[MOST];
+
+/* Compares every retained position against the preceding draw in strictly increasing order. */
+void openrac_game_weather(
+    const openrac_game_quad* quad, const openrac_weather_flake* flakes, uint32_t count
+) {
+    int last = 0;
+
+    CHECK(count > 0 && count < MOST && counts[now] == 0);
+    /* The repeated eight-texel image starts and ends half a texel inside the crop. */
+    CHECK(quad->st[0][0] == 5.5f / 8 && quad->st[3][1] == 13.5f / 8);
+
+    /* Save the order and both endpoints before the host reuses its scratch field. */
+    for (unsigned n = 0; n < count; ++n) {
+        const openrac_weather_flake* flake = &flakes[n];
+        openrac_game_quad* drawn = &quads[now][counts[now]++];
+
+        *drawn = *quad;
+        memcpy(drawn->corner, flake->corner, sizeof drawn->corner);
+        /* The alpha byte is shared by all four corners. */
+        drawn->rgba[0] |= (uint32_t)flake->alpha << 24;
+        matches[n] = -1;
+
+        /* A new flake has no previous position. */
+        if (flake->previous) {
+            /* Vanished flakes can leave gaps, but a survivor cannot pass another. */
+            while (last < counts[now ^ 1]
+                   && memcmp(quads[now ^ 1][last].corner, flake->previous, sizeof drawn->corner)) {
+                ++last;
+            }
+
+            CHECK(last < counts[now ^ 1]);
+            matches[n] = last++;
+        }
+    }
 }
 
 /* The game's own: a tick of wind on the drift. */
@@ -147,16 +193,18 @@ static void set_up(void) {
 
 /* A picture of the snow; how many of its flakes the last one had too. */
 static int picture(void) {
+    const int player = GREF(int32_t, VIEW);
     int kept = 0;
 
-    now ^= 1;
+    /* The low bit selects the picture within this player's pair. */
+    latest[player] ^= 1;
+    now = 2 * player + latest[player];
     counts[now] = 0;
     func_L00_005E1E20();
 
+    /* Only survivors have a slot in the preceding picture. */
     for (int i = 0; i < counts[now]; ++i) {
-        for (int j = 0; j < counts[now ^ 1]; ++j) {
-            kept += quads[now][i].id == quads[now ^ 1][j].id;
-        }
+        kept += matches[i] >= 0;
     }
 
     return kept;
@@ -184,6 +232,59 @@ static float widest(void) {
     return most;
 }
 
+/* Checks that a full cell settles in the same draw order when its noise stops moving. */
+static void test_full_cell_at_rest(void) {
+    /* The last flake at the host limit of 128 needs the last noise samples too. */
+    GREF(float, SNOW + 0x3F18) = 128.0f;
+    GREF(float, SNOW + 0x174) = 0.5f;
+    picture();
+
+    /* The endpoints now use the same phase, so each streak has the same corners next tick. */
+    picture();
+    picture();
+    CHECK(counts[now] > 0 && counts[now] == counts[now ^ 1]);
+
+    /* One cell's noise must leave the next cell's positions and identities intact. */
+    for (int i = 0; i < counts[now]; ++i) {
+        const openrac_game_quad* a = &quads[now][i];
+        const openrac_game_quad* b = &quads[now ^ 1][i];
+
+        CHECK(matches[i] == i);
+        CHECK(memcmp(a->corner, b->corner, sizeof a->corner) == 0);
+    }
+}
+
+/* Checks both directions of a player switch while the second camera turns. */
+static void test_two_views(void) {
+    /* Turn the across and forward rows of the synthetic clip matrix by a quarter radian. */
+    const float x = cosf(0.25f);
+    const float y = sinf(0.25f);
+
+    GREF(int32_t, VIEW) = 1;
+    CHECK(picture() == 0 && counts[now] > 0);
+    GREF(float, SNOW + 0xC0) = y / (TAN_X * NEAR_AT);
+    GREF(float, SNOW + 0xD0) = -x / (TAN_X * NEAR_AT);
+    GREF(float, SNOW + 0xC8) = x / NEAR_AT;
+    GREF(float, SNOW + 0xCC) = x / NEAR_AT;
+    GREF(float, SNOW + 0xD8) = y / NEAR_AT;
+    GREF(float, SNOW + 0xDC) = y / NEAR_AT;
+
+    /* The turn leaves some flakes in view and brings others into the next picture. */
+    const int survivors = picture();
+
+    CHECK(survivors > 0);
+    const int next = picture();
+
+    CHECK(next > 0 && counts[now] > survivors);
+
+    /* Both views must still match their own preceding corners after the switch. */
+    GREF(int32_t, VIEW) = 0;
+    CHECK(picture() > 0);
+    GREF(int32_t, VIEW) = 1;
+    CHECK(picture() > 0);
+}
+
+/* Runs the field checks on made-up guest memory. */
 int main(void) {
     openrac_guest_base = calloc(1, openrac_guest_ram_size);
     CHECK(openrac_guest_base != NULL);
@@ -214,13 +315,13 @@ int main(void) {
         CHECK(picture() > counts[now] * 8 / 10);
 
         for (int i = 0; i < counts[now]; ++i) {
-            for (int j = 0; j < counts[now ^ 1]; ++j) {
-                const float moved = middle(&quads[now][i], 0) - middle(&quads[now ^ 1][j], 0);
+            /* Only a flake present in both pictures can show a step of wind. */
+            if (matches[i] >= 0) {
+                const float moved =
+                    middle(&quads[now][i], 0) - middle(&quads[now ^ 1][matches[i]], 0);
 
-                CHECK(
-                    quads[now][i].id != quads[now ^ 1][j].id
-                    || fabsf(moved - 60.0f / 1024.0f) < 0.02f
-                );
+                /* A tick of wind in world units, allowing the streak's changing length. */
+                CHECK(fabsf(moved - 60.0f / 1024.0f) < 0.02f);
             }
         }
     }
@@ -232,9 +333,7 @@ int main(void) {
     CHECK(widest() > TAN_X * 1.2f && widest() < TAN_X * wider * 1.02f);
     CHECK(counts[now] > narrow * 11 / 10);
 
-    /* Another player's view knows nothing of this one's last picture: its flakes stand there. */
-    GREF(int32_t, VIEW) = 1;
-    CHECK(picture() == 0 && counts[now] > 0);
+    test_two_views();
 
     /* Only those before the plane. */
     GREF(float, SNOW + 0x3EF8) = 1.0f;
@@ -245,6 +344,10 @@ int main(void) {
         CHECK(middle(&quads[now][i], 2) > -0.6f);
     }
 
+    /* The weather stands still for the full cell check. */
+    drift_tick = 0.0f;
+    GREF(float, SNOW + 0x140) = 0.0f;
+    test_full_cell_at_rest();
     puts("rac4 snow: flakes in view, their identity, the wind, a wide picture and the plane");
     return 0;
 }

@@ -14,7 +14,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstring>
 #include <exception>
 #include <optional>
 #include <span>
@@ -38,6 +37,7 @@
 #include "game/common/frontend/pacing.h"
 #include "game/common/frontend/ram_words.h"
 #include "game/common/frontend/state.h"
+#include "game/common/frontend/weather.h"
 #include "mod_menu.h"
 #include "mod_ui.h"
 #include "mods.h"
@@ -361,40 +361,23 @@ void energy_callback_quads() {
     }
 }
 
-// Only consecutive pictures supply corners. A camera cut drops its own view's history.
-void keep_effect_corners(Kept& k) {
-    k.prev_effect_corners.clear();
-
-    if (g->render.profile->interpolates_effect_quads() && k.adjacent) {
-        // Each kept quad with an id gives its corners.
-        for (const renderer::EffectQuad& e : k.effects) {
-            // A quad with no id is not followed from tick to tick.
-            if (e.id != 0 && (!may_last_ticks() || e.view == 0 || k.split_motion.follows(e.view))) {
-                auto& corners = k.prev_effect_corners[e.motion_key()];
-
-                std::memcpy(corners.data(), e.corner, sizeof(e.corner));
-            }
-        }
-    }
-}
-
-// Prepares this tick's shaped quads for interpolation and keeps the last tick's places when
-// `adjacent`. `k` holds the tick's effects by now.
-void keep_shaped_places(Kept& k, bool adjacent) {
+// Keeps the sources for motion without building indexes until a frame needs them.
+void keep_quad_history(Kept& k) {
     std::swap(k.prev_shaped_places, k.shaped_places);
-    k.shaped_places.clear();
 
     // Only the tick right before moves anything, as for the quads' corners.
-    if (!adjacent) {
+    if (k.adjacent) {
+        // Pictures spanning ticks follow each player's camera separately.
+        const SplitMotion* views = may_last_ticks() ? &k.split_motion : nullptr;
+
+        k.prev_effect_corners.capture_corners(k.effects, views);
+        follow_weather(g->effects, k.effects, views);
+    } else {
+        k.prev_effect_corners.clear();
         k.prev_shaped_places.clear();
     }
 
-    // Nothing asks for them where effect quads stay at their tick.
-    if (!g->render.profile->interpolates_effect_quads()) {
-        return;
-    }
-
-    prepare_quad_history(k.effects, k.shaped_places);
+    k.shaped_places.capture_places(g->effects);
 }
 
 // Lets go of the effects, particles and sky sprites the game gave since the last tick.
@@ -426,15 +409,20 @@ void keep_effects(std::span<const std::uint8_t> ram, const host::GameState& stat
     sky_sprite_quads(state);
     particle_quads(ram, state);
     energy_callback_quads();
-    keep_effect_corners(k);
-    k.effects = std::move(g->effects);
-    keep_shaped_places(k, k.adjacent);
+
+    // Even a tick drawn at its endpoint may supply motion to the next picture.
+    if (g->render.profile->interpolates_effect_quads()) {
+        keep_quad_history(k);
+    }
+
+    // The recorder can reuse the previous picture's storage once its corners have been kept.
+    k.effects.swap(g->effects);
     // The last tick's sky shells, when it was the tick before this one, for a frame drawn between
     // ticks to turn each from (scene_hud.cpp), as the mobys move from theirs: the loading screen's
     // stars and galaxy turn a little each pass (SkyDraw's copy, 0x003CE568).
     k.prev_sky_shells = k.sky_shells;
     k.prev_sky_shell_mask = k.adjacent ? k.sky_shell_mask : 0u;
-    k.effect_images = std::move(g->effect_images);
+    k.effect_images.swap(g->effect_images);
     k.sky_shells = g->sky_shells;
     k.sky_shell_mask = std::exchange(g->sky_shell_mask, 0u);
     k.sky_shells_under_sprites = std::exchange(g->sky_shells_under_sprites, 0u);
@@ -445,6 +433,7 @@ void keep_effects(std::span<const std::uint8_t> ram, const host::GameState& stat
 // Reports what this tick drew: in the log (OPENRAC_FRAME_LOG) and to the debug overlay.
 void report_tick(std::span<const std::uint8_t> ram, int level) {
     Kept& k = *g->kept;
+    const std::size_t quads = effect_count(k.effects);
     // OPENRAC_FRAME_LOG=FROM-TO: what each tick in that range drew, in the log.
     static const std::optional<FrameRange> frame_log = env_frames(env::Var::FrameLog);
 
@@ -459,7 +448,7 @@ void report_tick(std::span<const std::uint8_t> ram, int level) {
             k.length,
             k.before_world,
             k.recording.ui_quads.size(),
-            k.effects.size(),
+            quads,
             k.live.size()
         );
     }
@@ -474,7 +463,7 @@ void report_tick(std::span<const std::uint8_t> ram, int level) {
          k.frame,
          k.length,
          k.recording.ui_quads.size(),
-         k.effects.size(),
+         quads,
          k.strips.size(),
          k.live.size()}
     );

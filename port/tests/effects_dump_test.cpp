@@ -9,6 +9,7 @@
 // out from the made-up frame below (distances of 0 and 3, bounds from the vertices).
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -185,11 +186,50 @@ void test_the_oldest_snapshot_makes_room() {
     CHECK(text.find("\"game\"") == std::string::npos);
 }
 
+// Compares a field spanning the dump radius to the same ordinary quads at the midpoint.
+void test_weather_snapshot_keeps_the_displayed_corners_and_indices() {
+    Frame frame = made_up_frame();
+    auto batch = std::make_shared<openrac::renderer::WeatherBatch>();
+
+    // A flake beyond the radius still takes an index before the near one.
+    for (const float x : {100.0f, 1.0f}) {
+        auto& flake = batch->flakes.emplace_back();
+
+        // The midpoint lies at x, from one unit to either side.
+        for (auto& corner : flake) {
+            corner = {{x + 1, 0, 0}, {x - 1, 0, 0}, 0};
+        }
+    }
+
+    EffectQuad field = frame.quads.back();
+
+    field.weather = batch;
+    field.weather_follows = true;
+    frame.input.weather_alpha = 0.5f;
+    frame.input.effects = {&field, 1};
+    effects_dump::arm(true);
+    effects_dump::offer(frame.input, Vec3{});
+    const std::string packed = effects_dump::latest();
+
+    frame.quads.front() = frame.quads.back();
+
+    // The second quad lies one unit from the hero.
+    for (auto& corner : frame.quads.back().corner) {
+        corner[0] = 1;
+    }
+
+    frame.input.effects = frame.quads;
+    effects_dump::arm(true);
+    effects_dump::offer(frame.input, Vec3{});
+    CHECK(effects_dump::latest() == packed);
+}
+
 }  // namespace
 
 int main() {
     test_nothing_is_taken_unarmed();
     test_every_twentieth_frame_with_the_hero_is_taken();
     test_the_oldest_snapshot_makes_room();
+    test_weather_snapshot_keeps_the_displayed_corners_and_indices();
     return openrac::test::result();
 }

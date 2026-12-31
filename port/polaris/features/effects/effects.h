@@ -13,6 +13,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -21,6 +22,7 @@
 #include <string_view>
 #include <vector>
 
+#include "polaris/core/frame/colour_graph.h"
 #include "polaris/core/framebuffer.h"
 #include "polaris/core/renderer.h"
 #include "polaris/core/shader.h"
@@ -32,6 +34,7 @@
 namespace openrac::renderer {
 
 struct GpuBlend;  // direct.h
+struct RasterTexture;
 
 // Which of the frame's strips and quads a pass draws.
 enum class EffectPart : std::uint8_t {
@@ -230,19 +233,49 @@ private:
         TextureHandle first = 0, second = 0;
     };
 
+    // A view's vertex buffer. Only the render thread owns GPU objects. The scene owns the capture.
+    struct WeatherStream {
+        std::weak_ptr<const WeatherBatch> source;  // Expires when the last frame lets go.
+        gpu::Buffer vertices;                      // Uploaded once for this capture.
+        gpu::VertexInputs inputs;                  // Reads both positions and the current colour.
+    };
+
+    // One draw, borrowing the stream until the enclosing pass has finished.
+    struct WeatherDraw {
+        RasterBuffer vertices{};      // Geometry declared before recording.
+        unsigned inputs = 0;          // Zero for an ordinary draw.
+        int indices = 0;              // Two triangles per flake.
+        float alpha = 1.0f;           // One at a camera cut.
+        bool uploaded = false;        // Only the first use counts towards the upload gauge.
+        std::array<float, 4> crop{};  // Opposite corners of the shared texture rectangle.
+
+        // Selects weather inputs and the threshold below which glow ignores a flake.
+        void bind(const Shader& shader, float minimum = 0.0f) const;
+        // Restores ordinary strip and quad inputs after the draw.
+        void unbind(const Shader& shader, unsigned restore) const;
+    };
+
+    // Reuses the two endpoints on every presentation of a picture, including its glow pass.
+    WeatherDraw prepare_weather(
+        const EffectQuad& quad, EffectTexture texture, float scale, float alpha
+    );
+
     // Draw metadata is shared by preparation and deferred recording within the enclosing chain.
     struct PreparedEffects {
         std::vector<int> strip_counts;  // Expanded stream counts, in accepted strip order.
         std::vector<std::optional<EffectMesh>> meshes;  // Matching resident-material mesh handles.
         std::size_t quads_from = 0;                     // First quad vertex after expanded strips.
         bool quads = false;                             // True when this part draws quads.
+        bool strips_copy = false;                       // A strip needs the frame before strips.
+        bool quads_copy = false;                        // A quad needs a frame snapshot.
         std::vector<TextureHandle> images;              // FrameInput::effect_images in the pool.
         // Per quad of FrameInput::effects: what it samples (a frame copy: the pass's snapshot).
         std::vector<EffectTexture> quad_textures;
         // Per quad of FrameInput::effects: its pair run (pair_quads), or none.
         std::vector<QuadPair> quad_pairs;
-        // Per source quad, true when its projected rectangle may cover a sample.
-        std::vector<bool> quad_visible;
+        // This part's indices in draw order, with zero-coverage quads removed after pairing.
+        std::vector<std::size_t> quad_order;
+        std::vector<WeatherDraw> weather;  // Weather entries only, in the same order.
         // Per strip of FrameInput::strips: how it and the next are one draw; empty when none are.
         std::vector<StripLayers> layers;
     };
@@ -276,35 +309,25 @@ private:
     // Makes m_layer_inputs read the vertices from `light` on, and beside them the mask's from `mask`.
     void make_layer_inputs(std::size_t mask, std::size_t light);
 
+    // Resolves this part's textures and saves its draw order in `effects` before pairing.
+    void prepare_quads(const FrameInput& input, RenderState& state, PreparedEffects& effects);
     // Finds runs of quads that take turns with two textures and differ in nothing else (a field of
-    // sparks of two images): each run is then one draw, its second texture on kPairUnit, picked per
-    // vertex (Vertex::pair). `textures`: what each quad samples. Empty when this frame cannot pair.
-    std::vector<QuadPair> pair_quads(
-        const FrameInput& input, RenderState& state, std::span<const EffectTexture> textures
-    ) const;
-
-    // A run of quads pair_quads is growing, and the pairs it has given so far.
-    struct PairRun {
-        std::vector<QuadPair> pairs;     // Per quad of the frame: its pair run, or none.
-        std::vector<std::size_t> quads;  // The run's quads, by index.
-        QuadPair textures{};             // Its two textures (second 0: none yet).
-        AlphaScale scale{};              // Its first texture's alpha scale.
-    };
-
+    // sparks of two images). Each run is one draw with its second texture on kPairUnit, picked per
+    // vertex (Vertex::pair). Stores the pairs in `effects` before any coverage test.
+    void pair_quads(const FrameInput& input, RenderState& state, PreparedEffects& effects) const;
+    // Returns the length of the first run in `order` and fills in its textures.
+    static std::size_t pair_run(
+        const FrameInput& input,
+        const TexturePool& textures,
+        std::span<const std::size_t> order,
+        PreparedEffects& effects
+    );
     // Whether this frame's quads may go in pair runs (pair_quads).
     [[nodiscard]] bool pairs_allowed(const FrameInput& input, RenderState& state) const;
     // Whether `q`, which samples `texture`, may go in a pair run: a texture of the pool that is not
     // animated, and no alpha test that needs a shader of its own.
-    static bool may_pair(const EffectQuad& q, const EffectTexture& texture, RenderState& state);
-    // Gives the quads of `run` their pair when it has two textures, and starts an empty run.
-    static void close_pair_run(PairRun& run);
-    // Grows the frame's runs into `run`; true when any run had two textures.
-    bool grow_pair_runs(
-        const FrameInput& input,
-        RenderState& state,
-        std::span<const EffectTexture> textures,
-        PairRun& run
-    ) const;
+    static bool may_pair(const EffectQuad& q, EffectTexture texture, const TexturePool& textures);
+
     // A batch's state as draw_prepared keys it (effects_draw.cpp).
     struct DrawState;
     // The steps of one draw_prepared and what they share (effects_draw.cpp).
@@ -323,8 +346,7 @@ private:
         RenderState& state,
         const std::shared_ptr<const PreparedEffects>& prepared
     );
-    // record_colour's callback: the scene snapshot and frame copy the draws read, then the draws,
-    // in a colour pass of their own when `shared`.
+    // Records snapshots before their first readers and uses a separate colour pass when `shared`.
     void record_draws(
         const FrameInput& input,
         RenderState& state,
@@ -368,20 +390,45 @@ private:
         unsigned indices = 0
     );
 
-    // A strip or quad that may glow, its triangles in m_vertices.
+    // A strip or quad that may glow, with its range in the colour or glow stream.
     struct GlowMark {
         const EffectState* state;  // Its material, the frame's own.
         EffectTexture texture;     // What it samples.
         bool untextured;           // It samples nothing.
         bool quad;                 // It is cut at the near plane, as the game cuts its quads.
         int first, count;          // Its vertices.
+        std::size_t weather = 0;   // Index plus one in the weather list, zero for other marks.
     };
 
-    // mark_glow's steps: its shader, false without it; what may glow into m_glow_marks; the draws
-    // that carry out a material's alpha test and writes; one mark's draws.
+    // Builds the shader for glow marks, returning false if it is unavailable.
     bool build_glow_shader();
-    void collect_glow(const FrameInput& input, RenderState& state);
+    // Collects marks in draw order and returns how many leading marks read the colour stream.
+    std::size_t collect_glow(const FrameInput& input, RenderState& state);
+    // Collects the strips, using the colour pass's ranges when it expanded every strip.
+    void collect_glow_strips(
+        const FrameInput& input, const RenderState& state, std::span<const TextureHandle> images
+    );
+    // Collects alpha writes from the quads after the strips, using their original corners.
+    void collect_glow_quads(
+        const FrameInput& input, RenderState& state, std::span<const TextureHandle> images
+    );
+    // Appends a mark to the preceding draw when one alpha pass covers both ranges.
+    void add_glow_mark(const GlowMark& mark, const EffectPasses& passes);
+    // Records an indexed field or expands one ordinary quad for the glow pass.
+    void add_glow_quad(
+        const EffectQuad& quad,
+        EffectTexture texture,
+        const EffectPasses& passes,
+        const RenderState& state,
+        float alpha
+    );
+    // Returns the draws that carry out a material's alpha test and writes.
     static EffectPasses glow_passes(const EffectState& state);
+    // Prepares the textures the marks sample, listing each GPU name once.
+    std::vector<RasterTexture> glow_textures(RenderState& state) const;
+    // Draws the marks from the colour stream first, then the ones with their own vertices.
+    void draw_glow(const FrameInput& input, RenderState& state, std::size_t shared);
+    // Draws one mark's alpha passes.
     void draw_glow_mark(const GlowMark& mark, RenderState& state);
 
     // init's steps: the effect shader (false when not even the plain one builds), the quads'
@@ -401,31 +448,41 @@ private:
     void begin_colour_pass(const FrameInput& input, const RenderState& state);
     struct Vertex;
     static Vertex vertex_of(const EffectVertex& e);
-    void append_strip_triangles(
+    // Converts a corner once, mapping frame-copy coordinates into the current target.
+    static Vertex strip_vertex(
+        const EffectVertex& source, const EffectStrip& strip, const RenderState& state
+    );
+    // Expands a valid strip in triangle order. Returns whether its triangles can be reused after
+    // checking for a new eye crossing.
+    bool append_strip_triangles(
         const EffectStrip& strip, const FrameInput& input, const RenderState& state
     );
-    void append_strips(
-        const FrameInput& input,
-        const RenderState& state,
-        std::vector<int>& strip_counts,
-        std::vector<std::optional<EffectMesh>>& material_meshes
-    );
+    // Appends this part's strips with their ranges and meshes in `effects`. Returns whether the
+    // liquid stream can serve another frame of the capture.
+    bool append_strips(const FrameInput& input, const RenderState& state, PreparedEffects& effects);
+    // Checks whether the new view still uses the captured liquid triangles in the colour stream.
+    [[nodiscard]] bool reuse_liquids(const FrameInput& input) const;
+    // Appends the visible quads in the same order the colour pass will draw them.
     void append_quads(
-        const FrameInput& input,
-        const RenderState& state,
-        std::span<const EffectTexture> quad_textures,
-        const std::vector<QuadPair>& quad_pairs,
-        const std::vector<bool>& quad_visible
+        const FrameInput& input, const RenderState& state, const PreparedEffects& effects
     );
-    // append_quads' step: one quad piece of four corners, in the buffer's corner order.
+    // Returns the quad's four corners with the texture coordinates used by both colour and glow.
+    static std::array<EffectVertex, 4> quad_corners(
+        const EffectQuad& quad, EffectTexture texture, float picture_scale_x
+    );
+    // Appends the two triangles of an unindexed piece in strip order.
+    void append_quad_triangles(const std::array<Vertex, 4>& piece);
+    // Writes one quad piece of four corners in the buffer's corner order.
     void push_quad_piece(std::span<const EffectVertex, 4> corners, std::uint8_t pair);
+    // Uploads the stream and reserves indices for the quad pieces when needed.
     void upload_vertices(bool quads);
-    // The strips' and quads' triangles in m_vertices, sent, and what draw_prepared needs of them.
+    // Uploads the strips and quads in m_vertices and returns what draw_prepared needs of them.
     PreparedEffects prepare_geometry(const FrameInput& input, RenderState& state, bool quads);
 
     // render_depth's steps: the strips' and quads' positions, the depth pass's state, its draws
     // (the quads from `quad_start` with the near cut).
     void append_depth_strips(const FrameInput& input);
+    // Appends positions for opaque quads with a drawable texture or no texture.
     void append_depth_quads(const FrameInput& input, RenderState& state);
     void bind_depth_pass(const FrameInput& input, const RenderState& state);
     void draw_depth(const FrameInput& input, RenderState& state, int quad_start);
@@ -436,19 +493,25 @@ private:
     // The pool's textures of the tick's images (FrameInput::effect_images), each made the first
     // time it is drawn; 0 for one without pixels.
     static std::vector<TextureHandle> image_textures(const FrameInput& input, RenderState& state);
-    // What `quad` samples (EffectQuad's order), `images` being image_textures'. Nothing for an
-    // untextured quad, a frame copy or a texture that is not there.
+
+    // The last placement looked up in a single pass, including a missing texture.
+    struct Placement {
+        std::uint32_t key = 0;    // Zero until a quad names a placement.
+        TextureHandle image = 0;  // Zero if the pool has no image at that key.
+    };
+
+    // Returns what `quad` samples and updates `last` for the next quad in this pass. Nothing for
+    // an untextured quad, a frame copy or a texture that is not there.
     static EffectTexture quad_texture(
-        const EffectQuad& quad, std::span<const TextureHandle> images, RenderState& state
+        const EffectQuad& quad,
+        std::span<const TextureHandle> images,
+        RenderState& state,
+        Placement& last
     );
     // Cuts a strip the game's program cuts (EffectStrip::cut) into m_cut_vertices, as the
     // program does, and any other that passes the camera in front of the eye; false (and nothing
     // cut) for a strip that needs neither.
     bool cut_strip(const EffectStrip& strip, const FrameInput& input);
-    // Whether this pass draws a strip, or a quad, that samples the frame copy
-    // (EffectStrip::frame_copy, EffectQuad::frame_copy).
-    bool strips_read_copy(const FrameInput& input) const;
-    bool quads_read_copy(const FrameInput& input) const;
     // Copies the target as drawn so far and returns the sampled texture, or zero on failure.
     unsigned snapshot_frame_copy(const RenderTarget& target);
     // Binds `texture` (unless `untextured`) with the state's filter and wrap, and sets the texture
@@ -486,6 +549,8 @@ private:
 
     // Whether this pass draws `strip` (m_part).
     bool draws(const EffectStrip& strip) const;
+    // Returns whether this part has a valid range for the strip in both colour and glow.
+    bool accepts(const EffectStrip& strip, const FrameInput& input) const;
     // Whether this pass draws `quad` (m_part).
     bool draws(const EffectQuad& quad, const FrameInput& input) const;
 
@@ -539,6 +604,14 @@ private:
     gpu::Buffer m_glow_stream;
     gpu::VertexInputs m_glow_inputs;
     std::vector<GlowMark> m_glow_marks;
+    // Only the indexed marks have separate inputs.
+    std::vector<WeatherDraw> m_glow_weather;
+    // Counts in accepted strip order for the current view, empty without a reusable colour stream.
+    std::vector<int> m_glow_strip_counts;
+    // The capture that filled the liquid stream without a view-dependent cut, if any.
+    std::optional<std::uint64_t> m_liquid_frame;
+    // Stream ranges in accepted strip order, retained across the glow pass.
+    std::vector<int> m_liquid_counts;
     // The shader use_shader bound last; it owns none.
     Shader* m_active_shader = nullptr;
     bool m_colour_reads_ready = false;  // Reset whenever the effect pass changes its shader.
@@ -567,7 +640,10 @@ private:
     // The same for the quads, which have an index buffer.
     gpu::VertexInputs m_quad_inputs;
     gpu::Buffer m_quad_indices;
-    std::size_t m_quad_capacity = 0;  // The quads the index buffer covers.
+    // Buffer declarations reused by the synchronous colour and glow passes.
+    std::vector<RasterBuffer> m_quad_geometry;
+    std::vector<WeatherStream> m_weather;  // One buffer per live capture across all views.
+    std::size_t m_quad_capacity = 0;       // The quads the index buffer covers.
     // Per input quad, the four-corner pieces it went into the buffer as (1, or 2 when cut at the
     // near plane), and all of them added up.
     std::vector<std::uint8_t> m_quad_pieces;

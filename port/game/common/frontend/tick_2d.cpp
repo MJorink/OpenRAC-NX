@@ -108,7 +108,7 @@ DecodedDisplayList decode_display_list(
 
     // A matched recording is the list's, with its splices placed by the decode.
     if (recorded != nullptr) {
-        decoded.recording = *recorded;
+        decoded.recording = recorded->for_display();
 
         // A recording still open takes the capture's serial.
         if (recorded == captured.pending) {
@@ -117,12 +117,12 @@ DecodedDisplayList decode_display_list(
     } else if (captured.standalone) {
         // A recording made with no anchors (a frame the game hands over in commands alone): drawn
         // whole and in call order, at the 2D path's start.
-        decoded.recording = *captured.latest;
+        decoded.recording = captured.latest->for_display();
         decoded.recording.serial = captured.serial;
 
         // A world handed over so is its strips.
         if (g->render.profile->world_in_commands()) {
-            take_recorded_strips(decoded.recording, decoded);
+            take_recorded_strips(*captured.latest, decoded);
         }
 
         // Each command splices in at offset 0, in call order.

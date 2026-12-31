@@ -261,53 +261,49 @@ void set_effect_quads(SceneFrame& frame, const EffectParents& attachments) {
         return;
     }
 
-    const bool owned =
-        std::any_of(scene.effects.begin(), scene.effects.end(), [](const auto& quad) {
-            return quad.parent != 0 || quad.attachment != 0;
-        });
-
-    // World-space effects with no retained slot or owner stay at their captured positions.
-    if (!owned && scene.prev_effect_corners.empty()) {
-        return;
-    }
-
     // Resolved explicit attachments do not need the more restrictive callback-body search.
     const bool callback_owned =
         std::any_of(scene.effects.begin(), scene.effects.end(), [&](const auto& quad) {
             return quad.parent != 0 && !attachments.contains(quad.attachment);
         });
-    const auto parents = owner_moves(scene, callback_owned ? alpha : 1.0f);
+    // Only a callback without an explicit attachment needs a co-located body.
+    const auto parents = callback_owned ? owner_moves(scene, alpha) : CallbackParents{};
 
-    frame.effects = scene.effects;
+    // No resolved anchor or retained slot can move these quads.
+    if (parents.empty() && attachments.empty() && scene.prev_effect_corners.empty()) {
+        return;
+    }
 
-    // Each quad follows its anchor, else its callback body, else its own slot's corners from last
-    // tick.
-    for (auto& quad : frame.effects) {
-        const auto attachment = attachments.find(quad.attachment);
+    auto& effects = frame.owner.effects;
+
+    effects.clear();
+    effects.reserve(scene.effects.size());
+
+    // Copy each quad as it moves so a second pass need not read the whole list again.
+    for (std::size_t n = 0; n < scene.effects.size(); ++n) {
+        renderer::EffectQuad& quad = effects.emplace_back(scene.effects[n]);
 
         // Explicit anchors also cover new particles whose slots have no history yet.
-        if (attachment != attachments.end()) {
-            follow_effect_parent(quad, attachment->second);
-            continue;
+        if (quad.attachment != 0) {
+            const auto attachment = attachments.find(quad.attachment);
+
+            // An unresolved anchor can still have a callback body or slot.
+            if (attachment != attachments.end()) {
+                follow_effect_parent(quad, attachment->second);
+                continue;
+            }
         }
 
         // Legacy callback effects can follow their separately rendered bodies.
-        if (follow_callback_parent(quad, parents)) {
+        if (quad.parent != 0 && follow_callback_parent(quad, parents)) {
             continue;
         }
 
-        const auto previous = scene.prev_effect_corners.find(quad.motion_key());
-
-        // Unidentified quads and newly allocated world-space slots have no interpolation source.
-        if (quad.id != 0 && previous != scene.prev_effect_corners.end()
-            && !keeps_place(
-                quad, previous->second, scene.prev_shaped_places, scene.shaped_places
-            )) {
-            blend_effect_quad(quad, previous->second, alpha);
-        }
+        // Without either parent the quad can still follow its slot from the last tick.
+        scene.prev_effect_corners.blend(quad, n, alpha);
     }
 
-    frame.input.effects = frame.effects;
+    frame.input.effects = effects;
 }
 
 // The mobys photo mode leaves out of this frame, with the hero's own drawn ones when he is hidden
@@ -358,18 +354,28 @@ void hide_photo_effects(SceneFrame& frame) {
         return;
     }
 
-    std::vector<renderer::EffectQuad> quads(frame.input.effects.begin(), frame.input.effects.end());
+    auto& quads = frame.owner.effects;
+
+    // Interpolated corners already live in the renderer's scratch space.
+    if (frame.input.effects.data() != quads.data()) {
+        quads = frame.scene.effects;
+    }
 
     // Each quad of a hidden moby.
     for (renderer::EffectQuad& quad : quads) {
+        // Each flake can lie on a different moby.
+        if (quad.weather) {
+            hide_weather(hidden, quad, frame.output.alpha);
+            continue;
+        }
+
         // The others are drawn as they are.
         if (hides_quad(hidden, quad)) {
             collapse_quad(quad);
         }
     }
 
-    frame.effects = std::move(quads);
-    frame.input.effects = frame.effects;
+    frame.input.effects = quads;
 
     std::vector<renderer::EffectVertex> vertices(
         frame.input.strip_vertices.begin(), frame.input.strip_vertices.end()
@@ -494,6 +500,7 @@ void set_effects(SceneFrame& frame) {
     frame.input.strip_vertices = frame.scene.strip_vertices;
     frame.input.strips = frame.scene.strips;
     frame.input.effects = frame.scene.effects;
+    frame.input.weather_alpha = frame.output.alpha;
     const auto attachments = effect_parents(frame);
 
     set_attached_strips(frame, attachments);
@@ -510,6 +517,8 @@ void set_effects(SceneFrame& frame) {
     set_camera_strips(frame);
     set_effect_quads(frame, attachments);
     hide_photo_effects(frame);
+    // A moved strip uses scratch vertices and a split view draws its own subset of the list.
+    frame.input.captured_strips = frame.strip_vertices.empty() && !split_screen(frame.scene);
     // OPENRAC_EFFECT_QUADS_OFF: the quads are not in the display list, so the PS2 model check
     // (regress.py oracle) leaves them out of the port's picture too.
     static const bool quads_off = env::flag(env::Var::EffectQuadsOff);

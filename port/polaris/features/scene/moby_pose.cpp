@@ -8,6 +8,7 @@
 #include "polaris/features/scene/moby_pose.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -951,6 +952,37 @@ bool pose_finite(const std::vector<rac1::JointMatrix>& pose) {
     return true;
 }
 
+// The three rows of the inverse bind, with translation in the fourth column (seen in game code:
+// moby_update_pose).
+using InverseBind = std::array<std::array<float, 4>, 3>;
+
+// Returns the joint in model space, accumulating the translation before the three axes.
+rac1::JointMatrix bind_joint(const rac1::JointMatrix& joint, const InverseBind& rest) {
+    rac1::JointMatrix result{};
+    // The three axes precede the translation in a joint.
+    constexpr std::size_t kTranslation = 3;
+
+    // The bind is transposed relative to the joint, with each axis down a column.
+    for (std::size_t row = 0; row < joint.size(); ++row) {
+        // Only the three spatial components participate in the product.
+        for (std::size_t axis = 0; axis < kTranslation; ++axis) {
+            // A direction has no offset.
+            float sum = row == kTranslation ? joint[row][axis] : 0.0f;
+
+            // Keep the order of additions for the same rounding at each step.
+            for (std::size_t n = 0; n < rest.size(); ++n) {
+                sum += rest[n][row] * joint[n][axis];
+            }
+
+            result[row][axis] = sum;
+        }
+    }
+
+    result.back().back() = 1.0f;
+
+    return result;
+}
+
 // Returns the joints the game made for the moby at `moby` (set_moby_built_joints), as they are or,
 // with `bind`, on its class's inverse bind matrices. Empty when it has none, or one is not finite.
 std::vector<rac1::JointMatrix> built_joints(
@@ -962,48 +994,39 @@ std::vector<rac1::JointMatrix> built_joints(
 
     // No class or no joints: the moby is drawn as stored.
     if (cls == 0 || joints == 0 || count == 0 || !inside(ram, cls, 0x48)
-        || !inside(ram, joints, 0x40 * count)) {
+        || !inside(ram, joints, sizeof(rac1::JointMatrix) * count)) {
         return {};
     }
 
     const auto skeleton = at<std::uint32_t>(ram, cls + 0x14);
 
     // Vertices rest in the model's space: without the inverse bind matrices nothing fits.
-    if (bind && !inside(ram, skeleton, 0x30 * count)) {
+    if (bind && !inside(ram, skeleton, sizeof(InverseBind) * count)) {
         return {};
     }
 
     std::vector<rac1::JointMatrix> pose(count);
 
-    // Each joint's matrix.
-    for (std::size_t j = 0; j < count; ++j) {
-        const auto joint = joints + static_cast<std::uint32_t>(0x40 * j);
-        const auto rest = skeleton + static_cast<std::uint32_t>(0x30 * j);
+    // Resolve each matrix once, including unaligned matrices in the class and port regions.
+    for (std::size_t n = 0; n < count; ++n) {
+        const std::uint32_t joint =
+            joints + static_cast<std::uint32_t>(sizeof(rac1::JointMatrix) * n);
+        pose[n] = at<rac1::JointMatrix>(ram, joint);
 
-        // The images of the three axes, then the translation; the fourth lane is not one of
-        // theirs.
-        for (std::uint32_t r = 0; r < 4; ++r) {
-            // Its x, y and z.
-            for (std::uint32_t c = 0; c < 3; ++c) {
-                // The game's joint as it is, for the bones' places.
-                if (!bind) {
-                    pose[j][r][c] = at<float>(ram, joint + 0x10 * r + 4 * c);
-                    continue;
-                }
-
-                float sum = r == 3 ? at<float>(ram, joint + 0x30 + 4 * c) : 0.0f;
-
-                // The bind matrix is the transpose of rac1's: axis r's image down column r.
-                for (std::uint32_t k = 0; k < 3; ++k) {
-                    sum += at<float>(ram, rest + 0x10 * k + 4 * r)
-                           * at<float>(ram, joint + 0x10 * k + 4 * c);
-                }
-
-                pose[j][r][c] = sum;
-            }
-
-            pose[j][r][3] = r == 3 ? 1.0f : 0.0f;
+        // A palette takes the bind, while the bones keep the game's spatial components.
+        if (bind) {
+            const std::uint32_t rest =
+                skeleton + static_cast<std::uint32_t>(sizeof(InverseBind) * n);
+            pose[n] = bind_joint(pose[n], at<InverseBind>(ram, rest));
+            continue;
         }
+
+        // The spare lanes hold no coordinates, even when their bits spell a NaN.
+        for (auto& row : pose[n]) {
+            row.back() = 0.0f;
+        }
+
+        pose[n].back().back() = 1.0f;
     }
 
     return pose_finite(pose) ? pose : std::vector<rac1::JointMatrix>{};

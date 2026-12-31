@@ -111,9 +111,13 @@ std::uint32_t draw_buffer_block();
 // One-shot world explosion, captured on the game thread for enhanced water.
 void water_explosion(const float* position, float radius, float strength);
 
-// A world effect quad the game drew this frame (openrac_game_effect_quad): its image is read now
-// into the tick's capture.
-void effect_quad(std::span<const std::uint8_t> ram, const openrac_game_quad& quad);
+// Captures a world effect and its image. A nonempty weather span shares this draw's state
+// and supplies all corners during the call.
+void effect_quad(
+    std::span<const std::uint8_t> ram,
+    const openrac_game_quad& quad,
+    std::span<const openrac_weather_flake> weather = {}
+);
 // A sky shell the game drew this frame, with its matrix (openrac_game_sky_shell).
 void sky_shell(int shell, const float* matrix);
 

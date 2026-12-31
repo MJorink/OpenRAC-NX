@@ -8,13 +8,14 @@
  * was on the last picture's screen to where it is on this one's (worked out from the program).
  *
  * The game's routine still runs: it moves the wind, the noise and the camera it keeps. Its packet is not
- * sent; the flakes are made here and drawn as world quads, so a frame between ticks moves them. Two
+ * sent. Each view gives the window one batch of world quads with both pictures for motion. Two
  * things differ on purpose. The cells are looked for in the view as wide as the picture, and a cell's
  * flakes come from its own place, not from a record the game deals out to the cells in its narrower
  * view, so a flake keeps its place when the camera turns. And each player of a split screen keeps the
  * camera of his own last picture; the game has one for all, so its streaks there join two views.
  */
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "../../common/lib/ee_number.h"
@@ -80,17 +81,37 @@ typedef struct view_then {
     float clip[16];
 } view_then;
 
+/* Lexicographic order survives a drift wrap because draw_cells counts whole periods. */
+typedef struct slot {
+    int cell[3]; /* Unwrapped coordinates in traversal order. */
+    int index;   /* Position in the cell's noise series. */
+} slot;
+
+/* One view's visible flakes, in the order draw_cells visits them. */
+typedef struct field {
+    slot* slots;                   /* Parallel to the flakes, private to the game thread. */
+    openrac_weather_flake* flakes; /* Borrowed by the window only during capture. */
+    unsigned count;                /* Visible flakes this picture. */
+    unsigned capacity;             /* Space in both arrays. */
+} field;
+
+/* Last draw of each player and one scratch field, reused by the game thread. */
+static field s_fields[VIEWS];
+static field s_next;
+
 /* What a picture's flakes have in common. */
 typedef struct picture {
     view_then then, now;
-    /* The clip space's axes across, down and into the picture, each over the square of its length. */
-    vec3 back[3];
+    /* The clip space's axes across, down and into the picture, each over the square of its length,
+     * and the camera. The fourth number is 0: four at a time are one step for the processor. */
+    float back[3][4], eye[4];
     /* Pixels for half the clip space, and how much further than it the view is open. */
     float scale[2], open[2];
-    /* The wind since the last picture, and the noise: its numbers, how far it moves a flake and the
-     * weights of its numbers then and now. */
+    /* The wind since the last picture and the noise's displacement at both ends of each streak. */
     vec3 wind;
-    float numbers[FLAKES + 6], sway, weights_then[4], weights_now[4];
+    float sway;
+    vec3 sway_then[FLAKES];
+    vec3 sway_now[FLAKES];
     /* The weather: a cell's side and flakes, the plane, and how a flake looks. */
     float side;
     int count;
@@ -100,6 +121,7 @@ typedef struct picture {
     openrac_strip_settings settings;
     openrac_game_ui_image image;
     int found;
+    unsigned cursor; /* Next possible match in this player's last field. */
 } picture;
 
 static view_then s_last[VIEWS];
@@ -154,18 +176,28 @@ static void curve(float t, float out[4]) {
     out[3] = t3 - t2;
 }
 
-/* Where the noise puts flake `k`, about its own place: the numbers go from 1 to 2. */
-static vec3 swayed(const picture* s, int k, const float weights[4]) {
-    const float* n = s->numbers + k;
-    vec3 v = {-1.5f, -1.5f, -1.5f};
+/* Computes the displacement at one phase for every flake index, shared across cells. */
+static void sway_flakes(const picture* s, const float* numbers, float phase, vec3* out) {
+    /* The curve uses four consecutive noise samples. */
+    float weights[4];
 
-    for (int i = 0; i < 4; ++i) {
-        v.x += weights[i] * n[i];
-        v.y += weights[i] * n[i + 1];
-        v.z += weights[i] * n[i + 2];
+    curve(phase, weights);
+
+    /* Consecutive flakes use the same noise series one sample further along. */
+    for (int k = 0; k < s->count; ++k) {
+        const float* n = numbers + k;
+        /* The noise runs from 1 to 2, centred on 1.5. */
+        vec3 v = {-1.5f, -1.5f, -1.5f};
+
+        /* The three axes start one sample apart. */
+        for (int i = 0; i < 4; ++i) {
+            v.x += weights[i] * n[i];
+            v.y += weights[i] * n[i + 1];
+            v.z += weights[i] * n[i + 2];
+        }
+
+        out[k] = (vec3){v.x * s->sway, v.y * s->sway, v.z * s->sway};
     }
-
-    return (vec3){v.x * s->sway, v.y * s->sway, v.z * s->sway};
 }
 
 static vec3 add(vec3 a, vec3 b) {
@@ -186,16 +218,31 @@ static void to_clip(const view_then* view, vec3 p, float out[4]) {
     }
 }
 
-/* The point of the world at pixel (x, y) from the picture's middle, `w` deep in the clip space. */
-static void to_world(const picture* s, float x, float y, float w, float out[4]) {
-    const float a = x / s->scale[0] * w - s->now.clip[12];
-    const float b = y / s->scale[1] * w - s->now.clip[13];
+/* The points of the world at the pixels (x[k], y[k]) from the picture's middle, `w` deep in the clip
+ * space: the two corners of a streak's end. */
+static void to_world(
+    const picture* s, const float x[2], const float y[2], float w, float out[2][4]
+) {
     const float c = w - s->now.clip[15];
+    float deep[4], place[4];
 
-    out[0] = (s->now.eye.x + s->back[0].x * a + s->back[1].x * b + s->back[2].x * c) / UNIT;
-    out[1] = (s->now.eye.y + s->back[0].y * a + s->back[1].y * b + s->back[2].y * c) / UNIT;
-    out[2] = (s->now.eye.z + s->back[0].z * a + s->back[1].z * b + s->back[2].z * c) / UNIT;
-    out[3] = 1.0f;
+    /* Both corners are as deep. */
+    for (int i = 0; i < 4; ++i) {
+        deep[i] = s->back[2][i] * c;
+    }
+
+    for (int k = 0; k < 2; ++k) {
+        const float a = x[k] / s->scale[0] * w - s->now.clip[12];
+        const float b = y[k] / s->scale[1] * w - s->now.clip[13];
+
+        /* Worked out apart from `out`, which the compiler cannot tell from the picture's numbers. */
+        for (int i = 0; i < 4; ++i) {
+            place[i] = (s->eye[i] + s->back[0][i] * a + s->back[1][i] * b + deep[i]) / UNIT;
+        }
+
+        place[3] = 1.0f;
+        memcpy(out[k], place, sizeof place);
+    }
 }
 
 static int in_view(const picture* s, const float c[4]) {
@@ -203,10 +250,79 @@ static int in_view(const picture* s, const float c[4]) {
            && fabsf(c[2]) <= c[3];
 }
 
+/* Makes space for a whole cell before visiting its flakes. */
+static void reserve_cell(unsigned count) {
+    /* The scratch field normally has room left from the preceding picture. */
+    if (s_next.count + count <= s_next.capacity) {
+        return;
+    }
+
+    /* The grid is bounded by CELLS in each direction and FLAKES per cell. */
+    const unsigned capacity = (s_next.count + count) * 2;
+    slot* slots = realloc(s_next.slots, capacity * sizeof *slots);
+    openrac_weather_flake* flakes = realloc(s_next.flakes, capacity * sizeof *flakes);
+
+    /* Both arrays must grow together. */
+    if (!slots || !flakes) {
+        openrac_game_crash("cannot allocate weather field");
+    }
+
+    s_next.slots = slots;
+    s_next.flakes = flakes;
+    s_next.capacity = capacity;
+}
+
+/* Orders visible slots by cell, then by flake within the cell. */
+static int compare_slot(const slot* a, const slot* b) {
+    /* The first differing axis decides which cell comes first. */
+    for (int axis = 0; axis < 3; ++axis) {
+        /* Avoid subtracting distant signed coordinates. */
+        if (a->cell[axis] != b->cell[axis]) {
+            return a->cell[axis] < b->cell[axis] ? -1 : 1;
+        }
+    }
+
+    return a->index - b->index;
+}
+
+/* Joins the two ordered fields, passing each vanished flake once. */
+static openrac_weather_flake* append_flake(picture* s, const int cell[3], int index) {
+    const field* last = &s_fields[s->view];
+    const slot key = {{cell[0], cell[1], cell[2]}, index};
+    openrac_weather_flake* flake = &s_next.flakes[s_next.count];
+
+    s_next.slots[s_next.count++] = key;
+    flake->previous = NULL;
+
+    /* Stop at the first surviving slot or one still to come. */
+    while (s->cursor < last->count) {
+        const int order = compare_slot(&last->slots[s->cursor], &key);
+
+        /* A new flake starts at this tick's place. */
+        if (order > 0) {
+            break;
+        }
+
+        const unsigned at = s->cursor++;
+
+        /* Match this player's last corners before the scratch field takes their place. */
+        if (order == 0) {
+            flake->previous = last->flakes[at].corner;
+            break;
+        }
+    }
+
+    return flake;
+}
+
 /* Draws the flake that was at `from` in the last picture and is at `to` in this one, both in clip
  * space, with no more than `most` alpha. */
 static void draw_flake(
-    const picture* s, const float from[4], const float to[4], float most, uint32_t id
+    const picture* s,
+    const float from[4],
+    const float to[4],
+    float most,
+    openrac_weather_flake* flake
 ) {
     const float x0 = from[0] / from[3] * s->scale[0], y0 = from[1] / from[3] * s->scale[1];
     const float x1 = to[0] / to[3] * s->scale[0], y1 = to[1] / to[3] * s->scale[1];
@@ -225,29 +341,53 @@ static void draw_flake(
     dx *= each * size;
     dy *= each * size;
 
-    openrac_world_quad quad;
+    to_world(
+        s,
+        (const float[2]){x0 - dx - dy, x0 - dx + dy},
+        (const float[2]){y0 - dy + dx, y0 - dy - dx},
+        from[3],
+        &flake->corner[0]
+    );
+    to_world(
+        s,
+        (const float[2]){x1 + dx - dy, x1 + dx + dy},
+        (const float[2]){y1 + dy + dx, y1 + dy - dx},
+        to[3],
+        &flake->corner[2]
+    );
 
-    memset(&quad, 0, sizeof quad);
-    to_world(s, x0 - dx - dy, y0 - dy + dx, from[3], quad.quad.corner[0]);
-    to_world(s, x0 - dx + dy, y0 - dy - dx, from[3], quad.quad.corner[1]);
-    to_world(s, x1 + dx - dy, y1 + dy + dx, to[3], quad.quad.corner[2]);
-    to_world(s, x1 + dx + dy, y1 + dy - dx, to[3], quad.quad.corner[3]);
+    /* The top colour byte holds the clamped opacity. */
+    flake->alpha = (uint8_t)fminf(alpha, 255.0f);
+}
 
+/* Gives the window one material and one rectangular crop for the whole field. */
+static void send_field(const picture* s) {
+    openrac_world_quad quad = {.settings = s->settings};
+
+    quad.quad.image = s->image;
+
+    /* Four strip corners, with the column in bit zero and row in bit one.
+     * The picture is eight texels a side and repeats from its sixth to its fourteenth. */
     for (int i = 0; i < 4; ++i) {
-        quad.quad.rgba[i] = s->colour | (uint32_t)fminf(alpha, 255.0f) << 24;
-        /* The picture is eight texels a side and repeats: from inside its sixth to its fourteenth. */
+        quad.quad.rgba[i] = s->colour;
         quad.quad.st[i][0] = (i & 1) != 0 ? 13.5f / 8.0f : 5.5f / 8.0f;
         quad.quad.st[i][1] = (i & 2) != 0 ? 13.5f / 8.0f : 5.5f / 8.0f;
     }
 
-    quad.quad.id = id;
-    quad.quad.image = s->image;
-    quad.settings = s->settings;
-    openrac_world_quad_draw(&quad, s->found);
+    /* Capture copies both endpoints before the previous field becomes scratch again. */
+    if (s_next.count && openrac_world_quad_prepare(&quad, s->found)) {
+        openrac_game_weather(&quad.quad, s_next.flakes, s_next.count);
+    }
+
+    const field previous = s_fields[s->view];
+
+    s_fields[s->view] = s_next;
+    s_next = previous;
+    s_next.count = 0;
 }
 
 /* Draws the flakes of the cell with its low corner at `low`; `cell` is its place on the grid. */
-static void draw_cell(const picture* s, const int cell[3], vec3 low) {
+static void draw_cell(picture* s, const int cell[3], vec3 low) {
     const float half = 0.5f * s->side;
     float c[4], own[FLAKES + 4];
 
@@ -274,6 +414,7 @@ static void draw_cell(const picture* s, const int cell[3], vec3 low) {
     }
 
     fill_series(own, s->count + 2);
+    reserve_cell((unsigned)s->count);
 
     for (int k = 0; k < s->count; ++k) {
         const vec3 place =
@@ -287,13 +428,18 @@ static void draw_cell(const picture* s, const int cell[3], vec3 low) {
             continue;
         }
 
-        to_clip(&s->then, less(add(place, swayed(s, k, s->weights_then)), s->wind), from);
-        to_clip(&s->now, add(place, swayed(s, k, s->weights_now)), to);
+        to_clip(&s->then, less(add(place, s->sway_then[k]), s->wind), from);
 
-        if (in_view(s, from) && in_view(s, to)) {
-            const uint32_t id = mix(mix(h, (uint32_t)k), (uint32_t)s->view);
+        /* A streak needs both ends in view. */
+        if (!in_view(s, from)) {
+            continue;
+        }
 
-            draw_flake(s, from, to, most, 0x20000000u | id >> 3);
+        to_clip(&s->now, add(place, s->sway_now[k]), to);
+
+        /* The second end is in this picture's camera. */
+        if (in_view(s, to)) {
+            draw_flake(s, from, to, most, append_flake(s, cell, k));
         }
     }
 }
@@ -343,8 +489,14 @@ static int read_views(picture* s, gaddr snow) {
             return 0;
         }
 
-        s->back[i] = (vec3){axis.x / square, axis.y / square, axis.z / square};
+        s->back[i][0] = axis.x / square;
+        s->back[i][1] = axis.y / square;
+        s->back[i][2] = axis.z / square;
     }
+
+    s->eye[0] = s->now.eye.x;
+    s->eye[1] = s->now.eye.y;
+    s->eye[2] = s->now.eye.z;
 
     return isfinite(s->now.eye.x) && isfinite(s->now.eye.y) && isfinite(s->now.eye.z);
 }
@@ -363,10 +515,14 @@ static void read_weather(picture* s, gaddr snow) {
     s->sway = word(snow + SNOW_SWAY);
     s->alpha = word(snow + SNOW_COLOUR + 12u);
     memcpy(s->plane, G(snow + SNOW_PLANE), sizeof s->plane);
-    memcpy(s->numbers, G(snow + SNOW_NOISE), 16);
-    fill_series(s->numbers, s->count + 5);
-    curve(s->then.phase, s->weights_then);
-    curve(s->now.phase, s->weights_now);
+
+    /* Four seed floats start the series. The last flake needs five more samples after its first. */
+    float numbers[FLAKES + 5];
+
+    memcpy(numbers, G(snow + SNOW_NOISE), 16);
+    fill_series(numbers, s->count + 5);
+    sway_flakes(s, numbers, s->then.phase, s->sway_then);
+    sway_flakes(s, numbers, s->now.phase, s->sway_now);
 
     for (unsigned i = 0; i < 3; ++i) {
         const float part = fminf(fmaxf(word(snow + SNOW_COLOUR + 4u * i), 0.0f), 255.0f);
@@ -385,7 +541,7 @@ static void read_weather(picture* s, gaddr snow) {
 }
 
 /* Draws the cells in view, `reach` world lengths about the camera. */
-static void draw_cells(const picture* s, float reach, int turn) {
+static void draw_cells(picture* s, float reach, int turn) {
     const float eye[3] = {s->now.eye.x, s->now.eye.y, s->now.eye.z}, half = 0.5f * s->side;
     int first[3], last[3], at[3];
     float around[3];
@@ -474,5 +630,6 @@ void func_L00_005E1E20(void) {
     if (s.count > 0 && s.side > 0.0f && near_distance > 0.0f && s.scale[0] != 0.0f
         && s.scale[1] != 0.0f && reach < (float)CELLS * s.side) {
         draw_cells(&s, reach, (int)(period / s.side + 0.5f));
+        send_field(&s);
     }
 }

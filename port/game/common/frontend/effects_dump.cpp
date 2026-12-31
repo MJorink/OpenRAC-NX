@@ -14,6 +14,8 @@
 #include <mutex>
 #include <vector>
 
+#include "game/common/frontend/weather.h"
+
 namespace openrac::frontend::effects_dump {
 
 namespace {
@@ -207,26 +209,33 @@ std::string quads_json(const renderer::FrameInput& input, const renderer::Vec3& 
     std::string out;
     bool first = true;
 
-    // Each quad near Ratchet, with its corners, texture coordinates and colours.
-    for (std::size_t i = 0; i < input.effects.size(); ++i) {
-        const renderer::EffectQuad& q = input.effects[i];
-        const float nearest = quad_nearest(q, hero);
+    std::size_t index = 0;
 
-        // A quad with no corner near Ratchet is left out of the snapshot.
-        if (nearest >= kNear) {
-            continue;
+    // The dump numbers individual flakes in draw order, including those outside its radius.
+    for (const auto& draw : input.effects) {
+        // An ordinary draw contributes one index.
+        for (std::size_t n = 0; n < quad_count(draw); ++n, ++index) {
+            // Weather reaches the shader with both endpoints.
+            const renderer::EffectQuad q =
+                draw.weather ? weather_quad(draw, n, input.weather_alpha) : draw;
+            const float nearest = quad_nearest(q, hero);
+
+            // A quad with no corner near Ratchet is left out of the snapshot.
+            if (nearest >= kNear) {
+                continue;
+            }
+
+            out += std::format(
+                "{}{{\"i\":{},\"look\":\"{}\",\"nearest\":{},\"corners\":[",
+                first ? "" : ",",
+                index,
+                look(q),
+                number(nearest)
+            );
+            out += corners_json(q);
+            out += "]}";
+            first = false;
         }
-
-        out += std::format(
-            "{}{{\"i\":{},\"look\":\"{}\",\"nearest\":{},\"corners\":[",
-            first ? "" : ",",
-            i,
-            look(q),
-            number(nearest)
-        );
-        out += corners_json(q);
-        out += "]}";
-        first = false;
     }
 
     return out;
@@ -243,7 +252,7 @@ std::string snapshot(
         vec(hero),
         vec(input.camera.position),
         input.strips.size(),
-        input.effects.size()
+        effect_count(input.effects)
     );
 
     out += strips_json(input, hero);

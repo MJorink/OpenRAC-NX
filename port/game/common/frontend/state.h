@@ -158,15 +158,14 @@ struct Kept {
     std::vector<renderer::EffectQuad> effects;
     // The images the tick's quads sample (EffectQuad::image), decoded when they were drawn.
     std::vector<renderer::UiImage> effect_images;
-    // Where this tick's shaped quads with an id lie (keeps_place), gathered once a tick for each
-    // of its frames between ticks to ask.
-    QuadPlaces shaped_places;
+    // Where this tick's shaped quads with an id lie, for matching the two pictures.
+    QuadHistory shaped_places;
     // The same of the tick before, when it was the one before.
-    QuadPlaces prev_shaped_places;
+    QuadHistory prev_shaped_places;
     // The last tick's corners of each effect quad with an id (EffectQuad::id), when that tick was
     // the one before (GameProfile::interpolates_effect_quads): a frame between ticks moves the
     // quad from them (scene_effects.cpp).
-    std::unordered_map<std::uint64_t, std::array<std::array<float, 4>, 4>> prev_effect_corners;
+    QuadHistory prev_effect_corners;
     bool adjacent = false;  // The previous capture is a source for this picture's motion.
     // The sky shells drawn this tick, eight slots with a bit each in sky_shell_mask.
     std::array<renderer::Mat4, 8> sky_shells{};
@@ -421,6 +420,8 @@ struct FramePresentation {
 
 // The scene the render worker records. The frontend pins its resources across each handoff.
 struct SceneRenderState {
+    // Scratch for interpolated or hidden quads, reused by successive jobs on the render thread.
+    std::vector<renderer::EffectQuad> effects;
     // The game's id, as the command line named it.
     std::string game;
     // The game's profile; it outlives the frontend.

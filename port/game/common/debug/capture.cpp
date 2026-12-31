@@ -997,7 +997,8 @@ void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) 
         }
     }
 
-    const bool copied = SDL_SetClipboardText(report.c_str());
+    // A hidden run by script leaves the player's clipboard alone.
+    const bool copied = !env::flag(env::Var::Hidden) && SDL_SetClipboardText(report.c_str());
     // UTF-8 whatever the user's name: path.string() throws on Windows for a letter outside the
     // system's code page.
     const std::u8string where8 = path.u8string();

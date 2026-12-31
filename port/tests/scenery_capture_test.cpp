@@ -5,6 +5,7 @@
 // distance limits and owned matrix capture. No retail data or renderer is needed.
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <span>
@@ -12,6 +13,7 @@
 
 #include "game/common/frontend/scenery_capture.h"
 #include "openrac/guest.h"
+#include "polaris/features/scene/level_lods.h"
 #include "tests/check.h"
 
 // Synthetic pointer globals use identity relocation and never access a guest runtime.
@@ -323,6 +325,60 @@ void test_edited_list_follows_its_own_records() {
     CHECK(scenery.shrub_hidden == std::vector<std::uint8_t>({0, 1, 1}));
 }
 
+// Checks that a repeated layer still responds to hiding and expands moved columns in capture order.
+void test_repeated_scenery_matrices() {
+    // One full group of sixteen and one instance in the last group.
+    constexpr std::size_t kInstances = 17;
+    constexpr std::size_t kZeroBasis = kInstances - 1;
+    // Both a hidden instance and a zero basis have state two.
+    constexpr std::uint8_t kRemoved = 2;
+    std::array<openrac::scene::Instance, kInstances> loaded{};
+    openrac::scene::SceneryMatrices matrices;
+
+    // Every placement starts at the origin.
+    for (auto& instance : loaded) {
+        instance.matrix = openrac::renderer::identity();
+    }
+
+    std::vector<openrac::scene::SceneryMatrices::Placement> now(kInstances);
+
+    // An identity, a translation and a zero basis with a nonzero translation.
+    now.front() = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0};
+    now[1] = now.front();
+    now[1].back() = 1.0f;
+    now.back().back() = 1.0f;
+    matrices.update(loaded, now);
+    CHECK(matrices.state(0, false) == 0);
+    CHECK(matrices.state(1, false) == 1);
+    CHECK(matrices.state(kZeroBasis, false) == kRemoved);
+    CHECK(matrices.expanded(1) == openrac::renderer::translation({0, 0, 1}));
+
+    matrices.update(loaded, now);
+    CHECK(matrices.state(0, true) == kRemoved);
+    CHECK(matrices.state(1, true) == kRemoved);
+    CHECK(matrices.state(1, false) == 1);
+
+    // A sign change on zero affects the moved matrix even when the placement state stays put.
+    now[1][1] = -0.0f;
+    matrices.update(loaded, now);
+    CHECK(std::signbit(matrices.expanded(1)[1]));
+
+    // Change only the last group and keep the earlier move.
+    now.back() = now.front();
+    matrices.update(loaded, now);
+    CHECK(matrices.state(kZeroBasis, false) == 0);
+    CHECK(std::signbit(matrices.expanded(1)[1]));
+
+    // The placement comparison uses a strict tolerance of one thousandth.
+    constexpr float kTolerance = 1.0e-3f;
+
+    now.front().back() = std::nextafter(kTolerance, 0.0f);
+    now[1].back() = kTolerance;
+    matrices.update(loaded, now);
+    CHECK(matrices.state(0, false) == 0);
+    CHECK(matrices.state(1, false) == 1);
+}
+
 }  // namespace
 
 // Runs CPU-only capture regressions independently of any region, backend or optional lighting.
@@ -340,6 +396,7 @@ int main() {
         test_near_terrain_hides_from_afar();
         test_show_hidden();
         test_edited_list_follows_its_own_records();
+        test_repeated_scenery_matrices();
     } catch (...) {
         CHECK(false);
     }

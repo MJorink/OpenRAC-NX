@@ -61,10 +61,17 @@ chip put it.
 
 ## 4. Materials
 
-Every world effect quad (sparks, smoke, glints, glows, sky sprites) goes to the window with
+An individual world effect quad (sparks, smoke, glints, glows, sky sprites) goes to the window with
 `openrac_game_effect_quad(const openrac_game_quad*)` (`openrac/game_host.h`): corners, colours,
 texture coordinates, an `openrac_material` (`openrac/material.h`) and the image as section 1 names it.
 Host C builds one in `common/lib/world_quad.h`.
+
+`openrac_game_weather(quad, flakes, count)` records one translucent field at the same point in
+draw order. The quad supplies its RGB, rectangular texture crop, image, material and fog. Each
+flake supplies its alpha and world corners, with the preceding corners when present. The window
+copies them during the call. Deadlocked joins visible flakes in unwrapped cell and slot order
+per player. New flakes and views after a cut start at the current position. The vertex shader
+moves the others between pictures. Colour and World glow share the uploaded field.
 
 - **The material:** a blend in the one linear form the 2D path uses (`renderer::Blend`); the alpha
   test and what a failing pixel still writes; the depth test and the depth write; the channels

@@ -5,12 +5,16 @@
 #include "game/common/frontend/effect_attachment.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <span>
+#include <utility>
 
 #include "game/common/frontend/geometry.h"
+#include "game/common/frontend/split_motion.h"
 #include "game/common/profile.h"
 #include "polaris/core/renderer.h"
 
@@ -94,21 +98,35 @@ bool share_picture(const renderer::EffectQuad& above, const renderer::EffectQuad
 
 // ---- Quad motion ----
 
-// Whether `previous` holds the corners of `quad` itself, moved by `step` (its centre's move). It
-// is another quad when a corner moves apart from the centre by more than kMaximumCornerSpread of
+// Returns the step of the centre used for both loose quads and weather.
+renderer::Vec3 centre_step(const float (&current)[4][4], const QuadHistory::Corners& previous) {
+    renderer::Vec3 step{};
+
+    // Opposite strip corners give each quad's centre without depending on sprite orientation.
+    // Half the sum of corners 0 and 3 is the centre; the step is the change of that centre.
+    for (std::size_t axis = 0; axis < step.size(); ++axis) {
+        step[axis] =
+            (current[0][axis] + current[3][axis] - previous[0][axis] - previous[3][axis]) * 0.5f;
+    }
+
+    return step;
+}
+
+// Checks whether `previous` holds the corners of `current` before its centre moved by `step`.
+// It is another quad when a corner moves apart from the centre by more than kMaximumCornerSpread of
 // the diagonal, or when a last corner lies on another of this tick's corners: a neighbour that
 // shares an edge with the quad (the panes of a ring of glass, each turned a little from the last).
 bool same_shaped_quad(
-    const renderer::EffectQuad& quad,
+    const float (&current)[4][4],
     const std::array<std::array<float, 4>, 4>& previous,
     const renderer::Vec3& step
 ) {
-    const float diagonal = distance_squared(place_of(quad.corner[0]), place_of(quad.corner[3]));
+    const float diagonal = distance_squared(place_of(current[0]), place_of(current[3]));
     const float limit = kMaximumCornerSpread * kMaximumCornerSpread * diagonal;
 
     // Each corner's own move, less the centre's, is how far it moved apart from the rest.
     for (std::size_t corner = 0; corner < previous.size(); ++corner) {
-        const renderer::Vec3 now = place_of(quad.corner[corner]);
+        const renderer::Vec3 now = place_of(current[corner]);
         const renderer::Vec3 last = place_of(previous[corner]);
         const renderer::Vec3 moved{now[0] - last[0], now[1] - last[1], now[2] - last[2]};
 
@@ -119,16 +137,18 @@ bool same_shaped_quad(
 
         // A last corner on another corner of this tick belongs to a neighbour sharing that point.
         for (std::size_t other = 0; other < previous.size(); ++other) {
-            const renderer::Vec3 point = place_of(quad.corner[other]);
+            const renderer::Vec3 point = place_of(current[other]);
+            // Most corners are already too far apart along one axis.
+            const float across = last[0] - point[0];
 
-            // A corner on itself, or on a point it shares with this one (a quad folded into a
-            // line), says nothing about a neighbour.
-            if (other == corner || distance_squared(point, now) < kSameCorner) {
+            // Only a last corner on a different corner can belong to a neighbour.
+            if (other == corner || !(across * across < kSameCorner)
+                || !(distance_squared(last, point) < kSameCorner)) {
                 continue;
             }
 
-            // The last corner sits on a corner of this tick that it is not.
-            if (distance_squared(last, point) < kSameCorner) {
+            // A quad folded into a line can share this point with itself.
+            if (!(distance_squared(point, now) < kSameCorner)) {
                 return false;
             }
         }
@@ -137,26 +157,82 @@ bool same_shaped_quad(
     return true;
 }
 
-// Returns the FNV-1a hash of the bits of the 16 floats at `values`.
-std::uint64_t hash_floats(const float* values) {
-    std::uint64_t hash = 0xCBF29CE484222325ull;
+// Checks for identical corner bits, including the signs of zero and the payloads of NaNs.
+bool same_bits(const QuadHistory::Corners& left, const QuadHistory::Corners& right) {
+    return std::ranges::equal(std::as_bytes(std::span(left)), std::as_bytes(std::span(right)));
+}
 
-    // Each float's bits, a byte at a time.
-    for (std::size_t i = 0; i < 16; ++i) {
-        const auto bits = std::bit_cast<std::uint32_t>(values[i]);
+// Hashes independent places together so each byte waits only for the previous byte of its own quad.
+template <std::size_t Count>
+std::array<std::uint64_t, Count> hash_places(
+    const std::array<const QuadHistory::Corners*, Count>& places
+) {
+    // The offset basis and prime for 64-bit FNV-1a.
+    constexpr std::uint64_t kOffset = 0xCBF29CE484222325ull;
+    constexpr std::uint64_t kPrime = 0x100000001B3ull;
+    std::array<std::uint64_t, Count> hashes{};
 
-        // The four bytes of the float, low byte first.
-        for (std::uint32_t shift = 0; shift < 32; shift += 8) {
-            hash = (hash ^ ((bits >> shift) & 0xFFu)) * 0x100000001B3ull;
+    hashes.fill(kOffset);
+
+    // Each float contributes its low byte first, including the homogeneous coordinates.
+    for (std::size_t byte = 0; byte < sizeof(QuadHistory::Corners); ++byte) {
+        // Reverse the bytes within each float on a big-endian host.
+        const std::size_t offset =
+            std::endian::native == std::endian::little ? byte : byte ^ (sizeof(float) - 1);
+
+        // Interleave the multiplies without changing the order within any one hash.
+        for (std::size_t n = 0; n < Count; ++n) {
+            const auto bytes = std::as_bytes(std::span(*places[n]));
+
+            hashes[n] = (hashes[n] ^ std::to_integer<std::uint8_t>(bytes[offset])) * kPrime;
         }
     }
 
-    return hash;
+    return hashes;
+}
+
+// Fills the place keys in draw order, leaving any short tail to the single-place lookup.
+void index_places(std::span<QuadHistory::Entries::value_type> entries) {
+    // Four independent multiplies can overlap on a core without vector instructions.
+    constexpr std::size_t kGroup = 4;
+
+    // Take complete groups until only the tail remains.
+    while (entries.size() >= kGroup) {
+        std::array<const QuadHistory::Corners*, kGroup> places{};
+
+        // The corners sit beside their keys.
+        for (std::size_t n = 0; n < kGroup; ++n) {
+            places[n] = &entries[n].second;
+        }
+
+        const auto hashes = hash_places(places);
+
+        // The lookup table needs each key beside the corners it names.
+        for (std::size_t n = 0; n < kGroup; ++n) {
+            entries[n].first = hashes[n];
+        }
+
+        entries = entries.subspan(kGroup);
+    }
+
+    // Fewer than four places remain.
+    for (auto& [key, corners] : entries) {
+        key = quad_place(corners);
+    }
 }
 
 }  // namespace
 
-void prepare_quad_history(std::span<renderer::EffectQuad> quads, QuadPlaces& places) {
+void QuadHistory::clear() {
+    m_entries.clear();
+    m_slots.clear();
+    m_place_by_draw.clear();
+    m_corner_draws.clear();
+    forget_matches();
+}
+
+void QuadHistory::capture_places(std::span<renderer::EffectQuad> quads) {
+    clear();
     std::size_t previous = 0;
 
     // Only shaped quads with a slot can move by their corners.
@@ -169,9 +245,15 @@ void prepare_quad_history(std::span<renderer::EffectQuad> quads, QuadPlaces& pla
             continue;
         }
 
-        const std::uint64_t place = quad_place(quad.corner);
+        // A cut can drop the id below, and a photo pose can move the corners after capture.
+        m_entries.emplace_back(0, std::bit_cast<Corners>(quad.corner));
 
-        places.insert(place);
+        // A tick of sprites alone needs no place table.
+        if (m_place_by_draw.empty()) {
+            m_place_by_draw.resize(quads.size());
+        }
+
+        m_place_by_draw[n] = m_entries.size();
 
         // Only world pictures drawn from an image or panel have these cuts.
         if (quad.untextured || quad.frame_copy || quad.kept_picture != 0 || quad.sky
@@ -183,9 +265,17 @@ void prepare_quad_history(std::span<renderer::EffectQuad> quads, QuadPlaces& pla
         const std::size_t first = n;
 
         // A blend can take several passes over the same quad. All share one motion slot.
-        while (n + 1 < quads.size() && quads[n + 1].motion_key() == quad.motion_key()
-               && quad_place(quads[n + 1].corner) == place) {
+        while (n + 1 < quads.size() && quads[n + 1].motion_key() == quad.motion_key()) {
+            const Corners next = std::bit_cast<Corners>(quads[n + 1].corner);
+            const Corners& current = m_entries.back().second;
+
+            // Different corner bits can still have the same place hash.
+            if (!same_bits(current, next) && quad_place(current) != quad_place(next)) {
+                break;
+            }
+
             ++n;
+            m_place_by_draw[n] = m_entries.size();
         }
 
         // A rolling band moves the cut through the picture and can take another slice's slot.
@@ -201,26 +291,169 @@ void prepare_quad_history(std::span<renderer::EffectQuad> quads, QuadPlaces& pla
     }
 }
 
+void QuadHistory::capture_corners(
+    std::span<const renderer::EffectQuad> quads, const SplitMotion* views
+) {
+    clear();
+
+    // Only ids left after resolving picture slices can supply motion.
+    for (std::size_t n = 0; n < quads.size(); ++n) {
+        const renderer::EffectQuad& quad = quads[n];
+
+        // A camera cut drops its own view's history.
+        if (quad.id != 0 && (!views || quad.view == 0 || views->follows(quad.view))) {
+            m_entries.emplace_back(quad.motion_key(), std::bit_cast<Corners>(quad.corner));
+            m_corner_draws.push_back(n);
+        }
+    }
+}
+
+std::size_t QuadHistory::slot(std::uint64_t key) const {
+    // Take the high bits of a Fibonacci hash so aligned ids and different views spread out.
+    constexpr std::uint64_t kMultiplier = 0x9E3779B97F4A7C15ull;
+    const std::size_t mask = m_slots.size() - 1;
+    std::size_t n = (key * kMultiplier) >> std::countl_zero(mask);
+
+    // At most half the slots are occupied, so a missing key always reaches an empty slot.
+    while (m_slots[n] != 0 && m_entries[m_slots[n] - 1].first != key) {
+        n = (n + 1) & mask;
+    }
+
+    return n;
+}
+
+void QuadHistory::index() {
+    // Later frames of the same picture share the first frame's index.
+    if (m_entries.empty() || !m_slots.empty()) {
+        return;
+    }
+
+    // Leave at least one empty slot per entry for linear probing.
+    m_slots.resize(std::bit_ceil(m_entries.size() * 2));
+
+    // Motion keys came from the capture. Only shaped places need hashes.
+    if (m_corner_draws.empty()) {
+        index_places(m_entries);
+    }
+
+    // A repeated motion key takes the last pass's corners.
+    for (std::size_t n = 0; n < m_entries.size(); ++n) {
+        std::size_t& entry = m_slots[slot(m_entries[n].first)];
+
+        // An earlier pass of a motion key must never match by draw order.
+        if (entry != 0 && !m_corner_draws.empty()) {
+            m_entries[entry - 1].first = 0;
+        }
+
+        entry = n + 1;
+    }
+}
+
+std::uint64_t QuadHistory::place(std::size_t draw, const Corners& corners) const {
+    // Sprites can change shape and multiple passes can share one captured place.
+    if (!m_slots.empty() && draw < m_place_by_draw.size() && m_place_by_draw[draw] != 0) {
+        const auto& [key, captured] = m_entries[m_place_by_draw[draw] - 1];
+
+        // A photo pose can change even one bit of a corner after capture.
+        if (same_bits(captured, corners)) {
+            return key;
+        }
+    }
+
+    return quad_place(corners);
+}
+
+void QuadHistory::match(
+    std::span<const renderer::EffectQuad> quads,
+    const QuadHistory& last_places,
+    const QuadHistory& places
+) {
+    // Later frames change the fraction of the motion, but keep its two ends.
+    if (m_slots.empty() || m_corner_draws.empty() || !m_matches.empty()) {
+        return;
+    }
+
+    m_matches.resize(quads.size());
+    std::size_t next = 0;
+
+    // A run in draw order needs only its first lookup, even after an insertion or deletion.
+    for (std::size_t n = 0; n < quads.size(); ++n) {
+        const renderer::EffectQuad& quad = quads[n];
+
+        // Unnamed quads cannot take another draw's corners.
+        if (quad.id == 0) {
+            continue;
+        }
+
+        const std::uint64_t key = quad.motion_key();
+
+        // A change of order or an earlier pass of a repeated key needs the full lookup.
+        if (next == m_entries.size() || m_entries[next].first != key) {
+            const std::size_t entry = m_slots[slot(key)];
+
+            // A new quad does not consume the next draw of the previous picture.
+            if (entry == 0) {
+                continue;
+            }
+
+            next = entry - 1;
+        }
+
+        const std::size_t source = next++;
+        const auto& previous = m_entries[source].second;
+
+        // A callback can give a stationary quad another quad's slot when it skips a draw.
+        if (keeps_place(quad, previous, last_places, places, {m_corner_draws[source], n})) {
+            continue;
+        }
+
+        m_matches[n] = source + 1;
+    }
+}
+
+void QuadHistory::blend(renderer::EffectQuad& quad, std::size_t draw, float alpha) const {
+    // A view without history or a slot without a match stays where it was captured.
+    if (draw < m_matches.size() && m_matches[draw] != 0) {
+        blend_effect_quad(quad, m_entries[m_matches[draw] - 1].second, alpha);
+    }
+}
+
+QuadHistory::Entries::const_iterator QuadHistory::find(std::uint64_t key) const {
+    // An empty capture has no table.
+    if (m_slots.empty()) {
+        return end();
+    }
+
+    const std::size_t entry = m_slots[slot(key)];
+
+    // Zero marks a free slot.
+    return entry == 0 ? end() : m_entries.begin() + static_cast<std::ptrdiff_t>(entry - 1);
+}
+
 std::uint64_t quad_place(const float (&corner)[4][4]) {
-    return hash_floats(&corner[0][0]);
+    return quad_place(std::bit_cast<QuadHistory::Corners>(corner));
 }
 
 std::uint64_t quad_place(const std::array<std::array<float, 4>, 4>& corner) {
-    return hash_floats(corner[0].data());
+    return hash_places(std::array{&corner}).front();
 }
 
 bool keeps_place(
     const renderer::EffectQuad& quad,
     const std::array<std::array<float, 4>, 4>& previous,
-    const QuadPlaces& last_places,
-    const QuadPlaces& places
+    const QuadHistory& last_places,
+    const QuadHistory& places,
+    std::pair<std::size_t, std::size_t> draws
 ) {
     // A sprite keeps its own shape and moves by its centre alone.
     if (quad.rigid) {
         return false;
     }
 
-    return last_places.contains(quad_place(quad.corner)) || places.contains(quad_place(previous));
+    const auto current = std::bit_cast<QuadHistory::Corners>(quad.corner);
+
+    return last_places.contains(places.place(draws.second, current))
+           || places.contains(last_places.place(draws.first, previous));
 }
 
 std::optional<EffectParent> captured_effect_parent(
@@ -285,18 +518,17 @@ void follow_strip_parent(float point[3], const EffectParent& parent, bool positi
     follow_moby(parent.previous, parent.drawn, point);
 }
 
+bool moves_weather_quad(const float (&current)[4][4], const QuadHistory::Corners& previous) {
+    const renderer::Vec3 step = centre_step(current, previous);
+
+    return renderer::dot(step, step) < kMaximumEffectStep * kMaximumEffectStep
+           && same_shaped_quad(current, previous, step);
+}
+
 void blend_effect_quad(
     renderer::EffectQuad& quad, const std::array<std::array<float, 4>, 4>& previous, float alpha
 ) {
-    renderer::Vec3 step{};
-
-    // Opposite strip corners give each quad's centre without depending on sprite orientation.
-    // Half the sum of corners 0 and 3 is the centre; the step is the change of that centre.
-    for (std::size_t axis = 0; axis < step.size(); ++axis) {
-        step[axis] =
-            (quad.corner[0][axis] + quad.corner[3][axis] - previous[0][axis] - previous[3][axis])
-            * 0.5f;
-    }
+    const renderer::Vec3 step = centre_step(quad.corner, previous);
 
     // A freed slot can name an unrelated particle on its next appearance.
     if (!(renderer::dot(step, step) < kMaximumEffectStep * kMaximumEffectStep)) {
@@ -317,7 +549,7 @@ void blend_effect_quad(
     }
 
     // An id that moved to another quad of the same callback names a quad of another shape.
-    if (!same_shaped_quad(quad, previous, step)) {
+    if (!same_shaped_quad(quad.corner, previous, step)) {
         return;
     }
 

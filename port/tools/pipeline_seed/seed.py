@@ -75,6 +75,8 @@ FRAME = {"topology": 3, "colour_format": 37, "depth_format": 130, "viewports": 1
 # A Vertex of the effects by location (effects.cpp): format, stride, per instance.
 EFFECT = {0: [106, 28, 0], 1: [103, 28, 0], 2: [37, 28, 0], 4: [9, 28, 0], 5: [103, 28, 0], 6: [9, 28, 0],
           7: [100, 28, 0]}
+# A WeatherVertex: both places and the colour. The inputs it lacks read the default's four floats.
+WEATHER = {**{place: [109, 0, 0] for place in EFFECT}, 0: [106, 28, 0], 1: [106, 28, 0], 2: [37, 28, 0]}
 DIRECT = {0: [106, 28, 0], 1: [106, 28, 0], 2: [37, 28, 0]}  # A DirectVertex.
 # The effects' programs: the plain renderer's, and the enhanced one's with its atmosphere.
 EFFECTS = ("effect fixed pairs enhanced=false", "effect tested quads enhanced=false",
@@ -157,7 +159,9 @@ class Programs:
             program = (int(identity, 16), tuple(modes.split(",")) if modes else ())
             self.names.setdefault(program[0], (name, program[1]))
             self.renderers[program[0]] |= ENHANCED if "enhanced=true" in choice else PLAIN
-            self.inputs[name] = [int(location) for location in inputs.split(",") if location]
+            # A built-in (gl_VertexID) is listed past the last attribute; a draw has no input for it.
+            self.inputs[name] = [int(location) for location in inputs.split(",")
+                                 if location and int(location) < ATTRIBUTES]
             found = self.identities.setdefault(name, [])
             if program not in found:
                 found.append(program)
@@ -277,12 +281,16 @@ def ways_of(records: list[dict], programs: Programs) -> list[dict]:
 
     solid = [(None, channels, [TESTED, TESTED_WRITTEN, UNTESTED, WRITTEN]) for channels in (ALL, COLOUR, ALPHA, 0)]
     mixed = [(mix, channels, [TESTED, TESTED_WRITTEN, UNTESTED]) for mix in MIXES for channels in (ALL, COLOUR)]
+    # Weather is blended by its alpha over the picture, and never writes the depth.
+    falling = [((ONE, OVER_ALPHA, ADD), channels, [TESTED, UNTESTED]) for channels in (ALL, COLOUR)]
     for name in EFFECTS:
         add(name, EFFECT, solid + mixed, depth_mode=1)
+        add(name, WEATHER, falling, depth_mode=1)
     for name in LAYERS:
         add(name, EFFECT, [(mix, channels, [TESTED, TESTED_WRITTEN]) for mix in LAYER_MIXES
                            for channels in (ALL, COLOUR)], depth_mode=1)
-    add(GLOW, EFFECT, [(None, ALPHA, [TESTED, UNTESTED])], depth_mode=1)
+    for layout in (EFFECT, WEATHER):
+        add(GLOW, layout, [(None, ALPHA, [TESTED, UNTESTED])], depth_mode=1)
     add("direct enhanced=false", DIRECT, solid + mixed, samples=1)
     add("direct enhanced=false", DIRECT, solid + mixed, samples=1, depth_format=126)
     add("direct masked enhanced=false", DIRECT, solid + mixed, samples=4)

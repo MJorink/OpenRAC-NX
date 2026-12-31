@@ -6,7 +6,10 @@
 // direct renderer's (direct.frag shades both).
 
 layout(location = 0) in vec3 position;
-layout(location = 1) in vec2 st;
+// Ordinary draws supply two texture coordinates. Weather supplies the preceding XYZ instead.
+layout(location = 1) in vec3 st;
+uniform vec3 weather_motion;  // enabled, fraction between pictures, least alpha for a glow mark
+uniform vec4 weather_crop;    // opposite strip corners
 layout(location = 2) in vec4 colour;  // normalised bytes
 #ifdef OPENRAC_EFFECT_PAIR
 // Location 3 is left to a material's vertex stage (the water's).
@@ -48,15 +51,28 @@ out float v_fog;
 
 void main() {
     v_world = position;
-    vec2 uv = st;
+    vec2 uv = st.xy;
+    // Four consecutive vertices per indexed flake, with the column and row in the low two bits.
+    if (weather_motion.x != 0.0) {
+        // The endpoint stays exact when motion stops.
+        if (weather_motion.y < 1.0) {
+            v_world = st + (position - st) * weather_motion.y;
+        }
+        uv = vec2((gl_VertexID & 1) == 0 ? weather_crop.x : weather_crop.z,
+                  (gl_VertexID & 2) == 0 ? weather_crop.y : weather_crop.w);
+    }
     v_colour = colour * 255.0;
 #ifdef OPENRAC_EFFECT_PAIR
-    v_pair = pair;
+    v_pair = weather_motion.x == 0.0 ? pair : 0.0;
 #endif
 #ifdef OPENRAC_EFFECT_POSITION
     effect_vertex(v_world, uv, v_colour);
 #endif
     gl_Position = view_projection * vec4(v_world, 1.0);
+    // Faint flakes must leave an earlier mark alone. Their four vertices carry the same alpha.
+    if (weather_motion.x != 0.0 && v_colour.a + 0.5 < weather_motion.z) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    }
     // A little nearer (reversed depth: larger is nearer), about five steps of a 24-bit depth buffer:
     // a strip the game lays on a surface it drew before, a few millimetres apart (Kalebo III's dome
     // glass over its fading panes), passes there as on the GS instead of tearing in and out of it.

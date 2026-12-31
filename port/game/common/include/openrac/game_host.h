@@ -1553,6 +1553,20 @@ typedef struct openrac_game_quad {
  * with the tick; nothing reads game memory for it later. */
 void openrac_game_effect_quad(const openrac_game_quad* quad);
 
+/* One world-space streak in strip order. All corners have w = 1. */
+typedef struct openrac_weather_flake {
+    float corner[4][4];         /* This picture's corners. */
+    const float (*previous)[4]; /* The preceding picture's corners, or NULL for a new flake. */
+    uint8_t alpha;              /* The current alpha byte at all four corners. */
+} openrac_weather_flake;
+
+/* Draws one view's weather in call order. The unowned, translucent quad supplies the shared
+ * material, image, RGB and rectangular texture coordinates. The game owns both sets of corners
+ * until this call returns. The window drops motion across cuts and missing views. */
+void openrac_game_weather(
+    const openrac_game_quad* quad, const openrac_weather_flake* flakes, uint32_t count
+);
+
 /* The game is handing over the `bytes` bytes at `data` (an image's pixels or palette) and may not
  * keep them there: an image it sends once and draws from then on without sending it again (rac3's
  * HUD bank, sent from a buffer it decompresses into and reuses). Images the window draws from that

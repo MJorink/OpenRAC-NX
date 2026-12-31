@@ -67,102 +67,172 @@ bool EffectRenderer::build_glow_shader() {
     return true;
 }
 
-void EffectRenderer::collect_glow(const FrameInput& input, RenderState& state) {
-    m_vertices.clear();
-    m_glow_marks.clear();
+void EffectRenderer::add_glow_mark(const GlowMark& mark, const EffectPasses& passes) {
+    // With two passes the first mark must finish both before the next can write alpha.
+    if (!m_glow_marks.empty() && passes.count == 1) {
+        GlowMark& last = m_glow_marks.back();
 
-    const std::vector<TextureHandle> images = image_textures(input, state);
-
-    const auto add = [&](const EffectState& material,
-                         EffectTexture texture,
-                         bool untextured,
-                         bool quad,
-                         std::size_t first) {
-        // A texture that is not there leaves the draw out, as in the colour pass.
-        if (!untextured && texture == EffectTexture{}) {
-            m_vertices.resize(first);
+        // Quads have a different near cut and can start a separate stream. Weather has its own.
+        if (last.weather == 0 && last.quad == mark.quad && last.first + last.count == mark.first
+            && last.texture == mark.texture && last.untextured == mark.untextured
+            && *last.state == *mark.state) {
+            last.count += mark.count;
             return;
         }
+    }
 
-        // The game's cut left nothing of it, as when it lies behind the camera: a pass with nothing
-        // but such strips would have no vertices to read.
-        if (m_vertices.size() == first) {
-            return;
-        }
+    m_glow_marks.push_back(mark);
+}
 
-        m_glow_marks.push_back(
-            {&material,
-             texture,
-             untextured,
-             quad,
-             static_cast<int>(first),
-             static_cast<int>(m_vertices.size() - first)}
-        );
-    };
+void EffectRenderer::collect_glow_strips(
+    const FrameInput& input, const RenderState& state, std::span<const TextureHandle> images
+) {
+    std::size_t index = 0;
+    int offset = 0;
 
     // The strips this part draws.
     for (const EffectStrip& strip : input.strips) {
-        // A copy of the frame has no alpha of its own.
-        if (strip.count < 3
-            || static_cast<std::size_t>(strip.first) + strip.count > input.strip_vertices.size()
-            || !draws(strip) || strip.frame_copy) {
+        // The colour pass has one count for each accepted strip, including empty cuts.
+        if (!accepts(strip, input)) {
             continue;
         }
 
-        const std::span<const EffectVertex> corners =
-            input.strip_vertices.subspan(strip.first, strip.count);
+        int first = offset;
+        int count = 0;
+
+        // Even strips that leave alpha alone take space in the colour stream.
+        if (!m_glow_strip_counts.empty()) {
+            count = m_glow_strip_counts[index++];
+            offset += count;
+        }
+
+        // A copy of the frame has no alpha of its own.
+        if (strip.frame_copy || (strip.state.colour_writes & kWriteAlpha) == 0) {
+            continue;
+        }
+
+        const auto corners = input.strip_vertices.subspan(strip.first, strip.count);
+        const EffectPasses passes = glow_passes(strip.state);
 
         // Most strips leave the frame's alpha, or are too faint.
-        if (!writes_alpha(glow_passes(strip.state))
-            || std::ranges::none_of(corners, bright, &EffectVertex::rgba)) {
+        if (!writes_alpha(passes) || std::ranges::none_of(corners, bright, &EffectVertex::rgba)) {
             continue;
         }
 
-        const std::size_t first = m_vertices.size();
         const bool pictured = strip.image != 0 && strip.image <= images.size();
+        // Untextured strips only use their vertex colours.
+        const TextureHandle image = !strip.untextured && pictured ? images[strip.image - 1] : 0;
 
-        append_strip_triangles(strip, input, state);
-        add(strip.state,
-            {.image = !strip.untextured && pictured ? images[strip.image - 1] : 0},
-            strip.untextured,
-            false,
-            first);
+        // A texture that is not there leaves the draw out, as in the colour pass.
+        if (!strip.untextured && image == 0) {
+            continue;
+        }
+
+        // Standalone marks and resident meshes need their own geometry.
+        if (m_glow_strip_counts.empty()) {
+            first = static_cast<int>(m_vertices.size());
+            append_strip_triangles(strip, input, state);
+            count = static_cast<int>(m_vertices.size()) - first;
+        }
+
+        // A strip wholly cut away has no vertices to read.
+        if (count != 0) {
+            add_glow_mark({&strip.state, {image}, strip.untextured, false, first, count}, passes);
+        }
     }
+}
+
+std::size_t EffectRenderer::collect_glow(const FrameInput& input, RenderState& state) {
+    m_vertices.clear();
+    m_glow_marks.clear();
+    m_glow_weather.clear();
+
+    // Only the renderer's world glow follows this view's colour pass.
+    if (!state.glow_marks) {
+        m_glow_strip_counts.clear();
+    }
+
+    const std::vector<TextureHandle> images = image_textures(input, state);
+
+    collect_glow_strips(input, state, images);
+    // The colour stream contains the strips first. Glow quads use the original, uncut corners.
+    const std::size_t shared = m_glow_strip_counts.empty() ? 0 : m_glow_marks.size();
+
+    m_glow_strip_counts.clear();
+
+    // Neither liquids nor sky can own a world quad.
+    if (m_part != EffectPart::Liquids && m_part != EffectPart::Sky) {
+        collect_glow_quads(input, state, images);
+    }
+
+    return shared;
+}
+
+void EffectRenderer::collect_glow_quads(
+    const FrameInput& input, RenderState& state, std::span<const TextureHandle> images
+) {
+    Placement last;
 
     // The quads this part draws; the sky's never glow.
     for (const EffectQuad& quad : input.effects) {
-        // The same tests.
-        if (quad.sky || quad.frame_copy || !draws(quad, input)
-            || !writes_alpha(glow_passes(quad.state)) || std::ranges::none_of(quad.rgba, bright)) {
+        // A single bright flake needs the draw. The shader leaves fainter ones out of the mark.
+        const bool faint = quad.weather ? quad.weather->max_alpha < kLeastAlpha
+                                        : std::ranges::none_of(quad.rgba, bright);
+
+        // Skip materials that cannot write alpha before planning their passes.
+        if (quad.sky || quad.frame_copy || (quad.state.colour_writes & kWriteAlpha) == 0
+            || !draws(quad, input) || faint) {
             continue;
         }
 
-        const std::size_t first = m_vertices.size();
-        const EffectTexture texture = quad_texture(quad, images, state);
+        const EffectPasses passes = glow_passes(quad.state);
 
-        // Two triangles, 0 1 2 and 1 2 3.
-        for (const int k : {0, 1, 2, 1, 2, 3}) {
-            std::array<float, 2> st{quad.st[k][0], quad.st[k][1]};
-
-            // A kept frame and a panel are read at places of their own.
-            if (quad.kept_picture != 0) {
-                st = frame_copy_st(st[0], st[1], state.target.picture_scale_x);
-            } else if (texture.drawn != 0) {
-                st = offscreen_target_st(quad.texture, st[0], st[1]);
-            }
-
-            m_vertices.push_back(vertex_of(
-                {quad.corner[k][0],
-                 quad.corner[k][1],
-                 quad.corner[k][2],
-                 st[0],
-                 st[1],
-                 quad.rgba[k]}
-            ));
+        // The alpha test can leave only colour or depth writes.
+        if (!writes_alpha(passes)) {
+            continue;
         }
 
-        add(quad.state, texture, quad.untextured, true, first);
+        const EffectTexture texture = quad_texture(quad, images, state, last);
+
+        // The colour pass also leaves out a missing texture.
+        if (!quad.untextured && texture == EffectTexture{}) {
+            continue;
+        }
+
+        add_glow_quad(quad, texture, passes, state, input.weather_alpha);
     }
+}
+
+void EffectRenderer::add_glow_quad(
+    const EffectQuad& quad,
+    EffectTexture texture,
+    const EffectPasses& passes,
+    const RenderState& state,
+    float alpha
+) {
+    const float scale = state.target.picture_scale_x;
+
+    // A standalone mark may be the first use of this picture.
+    if (quad.weather) {
+        const auto& draw =
+            m_glow_weather.emplace_back(prepare_weather(quad, texture, scale, alpha));
+        m_glow_marks.push_back(
+            {&quad.state, texture, quad.untextured, true, 0, draw.indices, m_glow_weather.size()}
+        );
+        return;
+    }
+
+    const int first = static_cast<int>(m_vertices.size());
+    // Glow cuts the original two triangles in the shader, even if colour used a clipped piece.
+    const auto corners = quad_corners(quad, texture, scale);
+    std::array<Vertex, 4> piece{};
+
+    std::ranges::transform(corners, piece.begin(), vertex_of);
+    append_quad_triangles(piece);
+
+    const int count = static_cast<int>(m_vertices.size()) - first;
+
+    add_glow_mark({&quad.state, texture, quad.untextured, true, first, count}, passes);
 }
 
 EffectPasses EffectRenderer::glow_passes(const EffectState& state) {
@@ -218,28 +288,22 @@ void EffectRenderer::draw_glow_mark(const GlowMark& mark, RenderState& state) {
         shader.set("alpha_test", pass.alpha_test);
         shader.set("alpha_keep_failing", pass.keep_failing ? 1 : 0);
         gpu::set_draw_state({.channels = gpu::kAlpha, .depth = wanted.depth, .may_wait = true});
-        gpu::draw_vertices(gpu::Topology::Triangles, mark.first, mark.count);
+        // Weather keeps its own indexed stream. Later private marks read the expanded stream.
+        if (mark.weather != 0) {
+            const WeatherDraw& draw = m_glow_weather[mark.weather - 1];
+
+            draw.bind(shader, static_cast<float>(kLeastAlpha));
+            gpu::draw_indices(0, mark.count);
+            draw.unbind(shader, m_glow_inputs.id());
+        } else {
+            gpu::draw_vertices(gpu::Topology::Triangles, mark.first, mark.count);
+        }
         ++state.stats.draw_calls;
         state.stats.triangles += static_cast<std::uint64_t>(mark.count / 3);
     }
 }
 
-void EffectRenderer::mark_glow(const FrameInput& input, RenderState& state) {
-    collect_glow(input, state);
-
-    // Most frames have few, and most parts none.
-    if (m_glow_marks.empty() || !build_glow_shader()) {
-        return;
-    }
-
-    // Buffers of its own: the colour pass's may still be read.
-    m_glow_stream.write(gpu::bytes_of(m_vertices), gpu::Usage::Stream);
-
-    // The inputs are made with the buffer.
-    if (m_glow_inputs.id() == 0) {
-        make_inputs(m_glow_inputs, m_glow_stream);
-    }
-
+std::vector<RasterTexture> EffectRenderer::glow_textures(RenderState& state) const {
     std::vector<RasterTexture> textures;
 
     // What the draws sample, each once.
@@ -260,37 +324,89 @@ void EffectRenderer::mark_glow(const FrameInput& input, RenderState& state) {
         }
     }
 
-    const RasterBuffer geometry{m_glow_stream.id(), m_vertices.size() * sizeof(Vertex)};
+    return textures;
+}
+
+void EffectRenderer::draw_glow(const FrameInput& input, RenderState& state, std::size_t shared) {
     const bool clamp = !input.depth_clamp && gpu::limits().depth_clamp;
 
+    gpu::set_target(state.target);
+
+    // As the colour pass (DrawPass::begin): nothing is cut at the far plane.
+    if (clamp) {
+        gpu::set_depth_clamp(true);
+    }
+
+    m_glow_shader.use();
+    m_glow_shader.set("view_projection", multiply(input.camera.projection, input.camera.view));
+    m_glow_shader.set("view", input.camera.view);
+
+    // In the order the game drew them: the last to write a pixel's alpha has it.
+    for (std::size_t n = 0; n < m_glow_marks.size(); ++n) {
+        // The first private mark switches away from the colour stream.
+        if (n == shared) {
+            gpu::use_inputs(m_glow_inputs.id());
+        } else if (n == 0) {
+            // The colour stream starts at the first strip.
+            gpu::use_inputs(m_inputs.id());
+        }
+
+        draw_glow_mark(m_glow_marks[n], state);
+    }
+
+    // As it was before.
+    if (clamp) {
+        gpu::set_depth_clamp(false);
+    }
+}
+
+void EffectRenderer::mark_glow(const FrameInput& input, RenderState& state) {
+    const std::size_t shared = collect_glow(input, state);
+
+    // Most frames have few, and most parts none.
+    if (m_glow_marks.empty() || !build_glow_shader()) {
+        return;
+    }
+
+    // Only declare buffers that have vertices. An empty buffer would skip the entire pass.
+    auto& geometry = m_quad_geometry;
+
+    geometry.clear();
+
+    // Only the fields use the shared quad index buffer.
+    for (const WeatherDraw& draw : m_glow_weather) {
+        geometry.push_back(draw.vertices);
+    }
+
+    // The same index buffer serves all fields in this view.
+    if (!geometry.empty()) {
+        geometry.push_back({m_quad_indices.id(), m_quad_indices.size()});
+    }
+
+    // The colour stream stays unchanged through this view's glow pass.
+    if (shared != 0) {
+        geometry.push_back({m_stream.id(), m_stream.size()});
+    }
+
+    // Only the marks without a colour range need a second upload.
+    if (!m_vertices.empty()) {
+        m_glow_stream.write(gpu::bytes_of(m_vertices), gpu::Usage::Stream);
+        geometry.push_back({m_glow_stream.id(), m_glow_stream.size()});
+
+        // The inputs are made with the buffer.
+        if (m_glow_inputs.id() == 0) {
+            make_inputs(m_glow_inputs, m_glow_stream);
+        }
+    }
+
+    const std::vector<RasterTexture> textures = glow_textures(state);
+
+    // The raster pass records both ranges synchronously on the render thread.
     raster_pass(
         "effect glow marks",
         state.target,
-        {{&geometry, 1}, textures, ColourAttachments::ColourDepthRead},
-        [&] {
-            gpu::set_target(state.target);
-
-            // As the colour pass (DrawPass::begin): nothing is cut at the far plane.
-            if (clamp) {
-                gpu::set_depth_clamp(true);
-            }
-
-            m_glow_shader.use();
-            m_glow_shader
-                .set("view_projection", multiply(input.camera.projection, input.camera.view));
-            m_glow_shader.set("view", input.camera.view);
-            gpu::use_inputs(m_glow_inputs.id());
-
-            // In the order the game drew them: the last to write a pixel's alpha has it.
-            for (const GlowMark& mark : m_glow_marks) {
-                draw_glow_mark(mark, state);
-            }
-
-            // As it was before.
-            if (clamp) {
-                gpu::set_depth_clamp(false);
-            }
-        }
+        {geometry, textures, ColourAttachments::ColourDepthRead},
+        [this, &input, &state, shared] { draw_glow(input, state, shared); }
     );
 }
 

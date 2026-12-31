@@ -416,6 +416,7 @@ add_library(openrac_renderer STATIC
   polaris/features/direct/ui_painter.cpp
   polaris/features/effects/effect_state.cpp
   polaris/features/effects/effects.cpp
+  polaris/features/effects/effects_weather.cpp
   polaris/features/effects/effects_colour.cpp polaris/features/effects/effects_draw.cpp
   polaris/features/effects/effects_glow.cpp
   polaris/core/framebuffer.cpp
@@ -1184,6 +1185,10 @@ openrac_add_test(review_queue SOURCES tests/review_queue_test.cpp game/common/de
   openrac_add_test(effect_attachment SOURCES tests/effect_attachment_test.cpp
                    game/common/frontend/effect_attachment.cpp game/common/frontend/geometry.cpp
                    INCLUDES . runtime/include)
+# Weather keeps the motion and draw order of individual world quads.
+openrac_add_test(weather SOURCES tests/weather_test.cpp game/common/frontend/weather.cpp
+                 game/common/frontend/effect_attachment.cpp game/common/frontend/geometry.cpp
+                 game/common/frontend/photo_hide.cpp INCLUDES . game/common/include runtime/include)
 openrac_add_test(scenery_capture SOURCES tests/scenery_capture_test.cpp
                  game/common/frontend/scenery_capture.cpp game/common/draw_distance_list.cpp INCLUDES . runtime/include)
 openrac_add_test(ui_images SOURCES tests/ui_images_test.cpp

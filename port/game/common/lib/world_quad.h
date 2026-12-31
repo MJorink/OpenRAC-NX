@@ -30,6 +30,9 @@ typedef struct openrac_world_quad {
  * that is not 0. */
 void openrac_world_quad_read(openrac_world_quad* quad, gaddr record, gaddr matrix);
 
+/* Sets the material and image flags as for a single draw. Returns zero for unknown settings. */
+int openrac_world_quad_prepare(openrac_world_quad* quad, int found);
+
 /* Hands `quad` to the window. `found`: what an openrac_strip_image found for its texture word in
  * quad->quad.image, or OPENRAC_STRIP_KEPT for the kept frame quad->quad.picture. */
 void openrac_world_quad_draw(openrac_world_quad* quad, int found);

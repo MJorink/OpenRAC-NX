@@ -78,11 +78,9 @@ void EffectRenderer::record_draws(
         }
     };
 
-    const bool strips_copy = strips_read_copy(input);
-
     // Only quads sample the game's frame copy: it holds the strips, which are drawn first (the
     // Thermanator's haze over Notak's ice, which had none in it).
-    if (!strips_copy && !prepared->strip_counts.empty() && quads_read_copy(input)) {
+    if (!prepared->strips_copy && !prepared->strip_counts.empty() && prepared->quads_copy) {
         draw(DrawStep::Strips);
         draw_inputs.frame_copy = snapshot_frame_copy(draw_inputs.target);
         draw(DrawStep::Quads);
@@ -91,7 +89,7 @@ void EffectRenderer::record_draws(
 
     // The game's frame copy, made natively: the target as drawn so far, before the strips
     // that sample it (EffectStrip::frame_copy).
-    if (strips_copy || quads_read_copy(input)) {
+    if (prepared->strips_copy || prepared->quads_copy) {
         draw_inputs.frame_copy = snapshot_frame_copy(draw_inputs.target);
     }
 

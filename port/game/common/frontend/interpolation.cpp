@@ -1145,6 +1145,24 @@ std::shared_ptr<FramePresentation> begin_frame(bool first, bool held) {
     const auto display = next_display(output->started);
     const bool glides = set_frame_alpha(*output, first, display);
 
+    // Even a tick's first frame can be part way through a glide or a multi-tick picture.
+    const bool endpoint = output->alpha >= 1.0f;
+
+    // The motion log also looks up previous corners at the endpoint.
+    if (!endpoint || motion_log_on()) {
+        g->kept->prev_effect_corners.index();
+    }
+
+    // Match once before the worker reads the picture, including any changes to the photo pose.
+    if (!endpoint && !g->kept->prev_effect_corners.empty()) {
+        Kept& scene = *g->kept;
+
+        scene.prev_shaped_places.index();
+        scene.shaped_places.index();
+        scene.prev_effect_corners
+            .match(scene.effects, scene.prev_shaped_places, scene.shaped_places);
+    }
+
     set_frame_view(*output, first, display, glides);
     g_frame_cost.mark = output->started;
     output->measure_cost = g_frame_cost.on;

@@ -81,6 +81,20 @@ struct Camera {
     std::array<float, 2> temporal_jitter_margin{};
 };
 
+// One vertex of a weather streak, ready to upload. Both positions are in world units.
+struct WeatherVertex {
+    Vec3 current;        // This picture's corner.
+    Vec3 previous;       // Current for a new or discontinuous flake.
+    std::uint32_t rgba;  // This picture's colour at both endpoints.
+};
+
+// One immutable capture shared by the kept tick, split views and frames between ticks.
+struct WeatherBatch {
+    std::vector<std::array<WeatherVertex, 4>> flakes;  // Strip corners in draw order.
+    std::size_t matched = 0;                           // Flakes also present last picture.
+    std::uint8_t max_alpha = 0;                        // Whether any flake can mark glow.
+};
+
 // A quad the game drew in the world from a draw callback or a particle: four corners in world
 // space, drawn as the strip 0 1 2, 1 2 3. Colours are the game's RGBA bytes (0x80 = 1.0); texture
 // coordinates are parts of the image. What it samples, first of these: nothing (untextured), the
@@ -112,6 +126,7 @@ struct EffectQuad {
     // Drawn whole before the next quad, never in one draw with it: a quad whose depth write hides
     // parts of the quads that come after it (Going Commando's particles).
     bool in_turn = false;
+    bool weather_follows = false;  // Only consecutive pictures of this view may move.
     // The moby it belongs to (its game address), or 0: a frame between ticks may move it with the
     // moby's body as that frame draws it, rather than leaving it at the tick's place, ahead.
     std::uint32_t parent = 0;
@@ -139,6 +154,9 @@ struct EffectQuad {
     // has its own of the same id, turned to its camera.
     std::uint32_t view = 0;
 
+    // Weather occupies one draw in this list. The quad holds its common state and crop.
+    std::shared_ptr<const WeatherBatch> weather{};
+
     // Returns what tells the quad from the tick's others with an id, from one tick to the next.
     [[nodiscard]] std::uint64_t motion_key() const {
         return static_cast<std::uint64_t>(view) << 32 | id;
@@ -148,12 +166,7 @@ struct EffectQuad {
 // A strip the game sent to its VU1 strip program (rac1: func_L00_001FDE48's packets: the seas,
 // liquids and other callback meshes): count vertices from first in FrameInput::strip_vertices, in
 // world space, drawn as a triangle strip with the GS registers in effect when the game sent it.
-struct EffectVertex {
-    float x, y, z;       // Position in world space.
-    float s, t;          // Texture coordinates.
-    std::uint32_t rgba;  // the chip's bytes, R low (0x80 = 1.0)
-    float q = 1.0f;      // What s and t are divided by, on a strip with EffectStrip::projected.
-};
+using EffectVertex = StripVertex;
 
 // Strips laid round a free camera (openrac_frame_strips_follow), which goes on moving while the game
 // waits: how they are laid again for another place of it. Shared by those strips.
@@ -294,6 +307,7 @@ struct FrameInput {
     bool opaque_effects = false;  // The earlier world bucket for opaque effect draws is visible.
     // The frame's world effect quads, in the order the game drew them.
     std::span<const EffectQuad> effects{};
+    float weather_alpha = 1.0f;  // Fraction between the two weather pictures.
     // The images the effect quads and strips sample (EffectQuad::image, EffectStrip::image),
     // decoded on the game's thread and owned by the tick's capture: never game memory.
     std::span<const UiImage> effect_images{};
@@ -309,6 +323,9 @@ struct FrameInput {
     std::span<const EffectVertex> strip_vertices{};
     // The frame's world effect strips, in the order the game sent them.
     std::span<const EffectStrip> strips{};
+    // The full captured strip list and vertices stay identical for this value of `frame`.
+    // Leave false for filtered views, moved vertices or callers without a unique capture number.
+    bool captured_strips = false;
     // The frame recorder's commands (docs/port/FRAME_RECORDER.md) and where they go in the 2D
     // path: `recording` drawn in the order of `splices`; the first `splices_before_world` of them before the world. Null: none.
     const FrameRecording* recording = nullptr;

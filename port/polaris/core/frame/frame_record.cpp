@@ -403,6 +403,35 @@ bool FrameRecording::anchored() const {
     });
 }
 
+FrameRecording FrameRecording::for_display() const {
+    // The 2D painter reads screen strips directly, even in a list mixed with world strips.
+    if (strips.empty()
+        || std::ranges::find(commands, FrameOp::ScreenStrip, &FrameCommand::op) != commands.end()) {
+        return *this;
+    }
+
+    // Keep every command in place since splices and views refer to their original indices.
+    return {
+        .serial = serial,
+        .list_root = list_root,
+        .list_generation = list_generation,
+        .commands = commands,
+        .ui_quads = ui_quads,
+        .ui_items = ui_items,
+        .uploads = uploads,
+        .images = images,
+        .strips = {},
+        .strip_vertices = {},
+        .strip_previous = {},
+        .picture_slides = {},
+        .water_motions = water_motions,
+        .screen_effects = screen_effects,
+        .views = views,
+        .world_glow = world_glow,
+        .view_error = view_error,
+    };
+}
+
 void FrameRecording::clear() {
     serial = 0;
     list_root = 0;
@@ -660,9 +689,10 @@ void FrameRecorder::close() {
         return;
     }
 
-    *oldest = std::move(m_open);
+    // The retired recording can supply the next tick's command and vertex storage.
+    std::swap(*oldest, m_open);
     oldest->serial = ++m_serial;
-    m_open = {};
+    m_open.clear();
     m_open_dirty = false;
 }
 
