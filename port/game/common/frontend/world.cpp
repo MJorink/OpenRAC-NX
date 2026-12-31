@@ -905,6 +905,8 @@ void savestate_restored(std::uint64_t tick) {
     g->render_worker.reset();
     g->pending_frame.reset();
     g->prepared_tick.reset();
+    g->prepared_packets.reset();
+    g->prepared_particles.reset();
     g->pending_images.clear();
     g->images_after_list.clear();
     g->images.clear();
@@ -1374,8 +1376,13 @@ namespace {
 // white squares). 0 when the addresses are not in memory.
 // Refactor note: effect textures without a source in game memory (effect_quad) still go through
 // the pool at their GS blocks.
-std::uint32_t particle_texture(
-    std::span<const std::uint8_t> ram, std::uint32_t pixels, std::uint32_t clut, int log2_side
+// `known_only`: nothing is made and the renderer is not touched; nullopt for a texture not made yet.
+std::optional<std::uint32_t> particle_texture(
+    std::span<const std::uint8_t> ram,
+    std::uint32_t pixels,
+    std::uint32_t clut,
+    int log2_side,
+    bool known_only
 ) {
     constexpr std::uint32_t kParticleTextureKey = 0x30000;  // past the sky's (kSkyTextureKey)
     const std::size_t kSide = std::size_t{1} << log2_side;
@@ -1385,6 +1392,9 @@ std::uint32_t particle_texture(
     }
     if (g->particle_textures_for
         != g->render.renderer.get()) {  // a new renderer (a level loaded): a new pool
+        if (known_only) {
+            return std::nullopt;
+        }
         g->particle_textures.clear();
         g->particle_textures_for = g->render.renderer.get();
     }
@@ -1395,6 +1405,9 @@ std::uint32_t particle_texture(
         ^ (renderer::hash_bytes(colours.data(), colours.size()) * 0x9E3779B97F4A7C15ull);
     if (const auto found = g->particle_textures.find(id); found != g->particle_textures.end()) {
         return found->second;
+    }
+    if (known_only) {
+        return std::nullopt;
     }
     const renderer::gs::Texa texa{0, false, 0x80};
     const std::vector<std::uint32_t> palette = renderer::clut_csm1(colours, 0x00, 16, 256, texa);
@@ -1551,8 +1564,6 @@ void note_particles(std::span<const std::uint8_t> ram, const host::GameState& st
     effects_dump::particles(std::move(out));
 }
 
-}  // namespace
-
 // The frame's particles as effect quads, as the game's VU1 sprite program draws them (ReRAC's
 // particle notes, docs/plan/particles.md section 7; ISC License, Copyright (c) 2026 ReRAC
 // contributors): culled and faded by depth (the record's near and far, at most 500 units), back to
@@ -1560,7 +1571,14 @@ void note_particles(std::span<const std::uint8_t> ram, const host::GameState& st
 // game does on screen), turned by its rotation byte; a flat quad lies in the world's XY plane; a
 // ribbon joins its two ends across the view; a line (kind 2) is an untextured one-pixel strip
 // between its two ends, drawn with the colours of its records.
-void particle_quads(std::span<const std::uint8_t> ram, const host::GameState& state) {
+// They are added to `out`. `known_only`: see particle_texture; false when a texture was not known,
+// and `out` is then as it was.
+bool build_particle_quads(
+    std::span<const std::uint8_t> ram,
+    const host::GameState& state,
+    std::vector<renderer::EffectQuad>& out,
+    bool known_only
+) {
     const auto f32 = [](const std::uint8_t* b) {
         float v;
         std::memcpy(&v, b, 4);
@@ -1597,9 +1615,12 @@ void particle_quads(std::span<const std::uint8_t> ram, const host::GameState& st
     const bool reuse_textures = !texture_reference;
     std::uint64_t texture_resolves = 0;
     int texture_side = 0;  // log2, of the particle being resolved
+    bool all_known = true;
     const auto resolve_texture = [&](std::uint32_t pixels, std::uint32_t palette) {
         ++texture_resolves;
-        return particle_texture(ram, pixels, palette, texture_side);
+        const auto key = particle_texture(ram, pixels, palette, texture_side, known_only);
+        all_known = all_known && key.has_value();
+        return key.value_or(0);
     };
     if (effects_dump::armed()) {
         note_particles(ram, state);
@@ -1798,6 +1819,9 @@ void particle_quads(std::span<const std::uint8_t> ram, const host::GameState& st
         q.tbp = reuse_textures ? texture_cache.resolve(p.pixels, p.clut, resolve_texture)
                                : resolve_texture(p.pixels, p.clut);
         q.cbp = 0;
+        if (!all_known) {
+            return false;
+        }
         if (q.tbp == 0) {
             continue;
         }
@@ -1835,9 +1859,31 @@ void particle_quads(std::span<const std::uint8_t> ram, const host::GameState& st
         }
         return !(b.depth > a.depth) && a.index < b.index;
     });
-    g->effects.reserve(g->effects.size() + keys.size());
+    out.reserve(out.size() + keys.size());
     for (const Key& key : keys) {
-        g->effects.push_back(items[key.index].quad);
+        out.push_back(items[key.index].quad);
+    }
+    return true;
+}
+
+}  // namespace
+
+void prepare_particles(std::span<const std::uint8_t> ram, const host::GameState& state) {
+    PreparedParticles prepared{
+        {}, state.camera_position, state.forward, state.left, state.up
+    };
+    if (build_particle_quads(ram, state, prepared.quads, true)) {
+        g->prepared_particles = std::move(prepared);
+    }
+}
+
+void particle_quads(std::span<const std::uint8_t> ram, const host::GameState& state) {
+    const auto prepared = std::exchange(g->prepared_particles, std::nullopt);
+    if (prepared && prepared->camera == state.camera_position && prepared->forward == state.forward
+        && prepared->left == state.left && prepared->up == state.up) {
+        g->effects.insert(g->effects.end(), prepared->quads.begin(), prepared->quads.end());
+    } else {
+        build_particle_quads(ram, state, g->effects, false);
     }
     g->particles.clear();
     g->sky_sprites.clear();

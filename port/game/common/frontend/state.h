@@ -217,6 +217,30 @@ struct TickMobys {
     std::uint64_t pose_call = 0;
 };
 
+// The current tick's packet data is cheap to capture even when its world pose will be dropped.
+struct TickPackets {
+    std::vector<std::uint8_t> packets;
+    std::vector<renderer::EffectVertex> strip_vertices;
+    std::vector<renderer::EffectStrip> strips;
+    std::size_t before_world = 0;
+    const std::vector<renderer::UiQuad>* named_quads = nullptr;
+    // The frame recorder's commands this list was built with, and where they go in `packets`.
+    renderer::FrameRecording recording;
+    std::vector<renderer::FrameSplice> splices;
+    // The split-screen views the game drew last (Kept::views).
+    std::vector<renderer::FrameView> views;
+    // The heat haze of the strips that sample the game's frame copy through a mask of their own
+    // (renderer::frame_copy_haze), drawn natively with the mods' patches (Haze).
+    std::vector<std::array<float, 5>> haze;
+};
+
+// The tick's particles as quads, built while the worker still owned the last snapshot, with the
+// camera they face: another one by the time the tick is kept, and they are built again.
+struct PreparedParticles {
+    std::vector<renderer::EffectQuad> quads;
+    std::array<float, 3> camera{}, forward{}, left{}, up{};
+};
+
 // The producer's next scene while the worker owns the previous rendered snapshot.
 // Only the game thread touches this single optional slot; frame() consumes it after finish_render().
 struct PreparedTick {
@@ -495,6 +519,8 @@ struct State {
     // The producer retains the latest captured scene for interpolation; jobs share its immutable storage.
     std::shared_ptr<Kept> kept = std::make_shared<Kept>();
     std::optional<PreparedTick> prepared_tick;    // At most one owned next-frame CPU capture.
+    std::optional<TickPackets> prepared_packets;  // Its 2D path, when that was captured early too.
+    std::optional<PreparedParticles> prepared_particles;  // And its particles.
     std::unique_ptr<RenderWorker> render_worker;  // Single-slot Vulkan world renderer, or none.
     std::shared_ptr<FramePresentation>
         pending_frame;  // Window-thread owned; worker writes its result.
@@ -741,6 +767,9 @@ void sky_sprite_quads(const host::GameState& state);
 // The particles the game drew since the last frame, as effect quads back to front, seen from
 // `state`'s camera; their textures read from `ram` (frontend/world.cpp).
 void particle_quads(std::span<const std::uint8_t> ram, const host::GameState& state);
+// The same quads into State::prepared_particles while the render worker still draws, which only
+// happens when every texture they take is known: a new one is the renderer's to make.
+void prepare_particles(std::span<const std::uint8_t> ram, const host::GameState& state);
 // The effect quads' textures at keys of their own, by content, and a capture's gauges of them.
 void effect_textures();
 

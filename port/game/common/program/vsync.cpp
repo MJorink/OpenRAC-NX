@@ -437,13 +437,17 @@ int vsync() {
     // Render snapshots own their values, so next-tick writes precede the overlapping CPU capture.
     apply_writes();
     keep_sixty_hz();
+    // A blank a send makes inside a picture the game said spans its sends draws nothing; the one
+    // that ends the picture draws the lists sent before its last too (program/picture_lists.h).
+    const bool within_picture = g_send_within_picture;
+    const std::vector<std::uint32_t> earlier =
+        within_picture ? std::vector<std::uint32_t>{} : g_picture_lists.take(g_chain);
 #ifdef OPENRAC_FRONTEND
     // Prepare owned CPU data before waiting; graphics and profiling storage still transfer at completion.
     if (g_window) {
         const auto* ram = runtime::Memory::get().base();
         const std::span<const std::uint8_t> memory(ram, runtime::Memory::get().ram_size());
         // Imported moby classes live past RAM (rac1/host/foreign_class.c): poses read them there.
-        // G(), not ram + address: Switch builds keep the region in compact backing (openrac/guest.h).
         scene::set_moby_class_region(
             {static_cast<const std::uint8_t*>(G(GUEST_PORT_LOW)), GUEST_PORT_LOW_SIZE}, GUEST_PORT_LOW
         );
@@ -453,7 +457,14 @@ int vsync() {
         bool prepared = false;
         {
             const frontend::tick_phases::Timer phase(frontend::tick_phases::Prepare);
-            prepared = frontend::prepare_frame(memory);
+            // The lists too, for a tick that is sure to be drawn below: the game sent a list, not
+            // inside a picture, and drew something (UndrawnTicks keeps none of those).
+            const std::uint32_t drawn = g_reports_draws ? g_draws : ~0u;
+            std::optional<frontend::TickLists> lists;
+            if (!g_vsync_since_kick && !within_picture && drawn != 0) {
+                lists = frontend::TickLists{g_chain, earlier, drawn};
+            }
+            prepared = frontend::prepare_frame(memory, lists);
         }
         if (!prepared || !frontend::finish_render()) {
             leave();
@@ -478,11 +489,6 @@ int vsync() {
     sent_once = sent_once || sent;
     g_vsync_since_kick = true;
     report_stall(sent || !sent_once);
-    // A blank a send makes inside a picture the game said spans its sends draws nothing; the one
-    // that ends the picture draws the lists sent before its last too (program/picture_lists.h).
-    const bool within_picture = g_send_within_picture;
-    const std::vector<std::uint32_t> earlier =
-        within_picture ? std::vector<std::uint32_t>{} : g_picture_lists.take(g_chain);
     // With a window, the renderer draws the frame from the game's memory; without one, a frame is
     // only paced, at the game's frame rate.
 #ifdef OPENRAC_FRONTEND

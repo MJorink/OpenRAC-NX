@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <source_location>
 #include <span>
 #include <string>
@@ -212,7 +213,16 @@ bool frame(
 
 // Captures the next tick's owned CPU scene while an earlier Vulkan snapshot renders.
 // The game thread calls this with stable RAM before finish_render(); false on capture failure.
-[[nodiscard]] bool prepare_frame(std::span<const std::uint8_t> ram);
+// `lists`: what frame() is going to be called with, when it is sure to be; the tick's 2D path and
+// particles are then captured here too.
+struct TickLists {
+    std::uint32_t chain = 0;
+    std::span<const std::uint32_t> earlier;
+    std::uint32_t draws = 0;
+};
+[[nodiscard]] bool prepare_frame(
+    std::span<const std::uint8_t> ram, const std::optional<TickLists>& lists
+);
 
 // Drops a tick prepare_frame prepared and frame() did not take (a picture kept, or a blank inside
 // one), with its poses still being evaluated: called before anything after the frame can write the

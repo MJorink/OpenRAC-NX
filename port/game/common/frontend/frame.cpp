@@ -3855,23 +3855,6 @@ void keep_tick(
     k.frame = g->index++;
 }
 
-// The current tick's packet data is cheap to capture even when its world pose will be dropped.
-struct TickPackets {
-    std::vector<std::uint8_t> packets;
-    std::vector<renderer::EffectVertex> strip_vertices;
-    std::vector<renderer::EffectStrip> strips;
-    std::size_t before_world = 0;
-    const std::vector<renderer::UiQuad>* named_quads = nullptr;
-    // The frame recorder's commands this list was built with, and where they go in `packets`.
-    renderer::FrameRecording recording;
-    std::vector<renderer::FrameSplice> splices;
-    // The split-screen views the game drew last (Kept::views).
-    std::vector<renderer::FrameView> views;
-    // The heat haze of the strips that sample the game's frame copy through a mask of their own
-    // (renderer::frame_copy_haze), drawn natively with the mods' patches (Haze).
-    std::vector<std::array<float, 5>> haze;
-};
-
 // How many of `splices` (in order) go before the world, the 2D path split at `before_world`: those
 // before that byte, and those at it recorded before the recording's World command.
 std::size_t splices_before_world(
@@ -5062,10 +5045,23 @@ void image_sends_drawn() {
 void drop_prepared() {
     if (g) {
         g->prepared_tick.reset();
+        g->prepared_packets.reset();
+        g->prepared_particles.reset();
     }
 }
 
-bool prepare_frame(std::span<const std::uint8_t> ram) try {
+// Whether the tick's 2D path and particles may be captured while the render worker still draws the
+// last one: no diagnostic run that reads or writes on the way what the two threads share (the
+// measurements, the draw dump) or that wants them in frame()'s order.
+bool lists_may_overlap() {
+    static const bool asked = env_string(env::Var::DumpDraws).has_value() || env::flag(env::Var::NoRender);
+    return !asked && !stats::enabled() && !effects_dump::armed() && !draw_coverage::armed()
+           && !list_stream::armed();
+}
+
+bool prepare_frame(
+    std::span<const std::uint8_t> ram, const std::optional<TickLists>& lists
+) try {
     const profiling::Zone trace("Prepare next scene");
 
     // A tick prepared on an earlier vsync whose frame() never ran (an undrawn tick keeps the last
@@ -5120,6 +5116,16 @@ bool prepare_frame(std::span<const std::uint8_t> ram) try {
         const tick_phases::Part part("prepare: pose mobys");
         prepared.mobys =
             pose_mobys(ram, prepared.state, world_ran, only_own_camera, under_menu, debug);
+    }
+    // What frame() would do next with the graphics in hand, done now: the time from one snapshot's
+    // end to the next one's start is the worker's idle time, and with its recording it must fit in
+    // a tick. After the mobys, which read the last list's marks (State::texture_mobys).
+    if (lists && lists_may_overlap()) {
+        const tick_phases::Part part("prepare: 2d path and particles");
+        g->prepared_packets = capture_2d_path(
+            ram, lists->chain, lists->earlier, level, lists->draws, debug
+        );
+        prepare_particles(ram, prepared.state);
     }
     prepared.seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
@@ -5214,7 +5220,9 @@ bool frame(
         early = pose_mobys(ram, state, world_ran, only_own_camera, under_menu, debug);
     }
     cap.emplace("capture: 2d path");
-    auto packets = capture_2d_path(ram, chain, earlier, level, draws, debug);
+    auto prepared_packets = std::exchange(g->prepared_packets, std::nullopt);
+    auto packets = prepared_packets ? std::move(*prepared_packets)
+                                    : capture_2d_path(ram, chain, earlier, level, draws, debug);
     // Catch up before posing hundreds of objects for a picture that will never be displayed.
     const bool catch_up = may_skip && world_ran && (draws & OPENRAC_DRAW_TERRAIN) != 0 && g->hud
                           && g->hud->retain_uploads(packets.packets);
@@ -5237,6 +5245,7 @@ bool frame(
         g->effect_hashed.clear();
         g->effect_sources = {};
         g->particles.clear();
+        g->prepared_particles.reset();
         g->sky_sprites.clear();
         g->sky_shell_mask = 0;
         return true;
