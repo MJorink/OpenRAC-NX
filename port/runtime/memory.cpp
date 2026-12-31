@@ -765,3 +765,22 @@ bool Memory::contains(const void* host, gaddr* address) const {
 }
 
 }  // namespace openrac::runtime
+
+extern "C" void* openrac_checked_guest(
+    gaddr address, std::size_t size, const char* file, int line, const char* fn
+) {
+    const auto& memory = openrac::runtime::Memory::get();
+
+    if (!memory.mapped(address, size)) {
+        openrac::log::fatalf(
+            "{}:{} in {}: guest access at {:#010x} ({} bytes) is not mapped",
+            file,
+            line,
+            fn,
+            address,
+            size
+        );
+    }
+
+    return memory.base() + address;
+}

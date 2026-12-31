@@ -120,6 +120,35 @@ another program's folder. A C++ file is read only when it is named: its unit is
 the same path with `.c`, and its C is what
 [cxx_c.py](translator/csource/cxx_c.py) makes of it.
 
+### Auditing calls and memory
+
+Run `python3 port/trespasser/translator/checks/abicheck.py <gen> --diagnostics calls.json`
+from the repository root against the generated directory of one build.
+The optional JSON records the file, line, column, caller, overlay, target
+and both signatures for each indirect call the checker examines. It follows
+`OPENRAC_PLACE` through each caller overlay. Computed targets and missing
+table entries are marked `unresolved`. The ordinary ABI check keeps its exit
+status and coverage.
+
+Start with `missing_arguments` and `usage: referenced`. A wrapper can silently
+drop a register its caller supplied. Inspect the corresponding definition
+and its callers before changing the signature. Usage is a text check on
+the generated parameter names, so an occurrence is a lead and a missing or
+ambiguous definition yields `unknown`. The report also flags extra arguments,
+incompatible argument or result kinds, integer width changes (including
+32-bit guest addresses), and ABI differences across copies of a call site.
+Several rows can describe a single call. A difference need not cause a crash.
+
+For a diagnostic game build, configure CMake with
+`-DOPENRAC_CHECK_GUEST_ACCESS=ON` and rebuild the game. Its C checks the
+guest map before converting an address with `G` (one byte) or accessing an
+lvalue with `GREF` (the entire type). A failure reports the address, size,
+function, file and line through the runtime's fatal log. A valid mapping
+does not imply a live object. Address zero is mapped on the guest, and a
+field offset or a bulk copy beyond the base checked by `G` may still fault.
+This mode adds work on memory accesses and defaults to off.
+
+
 ## Functions with no C: C from their assembly
 
 The decompilations keep what they have no C for as assembly files that each

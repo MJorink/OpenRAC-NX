@@ -323,13 +323,91 @@ def registers_form(params: list[str]) -> bool:
     return params in (ints + stack, ints + ["float"] * 8 + stack)
 
 
+def diagnostic_targets(expr: str, own: set[int], places, module_places: dict[int, list[int]]):
+    """Resolve module table references in every caller overlay, even with a partial table."""
+    match = re.fullmatch(r"\(*\s*OPENRAC_PLACE\((\d+)\)\s*\)*", expr.strip())
+    if not match:
+        return places
+    index = int(match[1])
+    result = []
+    for level in sorted(own):
+        table = module_places.get(level, [])
+        result.append((level, table[index] if index < len(table) else None))
+    return result
+
+
+def diagnose_site(places, at, protos, caller, location, ret, params, used):
+    """Advisory evidence only. Never guess the target of a computed address."""
+    rows = []
+    for level, address in places or [(None, None)]:
+        names = at.get((level, address), [])
+        target = names[0] if names else None
+        row = dict(site=location, caller=caller, overlay=level, address=address, target=target,
+                   arguments=params, result=ret, issues=[])
+        rows.append(row)
+        if target not in protos:
+            row["issues"].append("unresolved")
+            continue
+        actual_ret, actual = protos[target]
+        fixed = [p for p in actual if p != "..."]
+        row["parameters"] = actual
+        row["returns"] = actual_ret
+        if len(params) < len(fixed):
+            row["missing"] = list(range(len(params) + 1, len(fixed) + 1))
+            row["issues"].append("missing_arguments")
+        elif len(params) > len(fixed) and "..." not in actual:
+            row["issues"].append("extra_arguments")
+        differences = compare(ret, params, actual_ret, actual, used)
+        if differences:
+            row["issues"].append("signature")
+            row["differences"] = differences
+        pairs = [(str(i), a, b) for i, (a, b) in enumerate(zip(params, fixed), 1)]
+        if used:
+            pairs.append(("return", ret, actual_ret))
+        widths = [slot for slot, a, b in pairs if kind(a) == kind(b) == "i"
+                  and "*" not in a + b and wide(a) != wide(b)]
+        if widths:
+            row["issues"].append("integer_width")
+            row["width_slots"] = widths
+        if used and kind(ret) != "v" and kind(actual_ret) == "v":
+            row["issues"].append("void_result")
+    # Types with different spellings can occupy exactly the same ABI slots.
+    signatures = {tuple((kind(t), wide(t)) for t in [row["returns"], *row["parameters"]])
+                  for row in rows if "returns" in row}
+    if len(signatures) > 1:
+        for row in rows:
+            row["issues"].append("overlay_signature_drift")
+    return rows
+
+
+def annotate_reads(rows: list[dict], bodies: dict) -> None:
+    """Check generated parameter names for references in the unique function body."""
+    for row in rows:
+        if "missing" not in row:
+            continue
+        matches = bodies.get(row["target"], [])
+        if len(matches) != 1 or NO_C.search(matches[0]):
+            row["usage"] = "unknown"
+            continue
+        head, body = matches[0].split("{", 1)
+        args = _split_top(head[head.index("(") + 1:head.rindex(")")])
+        names = [re.search(r"(\w+)$", arg) for arg in args[len(row["arguments"]):]]
+        if len(names) != len(row["missing"]) or not all(names):
+            row["usage"] = "unknown"
+            continue
+        body = COMMENT.sub(" ", body)
+        row["usage"] = "referenced" if any(re.search(rf"\b{m[1]}\b", body) for m in names) else "unused"
+
+
 def check(gen: Path, include_all: bool = False, *, disc=None,
-          show_unknown: bool = False) -> tuple[list[str], dict]:
+          show_unknown: bool = False, diagnostics: list[dict] | None = None) -> tuple[list[str], dict]:
     """Check every call through a code address in GEN: the problems found and the call counts."""
     protos = read_protos(gen / "game_protos.h")
     at, where = read_tables(gen / "functions.c")
     problems: list[str] = []
     stats = {"calls": 0, "known": 0, "unknown": 0}
+    module_places = read_module_places(gen / "functions.c") if diagnostics is not None else {}
+    bodies = {}
     units = gen / "units.txt"
     if units.exists():
         # What the build compiles (a file hostgen no longer writes may still be there).
@@ -342,6 +420,9 @@ def check(gen: Path, include_all: bool = False, *, disc=None,
         if rel.parts[0] == "prep" or rel.name in ("functions.c",) or not path.exists():
             continue
         text = path.read_text(errors="replace")
+        if diagnostics is not None:
+            for definition in DEFINED.finditer(text):
+                bodies.setdefault(definition[1], []).append(definition[0])
         if "GFN(" not in text:
             continue
         # Each definition's start, for the overlays a literal address is in.
@@ -385,14 +466,27 @@ def check(gen: Path, include_all: bool = False, *, disc=None,
                 if show_unknown:
                     line = text.count("\n", 0, m.start()) + 1
                     print(f"{rel}:{line}: {caller or '?'}: unresolved {expr}")
-                continue
-            stats["known"] += 1
-            # A result the call uses: anything but a statement of its own.
+                if diagnostics is None:
+                    continue
             close = _balanced(text, end) if text[end:end + 1] == "(" else -1
             before = text[:m.start()].rstrip()
             used = not (before.endswith((";", "{", "}", ":")) and close > 0
                         and text[close:].lstrip().startswith(";"))
             line = text.count("\n", 0, m.start()) + 1
+            if diagnostics is not None:
+                resolved = diagnostic_targets(expr, own, places, module_places)
+                column = m.start() - text.rfind("\n", 0, m.start())
+                site = f"{rel.as_posix()}:{line}:{column}"
+                supplied = params
+                # In C an empty parameter list accepts arguments of unspecified type.
+                # Count the actual expressions without inferring their ABI from the target.
+                if not ft.group("params").strip() and close > 0:
+                    values = text[end + 1:close - 1].strip()
+                    supplied = ["?"] * len(_split_top(values)) if values else []
+                diagnostics.extend(diagnose_site(resolved, at, protos, caller, site, ft.group("ret"), supplied, used))
+            if places is None:
+                continue
+            stats["known"] += 1
             for place in places:
                 # The runtime keeps the first function the table has at an address (guest.cpp).
                 for fn in at.get(place, [])[:None if include_all else 1]:
@@ -408,6 +502,8 @@ def check(gen: Path, include_all: bool = False, *, disc=None,
                                         f"{ftype}: {'; '.join(what)}")
                 if not include_all and not hook:
                     break
+    if diagnostics is not None:
+        annotate_reads(diagnostics, bodies)
     return problems, stats
 
 
@@ -564,6 +660,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("gen", type=Path, help="a game's generated directory (port/build/<preset>/games/<id>/gen)")
     ap.add_argument("--disc", type=Path, help="resolve the level hooks using the game's disc")
+    ap.add_argument("--diagnostics", type=Path, metavar="JSON",
+                    help="write advisory call evidence for every overlay, including unresolved targets")
     ap.add_argument("--show-unknown", action="store_true", help="list calls without a static target")
     ap.add_argument("--all", action="store_true",
                     help="check every place a folded call can reach, not only the first")
@@ -578,7 +676,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.disc:
         from translator.disc import retail
         disc = retail.Retail.from_image(args.disc, low=0)
-    problems, stats = check(args.gen, args.all, disc=disc, show_unknown=args.show_unknown)
+    diagnostics = [] if args.diagnostics else None
+    problems, stats = check(args.gen, args.all, disc=disc, show_unknown=args.show_unknown, diagnostics=diagnostics)
+    if args.diagnostics:
+        args.diagnostics.write_text(json.dumps(diagnostics, indent=2) + "\n", encoding="utf-8")
+        referenced = {r["site"] for r in diagnostics if r.get("usage") == "referenced"}
+        print(f"diagnostics: {len(diagnostics)} call/overlay rows, {len(referenced)} sites with "
+              f"referenced missing arguments; see {args.diagnostics}", file=sys.stderr)
     for p in problems:
         print(p)
     print(f"abicheck: {stats['calls']} calls through a code address, {stats['known']} to a known one, "

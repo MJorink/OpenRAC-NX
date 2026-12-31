@@ -166,8 +166,15 @@ static inline gaddr openrac_guest_ram_address(gaddr address) {
 }
 
 /* The host pointer for a game address, and an lvalue of type T there. */
+#if defined(OPENRAC_CHECK_GUEST_ACCESS) && OPENRAC_CHECK_GUEST_ACCESS
+/* G only knows the base address. GREF also knows the width of the access. */
+void* openrac_checked_guest(gaddr address, size_t size, const char* file, int line, const char* fn);
+#define G(a) openrac_checked_guest((gaddr)(a), 1, __FILE__, __LINE__, __func__)
+#define GREF(T, a) (*(T*)openrac_checked_guest((gaddr)(a), sizeof(T), __FILE__, __LINE__, __func__))
+#else
 #define G(a) ((void*)(openrac_guest_base + (gaddr)(a)))
 #define GREF(T, a) (*(T*)G(a))
+#endif
 
 /* The game address of a host pointer into game memory. */
 #define GADDR(p) ((gaddr)((const uint8_t*)(p) - openrac_guest_base))

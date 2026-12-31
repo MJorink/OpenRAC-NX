@@ -78,3 +78,68 @@ static const openrac_fn_entry k_overlay_01[] = {
             self.assertEqual(stats["known"], 1)
             self.assertEqual(len(errors), 1)
             self.assertIn("calls three at L01:0x00004100", errors[0])
+
+
+class CallDiagnostics(unittest.TestCase):
+    def test_overlay_targets_and_parameter_reads(self):
+        with tempfile.TemporaryDirectory() as d:
+            gen = Path(d)
+            (gen / "functions.c").write_text("""
+static const openrac_fn_entry k_overlay_01[] = {
+    {0x3000u, (openrac_host_fn)caller, "caller"},
+    {0x3100u, (openrac_host_fn)reset, "reset"},
+};
+static const openrac_fn_entry k_overlay_02[] = {
+    {0x4000u, (openrac_host_fn)caller, "caller"},
+    {0x4100u, (openrac_host_fn)stub, "stub"},
+};
+static const gaddr k_places_01[] = {
+    0x3100u,
+};
+static const gaddr k_places_02[] = {
+    0x4100u,
+};
+""")
+            (gen / "game_protos.h").write_text("void reset(gaddr a0);\nvoid stub(int a0, int a1);\n")
+            (gen / "calls.c").write_text("""
+void caller(void)
+{
+    GFN(void (*)(void), (OPENRAC_PLACE(0)))();
+    GFN(void (*)(void), slot)();
+    GFN(void (*)(), OPENRAC_PLACE(0))(get(1, 2), (int)value);
+}
+void reset(gaddr page)
+{
+    GREF(int, page) = 0;
+}
+void stub(int unused, int index)
+{
+    /* index */
+}
+""")
+            diagnostics = []
+            standard = abicheck.check(gen)
+            self.assertEqual(abicheck.check(gen, diagnostics=diagnostics), standard)
+            first, second, dynamic, legacy1, legacy2 = diagnostics
+            self.assertEqual(legacy1["arguments"], ["?", "?"])
+            self.assertNotIn("missing_arguments", legacy2["issues"])
+            self.assertEqual((first["overlay"], first["target"], first["usage"]), (1, "reset", "referenced"))
+            self.assertEqual((second["overlay"], second["missing"], second["usage"]), (2, [1, 2], "unused"))
+            self.assertIn("overlay_signature_drift", second["issues"])
+            self.assertEqual(dynamic["issues"], ["unresolved"])
+
+    def test_widths_return_and_parameter_kind(self):
+        rows = abicheck.diagnose_site([(1, 1)], {(1, 1): ["f"]},
+                                     {"f": ("uint64_t", ["int", "float"])}, "caller", "test.c:1:1",
+                                     "gaddr", ["uint64_t", "int"], True)
+        self.assertEqual(rows[0]["width_slots"], ["1", "return"])
+        self.assertIn("signature", rows[0]["issues"])
+
+    def test_later_overlay_and_unresolved_index(self):
+        self.assertEqual(abicheck.diagnostic_targets("OPENRAC_PLACE(1)", {1, 2}, None, {1: [0, 12]}),
+                         [(1, 12), (2, None)])
+        self.assertIsNone(abicheck.diagnostic_targets("OPENRAC_PLACE(i)", {1}, None, {}))
+        rows = abicheck.diagnose_site([(1, 1), (2, 2)], {(1, 1): ["a"], (2, 2): ["b"]},
+                                     {"a": ("int", ["gaddr"]), "b": ("int", ["unsigned int"])},
+                                     "caller", "test.c:1:1", "int", ["gaddr"], True)
+        self.assertTrue(all(not row["issues"] for row in rows))

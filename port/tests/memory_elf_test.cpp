@@ -51,6 +51,17 @@ void set_word(gaddr address, std::uint32_t value) {
     std::memcpy(openrac_guest_base + address, &value, sizeof(value));
 }
 
+// The diagnostic form of GREF must remain an lvalue and evaluate the address once.
+void test_checked_access() {
+    gaddr cursor = GUEST_RAM_SIZE - 4;
+
+    GREF(std::uint32_t, cursor++) = 42;
+    CHECK(cursor == GUEST_RAM_SIZE - 3);
+    CHECK(word(GUEST_RAM_SIZE - 4) == 42);
+    CHECK(G(0) == openrac_guest_base);
+    CHECK(G(GUEST_SCRATCHPAD) == openrac_guest_base + GUEST_SCRATCHPAD);
+}
+
 // ---- map_all ----
 
 #if defined(__linux__)
@@ -493,6 +504,24 @@ int main() {
     test_no_reservation_ends_the_program();
 #endif
     Memory::create();
+    test_checked_access();
+#if defined(__linux__)
+    // A checked failure exits through log::fatal, before a signal or a host dereference.
+    CHECK(
+        run_child([] {
+            (void)G(0x27BE0000u);
+            return 0;
+        })
+        == 1
+    );
+    CHECK(
+        run_child([] {
+            (void)&GREF(std::uint32_t, GUEST_RAM_SIZE - 2);
+            return 0;
+        })
+        == 1
+    );
+#endif
     test_restore_refuses_a_buffer_of_the_wrong_size();
     test_restore_refuses_a_bad_allocation_state();
     test_restore_keeps_allocations_newer_than_the_snapshot();
