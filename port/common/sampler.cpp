@@ -490,7 +490,30 @@ void write_window(unsigned window, double seconds, bool say = true) {
               window, seconds, line);
 }
 
+// OPENRAC_PC_STACKS=FROM-TO[,FROM-TO...]: executable addresses in hex, as nm prints them. A sample
+// in one of them adds its call stack, as one in a lock's wait does.
+struct StackRange {
+    std::uint32_t from = 0, to = 0;
+};
+
+std::vector<StackRange> stack_ranges() {
+    std::vector<StackRange> ranges;
+    const char* v = std::getenv("OPENRAC_PC_STACKS");
+    while (v != nullptr && *v != '\0') {
+        char* end = nullptr;
+        const unsigned long from = std::strtoul(v, &end, 16);
+        if (end == v || *end != '-') {
+            break;
+        }
+        const unsigned long to = std::strtoul(end + 1, &end, 16);
+        ranges.push_back({static_cast<std::uint32_t>(from), static_cast<std::uint32_t>(to)});
+        v = *end == ',' ? end + 1 : nullptr;
+    }
+    return ranges;
+}
+
 void run(void*) {
+    const std::vector<StackRange> ranges = stack_ranges();
     const auto code = reinterpret_cast<std::uintptr_t>(__code_start);
     const auto code_end = reinterpret_cast<std::uintptr_t>(__rodata_start);
     const auto wait_at = reinterpret_cast<std::uintptr_t>(&svcArbitrateLock);
@@ -524,10 +547,13 @@ void run(void*) {
             if (lr >= code && lr < code_end) {
                 slot.returns.add(static_cast<std::uint32_t>(lr - code));
             }
-            // In a contended lock's wait: the chain of frame records from fp (GCC keeps one in
+            const bool asked = std::any_of(ranges.begin(), ranges.end(), [&](const StackRange& r) {
+                return pc >= code + r.from && pc < code + r.to;
+            });
+            // In a contended lock's wait, or where OPENRAC_PC_STACKS asks: the chain of frame records from fp (GCC keeps one in
             // every function that calls another), read while the thread is still paused. Each fp
             // must lie above the last, within a megabyte of the thread's sp, and be 16-aligned.
-            if (pc >= wait_at && pc < wait_at + 16 && lr >= code && lr < code_end) {
+            if ((asked || (pc >= wait_at && pc < wait_at + 16)) && lr >= code && lr < code_end) {
                 StackTable::Key key{};
                 key[0] = static_cast<std::uint32_t>(lr - code);
                 std::uintptr_t fp = context.fp, last = context.sp;
