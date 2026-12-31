@@ -785,8 +785,11 @@ void LevelScene::move_scenery(const GameScenery& game) {
         }
     }
     // The terrain's occlusion words from the game's records (GameScenery::terrain_occlusion), once
-    // they differ from the primitives': the cached visible lists are made again.
-    if (!game.terrain_occlusion.empty()) {
+    // they differ from the primitives': the cached visible lists are made again. The same words as
+    // the last ones are in place already.
+    if (!game.terrain_occlusion.empty()
+        && (game.terrain_occlusion != m_terrain_words || game.terrain_far != m_terrain_far)) {
+        m_terrain_words = game.terrain_occlusion;
         // The streamed chunk the game's records are (Going Commando: the level's own terrain, or a
         // chunk it loaded in its place): the one with as many fragments. Only that one is drawn.
         std::map<int, std::size_t> fragments;
@@ -860,6 +863,8 @@ void LevelScene::move_scenery(const GameScenery& game) {
             moved.lit.assign(count, renderer::identity());
             moved.lit_set.assign(count, 0xFF);
             moved.lit_points.assign(count, {});
+            moved.last.assign(count, {});
+            moved.resting.assign(count, 0);
         }
         if (moved.checked == 0) {
             continue;
@@ -873,8 +878,20 @@ void LevelScene::move_scenery(const GameScenery& game) {
         const auto& hidden = ties ? game.tie_hidden : game.shrub_hidden;
         bool changed = false;
         for (std::size_t i = 0; i < count; ++i) {
-            const Mat4& m = scenery.source[i].matrix;
             const auto& g = now[i];
+            const bool gone = hidden.size() == count && hidden[i] != 0;
+            // Most stand where they were loaded with no point light on them, tick after tick: where
+            // the last tick left one so and the game's record is still the same, nothing changes.
+            const auto& lights_now = ties ? game.tie_lights : game.shrub_lights;
+            const bool unlit = lights_now.size() != count
+                               || (ties ? (lights_now[i] & 0xF) == 0xF : lights_now[i] == 0xFFFF);
+            if (moved.resting[i] != 0 && !gone && unlit
+                && std::memcmp(&g, &moved.last[i], sizeof g) == 0) {
+                continue;
+            }
+            moved.last[i] = g;
+            moved.resting[i] = 0;
+            const Mat4& m = scenery.source[i].matrix;
             bool zero = true, same = true;
             for (std::size_t c = 0; c < 4; ++c) {
                 for (std::size_t r = 0; r < 3; ++r) {
@@ -883,7 +900,6 @@ void LevelScene::move_scenery(const GameScenery& game) {
                     same = same && std::abs(v - m[c * 4 + r]) < kSame;
                 }
             }
-            const bool gone = hidden.size() == count && hidden[i] != 0;
             const std::uint8_t state = zero || gone ? 2 : same ? 0 : 1;
             m_moved_count += state == 1;
             changed = changed || state != moved.state[i];
@@ -914,6 +930,7 @@ void LevelScene::move_scenery(const GameScenery& game) {
                 key[31] = static_cast<float>(list);
                 if (moved.lit_set[i] == set
                     && (set == 0xFF || (moved.lit[i] == where && moved.lit_points[i] == key))) {
+                    moved.resting[i] = set == 0xFF && state == 0;
                     continue;
                 }
                 relight_shrub(i, set == 0xFF ? nullptr : &where, list, centre);
@@ -949,6 +966,7 @@ void LevelScene::move_scenery(const GameScenery& game) {
             const Mat4& where = state == 1 ? w : m;
             if (moved.lit_set[i] == set
                 && (set == 0xFF || (moved.lit[i] == where && moved.lit_points[i] == key))) {
+                moved.resting[i] = set == 0xFF && state == 0;
                 continue;
             }
             if (set == 0xFF) {

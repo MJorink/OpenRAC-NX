@@ -37,6 +37,7 @@
 #include "renderer/settings/render_opt.h"
 #include "renderer/world/gpu.h"
 #include "scene/level.h"
+#include "scene/occlusion_depth.h"
 #include "scene/level_lighting.h"
 #include "scene/motion.h"
 #include "scene/shadow_atlas.h"
@@ -517,6 +518,7 @@ private:
         int camera_count = 0;
         bool camera_valid = false;
         renderer::Mat4 camera_clip{};
+        std::uint64_t camera_terrain = 0;  // m_terrain_drawn when they were chosen
     };
 
     // Checks whether the registered transport provider can prepare stable graph declarations.
@@ -741,6 +743,10 @@ private:
         std::vector<Mat4> lit;
         std::vector<std::uint8_t> lit_set;
         std::vector<std::array<float, 32>> lit_points;
+        // The game's matrix at the last look, and whether that left the instance as loaded, with its
+        // colours as loaded.
+        std::vector<std::array<float, 12>> last;
+        std::vector<std::uint8_t> resting;
         int checked = -1;
     };
 
@@ -834,6 +840,25 @@ private:
     bool m_depth_first = false;
     // The camera and mask it chose the ties' visible instances with, for their colour to take over.
     std::optional<std::pair<renderer::Mat4, Pvs::Mask>> m_depth_first_view;
+    // The solid triangles of the terrain, by fragment, for what they hide (hide_behind_terrain).
+    struct Occluder {
+        Primitive primitive;
+        renderer::Vec3 low{}, high{};
+        std::vector<OcclusionDepth::Point> positions;
+        std::vector<std::uint32_t> indices;
+    };
+    std::vector<Occluder> m_occluders;  // a model's side by side
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> m_model_occluders;  // first, end
+    std::vector<std::pair<std::uint32_t, renderer::Mat4>> m_hiding;  // this frame's, and their places
+    OcclusionDepth m_terrain_depth, m_terrain_depth_helper;
+    std::optional<renderer::Mat4> m_terrain_view;  // the camera m_terrain_depth is of, this frame
+    std::uint64_t m_terrain_drawn = 0;             // counts what m_terrain_depth has held
+
+    void keep_occluders(const LevelData& level);
+    // Puts the terrain the frame draws from this camera in m_terrain_depth: the ties and shrubs
+    // wholly behind it are then left out (draw_layer).
+    void hide_behind_terrain(const renderer::Mat4& view_projection, bool use_pvs, const Pvs::Mask& mask);
+
     // The largest alpha of each of the level's models' vertices with its material's (upload); a model
     // loaded later has none.
     std::vector<float> m_model_alpha;
@@ -869,6 +894,7 @@ private:
     std::vector<PvsModel> m_pvs_models;
     // The terrain fragments past the game's far cull this tick (GameScenery::terrain_far).
     std::vector<std::uint8_t> m_terrain_far;
+    std::vector<std::uint16_t> m_terrain_words;  // the game's last (GameScenery::terrain_occlusion)
     // The terrain chunk the game's records are (move_scenery); -1 every chunk.
     int m_terrain_chunk = -1;
     std::array<CameraCulling, kLayerCount> m_camera_culling{};

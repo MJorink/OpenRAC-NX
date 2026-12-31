@@ -4,6 +4,7 @@
 #include "scene/level_renderer.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <cmath>
 #include <cstring>
@@ -14,6 +15,7 @@
 #include <stdexcept>
 
 #include "common/log.h"
+#include "common/parallel.h"
 #include "common/stats.h"
 #include "renderer/frame/colour_graph.h"
 #include "renderer/gl/gl.h"
@@ -396,6 +398,7 @@ bool LevelScene::upload(
     // draws in a frame, and in material order a material's fragments are one run of indices,
     // one draw (draw_layer joins them). Depth decides what is in front in that pass, so the order
     // does not change the picture; the blended passes keep the stored order.
+    keep_occluders(level);
     std::vector<std::uint32_t> indices = level.indices;
     m_opaque.assign(m_models.size(), 0);
     m_classic_materials.clear();
@@ -1170,6 +1173,7 @@ void LevelScene::release() {
     }
     m_pvs_models.clear();
     m_terrain_far.clear();
+    m_terrain_words.clear();
     m_terrain_chunk = -1;
     m_cpu_indices.clear();
     for (auto& repair : m_repaired_winding) {
@@ -1292,6 +1296,129 @@ bool LevelScene::terrain_primitive_visible(
     const auto fragment = static_cast<std::size_t>(primitive.terrain_fragment);
     return (fragment >= m_terrain_far.size() || !m_terrain_far[fragment])
            && Pvs::visible(mask, primitive.occlusion);
+}
+
+void LevelScene::keep_occluders(const LevelData& level) {
+    m_occluders.clear();
+    m_model_occluders.assign(level.models.size(), {0, 0});
+    m_terrain_view.reset();
+    if (!m_pvs.grid.empty()) {
+        return;  // draw_layer has no use for them
+    }
+    std::vector<bool> kept(level.models.size(), false);
+    std::vector<std::uint32_t> places(level.vertices.size(), ~0u);
+    for (const Instance& instance : level.instances[static_cast<std::size_t>(Layer::Terrain)]) {
+        if (instance.model >= kept.size() || kept[instance.model]) {
+            continue;
+        }
+        kept[instance.model] = true;
+        const auto first = static_cast<std::uint32_t>(m_occluders.size());
+        for (const Primitive& p : level.models[instance.model].primitives) {
+            const Material& material = level.materials[static_cast<std::size_t>(p.material)];
+            const std::size_t end = std::size_t(p.first_index) + p.index_count;
+            if (material.metal || material.cutout || material.blend || p.enhanced_only
+                || p.index_count == 0 || p.index_count % 3 != 0 || end > level.indices.size()) {
+                continue;
+            }
+            const auto numbers = [&](std::uint32_t v) {
+                const float* at = level.vertices[v].position;
+                return std::isfinite(at[0]) && std::isfinite(at[1]) && std::isfinite(at[2]);
+            };
+            if (!std::all_of(level.indices.begin() + p.first_index,
+                             level.indices.begin() + static_cast<std::ptrdiff_t>(end), numbers)) {
+                continue;
+            }
+            // A fragment's materials are one: they are drawn, or not, together.
+            if (m_occluders.size() == first
+                || m_occluders.back().primitive.terrain_fragment != p.terrain_fragment
+                || m_occluders.back().primitive.terrain_chunk != p.terrain_chunk
+                || m_occluders.back().primitive.occlusion != p.occlusion) {
+                constexpr float kHuge = 3.0e38f;
+                Occluder& next = m_occluders.emplace_back();
+                next.primitive = p;
+                next.low = {kHuge, kHuge, kHuge};
+                next.high = {-kHuge, -kHuge, -kHuge};
+            }
+            Occluder& occluder = m_occluders.back();
+            for (std::size_t i = p.first_index; i < end; ++i) {
+                const std::uint32_t v = level.indices[i];
+                const float* at = level.vertices[v].position;
+                const OcclusionDepth::Point point{at[0], at[1], at[2], 0.0f};
+                std::uint32_t& place = places[v];
+                if (place >= occluder.positions.size() || occluder.positions[place] != point) {
+                    place = static_cast<std::uint32_t>(occluder.positions.size());
+                    occluder.positions.push_back(point);
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        occluder.low[k] = std::min(occluder.low[k], at[k]);
+                        occluder.high[k] = std::max(occluder.high[k], at[k]);
+                    }
+                }
+                occluder.indices.push_back(place);
+            }
+        }
+        m_model_occluders[instance.model] = {first, static_cast<std::uint32_t>(m_occluders.size())};
+    }
+}
+
+void LevelScene::hide_behind_terrain(
+    const renderer::Mat4& view_projection, bool use_pvs, const Pvs::Mask& mask
+) {
+    // A fragment whose half diagonal is less than this part of its distance hides next to nothing
+    // that the nearer ones do not (Aranos: 92% of the ties' vertices in view, with half the triangles).
+    constexpr float kLeast = 0.2f;
+    const stats::Scope timing("terrain hides");
+    ++m_terrain_drawn;
+    m_hiding.clear();
+    for (const Group& group : m_groups[static_cast<std::size_t>(Layer::Terrain)]) {
+        if (group.blend != 0 || group.floats_on_water || group.model >= m_model_occluders.size()) {
+            continue;
+        }
+        const auto [first, end] = m_model_occluders[group.model];
+        for (std::size_t n = 0; first != end && n < group.cpu_instances.size(); ++n) {
+            if (use_pvs && !Pvs::visible(mask, group.occlusion[n])) {
+                continue;
+            }
+            renderer::Mat4 matrix;
+            std::copy_n(group.cpu_instances[n].matrix, 16, matrix.begin());
+            const renderer::Mat4 clip = renderer::multiply(view_projection, matrix);
+            const auto sides = frustum_sides(clip);
+            for (std::uint32_t at = first; at < end; ++at) {
+                const Occluder& occluder = m_occluders[at];
+                float distance = clip[15], size = 0.0f;
+                for (std::size_t k = 0; k < 3; ++k) {
+                    const float half = 0.5f * (occluder.high[k] - occluder.low[k]);
+                    distance += clip[k * 4 + 3] * (occluder.low[k] + half);
+                    size += half * half;
+                }
+                if (distance > 0.0f && size < kLeast * kLeast * distance * distance) {
+                    continue;
+                }
+                if (terrain_primitive_visible(occluder.primitive, mask)
+                    && !outside(sides, occluder.low, occluder.high)) {
+                    m_hiding.emplace_back(at, matrix);
+                }
+            }
+        }
+    }
+    // On two threads where there is a helper, each taking the next one into a buffer of its own: the
+    // nearest of both is the same whoever drew what.
+    std::atomic<std::size_t> next{0};
+    const auto draw = [&](std::size_t piece) {
+        OcclusionDepth& depth = piece == 0 ? m_terrain_depth : m_terrain_depth_helper;
+        depth.begin(view_projection);
+        for (std::size_t n; (n = next.fetch_add(1, std::memory_order_relaxed)) < m_hiding.size();) {
+            const auto& [at, matrix] = m_hiding[n];
+            depth.add(m_occluders[at].positions, m_occluders[at].indices, matrix);
+        }
+    };
+    if (parallel::workers() > 0) {
+        parallel::for_each(2, draw);
+        m_terrain_depth.merge(m_terrain_depth_helper);
+    } else {
+        draw(0);
+    }
+    m_terrain_depth.finish();
+    m_terrain_view = view_projection;
 }
 
 // Builds a compact stream only when the terrain visibility mask changes.
@@ -1466,6 +1593,7 @@ void LevelScene::draw_layer(
 
     // Sky owns one scoped shadow/atmosphere/colour plan; levels without sky prepare transport at terrain.
     if (layer == Layer::Sky) {
+        m_terrain_view.reset();
         // Where the depth range can put it behind everything, it waits for the solid terrain, whose
         // texels hide it whole; everything blended comes after both.
         m_sky_waits = gl::glDepthRangef != nullptr && !state.depth_prepass
@@ -1502,6 +1630,26 @@ void LevelScene::draw_layer(
     if (layer == Layer::Terrain && !state.depth_prepass && !state.world_shadows_prepared) {
         prepare_shadows(input, state);
         state.world_shadows_prepared = true;
+    }
+    if (layer == Layer::Terrain && !m_depth_first) {
+        m_terrain_view.reset();
+        static const bool on = [] {
+            const char* v = std::getenv("OPENRAC_TERRAIN_HIDES");
+            return v == nullptr || std::string_view(v) != "0";
+        }();
+        // Not with a baked grid (Ratchet & Clank's levels), which knows it already: on Novalis it won
+        // the GPU 0.5 ms and cost the recording 1.6.
+        if (on && m_pvs.grid.empty() && !state.depth_prepass && !enhanced_rendering_available() && !gpu_driven()
+            && !m_sweep_one_triangle && !input.culling_camera && !inspection_clip(input)) {
+            const bool masked = !input.pvs_bypass && m_pvs.game.has_value();
+            hide_behind_terrain(
+                renderer::multiply(input.camera.projection, input.camera.view),
+                masked,
+                !masked                  ? Pvs::all_visible()
+                : input.keep_pvs_history ? m_pvs.follow(input.camera.position)
+                                         : m_pvs.select(input.camera.position)
+            );
+        }
     }
     // The solid ties' depth before anything's colour: what they hide of each other, the terrain and
     // the sky is then not shaded. Their colour comes in its own place still, over the same depth
@@ -1573,6 +1721,9 @@ void LevelScene::draw_layer(
         pvs_mask = input.keep_pvs_history ? m_pvs.follow(cull_camera.position)
                                           : m_pvs.select(cull_camera.position);
     }
+    const bool behind_terrain = (layer == Layer::Ties || layer == Layer::Shrubs)
+                                && !state.depth_prepass && m_terrain_view == view_projection;
+    const std::uint64_t terrain_drawn = behind_terrain ? m_terrain_drawn : 0;
     const bool gpu = gpu_driven();
     const bool cache_visibility =
         gpu && (state.depth_prepass || state.reuse_prepass_depth)
@@ -1686,7 +1837,8 @@ void LevelScene::draw_layer(
                 camera_counts.rejected += group.count - group.pvs_count;
                 continue;
             }
-            if (!group.camera_valid || group.camera_clip != view_projection) {
+            if (!group.camera_valid || group.camera_clip != view_projection
+                || group.camera_terrain != terrain_drawn) {
                 m_camera_survivors.clear();
                 // Copied from the first one left out on: a group with none left out draws its own.
                 bool all = true;
@@ -1695,7 +1847,9 @@ void LevelScene::draw_layer(
                     const bool ui = group.cpu_instances[n].moby_light[3] > 1.5f;
                     if ((use_pvs && !ui && !Pvs::visible(pvs_mask, group.occlusion[n]))
                         || (bounds.valid && !ui
-                            && outside(camera_planes, bounds.low, bounds.high))) {
+                            && (outside(camera_planes, bounds.low, bounds.high)
+                                || (behind_terrain
+                                    && m_terrain_depth.hidden(bounds.low, bounds.high))))) {
                         if (all) {
                             all = false;
                             m_camera_survivors.assign(
@@ -1722,6 +1876,7 @@ void LevelScene::draw_layer(
                     fill_group(compact, m_camera_survivors, GL_STREAM_DRAW);
                 }
                 group.camera_clip = view_projection;
+                group.camera_terrain = terrain_drawn;
                 group.camera_valid = true;
             }
             camera_counts.submitted += group.camera_count;
