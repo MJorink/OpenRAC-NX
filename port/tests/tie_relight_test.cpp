@@ -5,6 +5,10 @@
 // the point lights' pass and its first slot, which the game turns by vf17 to vf19 (zero with both
 // back factors 0) instead of the unit columns.
 
+#include <cmath>
+#include <cstdio>
+#include <random>
+
 #include "scene/tie_relight.h"
 #include "tests/check.h"
 
@@ -93,9 +97,78 @@ void point_light() {
     CHECK(far[1] == kGrey);
 }
 
+// Random classes, matrices, sets and lights: the four lanes against the reference, bit for bit.
+void lanes() {
+    std::mt19937 rng(12);
+    const auto u = [&](int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(rng); };
+    const auto f = [&](float lo, float hi) { return std::uniform_real_distribution<float>(lo, hi)(rng); };
+    int differ = 0, lit = 0;
+    for (int n = 0; n < 20000; ++n) {
+        TieRelightClass c;
+        const int slots = n % 50 == 0 ? 512 : u(1, 90);
+        for (int i = 0; i < slots; ++i) {
+            // Half of them along the axes, where the table's 6e-17 stands for 0.
+            c.normals.push_back(static_cast<std::uint16_t>(
+                u(0, 1) ? u(0, 65535) : u(0, 3) * 64 | (u(0, 3) * 64) << 8
+            ));
+            for (int k = 0; k < 3; ++k) {
+                c.positions.push_back(static_cast<std::int16_t>(u(0, 3) ? u(-32768, 32767) : 0));
+            }
+        }
+        if (u(0, 3) == 0) {
+            c.positions.resize(c.positions.size() / 2);
+        }
+        if (u(0, 1)) {
+            c.flat = static_cast<std::uint32_t>(rng());
+        }
+        c.scale = f(0.1f, 4.0f);
+        for (int v = u(1, 150); v > 0; --v) {
+            c.vertices.push_back(static_cast<std::uint16_t>(u(0, 6)));
+            for (int k = 0; k < 4; ++k) {
+                c.vertices.push_back(static_cast<std::uint16_t>(u(0, 9) ? u(0, slots - 1) : 511));
+            }
+        }
+        std::vector<std::uint32_t> before;
+        for (int i = 0; i < slots; ++i) {
+            before.push_back(static_cast<std::uint32_t>(rng()));
+        }
+        openrac::renderer::Mat4 m = identity();
+        if (u(0, 3)) {
+            const float a = u(0, 1) ? f(-4, 4) : static_cast<float>(u(-2, 2)) * 1.57079633f;
+            const float s = f(0.2f, 3.0f);
+            m = {s * std::cos(a), s * std::sin(a), 0, 0, -s * std::sin(a), s * std::cos(a), 0, 0,
+                 0, 0, s, 0, f(-500, 500), f(-500, 500), f(-100, 100), 1};
+        }
+        float set[16];
+        for (int i = 0; i < 16; ++i) {
+            set[i] = u(0, 3) ? f(i % 8 < 3 ? -0.1f : -1.0f, 1.0f) : 0.0f;
+        }
+        TiePointLight points[4];
+        const std::array<float, 4> sphere{m[12], m[13], m[14], f(1, 60)};
+        const int lights = u(0, 4);
+        for (TiePointLight& p : points) {
+            for (int k = 0; k < 3; ++k) {
+                p.colour[k] = f(u(0, 9) ? 0.0f : -1.0f, 2.0f);
+                p.position[k] = u(0, 5) ? sphere[k] + f(-40, 40) : sphere[k];
+            }
+            p.reach = f(0.5f, 60);
+        }
+        std::vector<std::uint32_t> want, got;
+        const std::span<const TiePointLight> given(points, static_cast<std::size_t>(lights));
+        relight_tie_reference(c, before, m, std::span<const float, 16>(set), want, given, sphere);
+        relight_tie(c, before, m, std::span<const float, 16>(set), got, given, sphere);
+        differ += want == got ? 0 : 1;
+        relight_tie(c, before, m, std::span<const float, 16>(set), got);
+        lit += want == got ? 0 : 1;
+    }
+    std::printf("lanes: 20000 ties, %d with a point light's colours, %d differ\n", lit, differ);
+    CHECK(differ == 0 && lit > 5000);
+}
+
 }  // namespace
 
 int main() {
+    lanes();
     directional();
     point_light();
     return openrac::test::result();

@@ -72,4 +72,16 @@ void relight_tie(
     const std::array<float, 4>& sphere = {}
 );
 
+// relight_tie one slot at a time, in doubles cut to floats, as it was written after the editor's: what
+// relight_tie, four slots at a time, must equal bit for bit (tests/tie_relight_test.cpp).
+void relight_tie_reference(
+    const TieRelightClass& cls,
+    std::span<const std::uint32_t> slots,
+    const renderer::Mat4& m,
+    std::span<const float, 16> set,
+    std::vector<std::uint32_t>& out,
+    std::span<const TiePointLight> points = {},
+    const std::array<float, 4>& sphere = {}
+);
+
 }  // namespace openrac::scene

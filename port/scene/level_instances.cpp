@@ -1012,6 +1012,12 @@ void LevelScene::upload_light_colours(std::size_t first, std::span<const std::ui
     if (colours.empty() || first + colours.size() > m_light_texels.size()) {
         return;
     }
+    // Lit again to what it was (a light that moved out of its slots' reach): nothing to send.
+    if (std::equal(
+            colours.begin(), colours.end(), m_light_texels.begin() + static_cast<std::ptrdiff_t>(first)
+        )) {
+        return;
+    }
     std::copy(
         colours.begin(), colours.end(), m_light_texels.begin() + static_cast<std::ptrdiff_t>(first)
     );
