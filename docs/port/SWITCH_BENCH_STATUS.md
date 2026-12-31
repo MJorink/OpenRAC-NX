@@ -40,9 +40,8 @@ Handheld, folders in `temp-logs/bench`. Stock: 2026-12-30, dd657fc89, three runs
 - Not looked into: raised, the same uneven swaps in all runs: veldin at ticks 166, 330 and 5041; novalis at 1074, 2998, 3722, 4898, 6199.
 
 ## Building, a new checkout
-`bench build` uses the stock devkitPro image, which lacks Clang: after a change to hostgen, the game's C or the pack's files, run
-`temp-logs/bench/tools/dk.sh cmake --build build-switch-dk --target openrac-rac1-pal_nro -j4` (its image, from the
-`Dockerfile` beside it, has Clang and Python 3.13). Not during a bench: each repeat launches the built file.
+`bench build` builds in the `openrac/devkita64-clang` image (from `temp-logs/bench/tools/Dockerfile`: devkitPro's with Clang and
+Python 3.13), which the build folder was set up in. Not during a bench: each repeat launches the built file.
 A change to the pack's files alone does not repackage the NRO: delete `build-switch-dk/openrac-rac1-pal.nro` first.
 A new checkout: configure `port/build-switch-dk` (Makefiles), both rac1 decomps checked out and patched, the disc
 image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing builds: `temp-logs/bench/tools/README.md`.

@@ -3,12 +3,13 @@
 How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines. Ratchet & Clank's page, with what was
 tried in the renderer both games share: [SWITCH_BENCH_STATUS.md](SWITCH_BENCH_STATUS.md) (read it before renderer work).
 ## Next step
-1. The later stretches have no single hot spot (profile below). The largest group is the animation: `lanes::transform`,
-   `lanes::rotation`, `evaluate_keys_into` and scene's `evaluate...`, 15-20% together. First find who asks for it (the
-   game's own joints, or the capture for drawing) and whether one pose is computed more than once a tick.
-2. The port's own overhead on the game thread: `openrac_site_data`, `openrac_relocate_data`, `openrac_guest_function` and
-   `openrac_guest_offset_far` 7-9%, `malloc`, `free` and `mutexUnlock` 4-6%.
-3. Then recording on the worker (6.8 ms) and the GPU (windows of up to 26.6 ms at stock).
+1. Not measured yet: the game's vector and matrix functions in lanes (`host/vector_math.c`, `openrac/ps2vectors.h`; build
+   `nro/vectors.nro`): `bench verify aranos`, a full run, then commit or take out.
+2. Ticks 8148-8300: the game code alone takes 14-16 ms a tick, so it falls behind (25.7 fps there). No single hot spot; before 1. the
+   vector functions were about 12% (window 31 of `*-pcs5`), `func_002761F8` and `func_00277258` (collision) 8%.
+3. Ticks 900-1500 (36 fps): the GPU, 26 ms windows. Find the pass (`OPENRAC_DK_PASS_TIMING=300`).
+4. Small, on the game thread: `world_drawn` reads every moby to keep a camera; `Profile::read_state`'s list grows without a reserve;
+   the layer blend `func_L00_00316F60` 3%; `func_00283248` (atan2) 1-2%. On the worker: `move_scenery` 5-7%.
 
 ## The route
 `aranos`: level 0, the player's, 2026-12-31, 12098 ticks (202 s of play; about 290 s a run at stock).
@@ -18,50 +19,42 @@ tried in the renderer both games share: [SWITCH_BENCH_STATUS.md](SWITCH_BENCH_ST
 - Quick comparisons: `--env OPENRAC_CONTROL_FRAMES=2100`, about 90 s a run. `smoke-aranos` (15 s, by hand) checks a build.
 
 ## Baseline
-Handheld, folders in `temp-logs/bench`, one run each. Stock now: `*-points-full`; before: adaa6be6f, `*-hot2-full`.
-Raised is the recording itself (`*-record`, caf13a368, older than both), without GPU timing.
+Handheld, stock, the whole route, one run each, folders in `temp-logs/bench`.
 
-| | aranos raised (old) | aranos stock before | aranos stock now |
-|---|---|---|---|
-| fps | 54.57 | 31.39 | 34.95 |
-| even | 68.3% | 53.5% | 59.0% |
-| p95 / p99 | 21.5 / 66.4 | 80.8 / 100.3 | 76.2 / 92.1 |
-| over 1.25 | 625 | 2562 | 2382 |
-| over 2 | 306 | 1927 | 1748 |
-| tick avg / p95 | 13.7 / 41.3 | 30.1 / 86.4 | 26.8 / 82.3 |
-| record avg | 4.6 | 6.7 | 6.8 |
-| gpu avg / worst window | - | 14.1 / 26.8 | 14.0 / 26.6 |
+| | `*-hot2-full` adaa6be6f | `*-points-full` 8079aec54 | `*-joints-full` | `*-epoch-full` 9ce62d6eb | `*-relight-full` |
+|---|---|---|---|---|---|
+| fps | 31.39 | 34.95 | 43.43 | 48.92 | 50.77 |
+| even | 53.5% | 59.0% | 65.3% | 68.8% | 72.5% |
+| p95 / p99 | 80.8 / 100.3 | 76.2 / 92.1 | 50.0 / 76.0 | 34.3 / 59.0 | 33.9 / 49.3 |
+| over 1.25 | 2562 | 2382 | 2162 | 1810 | 1543 |
+| over 2 | 1927 | 1748 | 1269 | 720 | 710 |
+| tick avg / p95 | 30.1 / 86.4 | 26.8 / 82.3 | 16.4 / 38.1 | 13.1 / 21.4 | 12.4 / 20.8 |
+| record avg | 6.7 | 6.8 | 6.9 | 7.0 | 7.0 |
+| gpu avg / worst window | 14.1 / 26.8 | 14.0 / 26.6 | 14.1 / 26.6 | 14.5 / 26.4 | 14.6 / 26.3 |
 
-Worst stretches by tick, stock now: 8100 (89 uneven swaps), 9900, 9300, 6000 and 2700 (80 each).
-Short (first 2100 ticks), three runs: 35.7-36.4 fps before, 46.4-46.6 now (`*-short-hot2`, `*-short-points`).
+Slowest stretches now (`tools/stretch.py RUN.log`: by 300 ticks): 8100 25.7 fps, 1200 36.0, 900 37.2, 3900 41.4, 6000 43.8, 1800 44.0.
+Short (first 2100 ticks), three runs: 46.4-46.6 fps (points), 47.3-47.5 (joints), 47.8-48.0 (epoch).
 
-## The game thread at stock
-`*-pcs-points`, a 10 s window each, % of wall time. Control starts in window 3; by the clock, tick 8100 is about window 17.
-
-| window | 5 | 8 | 10 | 13 | 16 | 17 | 20 | 21 |
-|---|---|---|---|---|---|---|---|---|
-| `lanes::transform` | 3.2 | 6.6 | 4.3 | 10.6 | 8.6 | 7.5 | 10.9 | 8.8 |
-| `func_002761F8` (CollLine) | 3.0 | 4.5 | 3.8 | 2.7 | 2.2 | 2.2 | 3.7 | 4.4 |
-| `audio::Voice::run` + `at` (on this thread in a bench run) | 3.6 | 6.5 | 9.4 | 4.8 | 2.7 | 2.6 | 3.7 | 6.0 |
-| `openrac_site_data` | 1.5 | 2.9 | 3.4 | 2.6 | 2.8 | 2.4 | 2.6 | 2.7 |
-| `func_00277258` (CollSphere) | 1.3 | 3.2 | 1.9 | 1.4 | 1.4 | 1.8 | 1.4 | 1.9 |
-
-A run leaves the samples on the card: fetch `/switch/openrac/pc-samples.txt` before the next one. By window:
-`tools/win.py nro/points.nm RUN/pc-samples.txt window` (`window` is the game thread, `render` the worker).
+A run with `OPENRAC_PC_SAMPLES` leaves its samples on the card: fetch `/switch/openrac/pc-samples.txt` before the next one. By window:
+`tools/win.py NAMES.nm pc-samples.txt window` (`window` is the game thread, `render` the worker, `pool`); the names: `nm -C` of the ELF.
 
 ## Building
 `bench build --game rac2` builds `port/build-switch-rac2` in the `openrac/devkita64-clang` image. `run` and `verify` take the
 game from the route's first line. The console has the game set up from its ISO (`data/port/ntsc`).
 
-A change to `guest.h` or to the flags of the game's C rebuilds 4100 files (11 min); `ps2float.h` or `guest_hot.h` 9 (40 s).
-Another NRO: `temp-logs/bench/tools/bench_nro.py NRO run ...`; `temp-logs/bench/nro/points.nro` is the build with
-the collision points in lanes, the one to compare with (`hot2.nro`: adaa6be6f).
+A change to `guest.h`, `libraries.tsv` or the flags of the game's C rebuilds 4100 files (11-18 min: the console falls asleep meanwhile); `ps2float.h` or `guest_hot.h` 9 (40 s).
+Another NRO: `temp-logs/bench/tools/bench_nro.py NRO run ...`; `temp-logs/bench/nro/relight.nro` is the
+one to compare with. `bench build ... | tail` hides a failed build: use `set -o pipefail`, or `verify` runs the old one.
 
 ## Pictures
 `tools/shots2.py` every 60 ticks, short: of 56, the ones at 2100-2220, 2520-3000, 3180, 3240 and 3420 differ between runs of one
 build (what is inside the glass tubes). Only the others can show that a change left the pictures alone.
 
 ## Tried
+- Kept: `moby_pose_joints_into`: the game asks for a few joints at a time (`func_002A3F10`); only those and their parents are posed.
+- Kept: `openrac_guest_program_changed` in `level.c`: without it no global's address is kept from access to access.
+- Kept: `relight_tie` four slots at a time (the worker, while a point light changes near ties). A double sum absorbs an operand that a
+  float sum cut toward zero does not: `add4` drops it first.
 - Kept: CollLine's and CollSphere's loop over a moby's points in vector lanes (`openrac/ps2points.h`, called from the
   decompilation's C by `decomp-patches/0002`: no override of the whole function needed; short: 35.9 -> 46.5 fps).
 - Kept: the EE's floats inline in the translated C (`OPENRAC_PS2_FLOAT_INLINE`; short: 31.0 -> 34.2 fps, p95 89 -> 76 ms).
