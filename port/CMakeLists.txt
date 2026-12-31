@@ -585,6 +585,7 @@ openrac_warnings(openrac_ps2float)
 
 openrac_add_c_test(ps2float NO_FP_CONTRACT LIBS openrac_ps2float)
 openrac_add_c_test(ps2points NO_FP_CONTRACT LIBS openrac_ps2float)
+openrac_add_c_test(ps2vectors NO_FP_CONTRACT LIBS openrac_ps2float)
 
 # Encoders are offline; enhanced builds also decode blocks for asset checks and CPU reference sampling.
 option(OPENRAC_PROBE_BAKER "Build the offline Embree 4 probe baker" OFF)

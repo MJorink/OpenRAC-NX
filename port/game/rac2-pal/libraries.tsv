@@ -14,6 +14,14 @@
 func_L08_00423EA0	vehicle	MiningVehicleUpdate	wrap	Optional GH reverse correction scoped to this vehicle's thrust calculation; original when disabled (host/gh_fixes.c).
 func_00307CE8	weapon	MegaturretUpdatePal	wrap	PAL's own Mega Turret update: with the game fix fix_pal_megaturret a turret still unfolding past 1.0 targets, as PCSX2's patch has it; the disc's never reaches its 6.5 (host/megaturret_pal.c)
 func_002837E0	math	MiningThrustScale	wrap	Keep other vector scales unchanged; the mining update's second thrust scale uses the acceleration magnitude with the fix on.
+func_00283580	math	VectorSum	wrap	Four lanes at a time, the same bits (host/vector_math.c); the game's C near the top of the floats' range.
+func_002835F0	math	VectorScaled	wrap	Four lanes at a time, the same bits (host/vector_math.c); the game's C near the top of the floats' range.
+func_00283958	math	DirectionTurned	wrap	Four lanes at a time, the same bits (host/vector_math.c); the game's C near the top of the floats' range.
+func_00283980	math	PointTurned	wrap	Four lanes at a time, the same bits (host/vector_math.c); the game's C near the top of the floats' range.
+func_00283CB0	math	AnglesRotation	wrap	Four lanes at a time, the same bits (host/vector_math.c); the game's C near the top of the floats' range.
+func_00283CD0	math	AnglesMatrix	wrap	Four lanes at a time, the same bits (host/vector_math.c); the game's C near the top of the floats' range.
+func_00283FF8	math	RotationProduct	wrap	Four lanes at a time, the same bits (host/vector_math.c); the game's C near the top of the floats' range.
+func_00284048	math	MatrixProduct	wrap	Four lanes at a time, the same bits (host/vector_math.c); the game's C near the top of the floats' range.
 func_00340D78	menu	PlanetPlatinumCount	wrap	Optional GH per-planet platinum counter in the ship's planet page; original global statistics when disabled.
 func_0034FD60	menu	DrawBoltCounterPanel	wrap	Bolt totals past 9,999,999 in full, smaller, with the thousands marks placed to fit (host/bolt_totals.c).
 func_00131B48	boot	rac2NativeEntry	host	crt0 at the ELF entry: _InitSys, FlushCache(0), main(argc, argv) without the PS2 thread and heap syscalls	int (void)

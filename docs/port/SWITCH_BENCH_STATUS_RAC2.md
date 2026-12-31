@@ -3,12 +3,10 @@
 How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines. Ratchet & Clank's page, with what was
 tried in the renderer both games share: [SWITCH_BENCH_STATUS.md](SWITCH_BENCH_STATUS.md) (read it before renderer work).
 ## Next step
-1. Not measured yet: the game's vector and matrix functions in lanes (`host/vector_math.c`, `openrac/ps2vectors.h`; build
-   `nro/vectors.nro`): `bench verify aranos`, a full run, then commit or take out.
-2. Ticks 8148-8300: the game code alone takes 14-16 ms a tick, so it falls behind (25.7 fps there). No single hot spot; before 1. the
-   vector functions were about 12% (window 31 of `*-pcs5`), `func_002761F8` and `func_00277258` (collision) 8%.
-3. Ticks 900-1500 (36 fps): the GPU, 26 ms windows. Find the pass (`OPENRAC_DK_PASS_TIMING=300`).
-4. Small, on the game thread: `world_drawn` reads every moby to keep a camera; `Profile::read_state`'s list grows without a reserve;
+1. Ticks 8148-8300: the game code alone takes most of a frame a tick, so it falls behind (33.5 fps there). Profile it again; before
+   the vector functions `func_002761F8` and `func_00277258` (collision) were 8%, `Voice::run` 4%.
+2. Ticks 900-1500 (36 fps): the GPU, 26 ms windows. Find the pass (`OPENRAC_DK_PASS_TIMING=300`).
+3. Small, on the game thread: `world_drawn` reads every moby to keep a camera; `Profile::read_state`'s list grows without a reserve;
    the layer blend `func_L00_00316F60` 3%; `func_00283248` (atan2) 1-2%. On the worker: `move_scenery` 5-7%.
 
 ## The route
@@ -21,18 +19,18 @@ tried in the renderer both games share: [SWITCH_BENCH_STATUS.md](SWITCH_BENCH_ST
 ## Baseline
 Handheld, stock, the whole route, one run each, folders in `temp-logs/bench`.
 
-| | `*-hot2-full` adaa6be6f | `*-points-full` 8079aec54 | `*-joints-full` | `*-epoch-full` 9ce62d6eb | `*-relight-full` |
-|---|---|---|---|---|---|
-| fps | 31.39 | 34.95 | 43.43 | 48.92 | 50.77 |
-| even | 53.5% | 59.0% | 65.3% | 68.8% | 72.5% |
-| p95 / p99 | 80.8 / 100.3 | 76.2 / 92.1 | 50.0 / 76.0 | 34.3 / 59.0 | 33.9 / 49.3 |
-| over 1.25 | 2562 | 2382 | 2162 | 1810 | 1543 |
-| over 2 | 1927 | 1748 | 1269 | 720 | 710 |
-| tick avg / p95 | 30.1 / 86.4 | 26.8 / 82.3 | 16.4 / 38.1 | 13.1 / 21.4 | 12.4 / 20.8 |
-| record avg | 6.7 | 6.8 | 6.9 | 7.0 | 7.0 |
-| gpu avg / worst window | 14.1 / 26.8 | 14.0 / 26.6 | 14.1 / 26.6 | 14.5 / 26.4 | 14.6 / 26.3 |
+| | `*-hot2-full` adaa6be6f | `*-points-full` 8079aec54 | `*-joints-full` | `*-epoch-full` 9ce62d6eb | `*-relight-full` | `*-vectors2-full` |
+|---|---|---|---|---|---|---|
+| fps | 31.39 | 34.95 | 43.43 | 48.92 | 50.77 | 51.71 |
+| even | 53.5% | 59.0% | 65.3% | 68.8% | 72.5% | 72.0% |
+| p95 / p99 | 80.8 / 100.3 | 76.2 / 92.1 | 50.0 / 76.0 | 34.3 / 59.0 | 33.9 / 49.3 | 33.5 / 46.4 |
+| over 1.25 | 2562 | 2382 | 2162 | 1810 | 1543 | 1470 |
+| over 2 | 1927 | 1748 | 1269 | 720 | 710 | 580 |
+| tick avg / p95 | 30.1 / 86.4 | 26.8 / 82.3 | 16.4 / 38.1 | 13.1 / 21.4 | 12.4 / 20.8 | 11.4 / 20.0 |
+| record avg | 6.7 | 6.8 | 6.9 | 7.0 | 7.0 | 7.0 |
+| gpu avg / worst window | 14.1 / 26.8 | 14.0 / 26.6 | 14.1 / 26.6 | 14.5 / 26.4 | 14.6 / 26.3 | 14.5 / 26.2 |
 
-Slowest stretches now (`tools/stretch.py RUN.log`: by 300 ticks): 8100 25.7 fps, 1200 36.0, 900 37.2, 3900 41.4, 6000 43.8, 1800 44.0.
+Slowest stretches now (`tools/stretch.py RUN.log`: by 300 ticks): 8100 33.5 fps, 1200 36.2, 900 37.2, 3900 42.6, 1800 43.9.
 Short (first 2100 ticks), three runs: 46.4-46.6 fps (points), 47.3-47.5 (joints), 47.8-48.0 (epoch).
 
 A run with `OPENRAC_PC_SAMPLES` leaves its samples on the card: fetch `/switch/openrac/pc-samples.txt` before the next one. By window:
@@ -43,7 +41,7 @@ A run with `OPENRAC_PC_SAMPLES` leaves its samples on the card: fetch `/switch/o
 game from the route's first line. The console has the game set up from its ISO (`data/port/ntsc`).
 
 A change to `guest.h`, `libraries.tsv` or the flags of the game's C rebuilds 4100 files (11-18 min: the console falls asleep meanwhile); `ps2float.h` or `guest_hot.h` 9 (40 s).
-Another NRO: `temp-logs/bench/tools/bench_nro.py NRO run ...`; `temp-logs/bench/nro/relight.nro` is the
+Another NRO: `temp-logs/bench/tools/bench_nro.py NRO run ...`; `temp-logs/bench/nro/vectors2.nro` is the
 one to compare with. `bench build ... | tail` hides a failed build: use `set -o pipefail`, or `verify` runs the old one.
 
 ## Pictures
@@ -51,6 +49,8 @@ one to compare with. `bench build ... | tail` hides a failed build: use `set -o 
 build (what is inside the glass tubes). Only the others can show that a change left the pictures alone.
 
 ## Tried
+- Kept: the game's vector and matrix functions in lanes (`host/vector_math.c`; 50.8 -> 51.7 fps, tick 12.4 -> 11.4 ms). A host version of
+  a game function must leave the game stack as the C does: without its locals' last values the path differed from tick 10710 on.
 - Kept: `moby_pose_joints_into`: the game asks for a few joints at a time (`func_002A3F10`); only those and their parents are posed.
 - Kept: `openrac_guest_program_changed` in `level.c`: without it no global's address is kept from access to access.
 - Kept: `relight_tie` four slots at a time (the worker, while a point light changes near ties). A double sum absorbs an operand that a
