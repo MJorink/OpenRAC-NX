@@ -124,6 +124,7 @@ static inline float openrac_ps2_mul_any(float a, float b) {
 #define openrac_ps2_add(a, b) openrac_ps2_add_any(a, b)
 #define openrac_ps2_sub(a, b) openrac_ps2_sub_any(a, b)
 #define openrac_ps2_mul(a, b) openrac_ps2_mul_any(a, b)
+#include "openrac/guest_hot.h"
 #endif
 
 #ifdef __cplusplus
