@@ -521,6 +521,15 @@ private:
         std::uint64_t camera_terrain = 0;  // m_terrain_drawn when they were chosen
     };
 
+    // Asks the cache for the part of a group that a loop over a layer's groups reads of every one
+    // (its box, its model, where its instances are), kGroupsAhead groups before it is read.
+    static constexpr std::size_t kGroupsAhead = 8;
+    static void fetch_group(const Group& group) {
+        __builtin_prefetch(&group);
+        __builtin_prefetch(reinterpret_cast<const char*>(&group) + 64);
+        __builtin_prefetch(&group.occlusion);
+    }
+
     // Checks whether the registered transport provider can prepare stable graph declarations.
     bool can_prepare_atmosphere(const renderer::FrameInput& input) const;
     // Prepares current shadows and transport once, within a caller-owned execution scope.

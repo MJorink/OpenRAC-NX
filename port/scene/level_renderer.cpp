@@ -1383,7 +1383,26 @@ void LevelScene::hide_behind_terrain(
     std::size_t indices = 0;
     renderer::Mat4 matrix = renderer::identity(), clip = view_projection;
     auto sides = frustum_sides(clip);
-    for (const Group& group : m_groups[static_cast<std::size_t>(Layer::Terrain)]) {
+    const auto& groups = m_groups[static_cast<std::size_t>(Layer::Terrain)];
+    for (std::size_t g = 0; g < groups.size(); ++g) {
+        // Hundreds of groups, each with a few words in four places, none of them near the last's:
+        // on the Switch most of this loop was the wait for them. Asked for some groups ahead, first
+        // the group, then what it points to.
+        if (g + kGroupsAhead < groups.size()) {
+            fetch_group(groups[g + kGroupsAhead]);
+        }
+        if (g + kGroupsAhead / 2 < groups.size()) {
+            const Group& ahead = groups[g + kGroupsAhead / 2];
+            __builtin_prefetch(ahead.cpu_instances.data());
+            __builtin_prefetch(ahead.occlusion.data());
+            if (ahead.model < m_model_occluders.size()
+                && m_model_occluders[ahead.model].first < m_model_occluders[ahead.model].second) {
+                const Occluder& occluder = m_occluders[m_model_occluders[ahead.model].first];
+                __builtin_prefetch(&occluder.primitive.terrain_fragment);
+                __builtin_prefetch(&occluder.high);
+            }
+        }
+        const Group& group = groups[g];
         if (group.blend != 0 || group.floats_on_water || group.model >= m_model_occluders.size()) {
             continue;
         }
@@ -1875,6 +1894,9 @@ void LevelScene::draw_layer(
     std::uint64_t pvs_rejected = 0;
     if (!reuse_camera) {
         for (std::size_t i = 0; i < groups.size(); ++i) {
+            if (i + kGroupsAhead < groups.size()) {
+                fetch_group(groups[i + kGroupsAhead]);
+            }
             visible[i] = !groups[i].bounded
                          || !(
                              inspection ? outside(camera_planes, groups[i].low, groups[i].high)
