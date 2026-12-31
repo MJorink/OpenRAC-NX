@@ -306,6 +306,7 @@ func_L00_005AFA40	render	ViewLayoutApply	wrap	a split screen's layout: starts an
 func_L00_005E47C0	render	SnowDraw	wrap	the weather's flakes (snow, dust, embers) as world quads, after the game's own update (host/snow.c)
 func_0047C6F8	render	CameraTestSphere	wrap	what effects ask before they show: the view opened as wide as the picture (host/wide_view.c)
 func_L00_006913C0	render	ViewSidePlanes	wrap	the picture's four sides, which weather seen through a doorway is cut to: as far out as the picture (host/wide_view.c)	void (void)
+func_L00_005AC738	render	ViewProjectPoint	wrap	view_project_point, a world point's place on the screen: placed with the player's Field of View, so the aim markers stay on their targets (game fix fix_fov_marks, host/wide_view.c); rac3 func_L01_00400720
 func_L02_003C67F8	render	WaterPlaneDraw	host	the open water, 31 levels: its grid and two layers drawn as world strips (host/water_plane.c, common/lib/water_plane.c); rac3 func_L02_00310838	void (int)
 func_004416B0	collision	rac4CollLine	wrap	the line query (hand-written, every program's copy) on a line the scratchpad holds, mobys with no finite sphere left out (host/coll_line.c); rac3 func_L01_003FA5F0	int (int, int, int, int, int)
 func_L00_005C60F8	draw	PanelOpen	wrap	draws into an off-screen panel, cleared: the panel opens in the recorder (host/render_panel.c); rac3 func_L01_00415480	void (int, int, int, int, int)

@@ -15,8 +15,14 @@
  * (0x0047BDC0: smoke, explosions, lights that go out when no camera sees them), opened as an update's
  * (fix_wide_moby_effects). So are the four sides of the picture that a doorway's rain, mist and tint
  * are cut to (view_side_planes_build, level 0's 0x0068DBF8), made from the same cull matrix.
+ *
+ * A 2D mark on a point of the world (the rings on the enemy a weapon aims at, the lock-on marker, a
+ * player's name) takes its place from view_project_point (level 0's 0x005AB750), which projects with
+ * the game's own lens. The window's Field of View moves the point and not the mark, so the place is
+ * moved by as much (game fix fix_fov_marks), as Up Your Arsenal's.
  */
 #include <stdint.h>
+#include <string.h>
 
 #include "coop.h"
 #include "openrac/game_host.h"
@@ -61,6 +67,7 @@ int func_00453CB0__game(gaddr sphere, float far);
 int func_00453DA8__game(gaddr sphere, gaddr camera, float radius, gaddr out);
 int func_0047BDC0__game(__int128 centre, float radius, gaddr out);
 void func_L00_0068DBF8__game(void);
+__int128 func_L00_005AB750__game(__int128 point);
 
 /* Whether the callback's argument is a moby the game has freed. */
 static int gone(gaddr argument) {
@@ -180,4 +187,45 @@ void func_L00_0068DBF8(void) {
     wide_open_matrix(&matrix, wider, taller);
     func_L00_0068DBF8__game();
     wide_close_view(&matrix);
+}
+
+/* view_project_point (level 0's 0x005AB750): where a point of the world stands on the screen, x and y in
+ * 16ths of a pixel, as the window's lens shows it: that many times nearer the view's middle. */
+__int128 func_L00_005AB750(__int128 point) {
+    enum {
+        VIEW_MIDDLE_X = 0x1A0, /* view context: the middle of the view, in pixels ... */
+        VIEW_MIDDLE_Y = 0x1A4  /* ... across and down */
+    };
+
+    static const unsigned char* fix;
+    const __int128 place = func_L00_005AB750__game(point);
+
+    /* The fix's switch is looked up once and read on every call. */
+    if (!fix) {
+        fix = openrac_game_fix("fix_fov_marks");
+    }
+
+    /* A split screen's views have the game's own lens. In a campaign online every computer has the same
+     * memory, whatever its player's Field of View: the place stays the game's. */
+    if (!*fix || rac4_views_drawing() || rac4_coop_on()) {
+        return place;
+    }
+
+    const float lens = openrac_game_view_lens();
+
+    /* The game's own lens moves nothing. */
+    if (lens == 1.0f || !(lens > 0.0f)) {
+        return place;
+    }
+
+    const float x = GREF(float, WIDE_VIEW + VIEW_MIDDLE_X) * 16.0f;
+    const float y = GREF(float, WIDE_VIEW + VIEW_MIDDLE_Y) * 16.0f;
+    float at[4];
+    __int128 moved;
+
+    memcpy(at, &place, sizeof at);
+    at[0] = x + (at[0] - x) / lens;
+    at[1] = y + (at[1] - y) / lens;
+    memcpy(&moved, at, sizeof moved);
+    return moved;
 }

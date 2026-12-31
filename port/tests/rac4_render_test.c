@@ -27,6 +27,7 @@ void func_0044CE08(int count, gaddr at, gaddr colours, gaddr coordinates, int cu
 void func_00449448(gaddr list);
 int func_00453CB0(gaddr sphere, float far);
 int func_0047BDC0(__int128 centre, float radius, gaddr out);
+__int128 func_L00_005AB750(__int128 point);
 
 extern gaddr rac4_draw_owner, rac4_draw_callback;
 extern int rac4_in_world_quad, rac4_in_corner_quad;
@@ -51,8 +52,8 @@ static void check(int ok, int line) {
 #define NEAR(a, b) (fabsf((a) - (b)) < 0.001f)
 
 /* The player's picture, and the game fixes, all on. */
-static float picture_wider = 1.0f, view_opened = 1.0f;
-static const unsigned char fix_on = 1;
+static float picture_wider = 1.0f, view_opened = 1.0f, view_lens = 1.0f;
+static unsigned char fix_on = 1;
 
 float openrac_game_picture_wider(void) {
     return picture_wider;
@@ -60,6 +61,10 @@ float openrac_game_picture_wider(void) {
 
 float openrac_game_view_opened(void) {
     return view_opened;
+}
+
+float openrac_game_view_lens(void) {
+    return view_lens;
 }
 
 const unsigned char* openrac_game_fix(const char* key) {
@@ -423,6 +428,43 @@ static void test_callbacks(void) {
     picture_wider = 1.0f;
 }
 
+/* The game's place of a point: what the test gives as the point. */
+__int128 func_L00_005AB750__game(__int128 point) {
+    return point;
+}
+
+/* Whether a mark the game places at `x`, `y`, in pixels, comes to `to_x`, `to_y`, its depth kept. */
+static int mark_comes_to(float x, float y, float to_x, float to_y) {
+    const float from[4] = {x * 16.0f, y * 16.0f, 5.0f, 7.0f};
+    float to[4];
+    __int128 place;
+
+    memcpy(&place, from, sizeof place);
+    place = func_L00_005AB750(place);
+    memcpy(to, &place, sizeof to);
+
+    return NEAR(to[0], to_x * 16.0f) && NEAR(to[1], to_y * 16.0f) && to[2] == 5.0f && to[3] == 7.0f;
+}
+
+/* The marks on points of the world follow the player's field of view, about the view's middle. */
+static void test_marks(void) {
+    const gaddr middle = 0x00237240u + 0x1A0u;
+
+    GREF(float, middle) = 2048.0f;
+    GREF(float, middle + 4u) = 2000.0f;
+    CHECK(mark_comes_to(2148.0f, 1950.0f, 2148.0f, 1950.0f));
+    view_lens = 1.25f;
+    CHECK(mark_comes_to(2148.0f, 1950.0f, 2128.0f, 1960.0f));
+    CHECK(mark_comes_to(2048.0f, 2000.0f, 2048.0f, 2000.0f));
+    view_lens = 0.8f;
+    CHECK(mark_comes_to(2148.0f, 1950.0f, 2173.0f, 1937.5f));
+    /* The console's behaviour. */
+    fix_on = 0;
+    CHECK(mark_comes_to(2148.0f, 1950.0f, 2148.0f, 1950.0f));
+    fix_on = 1;
+    view_lens = 1.0f;
+}
+
 int main(void) {
     /* The console's memory at its own addresses from one base. */
     memory = calloc(1, openrac_guest_ram_size);
@@ -434,6 +476,7 @@ int main(void) {
     test_particles();
     test_strips();
     test_callbacks();
+    test_marks();
     free(memory);
     return 0;
 }

@@ -22,7 +22,7 @@ A strict test run: `OPENRAC_STRICT=1 OPENRAC_UNCAPPED=1 OPENRAC_AUDIO_TICKED=1`,
 | `host/ui2d.c`, `draw_state.c`, `textures.c`, `screen.c` | the 2D layer and the frame, handed to the frame recorder ([FRAME_RECORDER.md](../../../docs/port/FRAME_RECORDER.md)): no display list is sent or read, and a recording is drawn in the order it was made |
 | `profile.cpp` | what the front end reads each frame: camera, lens, fog, the live mobys with their skins, bangles and missions' classes, lights, and where the level's instances are |
 | `host/render.c`, `render.h` | the world's passes, handed to the native renderers; what MobyProc also does for the game (its drawn flags, wider in a wide picture); particles and strips |
-| `host/wide_view.c` | the draw callbacks' lists and the view tests, opened as wide as the picture and the field of view |
+| `host/wide_view.c` | the draw callbacks' lists and the view tests, opened as wide as the picture and the field of view, and the 2D marks on points of the world, placed by the field of view |
 | `host/views.c`, `views.h` | the split screen: where each player's view lies, one above the other or side by side |
 | `host/snow.c` | the weather's flakes, dust and embers as world quads |
 | `host/render_panel.c` | screens in a scene, drawn into a texture (`common/lib/render_panel.h`) |

@@ -63,6 +63,17 @@
       "refs": ["port/game/rac4-ntsc/host/ui2d.c"]
     },
     {
+      "id": "fov-marks",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Aim markers on targets",
+      "discs": ["ntsc", "pal"],
+      "original": "The game has one field of view. The 2D marks it lays over a point of the world (the markers on the enemy a weapon aims at, the lock-on marker, players' names) are placed with it.",
+      "port": "The marks are placed with the player's Field of View, so they stay on what they mark. Off, a changed Field of View leaves them beside it, further off the nearer it is to the picture's sides. At 100% nothing changes. In split screen and online co-op they are always placed as in the game.",
+      "setting": {"key": "fix_fov_marks", "default": true},
+      "refs": ["port/game/rac4-ntsc/host/wide_view.c"]
+    },
+    {
       "id": "wide-pictures",
       "kind": "port",
       "name": "Sides of loading pictures",
