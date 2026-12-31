@@ -159,6 +159,8 @@ class Program:
     # the one that is loaded, name -> {overlay: address}, in the order of the table that functions.c has of it.
     looked_up: dict[str, dict[int, int]] = field(default_factory=dict)
     modules: list = field(default_factory=list)  # [overlay, where the game loads it] of each module
+    # Reviewed register contracts for small wrappers shared across modules.
+    module_forwarders: set[str] = field(default_factory=set)
     # Executable copies of level functions (release catalogue boot: places): symbol -> [address].
     boot_places: dict[str, list[int]] = field(default_factory=dict)
     # The units of hostgen.json "frontbin_copies": a copy with C of the decompilation's too runs the port's own.
@@ -1033,6 +1035,35 @@ def params_from_declarations(program: Program) -> list[str]:
         f.sig = Signature(f.sig.ret, f.sig.params + f.extra, False, True)
         changed.append(f"{f.symbol}: {len(f.extra)} parameter(s)")
     return changed
+
+
+def module_forwarders(program: Program, contracts: dict[str, list[str]]) -> list[str]:
+    """A shared module wrapper may have a different callee in every copy.
+    Name the minimum incoming registers those callees need. A newer source
+    that already names them must not acquire the same arguments twice.
+    """
+    errors = []
+    for name, types in contracts.items():
+        fn = program.functions.get(name)
+        if not fn or not fn.unit or fn.static or fn.asm or fn.sig.variadic or name in program.host:
+            errors.append(f"module_forwarders: {name} needs a translated definition")
+            continue
+        if (not isinstance(types, list) or len(types) > 8
+                or any(t not in ("int", "unsigned int", "void *", "float") for t in types)):
+            errors.append(f"module_forwarders: unsupported parameters for {name}")
+            continue
+        count = len(fn.sig.params)
+        existing = [canon(t, program.typedefs) for t in fn.sig.params]
+        if count > len(types) or any(actual != ("gaddr" if expected == "void *" else expected)
+                                     for actual, expected in zip(existing, types)):
+            errors.append(f"module_forwarders: incompatible signature for {name}")
+            continue
+        if count < len(types):
+            extra = tuple(ctype.parse(t) for t in types[count:])
+            fn.extra += extra
+            fn.sig = Signature(fn.sig.ret, fn.sig.params + extra)
+        program.module_forwarders.add(name)
+    return errors
 
 
 def widen_forwarded(program: Program) -> list[str]:

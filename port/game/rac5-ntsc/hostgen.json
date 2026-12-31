@@ -241,6 +241,41 @@
   ],
   "overrides": "hand/overrides.tsv",
   "own_units": "hand/units.tsv",
+  "module_forwarders": {
+    "func_L00_00FAF018": [
+      "void *"
+    ],
+    "func_L00_00FB0638": [
+      "void *"
+    ],
+    "func_L01_00D9CC50": [
+      "void *",
+      "float"
+    ],
+    "func_L01_00EA0A58": [
+      "void *"
+    ],
+    "func_L01_00EA0AC8": [
+      "void *"
+    ],
+    "func_L01_00ED2160": [
+      "void *"
+    ],
+    "func_L01_00ED3728": [
+      "void *",
+      "float"
+    ],
+    "func_L02_00EF38F8": [
+      "unsigned int"
+    ],
+    "func_L04_00EA0E98": [
+      "unsigned int"
+    ],
+    "func_L16_00F36FB8": [],
+    "func_L20_01058DC0": [
+      "int"
+    ]
+  },
   "records_by_address": true,
   "records_in_registers": true,
   "asm": {

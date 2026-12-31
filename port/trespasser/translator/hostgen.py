@@ -4075,6 +4075,17 @@ def translate(args: argparse.Namespace, cfg: dict, source: Path, address_view: b
         # What the port's own C calls keeps the signature it calls it by (params_from_declarations leaves it).
         program.host_called = set(re.findall(r"\b(?:func|FUN)_\w+", port_host_text(args, cfg)))
     problems += settle_signatures(program, cfg, source, host_sigs)
+    if cfg.get("module_forwarders"):
+        from translator.catalogue.program import module_forwarders
+        contracts = cfg["module_forwarders"]
+        if args.only:
+            contracts = {k: v for k, v in contracts.items()
+                         if k in program.functions and program.functions[k].unit}
+        errors = module_forwarders(program, contracts)
+        if errors:
+            for error in errors:
+                print(f"hostgen: error: {error}", file=sys.stderr)
+            return 1
     for row in (unmatched := unmatched_rows(program, cfg, args.game.parent)):
         print(f"hostgen: error: {row} is no function of this program: the row does nothing. Correct the "
               "name or remove the row", file=sys.stderr)

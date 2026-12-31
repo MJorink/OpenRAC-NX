@@ -523,6 +523,37 @@ class Translated(Tree):
         return ["--game", str(self.game / "hostgen.json"), "--source", str(self.source),
                 "--out", str(Path(self.folder.name) / "gen"), "--jobs", "1", "--quiet"]
 
+    def test_module_forwarder_hands_on_unnamed_float(self):
+        self.write_tables()
+        self.write_config(module_forwarders={"func_L01_00D00080": ["int", "float"]})
+        self.assertEqual(hostgen.main(self.arguments()), 0)
+        out = Path(self.folder.name) / "gen"
+        body = (out / "modules/levels/01_first/000080.c").read_text()
+        self.assertIn("int amount, float pass_1", body)
+        self.assertIn("openrac_guest_call_regs(OPENRAC_PLACE(2)", body)
+        self.assertIn("(const float[8]){pass_1,", body)
+
+    def test_parameterless_dispatcher_uses_the_selected_wrappers_thunk(self):
+        source = self.source / "src/boot/main.c"
+        source.write_text("int func_01E00100(void) { int (*cb)(void) = (int (*)(void))0x1000; return cb(); }")
+        self.write_tables()
+        self.write_config(module_forwarders={"func_01E00100": []})
+        self.assertEqual(hostgen.main(self.arguments()), 0)
+        gen = Path(self.folder.name) / "gen"
+        body = (gen / "boot/main.c").read_text()
+        self.assertIn("openrac_guest_call_regs(", body)
+        self.assertIn("(const uint64_t[8]){0,", body)
+        other = (gen / "modules/levels/01_first/000080.c").read_text()
+        self.assertIn("GFN(int (*)(int), OPENRAC_PLACE(2))", other)
+
+    def test_module_forwarder_refuses_an_incompatible_register(self):
+        self.write_tables()
+        self.write_config(module_forwarders={"func_L01_00D00080": ["float"]})
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            self.assertEqual(hostgen.main(self.arguments()), 1)
+        self.assertIn("incompatible signature", said.getvalue())
+
     def test_a_program_with_modules(self):
         self.write_tables()
         out, arguments = Path(self.folder.name) / "gen", self.arguments()

@@ -4108,7 +4108,7 @@ class Unit:
                 if is_varying(sym) and (looked_up := self._looked_up(sym)) is not None:
                     # Another function in some of the modules that have this one: through its address there, by the
                     # call site's own type, or by the registers where that could go wrong (_call_by_kind).
-                    return self._call_through(c, callee, looked_up, args, result_t, wide_ret)
+                    return self._call_through(c, callee, looked_up, args, result_t, wide_ret, sym)
                 if (self.unit, sym) in self.program.statics and re.search(r"_[0-9A-Fa-f]{6,8}_\w+$", sym):
                     # The file's own inline helper, named after a function of the disc with a word
                     # added (Deadlocked's func_L01_005757E0_entry): the address in its name is that
@@ -4382,8 +4382,13 @@ class Unit:
             # so too: a moby's update is called (Moby *), and a level registers 77 functions that
             # take a float before an integer, which would read their integers a register late.
             # A cast of a named function (wide_ret) reaches a definition hostgen knows: not computed.
+            # A zero-parameter dispatcher can select a wrapper whose *other*
+            # overlays take arguments. Its thunk supplies the unused slots.
+            dispatch = (computed and not args and self.fn is not None
+                        and self.fn.code in getattr(self.program, "module_forwarders", ())
+                        and not self.fn.int_params and not self.fn.float_params)
             by_kind = self._call_by_kind(fp, args, result_t, integers_too=mixed or computed and wide_ret is None,
-                                         forwarded=computed and self._forwards_unpassed(ft)
+                                         forwarded=dispatch or computed and self._forwards_unpassed(ft)
                                          or mixed and self._link_hands_on(reached, args))
             if by_kind is not None:
                 return by_kind
@@ -4393,7 +4398,7 @@ class Unit:
                 return by_order
         return self._call_by_type(ft, hostft, fp, args, result_t)
 
-    def _call_through(self, c: dict, callee: dict, fp: str, args: list, result_t, wide_ret) -> str:
+    def _call_through(self, c: dict, callee: dict, fp: str, args: list, result_t, wide_ret, sym: str) -> str:
         """A call by name of what FP is the address of, a function that only the running program knows."""
         pt = self.resolve(self.ty(callee))
         ft = self.resolve(pt.to) if isinstance(pt, ctype.Ptr) else pt
@@ -4402,7 +4407,19 @@ class Unit:
         recast = self._recast_call(c, ft, args, result_t, fp)
         if recast is not None:
             return recast
-        by_kind = self._call_by_kind(fp, args, result_t, forwarded=self._forwards_unpassed(ft))
+        # One module can call a no-op where another passes a record or a float.
+        # Use the selected target's thunk for reviewed forwarding wrappers.
+        wrappers = getattr(self.program, "module_forwarders", ())
+        forward = self.fn is not None and self.fn.code in wrappers
+        if wrappers and not forward:
+            # Calls into a widened wrapper also need the incoming registers.
+            # Only consider destinations in the current caller's modules.
+            name = self.program.looked_up_name(sym)
+            if name is not None:
+                targets = self.program.looked_up[name]
+                forward = any(self._function_at(level, targets[level]) in wrappers
+                              for level in self._own_modules() if level in targets)
+        by_kind = self._call_by_kind(fp, args, result_t, forwarded=forward or self._forwards_unpassed(ft))
         if by_kind is not None:
             return by_kind
         hostft = ctype.Func(self._canon_type(ft.ret), tuple(self._canon_type(p) for p in ft.params),

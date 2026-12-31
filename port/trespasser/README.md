@@ -780,6 +780,30 @@ python3 port/trespasser/translator/match/module_names.py --game port/game/rac5-n
 Another release's port is written from the first one's by [release_carry_rac5.py](translator/match/release_carry_rac5.py),
 which runs this too ([rac5-pal](../game/rac5-pal/README.md)).
 
+### Arguments passed through a shared wrapper
+
+A module may use a wrapper for a function with no parameters while another
+uses the same instructions to pass an object or a float. The EE register
+survives that wrapper. A host call through a shorter prototype can lose it.
+
+`module_forwarders` in `hostgen.json` maps the wrapper's generated symbol to
+its full incoming parameter list. Use it only for measured register transfers.
+The supported scalar types are `void *`, `int`, `unsigned int` and `float`.
+Hostgen checks the existing prefix, adds only missing parameters, and routes
+variable module calls through the selected target's register thunk. Calls
+into these wrappers through a module table use the same path.
+
+RAC5's menu pages pass their object to the reset routine. Its multiplayer
+lobby passes a player index. Seven shared wrappers pass records, keys or
+update values to different targets depending on the loaded level. The
+European configuration carries the same contracts at its own addresses.
+An empty list marks a dispatcher with no incoming parameters. Its computed
+zero-argument calls use the target's thunk too. This covers the multiplayer
+menu's mode 49 entry, whose wrapper needs a parameter in other overlays.
+When updating the decompilation, check both the generated calls and their
+callers before removing a contract. A shared wrapper can still need the
+register thunk after the primary definition names all its arguments.
+
 ## Files
 
 | File | |
