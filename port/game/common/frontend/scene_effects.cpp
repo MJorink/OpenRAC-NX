@@ -232,7 +232,8 @@ void set_effect_quads(SceneFrame& frame, const EffectParents& attachments) {
         });
 
     // World-space effects with no retained slot or owner stay at their captured positions.
-    if (!owned && scene.prev_effect_corners.empty()) {
+    const EffectCorners corners = effect_corners(scene.prev_effects);
+    if (!owned && corners.empty()) {
         return;
     }
 
@@ -258,10 +259,10 @@ void set_effect_quads(SceneFrame& frame, const EffectParents& attachments) {
             continue;
         }
 
-        const auto previous = scene.prev_effect_corners.find(quad.id);
+        const auto previous = corners.find(quad.id);
 
         // Unidentified quads and newly allocated world-space slots have no interpolation source.
-        if (quad.id != 0 && previous != scene.prev_effect_corners.end()) {
+        if (quad.id != 0 && previous != corners.end()) {
             blend_effect_quad(quad, previous->second, alpha);
         }
     }

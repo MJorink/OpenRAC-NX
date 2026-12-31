@@ -190,6 +190,18 @@ void test_quad_history_rejects_reused_slots() {
     CHECK(quad.corner[3][0] == 4);
 }
 
+// Quads without an id have no history, and the last of two with one id counts.
+void test_corners_are_found_by_id() {
+    std::array<openrac::renderer::EffectQuad, 3> quads{};
+    quads[0].corner[0][0] = 1.0f;
+    quads[1].id = quads[2].id = 7;
+    quads[1].corner[3][2] = 2.0f;
+    quads[2].corner[3][2] = 3.0f;
+    const auto corners = openrac::frontend::effect_corners(quads);
+    CHECK(corners.size() == 1);
+    CHECK(corners.contains(7) && corners.at(7)[3][2] == 3.0f);
+}
+
 }  // namespace
 
 // Runs the captured-anchor regression cases without game data or a graphics device.
@@ -204,5 +216,6 @@ int main() {
     test_quad_history_preserves_rigid_sprite_shape();
     test_quad_history_blends_shaped_effects();
     test_quad_history_rejects_reused_slots();
+    test_corners_are_found_by_id();
     return openrac::test::result();
 }

@@ -184,6 +184,12 @@ public:
         return {};
     }
 
+    // read_state() for the camera the world was drawn with. The mobys may be left out by a game
+    // that never draws a level's world under a menu (openrac_game_world_under_menu).
+    virtual GameState read_world_camera(std::span<const std::uint8_t> ram, int level) const {
+        return read_state(ram, level);
+    }
+
     // Reads the moby at game address `moby` as the renderers place it; none when its position or
     // scale is unusable.
     virtual std::optional<LiveMoby> read_moby(

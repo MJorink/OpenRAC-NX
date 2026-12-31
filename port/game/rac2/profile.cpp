@@ -340,9 +340,8 @@ std::optional<host::LiveMoby> read_live_moby(
     return live;
 }
 
-host::GameState read_game_state(
-    std::span<const std::uint8_t> ram, const Addresses& a, const Release& r
-) {
+// The camera, the view context and the fog; no mobys.
+host::GameState read_camera_state(std::span<const std::uint8_t> ram, const Addresses& a) {
     host::GameState s;
     s.camera_position = vec3(ram, a.camera_rows - kEyeBeforeRows);
     s.forward = vec3(ram, a.camera_rows);
@@ -392,6 +391,13 @@ host::GameState read_game_state(
             / 255.0f;
     }
     s.background_colour = background;
+    return s;
+}
+
+host::GameState read_game_state(
+    std::span<const std::uint8_t> ram, const Addresses& a, const Release& r
+) {
+    host::GameState s = read_camera_state(ram, a);
 
     // The table starts at the word before moby_first (the mobys the level places); moby_first is
     // where the spawned ones begin, as in Ratchet & Clank.
@@ -407,6 +413,7 @@ host::GameState read_game_state(
     if (first == 0 || end <= first || end > ram.size() || (end - first) % 0x100 != 0) {
         return s;
     }
+    s.mobys.reserve((end - first) / 0x100);
     for (std::uint32_t m = first; m < end; m += 0x100) {
         // A state with its sign bit set is no moby any more (deleted, or the end of the used part).
         if (at<std::uint8_t>(ram, m + 0x20) >= 0x80) {
@@ -524,6 +531,13 @@ public:
 
     host::GameState read_state(std::span<const std::uint8_t> ram, int level) const override {
         return read_game_state(ram, addresses(level), release_);
+    }
+
+    // No world is drawn under a menu here, so nothing asks for its mobys.
+    host::GameState read_world_camera(
+        std::span<const std::uint8_t> ram, int level
+    ) const override {
+        return read_camera_state(ram, addresses(level));
     }
 
     std::optional<host::LiveMoby> read_moby(

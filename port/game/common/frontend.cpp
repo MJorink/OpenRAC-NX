@@ -602,7 +602,7 @@ void world_drawn(std::span<const std::uint8_t> ram) {
         return;
     }
     const int level = openrac_game_loaded_overlay();
-    g->world_camera = g->render.profile->read_state(ram, level);
+    g->world_camera = g->render.profile->read_world_camera(ram, level);
     g->world_shrubs.reset();
     if (settings::get().original_draw_distance()) {
         g->world_shrubs = g->render.profile->shrub_draws(ram, level);

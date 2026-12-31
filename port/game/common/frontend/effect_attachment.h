@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <unordered_map>
 
 #include "renderer/math.h"
 
@@ -45,6 +46,12 @@ void follow_effect_parent(renderer::EffectQuad& quad, const EffectParent& parent
 // `position_only`, by the anchor's move alone (its world offset kept, as for what is drawn on the
 // hero, whose axes turn while his shield and his weapon's beams do not), else through its axes.
 void follow_strip_parent(float point[3], const EffectParent& parent, bool position_only);
+
+// Each quad's corners the tick before, by its id (EffectQuad::id).
+using EffectCorners = std::unordered_map<std::uint32_t, std::array<std::array<float, 4>, 4>>;
+
+// The corners of those of `quads` (the last tick's) that carry an id; of two with one id, the last.
+[[nodiscard]] EffectCorners effect_corners(std::span<const renderer::EffectQuad> quads);
 
 // Blends retained world-space quad history, preserving rigid sprites' current shape.
 // Displacements of four world units or more are treated as reused slots and left unchanged.

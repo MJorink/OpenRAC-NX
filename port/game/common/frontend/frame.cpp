@@ -4478,19 +4478,17 @@ void keep_effects(
     // The last tick's corners of the quads that carry an id, when it was the tick before this
     // one: a frame drawn between ticks moves each from there, as the mobys move (scene_hud.cpp's
     // set_packets). Kept effects of an older tick, or of a tick that kept no world, move nothing.
-    k.prev_effect_corners.clear();
-    if (g->render.profile->interpolates_effect_quads() && k.effects_frame + 1 == k.frame) {
-        for (const renderer::EffectQuad& e : k.effects) {
-            if (e.id != 0) {
-                auto& corners = k.prev_effect_corners[e.id];
-                std::memcpy(corners.data(), e.corner, sizeof(e.corner));
-            }
-        }
+    // They stay as they are until such a frame asks (effect_corners): most ticks have none.
+    std::swap(k.prev_effects, k.effects);
+    if (!g->render.profile->interpolates_effect_quads() || k.effects_frame + 1 != k.frame) {
+        k.prev_effects.clear();
     }
     const bool sky_adjacent = k.effects_frame + 1 == k.frame;
     k.effects_frame = k.frame;
     ++g->effect_generation;
-    k.effects = std::move(g->effects);
+    // The lists take turns, so that each keeps its memory.
+    k.effects.clear();
+    std::swap(k.effects, g->effects);
     k.effect_uploads = std::move(g->effect_uploads);
     // The last tick's sky shells, when it was the tick before this one, for a frame drawn between
     // ticks to turn each from (scene_hud.cpp), as the mobys move from theirs: the loading screen's

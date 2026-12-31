@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
 
 #include "game/common/frontend/geometry.h"
 #include "game/common/profile.h"
@@ -76,6 +77,17 @@ void follow_strip_parent(float point[3], const EffectParent& parent, bool positi
     }
 
     follow_moby(parent.previous, parent.drawn, point);
+}
+
+EffectCorners effect_corners(std::span<const renderer::EffectQuad> quads) {
+    EffectCorners corners;
+    corners.reserve(quads.size());
+    for (const renderer::EffectQuad& quad : quads) {
+        if (quad.id != 0) {
+            std::memcpy(corners[quad.id].data(), quad.corner, sizeof(quad.corner));
+        }
+    }
+    return corners;
 }
 
 void blend_effect_quad(

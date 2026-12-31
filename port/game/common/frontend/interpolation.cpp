@@ -801,6 +801,7 @@ void log_motion(const FramePresentation& output) {
     // tick had it (drawn part way) and where its middle is drawn.
     std::string quad = "quad none";
     {
+        const EffectCorners corners = effect_corners(k.prev_effects);
         float biggest = -1.0f;
         const renderer::EffectQuad* q = nullptr;
         for (const renderer::EffectQuad& e : k.effects) {
@@ -814,8 +815,8 @@ void log_motion(const FramePresentation& output) {
         }
         if (q != nullptr) {
             const auto before =
-                q->id != 0 ? k.prev_effect_corners.find(q->id) : k.prev_effect_corners.end();
-            const bool known = before != k.prev_effect_corners.end();
+                q->id != 0 ? corners.find(q->id) : corners.end();
+            const bool known = before != corners.end();
             float mid[3] = {0, 0, 0}, was[3] = {0, 0, 0};
             for (int c = 0; c < 4; ++c) {
                 for (int i = 0; i < 3; ++i) {
@@ -827,7 +828,7 @@ void log_motion(const FramePresentation& output) {
             int with_id = 0, with_prev = 0, owned = 0;
             for (const renderer::EffectQuad& e : k.effects) {
                 with_id += e.id != 0 ? 1 : 0;
-                with_prev += e.id != 0 && k.prev_effect_corners.contains(e.id) ? 1 : 0;
+                with_prev += e.id != 0 && corners.contains(e.id) ? 1 : 0;
                 owned += e.parent != 0 || e.attachment != 0 ? 1 : 0;
             }
             // A puff of a trail or a particle (an id of its own, no owner) that moved farthest in
@@ -836,9 +837,9 @@ void log_motion(const FramePresentation& output) {
             float farthest_puff = -1.0f;
             for (const renderer::EffectQuad& e : k.effects) {
                 const auto last = e.id != 0 && e.parent == 0 && e.attachment == 0
-                                      ? k.prev_effect_corners.find(e.id)
-                                      : k.prev_effect_corners.end();
-                if (last == k.prev_effect_corners.end()) {
+                                      ? corners.find(e.id)
+                                      : corners.end();
+                if (last == corners.end()) {
                     continue;
                 }
                 float d = 0.0f;

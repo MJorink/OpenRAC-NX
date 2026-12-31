@@ -129,10 +129,11 @@ struct Kept {
     std::vector<renderer::ImageUpload> effect_uploads;
     // The images the tick's native quads sample (EffectQuad::image), decoded when they were drawn.
     std::vector<renderer::UiImage> effect_images;
-    // The last tick's corners of each effect quad with an id (EffectQuad::id), when that tick was
-    // the one before (GameProfile::interpolates_effect_quads): a frame between ticks moves the
-    // quad from them (scene_hud.cpp). The tick the effects were kept on (Kept::frame).
-    std::unordered_map<std::uint32_t, std::array<std::array<float, 4>, 4>> prev_effect_corners;
+    // The last tick's effect quads, when that tick was the one before
+    // (GameProfile::interpolates_effect_quads), else empty: a frame between ticks moves each quad
+    // with an id (EffectQuad::id) from its corners there (effect_corners).
+    std::vector<renderer::EffectQuad> prev_effects;
+    // The tick the effects were kept on (Kept::frame).
     std::uint64_t effects_frame = ~0ull;
     std::array<renderer::Mat4, 8> sky_shells{};
     unsigned sky_shell_mask = 0;
