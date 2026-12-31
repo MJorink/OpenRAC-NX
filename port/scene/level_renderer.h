@@ -749,6 +749,10 @@ private:
         std::vector<std::uint8_t> resting;
         // Of the ties a point light reaches: what of their lighting stays (relight_tie).
         std::vector<TieRelightKept> kept;
+        // Its box as loaded, once it waited to be lit (light_waiting_ties); and its place in
+        // m_ties_to_light, -1 when it is not there.
+        std::vector<std::optional<CasterBounds>> box;
+        std::vector<std::int32_t> waiting;
         int checked = -1;
     };
 
@@ -789,6 +793,7 @@ private:
     // The ties to light again this tick (move_scenery), done together on two threads
     // (relight_listed_ties); `colours` keeps its memory from tick to tick.
     struct TieToLight {
+        bool moved = false;  // by the game, from where it was loaded
         std::size_t tie = 0;
         Mat4 matrix{};
         std::array<TiePointLight, 4> points{};
@@ -798,7 +803,27 @@ private:
     };
     std::vector<TieToLight> m_ties_to_light;
     std::size_t m_ties_to_light_count = 0;
-    void relight_listed_ties();
+    // Lights the first `count` of them and takes them off the list.
+    void relight_listed_ties(std::size_t count);
+    // A tie as loaded that nobody sees waits on the list, where the terrain's depth buffer says so
+    // before the ties are drawn (draw_layer): lights the ones this view shows, or all of them.
+    bool ties_may_wait() const;
+    void light_waiting_ties(const Mat4* view_projection, const Pvs::Mask& mask);
+    TieToLight& listed_tie(std::size_t i);  // its place on the list, a new one if it has none
+    void unlist_tie(std::size_t i);
+    void unlist_first_ties(std::size_t count);
+    void swap_listed_ties(std::size_t a, std::size_t b);
+    // Brings the listed ties `is` holds for to the front: how many.
+    template <class Is>
+    std::size_t first_of_listed_ties(Is&& is) {
+        std::size_t front = 0;
+        for (std::size_t n = 0; n < m_ties_to_light_count; ++n) {
+            if (is(m_ties_to_light[n])) {
+                swap_listed_ties(front++, n);
+            }
+        }
+        return front;
+    }
     // Its class, or null where it has no relighting data or colours to put it in.
     const TieRelightClass* relit_class(std::size_t i) const;
     std::array<MovedScenery, kSceneryLayers.size()> m_moved;

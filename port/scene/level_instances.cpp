@@ -868,6 +868,11 @@ void LevelScene::move_scenery(const GameScenery& game) {
             moved.last.assign(count, {});
             moved.resting.assign(count, 0);
             moved.kept.assign(count, {});
+            moved.box.assign(count, std::nullopt);
+            moved.waiting.assign(count, -1);
+            if (kSceneryLayers[k] == Layer::Ties) {
+                m_ties_to_light_count = 0;
+            }
         }
         if (moved.checked == 0) {
             continue;
@@ -976,13 +981,11 @@ void LevelScene::move_scenery(const GameScenery& game) {
                 continue;
             }
             if (set == 0xFF) {
+                unlist_tie(i);
                 unlight_tie(i);
             } else {
-                if (m_ties_to_light_count == m_ties_to_light.size()) {
-                    m_ties_to_light.emplace_back();
-                }
-                TieToLight& job = m_ties_to_light[m_ties_to_light_count++];
-                job.tie = i;
+                TieToLight& job = listed_tie(i);
+                job.moved = state == 1;
                 job.matrix = where;
                 job.points = points;
                 job.lights = lights;
@@ -996,7 +999,13 @@ void LevelScene::move_scenery(const GameScenery& game) {
             set_instances(kSceneryLayers[k], resident_scenery(k));
         }
     }
-    relight_listed_ties();
+    if (ties_may_wait()) {
+        // One the game moved is drawn with the mobys, where it is between two ticks: now.
+        const std::size_t now = first_of_listed_ties([](const TieToLight& job) { return job.moved; });
+        relight_listed_ties(now);
+    } else {
+        relight_listed_ties(m_ties_to_light_count);
+    }
     relight_listed_shrubs();
     flush_light_colours();
 }
@@ -1015,8 +1024,65 @@ const TieRelightClass* LevelScene::relit_class(std::size_t i) const {
                : nullptr;
 }
 
-void LevelScene::relight_listed_ties() {
-    const std::size_t count = std::exchange(m_ties_to_light_count, 0);
+bool LevelScene::ties_may_wait() const {
+    return m_pvs.grid.empty() && !gl::enhanced_rendering_available() && !gpu_driven();
+}
+
+LevelScene::TieToLight& LevelScene::listed_tie(std::size_t i) {
+    std::int32_t& place = m_moved[0].waiting[i];
+    if (place < 0) {
+        place = static_cast<std::int32_t>(m_ties_to_light_count);
+        if (m_ties_to_light_count == m_ties_to_light.size()) {
+            m_ties_to_light.emplace_back();
+        }
+        m_ties_to_light[m_ties_to_light_count++].tie = i;
+    }
+    return m_ties_to_light[static_cast<std::size_t>(place)];
+}
+
+void LevelScene::swap_listed_ties(std::size_t a, std::size_t b) {
+    if (a != b) {
+        std::swap(m_ties_to_light[a], m_ties_to_light[b]);
+        m_moved[0].waiting[m_ties_to_light[a].tie] = static_cast<std::int32_t>(a);
+        m_moved[0].waiting[m_ties_to_light[b].tie] = static_cast<std::int32_t>(b);
+    }
+}
+
+void LevelScene::unlist_tie(std::size_t i) {
+    std::int32_t& place = m_moved[0].waiting[i];
+    if (place >= 0) {
+        swap_listed_ties(static_cast<std::size_t>(place), --m_ties_to_light_count);
+        place = -1;
+    }
+}
+
+void LevelScene::light_waiting_ties(const Mat4* view_projection, const Pvs::Mask& mask) {
+    if (m_ties_to_light_count == 0) {
+        return;
+    }
+    if (view_projection == nullptr) {
+        relight_listed_ties(m_ties_to_light_count);
+    } else {
+        const auto sides = frustum_sides(*view_projection);
+        const std::size_t seen = first_of_listed_ties([&](const TieToLight& job) {
+            const Instance& instance = m_scenery[0].source[job.tie];
+            auto& box = m_moved[0].box[job.tie];
+            if (!box) {
+                box = instance.model < m_models.size()
+                          ? instance_bounds(m_models[instance.model], instance_data(instance), {}, true)
+                          : CasterBounds{};
+            }
+            return Pvs::visible(mask, instance.occlusion)
+                   && (!box->valid
+                       || (!outside(sides, box->low, box->high)
+                           && !m_terrain_depth.hidden(box->low, box->high)));
+        });
+        relight_listed_ties(seen);
+    }
+    flush_light_colours();
+}
+
+void LevelScene::relight_listed_ties(std::size_t count) {
     if (count == 0) {
         return;
     }
@@ -1024,6 +1090,7 @@ void LevelScene::relight_listed_ties() {
         for (std::size_t n = 0; n < count; ++n) {
             unlight_tie(m_ties_to_light[n].tie);
         }
+        unlist_first_ties(count);
         return;
     }
     // Each its own colours from what nobody writes: any order and thread gives the same.
@@ -1053,6 +1120,21 @@ void LevelScene::relight_listed_ties() {
             static_cast<std::size_t>(std::max(m_scenery[0].source[job.tie].lights, 0)), job.colours
         );
     }
+    unlist_first_ties(count);
+}
+
+void LevelScene::unlist_first_ties(std::size_t count) {
+    for (std::size_t n = 0; n < count; ++n) {
+        m_moved[0].waiting[m_ties_to_light[n].tie] = -1;
+    }
+    // The last ones to their places.
+    const std::size_t left = m_ties_to_light_count - count;
+    for (std::size_t n = 0; n < std::min(count, left); ++n) {
+        const std::size_t from = m_ties_to_light_count - 1 - n;
+        std::swap(m_ties_to_light[n], m_ties_to_light[from]);
+        m_moved[0].waiting[m_ties_to_light[n].tie] = static_cast<std::int32_t>(n);
+    }
+    m_ties_to_light_count = left;
 }
 
 void LevelScene::unlight_tie(std::size_t i) {

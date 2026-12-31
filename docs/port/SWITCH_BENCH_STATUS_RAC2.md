@@ -4,8 +4,8 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines. Ratch
 tried in the renderer both games share: [SWITCH_BENCH_STATUS.md](SWITCH_BENCH_STATUS.md) (read it before renderer work).
 ## Next step
 1. Ticks 8148-8320 (41.8 fps), 9300, 3215-3250, 7200-7900: ticks of 14-16 ms and a picture's 17-18, so every second or third picture
-   is left out. The profile is flat: collision 6-8%, `Voice::run` 3%, sound in all about 1.2 ms. The worker lights 255 ties and 90 shrubs again a picture
-   at 8150-8320 while a light moves (4.7 ms for the ties); not tried: only those in view.
+   is left out. The profile is flat: collision 6-8%, `Voice::run` 3%, sound in all about 1.2 ms. By `OPENRAC_TICK_PHASES` there: game code 9.6 ms,
+   prepare 1.3, capture 2.1, other 1.6 (sound 1.26), and 1.5 ms to catch up with; the worker (11 ms) no longer holds it up.
 2. Small, on the game thread: `world_drawn` reads every moby to keep a camera; `Profile::read_state`'s list grows without a reserve;
    the layer blend `func_L00_00316F60` 3%; `func_00283248` (atan2) 1-2%.
 
@@ -53,6 +53,8 @@ one to compare with. `bench build ... | tail` hides a failed build: use `set -o 
   and the pool's helper. 11 pixels in 3 of 79 pictures change (cracks narrower than a cell). Not for Ratchet & Clank: no gain (its baked grid).
   Traps: a scene is made on the 1 MB stack; GCC loses a write to `(c ? a : b)[i]` of vectors, so run the test with GCC (`nix shell nixpkgs#gcc`).
   To tune it on the PC: `temp-logs/bench/occ` (the console's terrain, cameras and boxes; `go.sh`, `scan.sh`).
+- Kept: of the ties a moving light reaches, only those in view and not behind the terrain are lit; the rest wait (`light_waiting_ties`): the
+  worker's job at 8150-8320 about 16 -> 11 ms a picture, that stretch 41.8 -> 43.2 fps, the whole route the same. Not where a level has a baked grid.
 - Kept: the visible terrain fragments' opaque triangles as one stream, a draw a material (`merge_terrain`, `OPENRAC_TERRAIN_MERGE=0` without):
   2900 -> 450 draws at the start, 57.2 -> 57.6 fps, even 89.9 -> 92.2%; Novalis records 8.4 -> 7.7 ms. 29 pixels in 13 of 94 pictures change
   (surfaces at the same depth). Shiny metal and glass (2100-3240, 3720-3840, 5340, 5520) differ between runs of one build: not a sign of a change.

@@ -299,6 +299,7 @@ bool LevelScene::upload(
         scenery.drawn.clear();
         m_moved[k] = {};
     }
+    m_ties_to_light_count = 0;
     m_mod_hidden_ties.clear();
     // The shrubs' billboards and, for those that have one, their colour: their 24 lit colours'
     // average, channel by channel, truncated (LightShrubs' word at the instance's +0x1C).
@@ -1187,6 +1188,7 @@ void LevelScene::release() {
     // Nothing to choose from until the next level (choose_scenery).
     m_scenery = {};
     m_moved = {};
+    m_ties_to_light_count = 0;
     m_moved_count = 0;
     m_shrub_draws.clear();
     m_shrub_billboards.clear();
@@ -1727,14 +1729,19 @@ void LevelScene::draw_layer(
         if (on && m_pvs.grid.empty() && !state.depth_prepass && !enhanced_rendering_available() && !gpu_driven()
             && !m_sweep_one_triangle && !input.culling_camera && !inspection_clip(input)) {
             const bool masked = !input.pvs_bypass && m_pvs.game.has_value();
-            hide_behind_terrain(
-                renderer::multiply(input.camera.projection, input.camera.view),
-                masked,
-                !masked                  ? Pvs::all_visible()
-                : input.keep_pvs_history ? m_pvs.follow(input.camera.position)
-                                         : m_pvs.select(input.camera.position)
-            );
+            const Mat4 view_projection =
+                renderer::multiply(input.camera.projection, input.camera.view);
+            const Pvs::Mask mask = !masked                  ? Pvs::all_visible()
+                                   : input.keep_pvs_history ? m_pvs.follow(input.camera.position)
+                                                            : m_pvs.select(input.camera.position);
+            hide_behind_terrain(view_projection, masked, mask);
+            light_waiting_ties(&view_projection, mask);
         }
+    }
+    // Ties of a view nothing was tested for.
+    if (layer == Layer::Ties && !state.depth_prepass && m_ties_to_light_count != 0
+        && m_terrain_view != renderer::multiply(input.camera.projection, input.camera.view)) {
+        light_waiting_ties(nullptr, Pvs::all_visible());
     }
     // The solid ties' depth before anything's colour: what they hide of each other, the terrain and
     // the sky is then not shaded. Their colour comes in its own place still, over the same depth
