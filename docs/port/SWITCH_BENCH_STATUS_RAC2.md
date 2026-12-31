@@ -3,11 +3,16 @@
 How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines. Ratchet & Clank's page, with what was
 tried in the renderer both games share: [SWITCH_BENCH_STATUS.md](SWITCH_BENCH_STATUS.md) (read it before renderer work).
 ## Next step
+0. The last run crashed (Switch to its home menu, 2026-12-31): first, with sphaira open, `bench clean`, and fetch the crash report from
+   `/atmosphere/crash_reports` if there is one. `port/build-switch-rac2` still holds that build: build again before a `run`.
 1. Ticks 8148-8300: the game code alone takes most of a frame a tick, so it falls behind (33.5 fps there). Profile it again; before
    the vector functions `func_002761F8` and `func_00277258` (collision) were 8%, `Voice::run` 4%.
 2. Ticks 900-1500 (36 fps): the GPU, 25.4 ms, of it the ties 16.7: 13.6 solid (670,000 vertices for 202,000 samples), 3.2 depth first.
-   The groups with no visible sample in 120 frames are 7-10 ms of the solid pass: the terrain hides them. Leave them out without changing
-   the picture: boxes of the instances against the terrain's depth, on the GPU (indirect draws) or on the idle pool thread.
+   The groups with no visible sample in 120 frames are 7-10 ms of the solid pass: most likely behind the terrain. Unfinished, not measured:
+   `temp-logs/bench/tools/terrain-hides-crashes.patch` draws the visible terrain into a 512x288 depth buffer on the render worker and leaves
+   out the ties and shrubs whose box is behind it (`OPENRAC_TERRAIN_HIDES=0` without; host test passes, about 1 box in 100,000 wrong, seen
+   through a gap narrower than a cell). Its first run (`nro/hides.nro`) crashed, cause unknown. Look first at the 1.7 MB of arrays it puts
+   inside `LevelScene` (a stack?), then at its indices. Then: pictures, its cost on the worker, both games' `verify`.
 3. Small, on the game thread: `world_drawn` reads every moby to keep a camera; `Profile::read_state`'s list grows without a reserve;
    the layer blend `func_L00_00316F60` 3%; `func_00283248` (atan2) 1-2%. On the worker: `move_scenery` 5-7%.
 
