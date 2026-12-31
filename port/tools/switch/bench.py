@@ -35,7 +35,8 @@ OUT = ROOT / "temp-logs" / "bench"
 NRO = None  # another program than the game's own build (temp-logs/bench/tools/bench_nro.py)
 IP = os.environ.get("SWITCH_IP", "192.168.100.162")
 FTP_PORT = 5000
-IMAGE = "devkitpro/devkita64"
+# devkitPro's image with a newer Python and clang: the stock one is too old to generate the games' C.
+IMAGE = "openrac/devkita64-clang"
 
 
 class Game(typing.NamedTuple):
@@ -50,8 +51,7 @@ class Game(typing.NamedTuple):
 
 GAMES = {
     "rac1": Game("rac1-pal", "build-switch-dk", IMAGE, "100:4000:5,k60:8:5"),
-    # Its C is generated at build time, which the stock image is too old for.
-    "rac2": Game("rac2-ntsc", "build-switch-rac2", "openrac/devkita64-clang", "300:4000:10,k60:8:5"),
+    "rac2": Game("rac2-ntsc", "build-switch-rac2", IMAGE, "300:4000:10,k60:8:5"),
 }
 HOME = "/switch/openrac"
 SD_BENCH = HOME + "/bench"
