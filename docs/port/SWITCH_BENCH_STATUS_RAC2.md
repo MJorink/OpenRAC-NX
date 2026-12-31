@@ -5,7 +5,9 @@ tried in the renderer both games share: [SWITCH_BENCH_STATUS.md](SWITCH_BENCH_ST
 ## Next step
 1. Ticks 8148-8300: the game code alone takes most of a frame a tick, so it falls behind (33.5 fps there). Profile it again; before
    the vector functions `func_002761F8` and `func_00277258` (collision) were 8%, `Voice::run` 4%.
-2. Ticks 900-1500 (36 fps): the GPU, 26 ms windows. Find the pass (`OPENRAC_DK_PASS_TIMING=300`).
+2. Ticks 900-1500 (36 fps): the GPU, 25.4 ms, of it the ties 16.7: 13.6 solid (670,000 vertices for 202,000 samples), 3.2 depth first.
+   The groups with no visible sample in 120 frames are 7-10 ms of the solid pass: the terrain hides them. Leave them out without changing
+   the picture: boxes of the instances against the terrain's depth, on the GPU (indirect draws) or on the idle pool thread.
 3. Small, on the game thread: `world_drawn` reads every moby to keep a camera; `Profile::read_state`'s list grows without a reserve;
    the layer blend `func_L00_00316F60` 3%; `func_00283248` (atan2) 1-2%. On the worker: `move_scenery` 5-7%.
 
