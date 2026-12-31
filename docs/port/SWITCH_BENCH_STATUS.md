@@ -30,7 +30,7 @@ Handheld, folders in `temp-logs/bench`. Stock: 2026-12-30, dd657fc89, three runs
 | record avg | 4.7 | 6.4 | 6.3 | 7.8 |
 | gpu avg | 7.2 | 7.0 | 10.6-10.8 | 11.0-11.7 |
 | gpu worst window | 9.0 | 8.7 | 16.0 | 14.5-16.6 |
-Now (2026-12-31, `*-r1flatquad`, one run, stock): veldin 59.87 fps, over 1.25 27, tick p95 5.4; novalis 59.82, 33, 8.3. (p95, p99: the highest of the three.) `tick` counts from when it was due: at stock it includes lateness.
+Now (2026-12-31, `*-r1fetch`, one run, stock): veldin 59.87 fps, over 1.25 28, tick p95 6.4; novalis 59.97, 14, 10.7. (p95, p99: the highest of the three.) `tick` counts from when it was due: at stock it includes lateness.
 
 ## The game thread on novalis (stock)
 - Quick comparisons: `--env OPENRAC_CONTROL_FRAMES=2100` ends novalis after the first heavy stretch (70 s; 59.91 fps).
