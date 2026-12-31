@@ -131,6 +131,7 @@ std::vector<Rect> words(const Rect& in, const std::vector<float>& lines, Align a
 
     for (std::size_t line = 0; line < lines.size(); ++line) {
         const float width = std::max(room * lines[line], 4.0f);
+
         const float start = align == Align::Left    ? in.x0 + kMargin
                             : align == Align::Right ? in.x1 - kMargin - width
                                                     : (in.x0 + in.x1 - width) / 2;
@@ -270,6 +271,7 @@ std::vector<Group> groups(int split) {
 
     // The score's lines at the right edge: three texts, whose middles do not agree.
     const std::vector<Rect> label = {box(0.93f, 0.67f, 0.08f, 0.04f)};
+
     const std::vector<Rect> count =
         {box(0.90f, 0.71f, 0.04f, 0.05f), box(0.96f, 0.71f, 0.03f, 0.05f)};
 
@@ -432,9 +434,11 @@ int rac4_coop_on(void) {
 
 int func_00497810(unsigned player) {
     const auto split = GREF(std::int32_t, kSplit);
+
     if (player > static_cast<unsigned>(split)) {
         return player == kShared ? 0 : -1;
     }
+
     return split == 0 ? 2 : split == 1 ? 3 : 4;
 }
 
@@ -450,6 +454,11 @@ void openrac_frame_screen(float, float) {}
 // No page of an online match is up (host/mp_hud.c).
 int rac4_match_hud_covered(int) {
     return 0;
+}
+
+// The rows the console's letterbox bars would cover (letterbox.c).
+float rac4_letterbox_open(void) {
+    return 52.0f;
 }
 
 // The mission's title, drawn out by the 2D routines (ui2d.c): the last one asked for.
@@ -479,6 +488,7 @@ gaddr func_00448A20(int layout) {
     };
 
     std::memcpy(G(kLayouts), kPlaces[layout], sizeof kPlaces[layout]);
+
     return kLayouts;
 }
 
@@ -549,6 +559,7 @@ void func_0050C2B0__game(gaddr element, gaddr, int, float opacity) {
     const float down = GREF(float, place + 12) - GREF(float, place + 8);
     const Part& part = g_group->parts[(element - kPart) / kPartBytes];
     const std::uint32_t white[4] = {~0u, ~0u, ~0u, ~0u};
+
     const auto put = [&](const Rect& q, float (&r)[4]) {
         r[0] = left + q.x0 * across;
         r[1] = top + q.y0 * down;
@@ -814,6 +825,26 @@ bool results_hold(const Sliding& part, int split, int player, float wider, bool 
            && near(there.x1, middle + (part.right - 0.5f) * kWidth * share);
 }
 
+// A mission's title has slid in: its two groups stop 0.02 past the middle (func_004B56F8), and each
+// side of theirs goes out by just what the picture is wider. The first goes up, the second down.
+bool title_holds(float wider, bool edges) {
+    const float side = edges ? 0.5f * kWidth * (wider - 1.0f) : 0.0f;
+    const Rect bar{10.0f, 60.0f, 500.0f, 64.0f};
+    Group title{"title", 0x0D, kShared, 0.0f, {{0.52f, {bar}}}};
+
+    const auto out = [&](float down) {
+        g_spread = {};
+        drawn(title, 0, wider, edges);
+        return g_spread.down == down && std::abs(g_spread.left + side) <= 1.0f
+               && std::abs(g_spread.right - side) <= 1.0f;
+    };
+    const bool upper = out(-52.0f);
+
+    title.parts.push_back({0.48f, {bar}});
+
+    return upper && out(52.0f);
+}
+
 }  // namespace
 
 int main() {
@@ -889,6 +920,11 @@ int main() {
                 }
             }
         }
+    }
+
+    for (const float shape : {16.0f / 10.0f, 16.0f / 9.0f, 21.0f / 9.0f, 32.0f / 9.0f}) {
+        CHECK(title_holds(shape * 0.75f, true));
+        CHECK(title_holds(shape * 0.75f, false));
     }
 
     return openrac::test::result();

@@ -36,11 +36,15 @@ void rac4_screen_size(int* width, int* height);
  * player's HUD setting (hud.c). */
 int rac4_picture_beside(void);
 
+/* How many rows the console's letterbox bars cover, at the top and at the bottom each, that this picture
+ * shows (letterbox.c). */
+float rac4_letterbox_open(void);
+
 /* An element drawn out over a wider picture (hud.c, title_part): what the 2D routines draw left of
- * `split` moves by `left`, the rest by `right`, corner by corner, and text whole by `text`; all in the
- * game's pixels. NULL ends it. */
+ * `split` moves by `left`, the rest by `right`, corner by corner, and text whole by `text`, and all of it
+ * by `down`; all in the game's pixels. NULL ends it. */
 typedef struct {
-    float split, left, right, text;
+    float split, left, right, text, down;
 } rac4_spread;
 
 void rac4_spread_set(const rac4_spread* spread);

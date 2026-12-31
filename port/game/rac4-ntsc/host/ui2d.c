@@ -244,6 +244,29 @@ static void brighten(uint32_t rgba[4]) {
     }
 }
 
+/* Draws a shape of one colour in two halves, left and right. The renderer takes one that runs
+ * from the screen's one side to the other for a cover, and draws it out to the window's sides: the lines
+ * of a mission's title would run on past their plate. */
+static void draw_halves(const openrac_ui_quad* quad) {
+    openrac_ui_quad first = *quad, second = *quad;
+    const float* x = quad->x;
+
+    /* In strip order the sides are 0-1 and 2-3, and 0-2 and 1-3: the pair that runs across is cut. */
+    const int across =
+        fabsf(x[1] - x[0]) + fabsf(x[3] - x[2]) >= fabsf(x[2] - x[0]) + fabsf(x[3] - x[1]);
+    const int along = across ? 1 : 2, next = across ? 2 : 1;
+
+    for (int from = 0; from <= next; from += next) {
+        const int to = from + along;
+
+        first.x[to] = second.x[from] = 0.5f * (quad->x[from] + quad->x[to]);
+        first.y[to] = second.y[from] = 0.5f * (quad->y[from] + quad->y[to]);
+    }
+
+    openrac_ui_draw_quad(&first);
+    openrac_ui_draw_quad(&second);
+}
+
 /* Draws `quad` with the image `texture` names (0: in its colours alone). One whose image is not
  * known is left out. */
 static void draw(openrac_ui_quad* quad, uint64_t texture) {
@@ -254,6 +277,7 @@ static void draw(openrac_ui_quad* quad, uint64_t texture) {
 
     for (int i = 0; s_spreads && i < 4; ++i) {
         quad->x[i] += quad->x[i] < s_spread.split ? s_spread.left : s_spread.right;
+        quad->y[i] += s_spread.down;
     }
 
     if (rac4_hud_over_views()) {
@@ -262,6 +286,11 @@ static void draw(openrac_ui_quad* quad, uint64_t texture) {
 
     if (texture == 0) {
         quad->flags |= OPENRAC_UI_FLAT | rac4_quad_flags(0);
+
+        if (s_spreads && (quad->flags & OPENRAC_UI_SHADED) == 0) {
+            draw_halves(quad);
+            return;
+        }
     } else if (rac4_texture_frame(texture, &width, &height)) {
         draw_frame(quad, width, height);
         return;
@@ -487,9 +516,10 @@ static void draw_cell(
     }
 
     const float along = s_spreads ? s_spread.text : 0.0f;
+    const float down = s_spreads ? s_spread.down : 0.0f;
     openrac_ui_glyph glyph = {
         .cell = {(float)u, (float)v, (float)(u + tw), (float)(v + th)},
-        .rect = {quad.x[0] + along, quad.y[0], quad.x[3] + along, quad.y[3]},
+        .rect = {quad.x[0] + along, quad.y[0] + down, quad.x[3] + along, quad.y[3] + down},
     };
 
     /* A page the font has not sent yet draws nothing. */

@@ -184,6 +184,8 @@ static int world_quads;
 
 /* What reached the shared layer and the recorder last, and how often. */
 static openrac_ui_quad quad;
+/* The one before it. */
+static openrac_ui_quad quad_before;
 static openrac_ui_glyph glyph;
 
 /* Enough to keep both lines of the longest label. */
@@ -244,6 +246,7 @@ const unsigned char* openrac_game_fix(const char* key) {
 
 int openrac_ui_draw_quad(const openrac_ui_quad* q) {
     quads_wide += wide_now;
+    quad_before = quad;
     quad = *q;
     ++quads;
     return 1;
@@ -781,13 +784,20 @@ static void test_glyphs(void) {
     wider_now = 1.0f;
     CHECK(func_0044A410(0, 0, 8, 8, 0x80808080u, PAGE, 0, 580.0f, 0.0f, 8.0f, 8.0f) == 0);
 
-    /* An element drawn out: each corner goes to its side, text whole with the element's text. */
-    const rac4_spread spread = {.split = 100.0f, .left = -85.0f, .right = 85.0f, .text = -85.0f};
+    /* An element drawn out: each corner goes to its side, text whole with the element's text. A shape is
+     * two halves that meet, so that none runs from side to side as a cover does. */
+    const rac4_spread spread =
+        {.split = 100.0f, .left = -85.0f, .right = 85.0f, .text = -85.0f, .down = 7.0f};
 
     rac4_spread_set(&spread);
     func_00449E98(10, 20, 50, 200, 0x80112233u);
-    CHECK(NEAR(quad.x[0], 49.5f - 85.0f) && NEAR(quad.x[3], 199.5f + 85.0f));
+    CHECK(NEAR(quad_before.y[0], 9.5f + 7.0f) && NEAR(quad.y[3], 19.5f + 7.0f));
+    CHECK(NEAR(quad_before.x[0], 49.5f - 85.0f) && NEAR(quad.x[3], 199.5f + 85.0f));
+    CHECK(NEAR(quad_before.x[1], 124.5f) && NEAR(quad_before.x[3], 124.5f));
+    CHECK(NEAR(quad.x[0], 124.5f) && NEAR(quad.x[2], 124.5f));
+    CHECK(NEAR(quad.y[0], quad_before.y[0]) && NEAR(quad.y[3], quad_before.y[3]));
     func_00454A70(5.0f, 6.0f, 1.0f, 1.0f, 0x80112233u, 0, -1, 0, 0, 0, 0.0f, 0.0f);
+    CHECK(NEAR(glyph.rect[1], 5.5f + 7.0f));
     CHECK(NEAR(glyph.rect[0], 4.5f - 85.0f) && NEAR(glyph.rect[2], 14.5f - 85.0f));
     rac4_spread_set(NULL);
     func_00449E98(10, 20, 50, 200, 0x80112233u);
@@ -1753,9 +1763,14 @@ static void test_letterbox(void) {
     CHECK(NEAR(bars[1][1], 416.0f - 26.0f) && NEAR(bars[1][3], 416.0f));
 
     /* Cutscenes framed in a 16:9 window: the window crops, no bars; at 4:3 and a bit, thin ones. */
+    CHECK(rac4_letterbox_open() == 0.0f);
     framed_now = 1;
     GREF(int32_t, height) = 52;
+    CHECK(NEAR(rac4_letterbox_open(), 0.0f));
+    wider_now = 16.0f / 9.0f;
+    CHECK(NEAR(rac4_letterbox_open(), 0.125f * 416.0f));
     wider_now = 4.0f / 3.0f;
+    CHECK(NEAR(rac4_letterbox_open(), 0.125f * 416.0f));
     func_L00_005B0A10();
     CHECK(bar_count == 2 && crop_wanted);
     wider_now = 1.2f;

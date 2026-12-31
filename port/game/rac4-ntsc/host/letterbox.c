@@ -11,6 +11,7 @@
  * While cutscenes keep their 16:9 frame (docs/port/WIDE_SCENES.md) the window crops the bars' rows
  * instead, and only a picture narrower than 16:9 has bars, for what is past it.
  */
+#include <math.h>
 #include <string.h>
 
 #include "draw_state.h"
@@ -23,7 +24,27 @@
 /* The bars' height once they are fully in. */
 #define LETTERBOX_ROWS 52.0f
 
+/* The bars leave 16:9 of a 4:3 screen: how much of the height they cover, both together. */
+#define LETTERBOX_PART 0.25f
+
 void func_L00_005B0A10__game(void);
+
+/* The part of the height that is past 16:9, both sides together; 3/4 is 4:3 over 16:9. */
+static float past_wide(void) {
+    return fmaxf(1.0f - openrac_game_picture_wider() * 0.75f, 0.0f);
+}
+
+float rac4_letterbox_open(void) {
+    int width, height;
+
+    if (!openrac_game_cutscenes_framed()) {
+        return 0.0f;
+    }
+
+    rac4_screen_size(&width, &height);
+
+    return (LETTERBOX_PART - past_wide()) * 0.5f * (float)height;
+}
 
 void func_L00_005B0A10(void) {
     func_L00_005B0A10__game();
@@ -43,11 +64,9 @@ void func_L00_005B0A10(void) {
     rac4_ui_install();
     rac4_screen_size(&width, &height);
 
-    /* The rows past 16:9, sliding as the game's do: 3/4 is 4:3 over 16:9. */
+    /* The rows past 16:9, sliding as the game's do. */
     if (framed) {
-        const float past = 1.0f - openrac_game_picture_wider() * 0.75f;
-
-        tall = past * 0.5f * (float)height * tall / LETTERBOX_ROWS;
+        tall = past_wide() * 0.5f * (float)height * tall / LETTERBOX_ROWS;
     }
 
     /* A picture of 16:9 or wider needs none. */

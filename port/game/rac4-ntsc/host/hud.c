@@ -413,12 +413,18 @@ static void title_part(gaddr element, gaddr rect, int arg, float opacity) {
 
     rac4_screen_size(&width, &height);
 
-    const float way = 2.0f * away * (float)rac4_picture_beside();
+    /* The slide's last step of 0.02 ends a little past the middle (0x004B56F8). Only what is still to
+     * come counts, or the wider picture would show that step larger than the screen does. */
+    const float to_come = s_title_group & 1 ? fmaxf(away, 0.0f) : fminf(away, 0.0f);
+    const float way = 2.0f * to_come * (float)rac4_picture_beside();
+    /* The console's bars stand above and below it. Without them it goes to the picture's top and bottom. */
+    const float open = rac4_letterbox_open();
     const rac4_spread spread = {
         .split = (splits[s_title_group & 1] + away) * (float)width,
         .left = way - side,
         .right = way + side,
         .text = way - side,
+        .down = s_title_group & 1 ? open : -open,
     };
 
     ++s_title_group;
