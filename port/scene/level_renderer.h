@@ -894,6 +894,8 @@ private:
     std::vector<Occluder> m_occluders;  // a model's side by side
     std::vector<std::pair<std::uint32_t, std::uint32_t>> m_model_occluders;  // first, end
     std::vector<std::pair<std::uint32_t, renderer::Mat4>> m_hiding;  // this frame's, and their places
+    // The smaller ones, for a view from far off.
+    std::vector<std::pair<std::uint32_t, renderer::Mat4>> m_hiding_small;
     OcclusionDepth m_terrain_depth, m_terrain_depth_helper;
     std::optional<renderer::Mat4> m_terrain_view;  // the camera m_terrain_depth is of, this frame
     std::uint64_t m_terrain_drawn = 0;             // counts what m_terrain_depth has held

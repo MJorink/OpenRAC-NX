@@ -1372,9 +1372,15 @@ void LevelScene::hide_behind_terrain(
     // A fragment whose half diagonal is less than this part of its distance hides next to nothing
     // that the nearer ones do not (Aranos: 92% of the ties' vertices in view, with half the triangles).
     constexpr float kLeast = 0.2f;
+    // But from far off all of them are small (the ship around Aranos' first room, seen from outside):
+    // where the larger ones have few triangles, those down to this part hide too.
+    constexpr float kLeastFar = 0.05f;
+    constexpr std::size_t kFewIndices = 3 * 2000;
     const stats::Scope timing("terrain hides");
     ++m_terrain_drawn;
     m_hiding.clear();
+    m_hiding_small.clear();
+    std::size_t indices = 0;
     renderer::Mat4 matrix = renderer::identity(), clip = view_projection;
     auto sides = frustum_sides(clip);
     for (const Group& group : m_groups[static_cast<std::size_t>(Layer::Terrain)]) {
@@ -1400,15 +1406,24 @@ void LevelScene::hide_behind_terrain(
                     distance += clip[k * 4 + 3] * (occluder.low[k] + half);
                     size += half * half;
                 }
-                if (distance > 0.0f && size < kLeast * kLeast * distance * distance) {
+                const float part = distance > 0.0f ? size / (distance * distance) : INFINITY;
+                if (part < kLeastFar * kLeastFar) {
                     continue;
                 }
                 if (terrain_primitive_visible(occluder.primitive, mask)
                     && !outside(sides, occluder.low, occluder.high)) {
-                    m_hiding.emplace_back(at, matrix);
+                    if (part < kLeast * kLeast) {
+                        m_hiding_small.emplace_back(at, matrix);
+                    } else {
+                        m_hiding.emplace_back(at, matrix);
+                        indices += occluder.indices.size();
+                    }
                 }
             }
         }
+    }
+    if (indices < kFewIndices) {
+        m_hiding.insert(m_hiding.end(), m_hiding_small.begin(), m_hiding_small.end());
     }
     // On two threads where there is a helper, each taking the next one into a buffer of its own: the
     // nearest of both is the same whoever drew what.

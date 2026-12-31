@@ -3,12 +3,13 @@
 How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines. Ratchet & Clank's page, with what was
 tried in the renderer both games share: [SWITCH_BENCH_STATUS.md](SWITCH_BENCH_STATUS.md) (read it before renderer work).
 ## Next step
-1. Ticks 8148-8320 (47.0 fps), 9300, 3215-3250, 7200-7900: ticks of 14-16 ms and a picture's 17-18, so every second or third picture
-   is left out. The profile is flat: collision 6-8%, `Voice::run` 3%, sound in all about 1.2 ms. By `OPENRAC_TICK_PHASES` at 8150-8320: game code 9.6 ms,
-   prepare 1.3, capture 2.1, other 0.9; the worker (11 ms) no longer holds it up. At 7200-7900 and 9300 most ticks take 12-15 ms, but every
-   5 to 7 one takes 8-10 more: find what those do first.
-2. Small, on the game thread: `world_drawn` reads every moby to keep a camera; `Profile::read_state`'s list grows without a reserve;
-   the layer blend `func_L00_00316F60` 3%; `func_00283248` (atan2) 1-2%.
+1. Ticks 7200-7900 (53.8-55.0 fps): the GPU, not the game code. The slow ticks wait 5-13 ms in the swap for it. Pass timing at 7400-7612: "Effect
+   quads" 10-15.6 ms, 5-9.7M fragments (smoke over smoke). 9300-9413 (53.0) also has GPU p95 19-21 ms; its passes are not timed yet. The quads'
+   shader is as short as it gets (see the other page); cutting them to what shows (`tools/quad-cut-pixels.patch`) changes pictures: the player's choice.
+2. Ticks 8148-8320 (46.8 fps): ticks of 14-16 ms, so every second or third picture is left out; the profile is flat (collision 6-8%). By
+   `OPENRAC_TICK_PHASES`: game code 9.6 ms, prepare 1.3, capture 2.1, other 0.9. Also 3000-3250 (56.2 fps).
+3. GPU vertices: "mobys effects" takes 3-4 ms with hardly a fragment at ticks 4492 and 5932-5962.
+4. Small, on the game thread: `world_drawn` reads every moby to keep a camera; `Profile::read_state`'s list grows without a reserve; the layer blend `func_L00_00316F60` 3%; `func_00283248` (atan2) 1-2%.
 
 ## The route
 `aranos`: level 0, the player's, 2026-12-31, 12098 ticks (202 s of play; about 290 s a run at stock).
@@ -20,35 +21,36 @@ tried in the renderer both games share: [SWITCH_BENCH_STATUS.md](SWITCH_BENCH_ST
 ## Baseline
 Handheld, stock, the whole route, one run each, folders in `temp-logs/bench`.
 
-| | `*-relight-full` | `*-vectors2-full` | `*-hides6-full` | `*-shrubs-full` | `*-merge-full` | `*-mixer-full` |
+| | `*-vectors2-full` | `*-hides6-full` | `*-shrubs-full` | `*-merge-full` | `*-mixer-full` | `*-far-full` |
 |---|---|---|---|---|---|---|
-| fps | 50.77 | 51.71 | 56.34 | 57.22 | 57.56 | 58.03 |
-| even | 72.5% | 72.0% | 87.6% | 89.9% | 92.2% | 92.7% |
-| p95 / p99 | 33.9 / 49.3 | 33.5 / 46.4 | 19.6 / 33.5 | 18.6 / 32.7 | 17.9 / 32.7 | 17.7 / 31.3 |
-| over 1.25 | 1543 | 1470 | 509 | 390 | 320 | 246 |
-| over 2 | 710 | 580 | 121 | 88 | 90 | 61 |
-| tick avg / p95 | 12.4 / 20.8 | 11.4 / 20.0 | 10.2 / 16.7 | 9.5 / 15.9 | 9.4 / 15.5 | 9.2 / 14.5 |
-| record avg | 7.0 | 7.0 | 9.7 | 9.6 | 9.1 | 9.1 |
-| gpu avg / worst window | 14.6 / 26.3 | 14.5 / 26.2 | 11.3 / 19.3 | 11.2 / 17.1 | 11.2 / 17.1 | 11.3 / 18.3 |
+| fps | 51.71 | 56.34 | 57.22 | 57.56 | 58.03 | 58.10 |
+| even | 72.0% | 87.6% | 89.9% | 92.2% | 92.7% | 92.7% |
+| p95 / p99 | 33.5 / 46.4 | 19.6 / 33.5 | 18.6 / 32.7 | 17.9 / 32.7 | 17.7 / 31.3 | 17.7 / 31.2 |
+| over 1.25 | 1470 | 509 | 390 | 320 | 246 | 236 |
+| over 2 | 580 | 121 | 88 | 90 | 61 | 58 |
+| tick avg / p95 | 11.4 / 20.0 | 10.2 / 16.7 | 9.5 / 15.9 | 9.4 / 15.5 | 9.2 / 14.5 | 9.2 / 14.4 |
+| record avg | 7.0 | 9.7 | 9.6 | 9.1 | 9.1 | 9.3 |
+| gpu avg / worst window | 14.5 / 26.2 | 11.3 / 19.3 | 11.2 / 17.1 | 11.2 / 17.1 | 11.3 / 18.3 | 11.1 / 16.4 |
 
-Slowest stretches now (`tools/stretch.py RUN.log`: by 300 ticks): 8100 47.0 fps, 7500 53.6, 9300 53.8, 0 54.2, 7800 54.3, 7200 54.4, 3000 56.2.
-Short (first 2100 ticks), three runs: 46.4-46.6 fps (points), 47.3-47.5 (joints), 47.8-48.0 (epoch). First 1600: 47.7 (`OPENRAC_TERRAIN_HIDES=0`), 58.1 (hides6).
+Slowest stretches now (`tools/stretch.py RUN.log`: by 300 ticks): 8100 46.8 fps, 9300 53.0, 7500 53.8, 7800 53.9, 7200 55.0, 3000 56.2, 2100 57.8.
 
 A run with `OPENRAC_PC_SAMPLES` leaves its samples on the card: fetch `/switch/openrac/pc-samples.txt` before the next one. By window:
 `tools/win.py NAMES.nm pc-samples.txt window` (`window` is the game thread, `render` the worker, `pool`); the names: `nm -C` of the ELF.
 
 ## Building
-`bench build --game rac2` builds `port/build-switch-rac2` in the `openrac/devkita64-clang` image. `run` and `verify` take the
-game from the route's first line. The console has the game set up from its ISO (`data/port/ntsc`).
-
+`bench build --game rac2` builds `port/build-switch-rac2` in the `openrac/devkita64-clang` image. `run` and `verify` take the game from the route's
+first line. The console has the game set up from its ISO (`data/port/ntsc`).
 A change to `guest.h`, `libraries.tsv` or the flags of the game's C rebuilds 4100 files (11-18 min: the console falls asleep meanwhile); `ps2float.h` or `guest_hot.h` 9 (40 s).
-Another NRO: `temp-logs/bench/tools/bench_nro.py NRO run ...`; `temp-logs/bench/nro/mixer.nro` is the
-one to compare with. `bench build ... | tail` hides a failed build: use `set -o pipefail`, or `verify` runs the old one.
+Another NRO: `temp-logs/bench/tools/bench_nro.py NRO run ...`; `temp-logs/bench/nro/far.nro` is the one to compare with.
+`bench build ... | tail` hides a failed build: use `set -o pipefail`, or `verify` runs the old one.
 
 ## Pictures
 `tools/shots2.py` every 60 ticks, `OPENRAC_CONTROL_FRAMES:3500`: 79 pictures, two runs of one build are now identical in all of them.
 
 ## Tried
+- Kept: where the large terrain fragments in view have under 2000 triangles, the smaller ones hide too (`kLeastFar`): the ship seen from outside, the
+  first 300 ticks 54.2 -> 59.5 fps ("ties solid" 8.1 -> 3.4 ms, the worker +2.4 ms there); the whole route the same (58.03 -> 58.10). Indoors they hide nothing more.
+- Taken out: three frames in flight (`kSlots` 3): 58.03 -> 58.14 fps, inside the spread, for 48 MB and possibly later input.
 - Kept: the ties and shrubs behind the terrain are not drawn (`scene/occlusion_depth.cpp`, `OPENRAC_TERRAIN_HIDES=0` without: 51.7 -> 56.3 fps
   with the next one, gpu worst 26.2 -> 19.3 ms): 92% of the ties' vertices in view at ticks 900-1500. A 256x144 depth buffer, drawn by the worker
   and the pool's helper. 11 pixels in 3 of 79 pictures change (cracks narrower than a cell). Not for Ratchet & Clank: no gain (its baked grid).
