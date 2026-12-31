@@ -1,46 +1,23 @@
 # Launcher appearance
 
-Open **Appearance** in the OpenGL launcher's sidebar. Changes apply immediately
-and save to `/switch/openrac/artwork/appearance.ini`. They do not change gameplay,
-video settings or saves. Press **Y** on this page to preview the Play banner.
+Open the menu (**Y**), then **Appearance**. Changes apply at once and are saved to
+`/switch/openrac/artwork/appearance.ini`, for the whole launcher.
 
-## Themes and colors
+- **Theme:** Dark, Light or Custom.
+- **Colours** for the background, bars, panels, text, secondary text, accent and borders. **A** takes
+  a colour as `#RRGGBB`, such as `#B890FF`; Left/Right tries suggested ones. Editing a colour makes
+  the theme Custom; switching themes keeps the custom colours. Text on the accent colour is dark or
+  white by itself.
+- **Behind the games:** a plain colour, the selected game's artwork
+  ([Artwork page](SWITCH_LAUNCHER_ARTWORK.md)), or your own picture.
+- **Picture dimming:** 0 to 90%.
+- **Reload your own picture:** `background.png` or `background.jpg` in `/switch/openrac/artwork/`, with
+  the Artwork page's limits (8 MiB, 4096 pixels a side, 12 million pixels). It is cropped to the
+  screen, not stretched.
+- **Restore appearance defaults** keeps pictures and the API key.
 
-- **Theme preset:** Dark, Light or Custom.
-- Separate colors for the menu background, sidebar, panels, main text, secondary
-  text, accent/buttons and borders.
-- Press **A** on a color to enter `#RRGGBB`, such as `#B890FF`. Left/Right cycles
-  suggested colors. Editing a theme color switches to Custom; switching presets
-  keeps the previous custom menu palette available.
-- Button labels automatically use dark or white text against the chosen accent.
+The Play banner of earlier versions is gone, and its keys in the file (`title`, `heading`,
+`subtitle`, `banner_color`, `banner_text`, `window_art`) are read over.
 
-## Play banner
-
-The entire top card is customizable:
-
-- **Banner background:** Solid color, Selected artwork from the Artwork page,
-  or a separate Local background image.
-- **Banner color:** Card color and image tint color.
-- **Banner image tint:** 0–90%; higher values show more tint and less image.
-- **Banner text color:** Independent of the menu text color.
-- **Small artwork window:** Included game logo, Selected artwork, or Off.
-- Editable heading, game title and subtitle. Empty text hides that line.
-
-The launch button stays available. Wide images are centered and cropped to fill
-the card without stretching; the small window preserves its image's proportions.
-
-For an independent background, place `background.png` or `background.jpg` in
-`/switch/openrac/artwork/` and select **Reload local background**. This allows a
-background and small-window image to be chosen separately. Image limits match the
-Artwork page: PNG/JPEG, 8 MiB, 4096 pixels per side and 12 million pixels total.
-Local backgrounds load offline at startup. A missing background falls back to the
-banner color; a failed reload keeps the current valid image.
-
-**Restore appearance defaults** returns to Dark, default banner text and the
-included logo window. It keeps downloaded artwork, personal images and API keys.
-
-Native tests cover color parsing, theme selection, custom palette retention,
-settings round trips, bounds on corrupt values and recovery from an interrupted
-file replacement. Dark/Light/custom Play pages and the scrolling Appearance page
-are rendered for visual review. Switch keyboard and touch interactions still need
-console testing.
+`port/tests/switch_appearance_test.cpp` checks colours, themes, the file's round trip, values out of
+range and recovery from an interrupted write.

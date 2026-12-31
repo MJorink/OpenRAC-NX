@@ -72,7 +72,7 @@
 #include "program/interface_runs.h"
 #include "program/program.h"
 #ifdef __SWITCH__
-#include "platform/switch/launcher.h"
+#include "platform/switch/paths.h"
 #ifdef OPENRAC_FRONTEND
 #include "platform/switch/overlay_stats.h"
 #endif
@@ -772,32 +772,15 @@ int main(int argc, char** argv) {
     openrac::test_logs::prepare(); // keep this run's overlay/launcher startup messages
 #endif
 #ifdef __SWITCH__
-    bool from_switch_launcher = false;
+    // The launcher starts a game with its arguments. Opened by itself (Homebrew Menu), the program
+    // hands over to the launcher, which knows whether the game is set up.
+    if (argc <= 1) {
+        openrac::platform::switch_paths::open_launcher();
+        return 0;
+    }
 #endif
 #if defined(__SWITCH__) && defined(OPENRAC_FRONTEND)
     openrac::platform::overlay_stats::initialize();
-#endif
-#ifdef __SWITCH__
-    // Homebrew Menu starts the setup dashboard. Explicit arguments retain CLI use.
-    if (argc <= 1) {
-        const int launch = openrac::platform::switch_launcher();
-        if (launch == 0) return 0;
-        from_switch_launcher = true;
-        static std::string name = openrac::program::program_name();
-        char* const app = name.data();
-        static char data_flag[] = "--data";
-        static char data[] = "sdmc:/switch/openrac/data";
-        static char frames_flag[] = "--frames";
-        static char frames[] = "300";
-        static char skip[] = "--skip-movies";
-        static char mods[] = "--no-mods";
-        static char stop[] = "--stop-on-missing";
-        static char window[] = "--window";
-        static char* game_args[] = {app, data_flag, data, window, mods, nullptr};
-        static char* boot_args[] = {app, data_flag, data, frames_flag, frames, skip, mods, stop, nullptr};
-        argc = launch == 2 ? 5 : 8;
-        argv = launch == 2 ? game_args : boot_args;
-    }
 #endif
 #if defined(_WIN32)
     // Windows sleeps in steps of 15.6 ms unless a program asks for 1 ms: the wait for the next
@@ -986,7 +969,8 @@ int main(int argc, char** argv) {
     if (g_options.window) {
         std::string why;
 #ifdef __SWITCH__
-        settings::start_game(g_options.settings, from_switch_launcher);
+        settings::set_shared_file(g_options.shared_settings);
+        settings::load(g_options.settings);
 #else
         settings::load(g_options.settings);
         // The launcher's HDR (Settings > HDR) for this run, over the file's.

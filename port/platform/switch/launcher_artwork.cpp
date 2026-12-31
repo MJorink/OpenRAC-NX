@@ -211,13 +211,15 @@ std::shared_ptr<const Image> load_image(const std::filesystem::path& path, std::
 }
 
 struct Library::Impl {
-    std::filesystem::path root;
+    std::filesystem::path root, key_file;
+    std::shared_ptr<const Image> included;
     mutable std::mutex mutex;
     State state;
     std::string key;
     std::thread worker;
     std::atomic_bool cancelled = false;
-    explicit Impl(std::filesystem::path path) : root(std::move(path)) {}
+    Impl(std::filesystem::path path, const std::filesystem::path& key_folder, std::shared_ptr<const Image> icon)
+        : root(std::move(path)), key_file(key_folder / "steamgriddb.key"), included(std::move(icon)) {}
     ~Impl() { cancelled = true; if (worker.joinable()) worker.join(); }
     void update(const std::function<void(State&)>& fn) {
         std::lock_guard lock(mutex); fn(state); ++state.revision;
@@ -241,20 +243,25 @@ struct Library::Impl {
     }
     void result(const std::string& message) { update([&](State& s) { s.message = message; }); }
 };
-Library::Library(std::filesystem::path root, std::string query) : p(std::make_unique<Impl>(std::move(root))) {
+Library::Library(std::filesystem::path root, std::filesystem::path key_folder, std::string query,
+                 std::shared_ptr<const Image> included)
+    : p(std::make_unique<Impl>(std::move(root), key_folder, std::move(included))) {
     p->state.query = std::move(query);
     std::error_code ec; std::filesystem::create_directories(p->root, ec);
-    for (const char* name : {"steamgriddb.key", "selection.txt", "banner.img"}) {
-        const auto path = p->root / name;
+    for (const auto& path : {p->key_file, p->root / "selection.txt", p->root / "banner.img"}) {
         if (!std::filesystem::exists(path, ec) && std::filesystem::exists(path.string() + ".previous", ec))
             std::filesystem::rename(path.string() + ".previous", path, ec);
     }
-    std::ifstream key(p->root / "steamgriddb.key"); std::getline(key, p->key);
-    // A game with an artwork folder of its own takes the key saved in the one above it.
-    if (p->key.empty()) { std::ifstream shared(p->root.parent_path() / "steamgriddb.key"); std::getline(shared, p->key); }
-    if (p->key.size() > 128 || !std::all_of(p->key.begin(), p->key.end(), [](unsigned char c) { return std::isalnum(c); })) p->key.clear();
-    p->state.key_set = !p->key.empty();
+    reread_key();
     reload_local(false);
+}
+void Library::reread_key() {
+    if (state().busy) return;
+    std::string text;
+    { std::ifstream file(p->key_file); std::getline(file, text); }
+    if (text.size() > 128 || !std::all_of(text.begin(), text.end(), [](unsigned char c) { return std::isalnum(c); })) text.clear();
+    p->key = std::move(text);
+    p->update([&](State& s) { s.key_set = !p->key.empty(); });
 }
 Library::~Library() = default;
 State Library::state() const { std::lock_guard lock(p->mutex); return p->state; }
@@ -263,7 +270,7 @@ bool Library::set_key(std::string key) {
     if (key.size() > 128 || !std::all_of(key.begin(), key.end(), [](unsigned char c) { return std::isalnum(c); })) {
         p->result("The API key should contain only letters and numbers."); return false;
     }
-    if (!write(p->root / "steamgriddb.key", {reinterpret_cast<const std::uint8_t*>(key.data()), key.size()})) {
+    if (!write(p->key_file, {reinterpret_cast<const std::uint8_t*>(key.data()), key.size()})) {
         p->result("Could not save the API key to the SD card."); return false;
     }
     p->key = std::move(key);
@@ -290,7 +297,7 @@ void Library::browse() {
         std::string body, error; std::vector<Entry> images;
         if (!p->api("heroes/game/" + std::to_string(id) + "?types=static&mimes=image%2Fpng,image%2Fjpeg&nsfw=false&humor=false", body, error)
             || !parse_images(body, images, error)) { p->result(error); return; }
-        p->update([&](State& s) { s.images = std::move(images); s.image = 0; s.message = "Choose a banner with Left / Right, then Download and apply."; });
+        p->update([&](State& s) { s.images = std::move(images); s.image = 0; s.message = "Choose one with Left / Right, then Download and apply."; });
     });
 }
 void Library::select_image(int by) {
@@ -323,7 +330,7 @@ void Library::reload_local(bool prefer_local) {
     std::string choice;
     { std::ifstream selection(p->root / "selection.txt"); std::getline(selection, choice); }
     if (!prefer_local && choice == "builtin") {
-        p->update([](State& s) { s.custom = false; s.art = bundled(); s.message = "Included game artwork selected."; });
+        p->update([&](State& s) { s.custom = false; s.art = p->included; s.message = "Included game artwork selected."; });
         return;
     }
     const std::vector<const char*> names = !prefer_local && choice == "download"
@@ -339,7 +346,7 @@ void Library::reload_local(bool prefer_local) {
             p->result("Could not save the artwork selection. Check the SD card."); return;
         }
     }
-    p->update([&](State& s) { s.custom = bool(image); s.art = image ? image : bundled();
+    p->update([&](State& s) { s.custom = bool(image); s.art = image ? image : p->included;
         s.message = image ? "Local artwork loaded." : "Using included game art. Add custom.png or custom.jpg for your own."; });
 }
 void Library::reset() {
@@ -348,7 +355,7 @@ void Library::reset() {
     if (!write(p->root / "selection.txt", {reinterpret_cast<const std::uint8_t*>(choice.data()), choice.size()})) {
         p->result("Could not save the artwork selection. Check the SD card."); return;
     }
-    p->update([](State& s) { s.art = bundled(); s.custom = false; s.message = "Included game artwork selected."; });
+    p->update([&](State& s) { s.art = p->included; s.custom = false; s.message = "Included game artwork selected."; });
 }
 void Library::cancel() { p->cancelled = true; }
 }

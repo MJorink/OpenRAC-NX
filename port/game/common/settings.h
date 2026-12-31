@@ -365,9 +365,13 @@ Settings& get();
 
 // Reads `file` (missing or unreadable: the defaults) and remembers it for save().
 void load(const std::filesystem::path& file);
-// A same-process launcher already owns the live settings. Do not discard its edits
-// by reloading the SD file when starting the game (even if persistence failed).
-void start_game(const std::filesystem::path& file, bool from_launcher);
+// The settings every game shares in a file of their own (the Switch, whose launcher has one page of
+// them for all games): load() and save() then keep only game_key()'s in the game's file. While the
+// shared file does not exist, load() takes everything from the game's. Set before load(); empty,
+// the default, is one file.
+void set_shared_file(const std::filesystem::path& file);
+// Whether a key of the file is one game's: its fixes, its language, its camera's options.
+bool game_key(std::string_view key);
 
 // A first start, the file load() read having no display_mode (nor the older fullscreen key): the
 // game covers the screen (borderless) instead of opening a window. A file with either key keeps

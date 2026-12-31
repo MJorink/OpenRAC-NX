@@ -129,8 +129,7 @@ public:
         glDisable(GL_SCISSOR_TEST);
         glClearColor(9.0f / 255.0f, 17.0f / 255.0f, 30.0f / 255.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
-        glViewport(w * kMenuX / kWidth, h * kMenuY / kHeight,
-                   w * kMenuWidth / kWidth, h * kMenuHeight / kHeight);
+        glViewport(0, 0, w, h);
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_CULL_FACE);
         glDisable(GL_BLEND);
@@ -333,16 +332,21 @@ bool Graphics::show(const View& view, std::string& error) {
 }
 
 bool Graphics::progress(
-    const std::string& stage, unsigned done, unsigned total, std::string& error
+    const std::string& game, const std::string& stage, unsigned done, unsigned total,
+    std::string& error
 ) {
     try {
-        p->canvas.progress(stage, done, total);
+        p->canvas.progress(game, stage, done, total);
         p->surface->present(p->canvas.pixels());
         return true;
     } catch (const std::exception& e) {
         error = e.what();
         return false;
     }
+}
+
+std::optional<Key> Graphics::hint_at(int x, int y) const {
+    return p->canvas.hint_at(x, y);
 }
 
 bool Graphics::binding(const std::string& action, const std::string& prompt, std::string& error) {

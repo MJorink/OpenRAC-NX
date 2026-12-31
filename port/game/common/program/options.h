@@ -33,6 +33,7 @@ struct Options {
     fs::path
         mods;  // levels edited in OpenRAC Editor and packed (OpenRAC Editor's openrac/tools/pack.py), read in place of the disc's
     fs::path settings;  // the player's settings (settings.h); in OpenRAC's data folder unless given
+    fs::path shared_settings;  // the ones every game shares (settings.h, set_shared_file); empty: none
     fs::path controls;  // the player's controls files (controls_store.h); likewise
     fs::path mod_data;  // the native mods' own folders (openrac_api.data_dir); likewise
     fs::path games_root;  // the installed games' folders (openrac_api.game_data_dir); games_root_of
@@ -80,8 +81,6 @@ fs::path levels_or_flat(const fs::path& own);
 
 // Where the levels are without --levels.
 fs::path default_levels(const fs::path& data);
-// On-device installs keep the original ISO in place, with a small path record.
-fs::path installed_disc(const fs::path& data);
 // Switch: the disc's sector map (assets/disc/sector_map.h) as one run over the installed ISO,
 // written when iso_data/<game>/ has none, so an on-device install reads its sectors from the
 // ISO it keeps in place instead of from extracted files. False when there is no ISO to map.

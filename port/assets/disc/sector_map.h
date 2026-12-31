@@ -87,6 +87,11 @@ private:
     mutable std::vector<Open> m_open;
 };
 
+// The image an on-device install reads its sectors from: the one disc-path.txt in `folder`
+// (iso_data/<game>) names, which stays where the player put it, else `folder`'s own disc.iso. The
+// file may be missing.
+std::filesystem::path installed_image(const std::filesystem::path& folder);
+
 // The disc of the map in `folder`, as an image (throws as SectorMap::load).
 std::unique_ptr<ImageSource> open_sector_map(const std::filesystem::path& folder);
 

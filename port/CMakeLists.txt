@@ -568,6 +568,7 @@ openrac_add_test(switch_resolution INCLUDES .)
 openrac_add_c_test(switch_video_preset INCLUDES .)
 openrac_add_test(switch_overlay_stats INCLUDES .)
 openrac_add_test(switch_camera_ui INCLUDES .)
+openrac_add_test(switch_launcher_layout INCLUDES .)
 openrac_add_test(particle_cpu INCLUDES .)
 
 # ---- assets, media, audio, the extractor: no window ----
@@ -808,6 +809,9 @@ endif()
 
 if(SWITCH)
   include(SwitchDeko3D)
+  if(OPENRAC_PORT_WINDOW)
+    include(SwitchLauncher)
+  endif()
   # Console builds ship the games and NROs. Desktop inspection programs and
   # test executables remain explicit targets, rather than part of every build.
   get_property(openrac_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)

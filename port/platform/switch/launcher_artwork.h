@@ -14,8 +14,6 @@ bool image_url(const std::string& url);
 bool parse_games(const std::string& body, std::vector<Entry>& out, std::string& error);
 bool parse_images(const std::string& body, std::vector<Entry>& out, std::string& error);
 std::shared_ptr<const Image> decode(std::span<const std::uint8_t> bytes, std::string& error);
-// The game's own icon, which each game's program carries (cmake/Window.cmake, launcher_art.cpp).
-std::shared_ptr<const Image> bundled();
 // The launcher's display face for titles (Chakra Petch Bold, SIL OFL 1.1; platform/switch/fonts/).
 std::span<const std::uint8_t> heading_font();
 std::shared_ptr<const Image> load_image(const std::filesystem::path& path, std::string& error);
@@ -23,18 +21,23 @@ std::shared_ptr<const Image> load_image(const std::filesystem::path& path, std::
 struct State {
     bool busy = false, key_set = false, custom = false;
     std::uint64_t revision = 0;
-    std::string message, query = "Ratchet & Clank";
+    std::string message, query;
     std::vector<Entry> games, images;
     int game = 0, image = 0;
     std::shared_ptr<const Image> art;
 };
 class Library {
 public:
-    // `query`: what the artwork search starts with.
-    explicit Library(std::filesystem::path root, std::string query = "Ratchet & Clank");
+    // A game's artwork in `root`; `key_folder` holds the SteamGridDB key, one for every game.
+    // `query`: what the search starts with. `included`: the game's icon, shown without art of the
+    // player's.
+    Library(std::filesystem::path root, std::filesystem::path key_folder, std::string query,
+            std::shared_ptr<const Image> included);
     ~Library();
     State state() const;
     bool set_key(std::string key);
+    // The key again from its file, after another game's library changed it.
+    void reread_key();
     void search(std::string query);
     void select_game(int by);
     void browse();

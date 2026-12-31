@@ -7,6 +7,7 @@
 #include <string>
 
 #include "common/json.h"
+#include "game/common/fixes.h"
 #include "game/common/settings.h"
 #include "scene/level.h"
 #include "tests/check.h"
@@ -642,7 +643,7 @@ void test_menu_bar_key(const std::filesystem::path& file) {
     std::filesystem::remove(file);
 }
 
-void test_launcher_handoff(const std::filesystem::path& file) {
+void test_launcher_settings(const std::filesystem::path& file) {
     namespace settings = openrac::settings;
     std::ofstream(file) << "volume = 100\nswitch_fov = 100\n";
     settings::load(file);
@@ -657,13 +658,7 @@ void test_launcher_handoff(const std::filesystem::path& file) {
     s.game_options["game_language"] = 4;
     s.frame_rate = settings::FrameRate::Capped;
     s.frame_cap = 30;
-    // Unsaved live edits must survive launcher -> game, even with stale disk data.
-    settings::start_game(file, true);
-    CHECK(s.volume == 35 && std::abs(settings::output_gain() - .35f) < .001f);
-    CHECK(s.switch_fov == 115 && !s.switch_lock_strafe);
-    CHECK(s.switch_handheld_resolution == 3 && s.switch_docked_resolution == 6);
-    CHECK(s.controller.camera_x == 150 && s.frame_cap == 30);
-    CHECK(settings::game_option("game_language", 0) == 4);
+    CHECK(std::abs(settings::output_gain() - .35f) < .001f);
     CHECK(settings::save());
     const auto saved = read_file(file);
     settings::load(file);
@@ -672,12 +667,44 @@ void test_launcher_handoff(const std::filesystem::path& file) {
     CHECK(settings::get().switch_handheld_resolution == 3 && settings::get().switch_docked_resolution == 6);
     CHECK(settings::get().controller.camera_x == 150 && settings::get().frame_cap == 30);
     CHECK(settings::save() && read_file(file) == saved);
-    // Direct/CLI starts still read the file, preserving intentional overrides.
-    std::ofstream(file) << "volume = 70\nswitch_fov = 90\n";
-    settings::start_game(file, false);
-    CHECK(settings::get().volume == 70 && settings::get().switch_fov == 90);
     std::ofstream(file) << "";
     settings::load(file);
+}
+
+// Two games with one file of settings for both (the Switch's launcher).
+void test_shared_file(const std::filesystem::path& folder) {
+    namespace settings = openrac::settings;
+    const auto shared = folder / "shared.ini", one = folder / "one.ini", two = folder / "two.ini";
+    std::ofstream(one) << "volume = 40\nswitch_fov = 110\ngame_language = 3\ngame_music_volume = 512\n";
+    std::ofstream(two) << "volume = 90\nswitch_fov = 95\nfix_wide_liquids = 0\n";
+    settings::set_shared_file(shared);
+    // No shared file yet: the game's own says everything, and a save parts the two.
+    settings::load(one);
+    CHECK(settings::get().volume == 40 && settings::get().switch_fov == 110);
+    CHECK(settings::game_option("game_music_volume", 0) == 512);
+    CHECK(settings::save());
+    CHECK(read_file(shared).find("volume = 40") != std::string::npos);
+    CHECK(read_file(shared).find("game_music_volume = 512") != std::string::npos);
+    CHECK(read_file(shared).find("switch_fov") == std::string::npos);
+    CHECK(read_file(shared).find("fix_") == std::string::npos);
+    CHECK(read_file(one).find("switch_fov = 110") != std::string::npos);
+    CHECK(read_file(one).find("volume") == std::string::npos);
+    // The other game: the shared volume over its old one, its own field of view and fixes.
+    settings::load(two);
+    CHECK(settings::get().volume == 40 && settings::get().switch_fov == 95);
+    CHECK(settings::game_option("game_language", 1) == 1);
+    const int liquids = openrac::fixes::find("fix_wide_liquids");
+    CHECK(liquids >= 0 && !openrac::fixes::on(liquids));
+    settings::set_volume(55);
+    CHECK(settings::save());
+    settings::load(one);
+    CHECK(settings::get().volume == 55 && settings::get().switch_fov == 110);
+    CHECK(settings::game_option("game_language", 1) == 3 && openrac::fixes::on(liquids));
+    settings::set_shared_file({});
+    for (const auto& file : {shared, one, two}) {
+        std::filesystem::remove(file);
+    }
+    settings::load(folder / "settings.ini");
 }
 
 }  // namespace
@@ -691,7 +718,8 @@ int main() {
         return 1;
     }
     const auto file = folder / "settings.ini";
-    test_launcher_handoff(file);
+    test_launcher_settings(file);
+    test_shared_file(folder);
     settings::load(file);
     CHECK(settings::get().gtao);
     CHECK(!settings::get().ceiling_area_lights);

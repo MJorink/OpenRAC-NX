@@ -14,30 +14,34 @@ A native Nintendo Switch port of **Ratchet & Clank (2002)**, based on [OpenRAC](
 
 Other disc revisions are currently unsupported. No game files are included.
 
-### Going Commando (early, build it yourself)
+### Going Commando (early)
 
-The port also builds **Ratchet & Clank: Going Commando** for the NTSC-U v1.01 disc (`SCUS_972.68`), as a program of its own. It is not in the releases yet. See the [build guide](port/platform/switch/README.md#going-commando). On a Switch, setup and the first level have been run once; nothing past that has been tested.
+The port also plays **Ratchet & Clank: Going Commando** from your own NTSC-U v1.01 disc (`SCUS_972.68`). It is not in the releases yet: see the [build guide](port/platform/switch/README.md#going-commando). On a Switch, setup and the first level have been run once; nothing past that has been tested. **Up Your Arsenal** is shown in the launcher as coming soon.
 
 ## Installation
 
-1. Download `OpenRAC-NX.nro` from the releases page.
-2. Put the NRO and your supported ISO in `SD:/switch/openrac/`. Another game's ISO can be in the same folder.
-3. Launch in **full application mode**, then let first-launch setup prepare the game.
-4. Select **Play** and press **A**.
+These steps are for the launcher on this branch; releases up to v0.4.0 are a single NRO.
+
+1. Copy the launcher, `OpenRAC-NX.nro`, to `SD:/switch/openrac/`, and the games' programs to `SD:/switch/openrac/games/`.
+2. Put your supported ISOs in `SD:/switch/openrac/`, under any name.
+3. Open OpenRAC-NX in **full application mode**, choose a game and press **A**. The first time, this prepares the game; then **A** plays it.
 
 ```text
 SD:/switch/openrac/
   OpenRAC-NX.nro
   Ratchet.iso
+  games/
+    openrac-rac1-pal.nro
+    openrac-rac2-ntsc.nro
 ```
 
-**Keep the ISO in place after setup.** If setup is interrupted, use the **Setup** page to resume or repair it.
+**Keep the ISO in place after preparing.** If preparing is interrupted, press **A** on the game again to go on. To check or repair a prepared game, open the menu (**Y**), the game's page, **Prepare again**.
 
 ## Features
 
 - On-console ISO setup with resumable preparation.
-- Controller and touch-operated launcher.
-- Saved video, audio, gameplay and controller settings.
+- One launcher for every game, with controller and touch.
+- Saved video, audio, gameplay and controller settings, shared by the games; what only one game has is on its own page.
 - Button rebinding, stick deadzones and camera sensitivity options.
 - Third-person lock-strafe: hold **ZL** to strafe while aiming with the right stick.
 - Memory-card saves stored on the SD card.
@@ -73,7 +77,7 @@ Performance still varies by scene. Cutscene timing and a full playthrough need f
 
 ## Controls
 
-In the launcher, use **L/R** to change pages, the **D-pad** to select, and **A** or **Left/Right** to adjust. **B** returns to Play; **+** exits. Touch navigation is supported.
+In the launcher, **L/R**, the **left stick** or **Left/Right** choose a game and **A** plays it. **Y** opens the menu with the other pages, **B** goes back and **+** exits. On a page, **Up/Down** select and **A** or **Left/Right** adjust. Touch works too.
 
 | Switch input | In-game action / PS2 equivalent |
 | --- | --- |
@@ -89,16 +93,16 @@ Customize gameplay bindings on the **Controller** page.
 
 ## Updating and saves
 
-Back up your saves, then **replace only the NRO**. Keep your ISO, prepared data and settings. When an update changes the prepared data's format, Setup runs again on the first launch.
+Back up your saves, then **replace only the NROs**. Keep your ISO, prepared data and settings. When an update changes the prepared data's format, the launcher prepares the game again.
 
 - **Saves:** `SD:/switch/openrac/memcard/SCES_509.16/` (Going Commando: `SCUS_972.68`)
-- **Settings:** `SD:/switch/openrac/settings/rac1-pal.ini` (Going Commando: `rac2-ntsc.ini`)
+- **Settings:** `SD:/switch/openrac/settings/`: `shared.ini` for every game, `rac1-pal.ini` and `rac2-ntsc.ini` for what is one game's
 
 Save through the game's menu and wait for it to finish before exiting.
 
 ## Troubleshooting
 
-- **Missing files or interrupted setup:** open the Setup page and select prepare/resume.
+- **Missing files or interrupted setup:** press **A** on the game, or open its page in the menu and select **Prepare again**.
 - **Low performance:** check that you launched in full application mode and use `OpenRAC-NX.nro`, not the OpenGL build. In heavy scenes, raised clocks help.
 - **Graphics problems:** try `OpenRAC-NX-OpenGL.nro` from the same release. It is slower, but uses a different renderer; mention in your report whether it shows the problem too.
 - **Reporting a bug:** [open an issue](https://github.com/MJorink/OpenRAC-NX/issues/new) with the build version, planet/scene and steps to reproduce it.

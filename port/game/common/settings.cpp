@@ -12,6 +12,7 @@
 #include <fstream>
 #include <map>
 #include <optional>
+#include <sstream>
 #include <system_error>
 #ifdef __SWITCH__
 #include <unistd.h>
@@ -207,6 +208,7 @@ Settings g_settings;
 std::atomic<float> g_gain{1.0f};  // g_settings.volume, read by the sound's thread
 std::atomic<bool> g_muted{false};
 std::filesystem::path g_file;
+std::filesystem::path g_shared_file;  // empty: everything is in g_file (set_shared_file)
 // The file's time when the port last read or wrote it (reread_keyboard_mouse).
 std::optional<std::filesystem::file_time_type> g_file_seen;
 
@@ -433,6 +435,98 @@ std::string fixes_off() {
     return off;
 }
 
+// Some devices cannot rename over an existing file. Recovers the previous settings if a shutdown
+// interrupted that device's replacement sequence.
+void recover(const std::filesystem::path& file) {
+    std::error_code recovered;
+    const auto previous = std::filesystem::path(file.string() + ".previous");
+    if (!std::filesystem::exists(file, recovered)
+        && std::filesystem::is_regular_file(previous, recovered)) {
+        std::filesystem::rename(previous, file, recovered);
+    }
+}
+
+std::string read_text(const std::filesystem::path& file) {
+    std::ifstream in(file);
+    std::ostringstream text;
+    if (in) {
+        text << in.rdbuf();
+    }
+    return text.str() + "\n";
+}
+
+// The lines of a settings file whose keys are the game's own (`game`), or everyone's. A comment
+// goes with the key under it.
+std::string only_keys(const std::string& text, bool game) {
+    std::istringstream in(text);
+    std::string out;
+    std::string comments;
+    std::string line;
+    while (std::getline(in, line)) {
+        const auto eq = line.find('=');
+        if (trimmed(line).starts_with('#')) {
+            comments += line + "\n";
+        } else if (eq != std::string::npos) {
+            if (game_key(trimmed(line.substr(0, eq))) == game) {
+                out += comments + line + "\n";
+            }
+            comments.clear();
+        }
+    }
+    return out;
+}
+
+// Through a file beside it, then over the old one: a stop mid-write (Android ends a game in the
+// background) leaves the settings as they were, not an empty file.
+bool write_text(const std::filesystem::path& file, const std::string& text) {
+    std::error_code made;
+    std::filesystem::create_directories(file.parent_path(), made);
+    std::filesystem::path written = file;
+    written += ".new";
+    std::ofstream out(written, std::ios::trunc);
+    if (!out) {
+        log::warn("the settings could not be written to {}", file.string());
+        return false;
+    }
+    out << text;
+    out.close();
+    std::error_code moved;
+#ifdef __SWITCH__
+    // The stream must reach the SD before replacing the last good settings.
+    if (!out.fail()) {
+        FILE* sync = std::fopen(written.string().c_str(), "r+b");
+        bool ok = sync && fsync(fileno(sync)) == 0;
+        if (sync && std::fclose(sync) != 0) ok = false;
+        if (!ok) {
+            log::warn("the settings could not be flushed to {}", written.string());
+            return false;
+        }
+    }
+#endif
+    if (!out.fail()) {
+        std::filesystem::rename(written, file, moved);
+        if (moved == std::errc::file_exists || moved == std::errc::permission_denied) {
+            std::error_code backup_error;
+            if (std::filesystem::is_regular_file(file, backup_error)) {
+                const auto previous = std::filesystem::path(file.string() + ".previous");
+                std::filesystem::remove(previous, backup_error);
+                if (!backup_error) std::filesystem::rename(file, previous, backup_error);
+                if (!backup_error) {
+                    std::filesystem::rename(written, file, moved);
+                    if (moved) std::filesystem::rename(previous, file, backup_error);
+                    else std::filesystem::remove(previous, backup_error);
+                }
+            }
+        }
+    }
+    if (out.fail() || moved) {
+        log::warn("the settings could not be written to {}", file.string());
+        std::filesystem::remove(written, moved);
+        return false;
+    }
+    return true;
+}
+
 float gain_now() {
     return g_muted ? 0.0f : static_cast<float>(g_settings.volume) / 100.0f;
 }
@@ -443,14 +537,26 @@ Settings& get() {
     return g_settings;
 }
 
+void set_shared_file(const std::filesystem::path& file) {
+    g_shared_file = file;
+}
+
+bool game_key(std::string_view key) {
+    if (key.starts_with(kGameOptionPrefix)) {
+        // The games keep these three alike; a language or subtitles are one disc's.
+        return key != "game_music_volume" && key != "game_sound_volume" && key != "game_playback";
+    }
+    return key.starts_with("fix_") || key == "switch_lock_strafe" || key == "switch_fov"
+           || key == "cutscene_widescreen";
+}
+
 void load(const std::filesystem::path& file) {
-    // Some devices cannot rename over an existing file. Recover the previous
-    // settings if a shutdown interrupted that device's replacement sequence.
-    std::error_code recovered;
-    const auto previous = std::filesystem::path(file.string() + ".previous");
-    if (!std::filesystem::exists(file, recovered)
-        && std::filesystem::is_regular_file(previous, recovered)) {
-        std::filesystem::rename(previous, file, recovered);
+    recover(file);
+    std::error_code found;
+    bool shared = false;
+    if (!g_shared_file.empty()) {
+        recover(g_shared_file);
+        shared = std::filesystem::is_regular_file(g_shared_file, found);
     }
     g_file = file;
     g_file_seen = file_time();
@@ -458,7 +564,10 @@ void load(const std::filesystem::path& file) {
     g_settings = Settings{};
     fixes::reset();
     Settings& s = g_settings;
-    std::ifstream in(file);
+    // Without a shared file yet (an installation from before it), the game's own says everything.
+    std::string text = shared ? only_keys(read_text(g_shared_file), false) : std::string();
+    text += shared ? only_keys(read_text(file), true) : read_text(file);
+    std::istringstream in(text);
     // A file from before `vsync` was a key of its own: a frame waited for the display only at the
     // "display" frame rate, and so it does until the player says otherwise.
     bool has_vsync = false;
@@ -850,16 +959,6 @@ bool first_start_display(bool scripted) {
     return true;
 }
 
-void start_game(const std::filesystem::path& file, bool from_launcher) {
-    if (from_launcher && g_file.lexically_normal() == file.lexically_normal()) {
-        platform::controller::sanitize(g_settings.controller);
-        g_gain = gain_now();
-        log::info("using live launcher settings from {}", file.string());
-        return;
-    }
-    load(file);
-}
-
 std::string summary() {
     const Settings& s = g_settings;
     const std::string window = s.window_width > 0 && s.window_height > 0
@@ -888,17 +987,7 @@ bool save() {
     if (g_file.empty()) {
         return false;
     }
-    std::error_code made;
-    std::filesystem::create_directories(g_file.parent_path(), made);
-    // Through a file beside it, then over the old one: a stop mid-write (Android ends a game in
-    // the background) leaves the settings as they were, not an empty file.
-    std::filesystem::path written = g_file;
-    written += ".new";
-    std::ofstream out(written, std::ios::trunc);
-    if (!out) {
-        log::warn("the settings could not be written to {}", g_file.string());
-        return false;
-    }
+    std::ostringstream out;
     const Settings& s = g_settings;
     out << "# OpenRAC: the port's settings (the Video options page of the game's menu changes "
            "them;\n"
@@ -1049,43 +1138,15 @@ bool save() {
             out << fixes::fix(i).key << " = " << (fixes::on(i) ? 1 : 0) << "\n";
         }
     }
-    out.close();
-    std::error_code moved;
-#ifdef __SWITCH__
-    // The stream must reach the SD before replacing the last good settings.
-    if (!out.fail()) {
-        FILE* sync = std::fopen(written.string().c_str(), "r+b");
-        bool ok = sync && fsync(fileno(sync)) == 0;
-        if (sync && std::fclose(sync) != 0) ok = false;
-        if (!ok) {
-            log::warn("the settings could not be flushed to {}", written.string());
-            return false;
-        }
+    const std::string text = out.str();
+    const bool saved = g_shared_file.empty()
+                           ? write_text(g_file, text)
+                           : write_text(g_shared_file, only_keys(text, false))
+                                 && write_text(g_file, only_keys(text, true));
+    if (saved) {
+        g_file_seen = file_time();
     }
-#endif
-    if (!out.fail()) {
-        std::filesystem::rename(written, g_file, moved);
-        if (moved == std::errc::file_exists || moved == std::errc::permission_denied) {
-            std::error_code backup_error;
-            if (std::filesystem::is_regular_file(g_file, backup_error)) {
-                const auto previous = std::filesystem::path(g_file.string() + ".previous");
-                std::filesystem::remove(previous, backup_error);
-                if (!backup_error) std::filesystem::rename(g_file, previous, backup_error);
-                if (!backup_error) {
-                    std::filesystem::rename(written, g_file, moved);
-                    if (moved) std::filesystem::rename(previous, g_file, backup_error);
-                    else std::filesystem::remove(previous, backup_error);
-                }
-            }
-        }
-    }
-    if (out.fail() || moved) {
-        log::warn("the settings could not be written to {}", g_file.string());
-        std::filesystem::remove(written, moved);
-        return false;
-    }
-    g_file_seen = file_time();
-    return true;
+    return saved;
 }
 
 bool reread_keyboard_mouse() {

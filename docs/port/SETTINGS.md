@@ -19,7 +19,10 @@ modes, the context, the graphics card).
 The file is `<data home>/openrac/settings/<id>.ini` (`--settings FILE` names
 another), `key = value` a line, `#` for a comment. It is read at start and
 written whenever a setting changes. An unknown value is reported in the log
-and the default used; an unknown key is ignored. `<data home>/openrac`, where
+and the default used; an unknown key is ignored. On the Switch, what every
+game shares is in `settings/shared.ini` instead and `<id>.ini` keeps the game's
+own keys (`settings::game_key`: `fix_*`, `switch_lock_strafe`, `switch_fov`,
+`cutscene_widescreen`, and `game_*` but for the volumes and the playback mode). `<data home>/openrac`, where
 the memory cards are too, is `%LOCALAPPDATA%\openrac` on Windows,
 `~/Library/Application Support/OpenRAC` on macOS and `$XDG_DATA_HOME/openrac`
 (or `~/.local/share/openrac`) elsewhere. On Windows, older builds kept it in

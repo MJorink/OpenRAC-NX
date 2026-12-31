@@ -6,19 +6,35 @@ what differs.
 For cloning the public Switch branch, prerequisites, installation and controls,
 start with the [OpenRAC-NX README](../../../README.md).
 
-Starting without arguments opens the controller-operated launch menu. L/R moves between the
-sections along the top: Play, Settings, Saves, Customize, Setup and About. Settings (Display,
-Audio, Gameplay, Controller, Game fixes) and Customize (Artwork, Appearance) open on their page
-list: Up/Down picks a page and A or Right opens it. In a page, Up/Down selects a row and
-Left/Right or A changes it, and a side panel explains the selected row. B goes back to the page
-list, then to Play. Changes persist in `sdmc:/switch/openrac/settings/rac1-pal.ini`. X checks the
-installation and save storage, and + exits. Notices show in the bottom bar for a few seconds.
-The launcher is graphical and supports touch as well as controller input. In the deko3d build it
-is drawn with deko3d too (the picture is drawn on the CPU and copied to the screen by the GPU's
-copy engine), so no OpenGL context is opened before the game.
-A on the Play page, or ZL, starts the game once disc, assets and writable save
-storage checks pass. The Saves tab reports write/close/read-back health and the
-number of stored files under `/switch/openrac/memcard/SCES_509.16/`.
+## The launcher
+
+`OpenRAC-NX.nro` (`openrac-launcher`, `launcher.cpp`) is one launcher for every game and holds none:
+each game is a program of its own, `games/openrac-<id>.nro`, because the decompilations name their
+functions alike and cannot be linked together. The launcher prepares a game from its ISO, keeps the
+settings, and has the homebrew loader start the game's program when it ends (`envSetNextLoad`). A
+game opened by itself, without arguments, hands over to the launcher.
+
+- **Home** shows the games in a row (`launcher_games.cpp`). L/R, the left stick or Left/Right choose
+  one. A plays it, or prepares it first if it needs that. + exits.
+- **Y** opens the side bar with the other pages, B goes back.
+- **Settings for all games:** Display, Audio, Gameplay, Controller. **Settings for one game:** a page
+  per game with what only it has (language, lock-strafe, field of view), its fixes, and **Prepare
+  again**, which checks the ISO and every prepared level and makes what is missing or damaged again.
+- **Saves** checks each game's save folder. **Artwork** and **Appearance** are in
+  [SWITCH_LAUNCHER_ARTWORK.md](../../../docs/port/SWITCH_LAUNCHER_ARTWORK.md) and
+  [SWITCH_LAUNCHER_APPEARANCE.md](../../../docs/port/SWITCH_LAUNCHER_APPEARANCE.md).
+
+Settings are in `sdmc:/switch/openrac/settings/`: `shared.ini` for every game, `<id>.ini` for the
+keys that are one game's (`settings::game_key`). The game's own Video page writes the same files. An
+installation from before `shared.ini` gets it from the first game's settings; the other games'
+display, audio and controller settings give way to it. With `--settings FILE` a game reads and writes
+that file alone.
+
+The launcher is drawn on the CPU and shown with deko3d (OpenGL in the OpenGL build, whose programs
+are `OpenRAC-NX-OpenGL.nro` and `games/openrac-<id>-opengl.nro`).
+
+## Controls and settings
+
 B in game is PS2 Cross, A is Circle, X is Triangle and Y is Square.
 
 The **Controller** page adds saved movement/camera deadzones, camera speed,
@@ -27,9 +43,6 @@ replacement button; confirm it by releasing it. Left/Right cycles bindings,
 X clears one, and the last row restores defaults. Occupied buttons swap
 assignments. Plus + Minus together or the touch Cancel button cancels capture.
 Menu navigation and the physical L + R + Minus exit chord cannot be remapped.
-The launcher was redesigned on 2026-10-29 (dark navy and amber by default; Customize >
-Appearance still changes every colour). The upstream logo and the About page remain.
-The OpenGL and Vulkan builds show the launcher through OpenGL; the deko3d build through deko3d.
 
 The Display page's **Render resolution** selects Auto, 640x480 (4:3),
 854x480 (16:9), 960x540 (16:9), 1280x720 (16:9), 1024x768 (4:3), or
@@ -48,9 +61,9 @@ During gameplay, hold **ZL** (the default L2 binding) for third-person lock-stra
 independently of Ratchet's facing and right stick turns the camera/aim. Release
 ZL to return to normal movement. ZR keeps its original behavior. This is a
 built-in console control extension, including when external mods are disabled.
-The Gameplay page's **Lock-strafe camera** switch disables this extension and
+The **Lock-strafe camera** switch on the game's page disables this extension and
 restores the original L2 behavior; it defaults to On and persists between launches.
-The Gameplay page's experimental **Field of view** setting ranges from 85% to
+The experimental **Field of view** setting ranges from 85% to
 120% in 5% steps; 100% preserves the original view. It scales both world-camera
 FOV tangents during on-foot gameplay and retains the game's camera zoom changes.
 Menus, movies and non-gameplay camera modes use the original projection. Some
@@ -58,8 +71,6 @@ game-generated edge effects may still pop into view because their original cull
 tests are unchanged; test wider FOV settings on console before relying on them.
 It stays out of cutscenes, menus, vehicles and unsupported movement states.
 
-Launcher edits are handed directly to the game in the same process rather than
-reloaded from disk at launch; settings also persist through the shared INI file.
 Selecting the common Render resolution resets profile overrides to inherit that
 choice. Set Handheld/Docked resolution afterwards if you want separate profiles.
 Facing blends over a short 40 ms response time; grounded lateral movement uses
@@ -74,11 +85,6 @@ The implementation is adapted from OpenRAC/rac1-mods' GPL-3.0-or-later
 pinned at `2c5139c106de03a7ae2d0ef55a703a1d7c290d09`. CMake fetches that source
 and generates an L2-only variant using the compact guest-memory accessors.
 
-On the Play tab, with valid disc files, Y starts a headless boot test capped at 300 game frames.
-It stops earlier if it reaches an untranslated function. This is a diagnostic,
-not gameplay: no game picture is drawn. Hold L + R + Minus to exit at a game
-frame boundary. Its session log is `data/openrac-rac1-pal.log` on the SD card.
-
 **Experimental: basic gameplay has been reported working on a Switch.** The renderer, audio, input and
 compact guest-memory implementations compile and link, and the compact address
 translation passes PC tests. Complete playthroughs, movie-audio changes and
@@ -90,14 +96,14 @@ Explicit command-line arguments retain CLI use; `--window` enables rendering.
 
 ## First-launch setup on Switch
 
-Copy the NRO and the supported PAL v2.00 ISO into `/switch/openrac/`. Other games' ISOs may be
+Copy the launcher and the supported PAL v2.00 ISO into `/switch/openrac/`, and the game's NRO into
+`/switch/openrac/games/`. Other games' ISOs may be
 there too: setup picks this game's by its boot files.
 Leave at least 2 GiB extra SD space and launch in full application mode.
-Setup starts automatically when level data is missing or preparation was
-interrupted. It verifies the ISO's size, boot identity and full SHA-1 against
+A on a game whose level data is missing or incomplete starts setup. It verifies the ISO's size, boot identity and full SHA-1 against
 the known PAL build, extracts the boot files, and creates all 21 scene caches.
 The progress screen can be cancelled with +; completed levels are reused.
-The Setup tab's A action also prepares, resumes or repairs the data.
+**Prepare again** on the game's page also resumes or repairs the data.
 
 The ISO stays in its original location. `data/iso_data/rac1/disc-path.txt`
 records its path, used for game sector reads and level overlays. Do not move
@@ -105,7 +111,7 @@ or delete it after preparation. No second multi-gigabyte copy is made.
 
 Each `data/port/pal/level_NN/scene.orcache` is written through a partial file,
 flushed to SD, checksummed and published before its completion manifest.
-A setup-in-progress marker prevents Play during an interrupted installation.
+A setup-in-progress marker keeps the game from starting after an interrupted installation.
 Versioned cache headers reject incompatible layouts; repair regenerates bad
 caches. Saves and player settings are not reset. The cache format is internal
 to this build and can be regenerated from the disc; do not distribute caches.
@@ -135,7 +141,8 @@ validates the complete ISO. Extraction does not build or launch the game.
 Copy the prepared files to the SD card, keeping this layout:
 
 ```text
-/switch/openrac/openrac-rac1-pal.nro
+/switch/openrac/OpenRAC-NX.nro
+/switch/openrac/games/openrac-rac1-pal.nro
 /switch/openrac/data/iso_data/rac1/disc.iso
 /switch/openrac/data/iso_data/rac1/SCES_509.16
 /switch/openrac/data/iso_data/rac1/SYSTEM.CNF
@@ -153,8 +160,8 @@ ELF headers; complete disc validation happens in the PC extractor.
 
 ## Going Commando
 
-`rac2-ntsc` is Going Commando, NTSC-U v1.01 (`SCUS_972.68`), built into an NRO of its own that sits
-beside the first game's:
+`rac2-ntsc` is Going Commando, NTSC-U v1.01 (`SCUS_972.68`), built into an NRO of its own beside
+the first game's, in `games/`:
 
 ```sh
 git submodule update --init games/rac2/decomp
@@ -173,10 +180,10 @@ OPENRAC_HOSTGEN_NO_DISC=1 cmake --build build-switch-rac2 --target openrac-rac2-
 - hostgen needs Python 3.12 or newer here and Clang; the stock devkitA64 image's Python 3.11 is too old.
 - Setup prepares 31 scenes (levels 0 to 20, 22 to 26 and 30, and the flights 95 to 98), about 1.7 GB,
   into `data/port/ntsc` and `data/iso_data/rac2`. Nothing is shared with the first game's folders.
-- Saves are in `memcard/SCUS_972.68/`, settings in `settings/rac2-ntsc.ini`, and the launcher's
-  artwork and appearance in `artwork/rac2-ntsc/` (a SteamGridDB key saved for the first game is used).
+- Saves are in `memcard/SCUS_972.68/`, its own settings in `settings/rac2-ntsc.ini`, and its
+  artwork in `artwork/rac2-ntsc/`.
 - Lock-strafe and Field of view are hooks into the first game's camera, and the disc has one language:
-  the Gameplay page leaves those three rows out.
+  its page leaves those three rows out.
 - There is no vibration: the Switch port has no rumble output yet.
 
 The scenes are converted by `port/scene/disc_import_rac2.cpp`. To compare them with the PC export, build
@@ -192,7 +199,7 @@ One run on a Switch so far (handheld, raised clocks): setup prepared all 31 scen
 and the first level ran through to the flight after it. Later levels, saving, docked play, frame rate
 and movies still need hardware testing.
 
-## Build and open the dashboard
+## Build and open the launcher
 
 From `port/`, with devkitPro's Switch toolchain installed:
 
@@ -202,11 +209,12 @@ cmake -B build-switch \
   -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake \
   -DSWITCH=ON -DOPENRAC_PORT_WINDOW=ON -DOPENRAC_GAME_IDS=rac1-pal \
   -DOPENRAC_VULKAN=OFF -DOPENRAC_ENHANCED_RENDERING=OFF
-cmake --build build-switch --target openrac-rac1-pal_nro -j8
+cmake --build build-switch --target openrac-launcher_nro openrac-rac1-pal_nro -j8
 ```
 
-Copy `build-switch/openrac-rac1-pal.nro` to the location above and select it
-in Homebrew Menu. The dashboard opens even before disc files are copied.
+`-DOPENRAC_GAME_IDS="rac1-pal;rac2-ntsc"` builds both games in one folder. Copy
+`build-switch/OpenRAC-NX.nro` and the games' NROs to the locations above and open OpenRAC-NX in
+Homebrew Menu. The launcher opens even before disc files are copied.
 Use the NRO output; an ELF alone is not a Homebrew Menu application.
 
 The game draws with deko3d, the Switch's own GPU API (`renderer/dkgl`, its shaders

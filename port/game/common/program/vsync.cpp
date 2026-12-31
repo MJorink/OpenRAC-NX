@@ -43,7 +43,6 @@
 #include "program/undrawn_ticks.h"
 #ifdef __SWITCH__
 #include <switch.h>
-#include "platform/switch/launcher.h"
 #endif
 
 #include "game/common/frontend/tick_phases.h"
@@ -431,7 +430,6 @@ int vsync() {
         openrac_sound_stop_readers();
         std::exit(0);
     }
-    platform::switch_update_console();
 #endif
     // [debug tools] The game's own code stops here and goes on when this returns: its time is the
     // tick's (common/stats.h). The tick's frame of measurements begins.

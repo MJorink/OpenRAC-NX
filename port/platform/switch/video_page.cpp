@@ -5,9 +5,9 @@
 #include <string>
 #include <string_view>
 
-#include "platform/switch/launcher.h"
 #include "platform/switch/overlay_stats.h"
 #include "platform/switch/render_resolution.h"
+#include "platform/switch/settings_rows.h"
 #include "platform/switch/video_preset.h"
 #include "settings.h"
 
@@ -34,11 +34,6 @@ enum Row {
     kRows = kFov  // both are hooks into the first game's camera (cmake/SwitchStrafe.cmake)
 #endif
 };
-
-// The launcher's rows these step (launcher.cpp, change): Display's, then Gameplay's.
-constexpr int kLauncherMsaa = 3, kLauncherAnisotropy = 5, kLauncherDrawDistance = 6,
-              kLauncherFrameRate = 8, kLauncherFrameCap = 9, kLauncherFrameCounter = 10;
-constexpr int kLauncherLockStrafe = 3, kLauncherFov = 4;
 
 // A percentage as a factor: the game's font draws a pad button for the percent sign.
 std::string factor(int percent) {
@@ -156,28 +151,28 @@ void step(int row, int by) {
             break;
         }
         case kMsaa:
-            switch_launcher_change(kLauncherDisplayTab, kLauncherMsaa, by);
+            settings_rows::step(settings_rows::Row::Msaa, by);
             break;
         case kAnisotropy:
-            switch_launcher_change(kLauncherDisplayTab, kLauncherAnisotropy, by);
+            settings_rows::step(settings_rows::Row::Anisotropy, by);
             break;
         case kDrawDistance:
-            switch_launcher_change(kLauncherDisplayTab, kLauncherDrawDistance, by);
+            settings_rows::step(settings_rows::Row::DrawDistance, by);
             break;
         case kFrameRate:
-            switch_launcher_change(kLauncherDisplayTab, kLauncherFrameRate, by);
+            settings_rows::step(settings_rows::Row::FrameRate, by);
             break;
         case kFrameCap:
-            switch_launcher_change(kLauncherDisplayTab, kLauncherFrameCap, by);
+            settings_rows::step(settings_rows::Row::FrameCap, by);
             break;
         case kFrameCounter:
-            switch_launcher_change(kLauncherDisplayTab, kLauncherFrameCounter, by);
+            settings_rows::step(settings_rows::Row::FrameCounter, by);
             break;
         case kFov:
-            switch_launcher_change(kLauncherGameplayTab, kLauncherFov, by);
+            settings_rows::step(settings_rows::Row::FieldOfView, by);
             break;
         case kLockStrafe:
-            switch_launcher_change(kLauncherGameplayTab, kLauncherLockStrafe, by);
+            settings_rows::step(settings_rows::Row::LockStrafe, by);
             break;
         default:
             break;

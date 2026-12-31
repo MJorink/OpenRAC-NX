@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Switch launcher's picture, drawn on the CPU into one 1280x720 RGBA buffer: a top bar of
-// sections (L / R), the page, and a bottom bar of button hints. Colours come from the launcher's
+// The Switch launcher's picture, drawn on the CPU into one 1280x720 RGBA buffer: the games or a
+// page, the side bar over it, and a bottom bar of button hints. Colours come from the launcher's
 // appearance settings (launcher_appearance.h); the layout constants are shared with the input code
 // in launcher_ui.h, so what a touch hits is what is drawn.
 #include <algorithm>
@@ -50,8 +50,6 @@ unsigned codepoint(const std::string& s, std::size_t& i) {
     return c;
 }
 
-// A button hint in the bottom bar.
-enum class Key { A, B, X, Y, LR, LeftRight, UpDown, Plus };
 struct Hint {
     Key key;
     const char* label;
@@ -396,271 +394,228 @@ struct Canvas::Impl {
     }
     int key_width(Key k) { return k == Key::LR ? 50 : (k == Key::LeftRight || k == Key::UpDown) ? 46 : 26; }
 
-    void top_bar(int active_section, const char* centre_title = nullptr) {
-        rect(0, 0, kWidth, kTopBar, bar);
-        rect(0, kTopBar - 1, kWidth, 1, line);
-        bolt(40, 22, 30, accent);
-        text(80, 16, "OpenRAC-NX", 22, text_c, 200, true);
-        text(81, 46, std::string(switch_build::kLabel) + "  ·  " + switch_build::kBuildLabel, 12, muted, 190);
-        if (centre_title) {
-            text_mid(kWidth / 2, 38, centre_title, 17, muted);
-        } else {
-            // L, the sections, R.
-            const int left = kSectionX - 46;
-            rect(left, 25, 38, 26, mix(bar, muted, 120), 8);
-            rect(left + 2, 27, 34, 22, bar, 7);
-            text_mid(left + 19, 38, "L", 14, nav);
-            for (int i = 0; i < kSectionCount; ++i) {
-                const int x = kSectionX + i * kSectionStep;
-                const bool on = i == active_section;
-                if (on) rect(x, kSectionY, kSectionW, kSectionH, soft_accent, 22);
-                text_mid(x + kSectionW / 2, kSectionY + kSectionH / 2, kSectionNames[i], 19, on ? accent : nav);
-            }
-            const int right = kSectionX + kSectionCount * kSectionStep + 4;
-            rect(right, 25, 38, 26, mix(bar, muted, 120), 8);
-            rect(right + 2, 27, 34, 22, bar, 7);
-            text_mid(right + 19, 38, "R", 14, nav);
-        }
-        text_right(kWidth - 40, 30, identity.disc, 13, muted);
-    }
-
     // The bottom bar: button hints, or a notice in their place while there is one.
+    struct Hit {
+        int from, to;
+        Key key;
+    };
+    std::vector<Hit> hits;
     void footer(std::initializer_list<Hint> hints, const char* exit_label = "Exit", const std::string& notice = {}) {
         rect(0, kFooterY, kWidth, kHeight - kFooterY, bar);
         rect(0, kFooterY, kWidth, 1, line);
+        hits.clear();
         const int cy = kFooterY + 29;
         int x = 40;
         if (!notice.empty()) {
             disc(x + 13, cy, 13, soft_accent);
             rect(x + 12, cy - 7, 3, 9, accent, 1);
             rect(x + 12, cy + 4, 3, 3, accent, 1);
-            text(x + 36, mid_top(cy, 17), notice, 17, text_c, 940);
-        }
-        for (const Hint& h : hints) {
-            if (!notice.empty()) break;
-            key(h.key, x, cy);
-            x += key_width(h.key) + 9;
-            text(x, mid_top(cy, 16), h.label, 16, nav);
-            x += width(h.label, 16) + 28;
+            text(x + 36, mid_top(cy, 17), notice, 17, text_c, 1000);
+        } else {
+            for (const Hint& h : hints) {
+                const int from = x;
+                key(h.key, x, cy);
+                x += key_width(h.key) + 9;
+                text(x, mid_top(cy, 16), h.label, 16, nav);
+                x += width(h.label, 16);
+                hits.push_back({from - 10, x + 10, h.key});
+                x += 28;
+            }
         }
         if (exit_label) {
             const int w = width(exit_label, 16);
             key(Key::Plus, kWidth - 40 - w - 35, cy);
             text(kWidth - 40 - w, mid_top(cy, 16), exit_label, 16, nav);
+            hits.push_back({kWidth - 40 - w - 45, kWidth, Key::Plus});
         }
     }
 
-    void status_icon(int cx, int cy, bool good) {
-        disc(cx, cy, 22, good ? ok_bg : warn_bg);
-        if (good) {
-            check(cx, cy, 13, ok);
-        } else {
-            rect(cx - 1, cy - 9, 3, 11, warn, 1);
-            rect(cx - 1, cy + 5, 3, 3, warn, 1);
-        }
-    }
-
-    // ---- Page-list icons ----
-    void page_icon(int tab, int cx, int cy, Color c) {
-        switch (tab) {
-            case 1:  // display
-                rect(cx - 10, cy - 8, 20, 14, c, 3); rect(cx - 8, cy - 6, 16, 10, raised, 2);
+    // ---- Page icons ----
+    void page_icon(Page page, int cx, int cy, Color c, Color hole) {
+        switch (page) {
+            case Page::Display:
+                rect(cx - 10, cy - 8, 20, 14, c, 3); rect(cx - 8, cy - 6, 16, 10, hole, 2);
                 rect(cx - 4, cy + 9, 8, 2, c, 1);
                 break;
-            case 2:  // speaker
+            case Page::Audio:  // speaker
                 rect(cx - 9, cy - 4, 5, 8, c, 1);
                 triangle(cx - 5, cy - 4, cx + 2, cy - 9, cx + 2, cy + 9, c);
                 triangle(cx - 5, cy - 4, cx + 2, cy + 9, cx - 5, cy + 4, c);
                 segment(cx + 6, cy - 4, cx + 8, cy, 2, c); segment(cx + 8, cy, cx + 6, cy + 4, 2, c);
                 break;
-            case 3:  // gameplay: a clock face
+            case Page::Gameplay:  // a clock face
                 ring(cx, cy, 9, 2, c); segment(cx, cy - 5, cx, cy, 2, c); segment(cx, cy, cx + 4, cy + 3, 2, c);
                 break;
-            case 7:  // controller
-                rect(cx - 11, cy - 6, 22, 13, c, 6); rect(cx - 9, cy - 4, 18, 9, raised, 4);
+            case Page::Controller:
+                rect(cx - 11, cy - 6, 22, 13, c, 6); rect(cx - 9, cy - 4, 18, 9, hole, 4);
                 rect(cx - 7, cy - 1, 6, 2, c, 1); rect(cx - 5, cy - 3, 2, 6, c, 1); disc(cx + 5, cy, 1.6f, c);
                 break;
-            case 4:  // wrench
+            case Page::Game:  // wrench
                 ring(cx + 3, cy - 3, 5, 2.4f, c); segment(cx - 8, cy + 8, cx, cy, 3, c);
                 break;
-            case kArtworkTab:  // picture
-                rect(cx - 10, cy - 8, 20, 16, c, 3); rect(cx - 8, cy - 6, 16, 12, raised, 2);
+            case Page::Artwork:  // picture
+                rect(cx - 10, cy - 8, 20, 16, c, 3); rect(cx - 8, cy - 6, 16, 12, hole, 2);
                 triangle(cx - 7, cy + 5, cx - 2, cy - 2, cx + 3, cy + 5, c); disc(cx + 4, cy - 2, 2, c);
                 break;
-            default:  // appearance: palette
+            case Page::Appearance:  // palette
                 ring(cx, cy, 9, 2, c); disc(cx - 3, cy - 3, 1.8f, c); disc(cx + 3, cy - 3, 1.8f, c); disc(cx + 4, cy + 3, 1.8f, c);
+                break;
+            case Page::Saves:  // memory card
+                rect(cx - 8, cy - 10, 16, 20, c, 3); rect(cx - 6, cy - 8, 12, 16, hole, 2);
+                rect(cx - 4, cy - 6, 8, 6, c, 1);
+                break;
+            default:  // About
+                ring(cx, cy, 9, 2, c); rect(cx - 1, cy - 1, 2, 6, c, 1); rect(cx - 1, cy - 5, 2, 2, c, 1);
                 break;
         }
     }
 
-    void background(int active_section, const char* centre_title = nullptr) {
+    void clear() {
         theme();
         std::fill(pixels.begin(), pixels.end(), ink | 0xff000000u);
-        top_bar(active_section, centre_title);
+    }
+
+    void brand() {
+        bolt(40, 24, 28, accent);
+        text(78, mid_top(38, 21, true), "OpenRAC-NX", 21, text_c, 300, true);
+    }
+
+    // ---- Home: the games in a row ----
+
+    // A picture scaled once to a size it is drawn at again and again, each pixel the mean of what
+    // it covers: the icons are drawn smaller than they are.
+    std::map<std::tuple<const artwork::Image*, int>, artwork::Image> squares;
+    const artwork::Image& square(const std::shared_ptr<const artwork::Image>& art, int size) {
+        const auto key = std::tuple(art.get(), size);
+        if (auto it = squares.find(key); it != squares.end()) return it->second;
+        artwork::Image out;
+        out.width = out.height = size;
+        out.pixels.resize(std::size_t(size) * size);
+        const int side = std::min(art->width, art->height);
+        const int ox = (art->width - side) / 2, oy = (art->height - side) / 2;
+        for (int y = 0; y < size; ++y) for (int x = 0; x < size; ++x) {
+            const int x0 = x * side / size, x1 = std::max(x0 + 1, (x + 1) * side / size);
+            const int y0 = y * side / size, y1 = std::max(y0 + 1, (y + 1) * side / size);
+            unsigned r = 0, g = 0, b = 0, n = 0;
+            for (int yy = y0; yy < y1; ++yy) for (int xx = x0; xx < x1; ++xx, ++n) {
+                const Color c = art->pixels[std::size_t(oy + yy) * art->width + ox + xx];
+                r += red(c); g += green(c); b += blue(c);
+            }
+            out.pixels[std::size_t(y) * size + x] = rgb(r / n, g / n, b / n);
+        }
+        return squares.emplace(key, std::move(out)).first->second;
+    }
+
+    void home(const View& v) {
+        if (v.background) {
+            image(*v.background, 0, 0, kWidth, kHeight);
+            rect(0, 0, kWidth, kHeight, ink, 0, unsigned(v.appearance.tint * 255 / 100));
+        }
+        brand();
+        text_right(kWidth - 40, mid_top(38, 14), std::string(switch_build::kLabel) + "  ·  " + switch_build::kBuildLabel, 14, muted);
+        const int count = int(v.games.size());
+        for (int i = 0; i < count; ++i) {
+            const auto& game = v.games[i];
+            const bool on = i == v.game, soon = game.status == Status::ComingSoon;
+            const Box b = card_box(i, count, v.game);
+            const int radius = on ? 30 : 24;
+            if (on) rect(b.x - 7, b.y - 7, b.w + 14, b.h + 14, accent, radius + 7);
+            if (on) rect(b.x - 3, b.y - 3, b.w + 6, b.h + 6, ink, radius + 3);
+            if (game.art) image(square(game.art, b.w), b.x, b.y, b.w, b.h, true, radius);
+            else rect(b.x, b.y, b.w, b.h, panel, radius);
+            // The others step back; one that cannot be played yet more so.
+            const unsigned dim = soon ? (on ? 120 : 185) : on ? 0 : 110;
+            if (dim) rect(b.x, b.y, b.w, b.h, ink, radius, dim);
+            const int cx = b.x + b.w / 2;
+            int y = b.y + b.h + (on ? 24 : 18);
+            text_centre(cx, y, game.title, on ? 30 : 20, on ? text_c : nav, true);
+            y += on ? 44 : 30;
+            const Color state = game.status == Status::Ready ? ok : soon ? muted : warn;
+            const int size = on ? 17 : 14, w = width(game.detail, size) + 18;
+            disc(cx - w / 2 + 4, y + 10, on ? 5 : 4, state);
+            text(cx - w / 2 + 18, mid_top(y + 10, size), game.detail, size, on ? text_c : muted);
+        }
+        const Status status = v.games.empty() ? Status::ComingSoon : v.games[v.game].status;
+        if (status == Status::Ready) {
+            footer({{Key::A, "Play"}, {Key::LR, "Choose game"}, {Key::Y, "Menu"}}, "Exit", v.notice);
+        } else if (status == Status::Unprepared) {
+            footer({{Key::A, "Prepare"}, {Key::LR, "Choose game"}, {Key::Y, "Menu"}}, "Exit", v.notice);
+        } else {
+            footer({{Key::LR, "Choose game"}, {Key::Y, "Menu"}}, "Exit", v.notice);
+        }
+    }
+
+    // ---- The side bar, over the page it was opened from ----
+    void side_bar(const View& v) {
+        rect(kMenuW, 0, kWidth - kMenuW, kFooterY, rgb(0, 0, 0), 0, 150);
+        rect(0, 0, kMenuW, kFooterY, bar);
+        rect(kMenuW - 1, 0, 1, kFooterY, line);
+        brand();
+        for (int i = 0; i < int(v.entries.size()); ++i) {
+            const auto& entry = v.entries[i];
+            const Box b = menu_box(v.entries, i);
+            if (entry.section) label(b.x + 14, b.y - 22, entry.section, muted, 12);
+            const bool on = i == v.entry;
+            if (on) {
+                rect(b.x, b.y, b.w, b.h, accent, 12);
+                rect(b.x + 2, b.y + 2, b.w - 4, b.h - 4, raised, 10);
+            }
+            page_icon(entry.page, b.x + 28, b.y + b.h / 2, on ? accent : muted, on ? raised : bar);
+            text(b.x + 54, mid_top(b.y + b.h / 2, 18), entry.label, 18, on ? text_c : nav, b.w - 66);
+        }
+        footer({{Key::A, "Open"}, {Key::UpDown, "Move"}, {Key::B, "Close"}});
     }
 
     // ---- Pages ----
-    void play(const View& v) {
-        const auto& style = v.appearance;
-        const int x = kHeroX, y = kHeroY, w = kHeroW, h = kHeroH;
-        card(x, y, w, h, style.banner_color, 24);
-        if (v.banner_background) {
-            image(*v.banner_background, x + 1, y + 1, w - 2, h - 2, true, 23);
-            // The player's art, calmed, then a panel under the text so it stays readable.
-            rect(x + 1, y + 1, w - 2, h - 2, style.banner_color, 23, unsigned(style.tint * 255 / 300));
-        } else if (!v.window_art) {
-            // No art chosen: a planet, so the banner is not empty.
-            const float pcx = x + 920, pcy = y + 200, pr = 150;
-            for (int yy = int(pcy - pr - 1); yy <= int(pcy + pr + 1); ++yy) {
-                for (int xx = int(pcx - pr - 1); xx <= int(pcx + pr + 1); ++xx) {
-                    const float d = std::hypot(xx + .5f - pcx, yy + .5f - pcy);
-                    const float cover = std::clamp(pr - d + .5f, 0.f, 1.f);
-                    if (cover <= 0) continue;
-                    const float t = std::clamp(std::hypot(xx - (pcx - pr * .35f), yy - (pcy - pr * .4f)) / (pr * 1.5f), 0.f, 1.f);
-                    const Color shade = t < .45f ? mix(rgb(255, 197, 110), rgb(224, 122, 52), unsigned(t / .45f * 255))
-                                                 : mix(rgb(224, 122, 52), rgb(107, 42, 30), unsigned((t - .45f) / .55f * 255));
-                    pixel(xx, yy, shade, unsigned(cover * 255));
-                }
-            }
-            // Its ring, in front of the planet's lower half only.
-            const float rc = std::cos(-0.24f), rs = std::sin(-0.24f), ra = 232, rb = 30;
-            for (int yy = int(pcy - 90); yy <= int(pcy + 90); ++yy) {
-                for (int xx = int(pcx - 260); xx <= int(pcx + 260); ++xx) {
-                    const float px = xx + .5f - pcx, py = yy + .5f - pcy;
-                    const float u = px * rc + py * rs, vv = -px * rs + py * rc;
-                    const float e = std::sqrt((u * u) / (ra * ra) + (vv * vv) / (rb * rb));
-                    const float cover = std::clamp(1.6f - std::fabs(e - 1) * rb + .5f, 0.f, 1.f);
-                    if (cover <= 0 || xx >= x + w - 2 || (vv < 0 && std::hypot(px, py) < pr)) continue;
-                    pixel(xx, yy, rgb(255, 197, 110), unsigned(cover * 150));
-                }
-            }
-            disc(x + 1062, y + 318, 30, rgb(60, 127, 166));
-            disc(x + 1054, y + 310, 16, rgb(159, 232, 255), 90);
-            const int stars[][2] = {{690, 70}, {700, 330}, {1150, 70}, {940, 24}, {1170, 250}, {760, 220}, {790, 40}, {1130, 370}, {1180, 160}};
-            for (const auto& s : stars) disc(x + s[0], y + s[1], 1.4f, rgb(221, 230, 255));
-        }
-        if (v.window_art) image(*v.window_art, x + 790, y + 30, 380, h - 60, false);
-        // Readability panel on the left, fading out over the art.
-        const unsigned scrim = unsigned(std::max(style.tint, 60) * 255 / 100);
-        for (int col = 1; col < 761; ++col) {
-            const unsigned a = col <= 600 ? scrim : unsigned(scrim * (760 - col) / 160);
-            for (int row = 1; row < h - 1; ++row) {
-                // Inside the card's round left corners only.
-                float cover = 1;
-                const float r = 23, cx = x + 1 + r, cy = row < h / 2 ? y + 1 + r : y + h - 1 - r;
-                const float px = x + col + .5f, py = y + row + .5f;
-                if (px < cx && (row < h / 2 ? py < cy : py > cy)) cover = std::clamp(r - std::hypot(px - cx, py - cy) + .5f, 0.f, 1.f);
-                if (cover > 0) pixel(x + col, y + row, style.banner_color, unsigned(a * cover));
-            }
-        }
-
-        const Color title_c = style.banner_text;
-        const Color sub_c = mix(style.banner_color, title_c, 210);
-        int ty = y + 40;
-        if (!style.heading.empty()) { label(x + 48, ty, style.heading, accent, 14); ty += 24; }
-        if (!style.title.empty()) { text(x + 46, ty, style.title, 60, title_c, 560, true); ty += 76; }
-        // The subtitle's parts (split at '|') as chips.
-        int cx = x + 48;
-        std::string part;
-        std::istringstream parts(style.subtitle);
-        while (std::getline(parts, part, '|')) {
-            part.erase(0, part.find_first_not_of(' '));
-            part.erase(part.find_last_not_of(' ') + 1);
-            if (part.empty()) continue;
-            const int pw = width(part, 15) + 24;
-            if (cx + pw > x + 620) break;
-            rect(cx, ty, pw, 32, mix(style.banner_color, title_c, 34), 10);
-            text(cx + 12, ty + 7, part, 15, sub_c);
-            cx += pw + 8;
-        }
-        const bool ready = v.disc && v.executable && v.levels && v.writable;
-        rect(kLaunchX, kLaunchY, kLaunchW, kLaunchH, accent, 18);
-        disc(kLaunchX + 33, kLaunchY + 32, 19, on_accent);
-        text_mid(kLaunchX + 33, kLaunchY + 32, "A", 22, accent);
-        text(kLaunchX + 64, mid_top(kLaunchY + 32, 23), ready ? "Launch game" : "Check setup", 23, on_accent, kLaunchW - 74);
-        if (v.disc && v.executable) {
-            rect(kBootX, kLaunchY, kBootW, kLaunchH, mix(style.banner_color, title_c, 60), 18);
-            rect(kBootX + 2, kLaunchY + 2, kBootW - 4, kLaunchH - 4, mix(style.banner_color, ink, 60), 16);
-            ring(kBootX + 30, kLaunchY + 32, 15, 1.6f, mix(title_c, style.banner_color, 90));
-            text_mid(kBootX + 30, kLaunchY + 32, "Y", 17, title_c);
-            text(kBootX + 56, mid_top(kLaunchY + 32, 19), "Diagnostic boot", 19, title_c, kBootW - 66);
-        }
-        if (!v.banner_background && !v.window_art) {
-            const std::string hint = "Banner art: Customize > Artwork";
-            const int hw = width(hint, 13) + 24;
-            rect(x + w - hw - 18, y + 18, hw, 30, ink, 10, 190);
-            text(x + w - hw - 6, mid_top(y + 33, 13), hint, 13, muted);
-        }
-
-        // Readiness.
-        const bool good[] = {v.disc && v.executable, v.levels, v.writable};
-        const char* titles[] = {"DISC IMAGE", "GAME ASSETS", "SAVE STORAGE"};
-        const char* fine[] = {"ISO found in /switch/openrac/", "All scenes prepared", "Write and read-back passed"};
-        const std::string copy_iso = "Copy your " + identity.region + " ISO to /switch/openrac/";
-        const char* bad[] = {copy_iso.c_str(), "Open Setup to prepare them", "Check the SD card"};
-        const int cw = (kHeroW - 32) / 3;
-        for (int i = 0; i < 3; ++i) {
-            const int sx = kHeroX + i * (cw + 16);
-            card(sx, kStatusY, cw, kStatusH, panel, 18, good[i] ? line : mix(line, warn, 90));
-            status_icon(sx + 44, kStatusY + kStatusH / 2, good[i]);
-            label(sx + 80, kStatusY + 25, titles[i], muted, 12);
-            text(sx + 80, kStatusY + 46, good[i] ? "Ready" : "Needs attention", 22, good[i] ? text_c : warn);
-            text(sx + 80, kStatusY + 78, good[i] ? fine[i] : bad[i], 14, muted, cw - 96);
-        }
-        footer({{Key::A, ready ? "Launch" : "Check setup"}, {Key::X, "Recheck installation"},
-                {Key::Y, "Diagnostic boot"}, {Key::LR, "Sections"}}, "Exit", v.notice);
+    void page_title(const View& v) {
+        rect(0, 0, kWidth, 76, bar);
+        rect(0, 75, kWidth, 1, line);
+        page_icon(v.page, 58, 38, accent, bar);
+        text(88, mid_top(38, 26, true), v.title, 26, text_c, 700, true);
+        text_right(kWidth - 40, mid_top(38, 16), v.scope, 16, muted);
     }
 
-    // Settings and Customize: the page list, the rows, and a panel about the selected row.
-    void paged(const View& v) {
-        const int section = section_of(v.tab);
-        label(kPageX + 16, 102, section == 1 ? "SETTINGS" : "CUSTOMIZE", muted, 12);
-        const auto pages = section_pages(section);
-        for (std::size_t i = 0; i < pages.size(); ++i) {
-            const int py = kPageY + int(i) * kPageStep;
-            const bool on = pages[i] == v.tab;
-            if (on) {
-                if (v.pages_focus) rect(kPageX, py, kPageW, kPageH, accent, 14);
-                rect(kPageX + (v.pages_focus ? 2 : 0), py + (v.pages_focus ? 2 : 0), kPageW - (v.pages_focus ? 4 : 0),
-                     kPageH - (v.pages_focus ? 4 : 0), raised, v.pages_focus ? 12 : 14);
-            }
-            page_icon(pages[i], kPageX + 30, py + kPageH / 2, on ? accent : muted);
-            text(kPageX + 56, mid_top(py + kPageH / 2, 19), page_name(pages[i]), 19, on ? text_c : nav, kPageW - 70);
-        }
-
-        // Rows.
+    // A page of rows, and a panel about the selected row.
+    void rows(const View& v) {
         card(kRowsX, kRowsY, kRowsW, kRowsH, panel, 20);
         const int n = int(v.rows.size());
         const int first = first_visible_row(v.selected), end = std::min(n, first + kVisibleRows);
-        const bool artwork = v.tab == kArtworkTab;
+        const bool artwork = v.page == Page::Artwork;
         for (int i = first; i < end; ++i) {
             const int ry = kRowY + (i - first) * kRowStep;
-            const bool sel = i == v.selected && !v.pages_focus;
+            const auto& row = v.rows[i];
+            const int mid = ry + kRowH / 2;
+            if (row.heading) {
+                label(kRowX + 18, ry + 26, row.label, accent, 13);
+                continue;
+            }
+            const bool sel = i == v.selected;
             if (sel) {
                 rect(kRowX, ry, kRowW, kRowH, accent, 12);
                 rect(kRowX + 2, ry + 2, kRowW - 4, kRowH - 4, raised, 10);
             }
-            const auto& row = v.rows[i];
-            const int mid = ry + kRowH / 2;
-            text(kRowX + 18, mid_top(mid, 18), row.label, 18, sel ? text_c : mix(muted, text_c, 120), artwork ? 230 : 300);
+            text(kRowX + 18, mid_top(mid, 18), row.label, 18, sel ? text_c : mix(muted, text_c, 120), 360);
             const auto& value = row.value;
             const int right = kRowX + kRowW - 18;
             if (value == "On" || value == "Off") {
                 const bool on = value == "On";
                 rect(right - 52, mid - 14, 52, 28, on ? accent : line, 14);
                 disc(on ? right - 16 : right - 36, mid, 11, on ? on_accent : muted);
+            } else if (sel && row.action) {
+                key(Key::A, right - 26, mid);
+                text_right(right - 38, mid_top(mid, 17), value, 17, accent, 320);
             } else if (sel) {
-                const int vw = std::min(width(value, 17), artwork ? 260 : 200);
+                const int vw = std::min(width(value, 17), 320);
                 chevron(right - 6, mid, 12, true, accent);
                 text(right - 22 - vw, mid_top(mid, 17), value, 17, accent, vw);
                 chevron(right - 34 - vw, mid, 12, false, accent);
             } else {
-                text_right(right, mid_top(mid, 17), value, 17, text_c, artwork ? 270 : 230);
+                text_right(right, mid_top(mid, 17), value, 17, text_c, 340);
             }
             // A colour value also shows its colour.
             appearance::Color swatch = 0;
             if (value.size() == 7 && value[0] == '#' && appearance::parse_color(value, swatch)) {
-                const int vw = std::min(width(value, 17), 230) + (sel ? 44 : 0);
+                const int vw = std::min(width(value, 17), 320) + (sel ? 44 : 0);
                 disc(right - vw - 18, mid, 9, line);
                 disc(right - vw - 18, mid, 8, swatch);
             }
@@ -677,120 +632,93 @@ struct Canvas::Impl {
         card(kHelpX, kRowsY, kHelpW, kRowsH, panel, 20);
         const int hx = kHelpX + 26, hw = kHelpW - 52;
         int hy = kRowsY + 26;
-        if (v.pages_focus || v.rows.empty()) {
-            label(hx, hy, "PAGE", accent, 12);
-            text(hx, hy + 22, page_name(v.tab), 28, text_c, hw, true);
-            wrap(hx, hy + 70, "Press A or Right to change these settings. Up / Down picks another page.", 16, nav, hw, 4);
-        } else {
+        if (n > 0) {
             const auto& row = v.rows[std::min(v.selected, n - 1)];
-            label(hx, hy, "SELECTED", accent, 12);
-            const int lines = wrap(hx, hy + 22, row.label, 26, text_c, hw, 2, 32);
-            hy += 22 + lines * 32 + 8;
-            if (artwork && v.art) {
-                image(*v.art, hx, hy, hw, 150, v.custom_art, 12);
-                hy += 164;
-                wrap(hx, hy, "Your art stays cached offline. Your API key stays on your SD card.", 15, nav, hw, 3);
-            } else if (!row.help.empty()) {
-                wrap(hx, hy, row.help, 16, nav, hw, 6);
-            } else {
-                wrap(hx, hy, "Left / Right changes it. Settings are saved as you go.", 16, nav, hw, 3);
+            const int lines = wrap(hx, hy, row.label, 26, text_c, hw, 2, 32);
+            hy += lines * 32 + 12;
+            if (artwork && v.preview) {
+                image(*v.preview, hx, hy, hw, 170, v.preview->width != v.preview->height, 12);
+                hy += 186;
             }
+            wrap(hx, hy, row.help.empty() ? "Left / Right changes it. Settings are saved as you go." : row.help,
+                 16, nav, hw, 7);
         }
         if (!v.notice.empty()) {
             std::string lower = v.notice;
             std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return char(std::tolower(c)); });
             const bool good = lower.find("not") == std::string::npos && lower.find("fail") == std::string::npos
-                              && lower.find("could") == std::string::npos && lower.find("error") == std::string::npos;
-            const int by = kRowsY + kRowsH - 92;
-            rect(hx - 8, by, hw + 16, 72, good ? ok_bg : warn_bg, 12);
+                              && lower.find("error") == std::string::npos;
+            const int by = kRowsY + kRowsH - 100;
+            rect(hx - 8, by, hw + 16, 80, good ? ok_bg : warn_bg, 12);
             if (good) check(hx + 12, by + 22, 11, ok);
             else { rect(hx + 11, by + 13, 3, 11, warn, 1); rect(hx + 11, by + 27, 3, 3, warn, 1); }
             wrap(hx + 30, by + 12, v.notice, 14, text_c, hw - 34, 3, 19);
         }
 
-        if (v.pages_focus) {
-            footer({{Key::UpDown, "Choose page"}, {Key::A, "Open"}, {Key::B, "Play"}, {Key::LR, "Sections"}});
-        } else if (v.tab == 7) {
-            footer({{Key::LeftRight, "Change"}, {Key::A, "Rebind"}, {Key::X, "Clear"}, {Key::B, "Pages"}, {Key::LR, "Sections"}});
+        if (v.page == Page::Controller) {
+            footer({{Key::LeftRight, "Change"}, {Key::A, "Rebind"}, {Key::X, "Clear"}, {Key::B, "Back"}, {Key::Y, "Menu"}});
         } else if (artwork) {
-            footer({{Key::A, "Select"}, {Key::LeftRight, "Browse"}, {Key::B, "Cancel / Pages"}, {Key::LR, "Sections"}});
-        } else if (v.tab == kAppearanceTab) {
-            footer({{Key::A, "Edit"}, {Key::LeftRight, "Change"}, {Key::Y, "Preview Play"}, {Key::B, "Pages"}, {Key::LR, "Sections"}});
+            footer({{Key::A, "Select"}, {Key::LeftRight, "Browse"}, {Key::LR, "Other game"}, {Key::B, "Back"}, {Key::Y, "Menu"}});
+        } else if (v.page == Page::Game) {
+            const bool action = v.selected < n && v.rows[v.selected].action;
+            footer({action ? Hint{Key::A, "Select"} : Hint{Key::LeftRight, "Change"}, {Key::LR, "Other game"}, {Key::B, "Back"}, {Key::Y, "Menu"}});
+        } else if (v.page == Page::Appearance) {
+            footer({{Key::A, "Edit"}, {Key::LeftRight, "Change"}, {Key::B, "Back"}, {Key::Y, "Menu"}});
         } else {
-            footer({{Key::LeftRight, "Change"}, {Key::UpDown, "Move"}, {Key::B, "Pages"}, {Key::LR, "Sections"}});
+            footer({{Key::LeftRight, "Change"}, {Key::UpDown, "Move"}, {Key::B, "Back"}, {Key::Y, "Menu"}});
         }
     }
 
-    void numbered(int x, int y, int n, const char* title, const char* body_text, int w) {
-        disc(x + 18, y + 18, 18, soft_accent);
-        text_mid(x + 18, y + 18, std::to_string(n), 17, accent);
-        text(x + 52, y, title, 20, text_c, w - 52);
-        wrap(x + 52, y + 30, body_text, 15, nav, w - 52, 2, 21);
-    }
-
     void saves(const View& v) {
-        card(40, kRowsY, 700, kRowsH, panel, 22);
-        // A memory card.
-        rect(76, 132, 92, 112, mix(panel, text_c, 40), 14);
-        rect(78, 134, 88, 108, raised, 12);
-        rect(90, 146, 64, 40, accent, 6);
-        text_mid(122, 166, "1", 22, on_accent, true);
-        rect(90, 222, 64, 8, line, 4);
-        label(192, 140, "MEMORY CARD 1", accent, 13);
-        text(190, 162, v.writable ? "Your progress has a home." : "Save storage needs attention.", 32, text_c, 520, true);
-        text(192, 210, "/switch/openrac/memcard/" + identity.serial + "/", 15, muted, 520);
-        const int cw = (700 - 72 - 14) / 2;
-        card(76, 276, cw, 92, sunk, 16);
-        text(96, 294, "Storage check", 14, muted);
-        if (v.writable) check(106, 334, 11, ok);
-        else { rect(104, 324, 3, 11, warn, 1); rect(104, 338, 3, 3, warn, 1); }
-        text(124, 322, v.writable ? "Write and read-back passed" : "Unable to write", 18, v.writable ? ok : warn, cw - 60);
-        card(76 + cw + 14, 276, cw, 92, sunk, 16);
-        text(96 + cw + 14, 294, "Stored files", 14, muted);
-        text(96 + cw + 14, 322, std::to_string(v.save_files), 22, text_c);
-        const int iy = kRowsY + kRowsH - 86;
-        rect(76, iy, 628, 50, raised, 14);
-        ring(100, iy + 25, 9, 1.8f, nav);
-        rect(99, iy + 23, 2, 7, nav, 1);
-        rect(99, iy + 19, 2, 2, nav, 1);
-        text(122, mid_top(iy + 25, 15), "Updating the NRO keeps your saves.", 15, text_c);
-
+        int y = kRowsY;
+        for (const auto& save : v.saves) {
+            card(40, y, 700, 150, panel, 20);
+            rect(68, y + 26, 76, 96, mix(panel, text_c, 40), 12);  // a memory card
+            rect(70, y + 28, 72, 92, raised, 10);
+            rect(80, y + 38, 52, 34, accent, 5);
+            rect(80, y + 102, 52, 7, line, 3);
+            text(172, y + 24, save.title, 24, text_c, 540, true);
+            text(172, y + 58, save.folder, 14, muted, 540);
+            if (save.writable) check(180, y + 104, 11, ok);
+            else { rect(178, y + 94, 3, 11, warn, 1); rect(178, y + 108, 3, 3, warn, 1); }
+            text(198, y + 92, save.writable ? "Storage works" : "Cannot write: check the SD card", 17, save.writable ? ok : warn, 330);
+            text_right(712, y + 92, save.files == 1 ? "1 file" : std::to_string(save.files) + " files", 17, text_c);
+            y += 166;
+        }
         card(760, kRowsY, 480, kRowsH, panel, 22);
         label(794, 130, "SAVING SAFELY", muted, 13);
-        numbered(794, 170, 1, "Save from the game's menu", "Use the in-game Save option, as on the PS2.", 412);
-        numbered(794, 270, 2, "Wait for it to finish", "Don't close the game while the save message is showing.", 412);
-        numbered(794, 370, 3, "Exit normally", "Quit from the game or with +, not from the HOME menu.", 412);
-        footer({{Key::X, "Recheck storage"}, {Key::B, "Play"}, {Key::LR, "Sections"}}, "Exit", v.notice);
-    }
-
-    void setup(const View& v) {
-        card(40, kRowsY, 1200, kRowsH, panel, 22);
-        label(88, 130, "NRO + YOUR ISO. WE HANDLE THE REST.", accent, 13);
-        text(86, 152, v.disc && v.executable && v.levels ? "Your game is prepared." : "Set up your game", 34, text_c, 1000, true);
-        numbered(88, 230, 1, ("Copy your supported " + identity.region + " ISO").c_str(), "Put it beside the NRO in /switch/openrac/. Other games' ISOs can stay there.", 1050);
-        numbered(88, 316, 2, "Prepare directly on Switch", "Use full application mode and keep 2 GiB of extra free space.", 1050);
-        numbered(88, 402, 3, "Start your adventure", "Leave the ISO in place. Completed scenes resume after interruption.", 1050);
-        rect(kSetupButtonX, kSetupButtonY, kSetupButtonW, kSetupButtonH, accent, 18);
-        disc(kSetupButtonX + 32, kSetupButtonY + 30, 18, on_accent);
-        text_mid(kSetupButtonX + 32, kSetupButtonY + 30, "A", 21, accent);
-        text(kSetupButtonX + 62, mid_top(kSetupButtonY + 30, 22), "Prepare / resume", 22, on_accent);
-        footer({{Key::A, "Prepare / resume"}, {Key::X, "Recheck"}, {Key::B, "Play"}, {Key::LR, "Sections"}}, "Exit", v.notice);
+        const auto tip = [&](int ty, int number, const char* title, const char* body_text) {
+            disc(812, ty + 18, 18, soft_accent);
+            text_mid(812, ty + 18, std::to_string(number), 17, accent);
+            text(846, ty, title, 20, text_c, 370);
+            wrap(846, ty + 30, body_text, 15, nav, 370, 2, 21);
+        };
+        tip(170, 1, "Save from the game's menu", "Use the in-game Save option, as on the PS2.");
+        tip(270, 2, "Wait for it to finish", "Don't close the game while the save message is showing.");
+        tip(370, 3, "Exit normally", "Hold L + R + Minus, or quit from the game.");
+        wrap(794, 490, "Updating OpenRAC-NX or preparing a game again keeps your saves.", 15, muted, 420, 2, 22);
+        footer({{Key::X, "Check again"}, {Key::B, "Back"}, {Key::Y, "Menu"}}, "Exit", v.notice);
     }
 
     void about(const View& v) {
         card(40, kRowsY, 1200, kRowsH, panel, 22);
-        bolt(88, 132, 44, accent);
-        text(146, 128, std::string("OpenRAC-NX ") + switch_build::kLabel, 36, text_c, 900, true);
-        text(148, 178, "Independent Nintendo Switch port", 19, accent);
-        wrap(88, 236, "Built on OpenRAC's native game port and the Ratchet & Clank decompilation projects. "
-             "Thank you to their developers and contributors.", 19, text_c, 1000, 3, 28);
-        text(88, 320, "Upstream: github.com/OpenRAC/OpenRAC", 18, accent);
-        text(88, 352, "Switch fork: github.com/BIGGZ22/OpenRAC-NX", 18, nav);
-        wrap(88, 404, "An unofficial fan project, independently maintained. Not affiliated with or endorsed "
-             "by Sony Interactive Entertainment or Insomniac Games.", 16, muted, 1000, 2, 24);
-        label(88, 488, "BASED ON", muted, 12);
-        upstream(88, 510);
-        footer({{Key::B, "Play"}, {Key::LR, "Sections"}}, "Exit", v.notice);
+        bolt(88, 128, 44, accent);
+        text(146, 124, std::string("OpenRAC-NX ") + switch_build::kLabel, 36, text_c, 900, true);
+        text(148, 174, "Ratchet & Clank on the Nintendo Switch, natively", 19, accent);
+        const auto project = [&](int y, const char* address, const char* what) {
+            text(88, y, address, 19, text_c, 1000);
+            text(88, y + 28, what, 16, nav, 1100);
+        };
+        project(226, "github.com/MJorink/OpenRAC-NX",
+                "This fork: the deko3d renderer's 60 FPS work, Going Commando and this launcher. Report problems here.");
+        project(296, "github.com/BIGGZ22/OpenRAC-NX", "The Switch port this fork continues, started by BIGGZ22.");
+        project(366, "github.com/OpenRAC/OpenRAC",
+                "The native port both are built on, with the Ratchet & Clank decompilation projects.");
+        wrap(88, 446, "Thank you to their developers and contributors. An unofficial fan project, independently maintained. "
+             "Not affiliated with or endorsed by Sony Interactive Entertainment, Insomniac Games or Nintendo.", 16, muted, 1100, 3, 24);
+        label(88, 532, "BASED ON", muted, 12);
+        upstream(88, 556);
+        footer({{Key::B, "Back"}, {Key::Y, "Menu"}}, "Exit", v.notice);
     }
 };
 
@@ -818,30 +746,37 @@ const std::vector<std::uint32_t>& Canvas::pixels() const {
     return p->pixels;
 }
 
-void Canvas::menu(const View& v) {
-    p->appearance_settings = v.appearance;
-    const int section = section_of(v.tab);
-    p->background(section);
-    if (v.tab == 0) {
-        p->play(v);
-    } else if (section == 1 || section == 3) {
-        p->paged(v);
-    } else if (v.tab == 5) {
-        p->saves(v);
-    } else if (v.tab == 6) {
-        p->setup(v);
-    } else {
-        p->about(v);
+std::optional<Key> Canvas::hint_at(int x, int y) const {
+    if (y >= kFooterY) {
+        for (const auto& hit : p->hits) {
+            if (x >= hit.from && x < hit.to) return hit.key;
+        }
     }
+    return std::nullopt;
 }
 
-void Canvas::progress(const std::string& stage, unsigned done, unsigned total) {
-    p->background(-1, "Preparing your game");
+void Canvas::menu(const View& v) {
+    p->appearance_settings = v.appearance;
+    p->clear();
+    if (v.page == Page::Home) {
+        p->home(v);
+    } else {
+        p->page_title(v);
+        if (v.page == Page::Saves) p->saves(v);
+        else if (v.page == Page::About) p->about(v);
+        else p->rows(v);
+    }
+    if (v.menu) p->side_bar(v);
+}
+
+void Canvas::progress(const std::string& game, const std::string& stage, unsigned done, unsigned total) {
+    p->clear();
+    p->brand();
     const int x = 210, y = 150, w = 860, h = 400;
     p->card(x, y, w, h, p->panel, 26);
     p->disc(x + 84, y + 84, 28, p->soft_accent);
     p->bolt(x + 70, y + 68, 30, p->accent);
-    p->label(x + 130, y + 56, "FIRST-LAUNCH PREPARATION", p->accent, 13);
+    p->text(x + 130, y + 50, "Preparing " + game, 18, p->accent, w - 180);
     p->wrap(x + 128, y + 78, stage, 30, p->text_c, w - 180, 2, 36);
     const float fraction = total ? std::clamp(float(done) / float(total), 0.0f, 1.0f) : 0;
     p->rect(x + 56, y + 184, w - 112, 16, p->line, 8);
@@ -858,11 +793,12 @@ void Canvas::progress(const std::string& stage, unsigned done, unsigned total) {
     p->card(x + 70 + cw, y + 268, cw, 92, p->sunk, 16);
     p->check(x + 92 + cw, y + 300, 11, p->ok);
     p->wrap(x + 112 + cw, y + 290, "Your ISO stays in place. Finished scenes are kept if you stop.", 15, p->nav, cw - 76, 2, 21);
-    p->footer({}, "Cancel and return to the menu");
+    p->footer({}, "Stop and go back");
 }
 
 void Canvas::binding(const std::string& action, const std::string& prompt) {
-    p->background(1, nullptr);
+    p->clear();
+    p->brand();
     const int x = 210, y = 150, w = 860, h = 400;
     p->card(x, y, w, h, p->panel, 26);
     p->label(x + 48, y + 40, "REBIND CONTROLLER BUTTON", p->accent, 13);
@@ -870,9 +806,9 @@ void Canvas::binding(const std::string& action, const std::string& prompt) {
     p->wrap(x + 48, y + 124, prompt, 24, p->text_c, w - 96, 2, 32);
     p->wrap(x + 48, y + 210, "Press + and - together to cancel. This screen times out after 20 seconds. "
             "Occupied buttons swap assignments.", 17, p->nav, w - 96, 3, 25);
-    p->rect(kCancelX, kCancelY, kCancelW, kCancelH, p->line, 16);
-    p->rect(kCancelX + 2, kCancelY + 2, kCancelW - 4, kCancelH - 4, p->raised, 14);
-    p->text_mid(kCancelX + kCancelW / 2, kCancelY + kCancelH / 2, "Cancel", 20, p->text_c);
+    p->rect(kCancel.x, kCancel.y, kCancel.w, kCancel.h, p->line, 16);
+    p->rect(kCancel.x + 2, kCancel.y + 2, kCancel.w - 4, kCancel.h - 4, p->raised, 14);
+    p->text_mid(kCancel.x + kCancel.w / 2, kCancel.y + kCancel.h / 2, "Cancel", 20, p->text_c);
     p->footer({}, nullptr);
 }
 }  // namespace openrac::platform::launcher_ui

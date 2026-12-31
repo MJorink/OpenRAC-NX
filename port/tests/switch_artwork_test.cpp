@@ -23,32 +23,39 @@ int main(int argc, char** argv) {
     CHECK(!decode({}, error));
     const std::uint8_t invalid[] = {0, 1, 2, 3};
     CHECK(!decode(invalid, error));
-    CHECK(bundled() && bundled()->width == 512 && bundled()->height == 512);
+    const auto icon = std::make_shared<const Image>(Image{1, 1, {0xffffffffu}});
     const std::filesystem::path root(argv[1]);
     std::filesystem::create_directories(root);
     // Test only in a newly created, caller-selected fixture directory.
     CHECK(!std::filesystem::exists(root / "selection.txt"));
     std::filesystem::copy_file(argv[2], root / "custom.png");
     {
-        Library lib(root);
+        Library lib(root, root, "Ratchet & Clank", icon);
         CHECK(lib.state().custom);
         CHECK(lib.set_key("abc123"));
         CHECK(lib.state().key_set);
         CHECK(!lib.set_key("bad\r\nheader"));
-        lib.reset(); CHECK(!lib.state().custom);
+        lib.reset(); CHECK(!lib.state().custom); CHECK(lib.state().art == icon);
     }
     {
-        Library lib(root); CHECK(!lib.state().custom); CHECK(lib.state().key_set);
+        Library lib(root, root, "Ratchet & Clank", icon); CHECK(!lib.state().custom); CHECK(lib.state().key_set);
         lib.reload_local(); CHECK(lib.state().custom);
         CHECK(lib.set_key("")); CHECK(!lib.state().key_set);
     }
     {
-        Library lib(root); CHECK(lib.state().custom); CHECK(!lib.state().key_set);
+        Library lib(root, root, "Ratchet & Clank", icon); CHECK(lib.state().custom); CHECK(!lib.state().key_set);
         CHECK(lib.set_key("recover123"));
+    }
+    {
+        // Another game's art, the same key.
+        Library lib(root, root, "One", icon), other(root / "other", root, "Two", icon);
+        CHECK(!other.state().custom && other.state().key_set && other.state().query == "Two");
+        CHECK(other.set_key("")); lib.reread_key(); CHECK(!lib.state().key_set);
+        CHECK(other.set_key("recover123")); lib.reread_key(); CHECK(lib.state().key_set);
     }
     std::filesystem::rename(root / "steamgriddb.key", root / "steamgriddb.key.previous");
     std::filesystem::rename(root / "selection.txt", root / "selection.txt.previous");
-    { Library lib(root); CHECK(lib.state().custom); CHECK(lib.state().key_set); }
+    { Library lib(root, root, "Ratchet & Clank", icon); CHECK(lib.state().custom); CHECK(lib.state().key_set); }
     CHECK(std::filesystem::exists(root / "steamgriddb.key"));
     CHECK(std::filesystem::exists(root / "selection.txt"));
     CHECK(std::filesystem::exists(root / "custom.png"));

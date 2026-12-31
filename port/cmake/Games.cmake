@@ -532,29 +532,10 @@ function(openrac_add_game config)
         set_target_properties(openrac-${id} PROPERTIES OUTPUT_NAME "openrac-${id}-opengl")
         set(switch_package_name "OpenRAC OpenGL - ${id}")
       endif()
-      target_sources(openrac-${id} PRIVATE "${PROJECT_SOURCE_DIR}/platform/switch/launcher.cpp")
-      if(OPENRAC_PORT_WINDOW)
-        target_link_libraries(openrac-${id} PRIVATE openrac_launcher_artwork)
-        # The launcher's included artwork is the game's own icon.
-        file(READ "${PROJECT_SOURCE_DIR}/game/${id}/icon.png" launcher_art_hex HEX)
-        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/game/${id}/icon.png")
-        string(REGEX REPLACE "(..)" "0x\\1," launcher_art_bytes "${launcher_art_hex}")
-        file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/launcher-art-${id}/launcher_art_builtin.h"
-          CONTENT "// Generated from the game's icon.png.\nstatic const unsigned char kLauncherArt[] = {${launcher_art_bytes}};\n" @ONLY)
-        target_include_directories(openrac-${id} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/launcher-art-${id}")
-        target_sources(openrac-${id} PRIVATE
-          "${PROJECT_SOURCE_DIR}/platform/switch/launcher_art.cpp"
-          "${PROJECT_SOURCE_DIR}/platform/switch/launcher_canvas.cpp"
-          "${PROJECT_SOURCE_DIR}/platform/switch/launcher_font.c"
-          "${PROJECT_SOURCE_DIR}/platform/switch/launcher_graphics.cpp")
-        set_source_files_properties("${PROJECT_SOURCE_DIR}/platform/switch/launcher_font.c"
-          PROPERTIES COMPILE_OPTIONS "-w")
-        if(OPENRAC_SWITCH_DEKO3D)
-          # The deko3d build shows the launcher with deko3d as well (launcher_graphics.cpp).
-          target_include_directories(openrac-${id} PRIVATE "${OPENRAC_DKGL_DEKO3D_INCLUDE}")
-          target_link_libraries(openrac-${id} PRIVATE "${OPENRAC_DKGL_DEKO3D_LIBRARY}")
-        endif()
-      endif()
+      # Opened by itself, a game hands over to the launcher (cmake/SwitchLauncher.cmake).
+      foreach(target openrac-${id} openrac-${id}-states)
+        target_sources(${target} PRIVATE "${PROJECT_SOURCE_DIR}/platform/switch/open_launcher.cpp")
+      endforeach()
       target_sources(openrac-${id} PRIVATE "${PROJECT_SOURCE_DIR}/platform/switch/pad.cpp")
       if(id MATCHES "^rac1-")
         include(SwitchStrafe)
@@ -633,7 +614,8 @@ function(openrac_add_game config)
       if(SWITCH)
         set(openrac_debug_overlay "${PROJECT_SOURCE_DIR}/platform/switch/debug_overlay.cpp")
         # The game's Video page rows (options_menu.cpp), which the desktop's debug menu gives elsewhere.
-        set(debug_sources "${PROJECT_SOURCE_DIR}/platform/switch/video_page.cpp")
+        set(debug_sources "${PROJECT_SOURCE_DIR}/platform/switch/video_page.cpp"
+                          "${PROJECT_SOURCE_DIR}/platform/switch/settings_rows.cpp")
       else()
         set(openrac_debug_overlay "${OPENRAC_GAME_DIR}/common/debug_overlay.cpp")
       endif()

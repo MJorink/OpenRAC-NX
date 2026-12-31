@@ -1,246 +1,201 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Controller-operated Switch launcher; shares the game's settings file.
-#include "platform/switch/launcher.h"
-
+// OpenRAC-NX.nro: one launcher for every game on the Switch. It sets a game up from the player's
+// disc image, holds the settings, and starts the game's own program (launcher_games.h), which the
+// homebrew loader runs once this one has ended.
 #include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <string>
 #include <switch.h>
 #include <unistd.h>
 
+#include "assets/disc/sector_map.h"
 #include "game/common/lib/card_storage.h"
-#include "openrac/game_host.h"
-#include "program/options.h"
-#ifdef OPENRAC_FRONTEND
-#include "fixes.h"
 #include "platform/switch/input.h"
+#include "platform/switch/launcher_games.h"
 #include "platform/switch/launcher_ui.h"
-#include "platform/switch/render_resolution.h"
 #include "platform/switch/overlay_stats.h"
+#include "platform/switch/paths.h"
 #include "scene/disc_cache.h"
 #include "scene/disc_import.h"
 #include "settings.h"
-#endif
 
-namespace openrac::platform {
 namespace {
-constexpr const char* kRoot = "sdmc:/switch/openrac/data";
-bool launcher_active = false;
-std::string notice;
-#ifdef OPENRAC_FRONTEND
+using namespace openrac;
+using namespace openrac::platform;
+using launcher_games::Game;
+using launcher_ui::Page;
+using launcher_ui::Status;
+using settings_rows::Row;
+namespace fs = std::filesystem;
+namespace paths = platform::switch_paths;
+
+constexpr u64 kDirections = HidNpadButton_Up | HidNpadButton_Down | HidNpadButton_Left | HidNpadButton_Right;
+
 std::unique_ptr<launcher_ui::Graphics> ui;
-std::unique_ptr<artwork::Library> art_library;
-appearance::Settings launcher_appearance;
-std::shared_ptr<const artwork::Image> local_background, included_logo;
+std::string notice;
 
-// What this program's game needs of the disc and the launcher. A game with no disc setup of its own
-// yet plays from levels a PC exported, copied to the card.
-const scene::SwitchGame& game() {
-    static const std::string key = program::game_version();
-    static const scene::SwitchGame other{openrac_game.id, openrac_game.game, key, openrac_game.serial, key,
-        openrac_game.id, "Native Switch port", 0, 0, {}};
-    static const scene::SwitchGame* const known = scene::switch_game(openrac_game.id);
-    return known ? *known : other;
+// What the launcher knows of a game while it runs.
+struct Slot {
+    const Game& game;
+    std::shared_ptr<const artwork::Image> icon;
+    std::unique_ptr<artwork::Library> art;
+    Status status = Status::ComingSoon;
+
+    bool playable() const { return game.setup != nullptr; }
+    std::string id() const { return std::string(game.setup->id); }
+    fs::path program() const { return fs::path(paths::kGames) / ("openrac-" + id() + paths::kGameSuffix); }
+    fs::path settings_file() const { return fs::path(paths::kSettings) / (id() + ".ini"); }
+    fs::path levels() const { return fs::path(paths::kData) / "port" / game.setup->key; }
+    fs::path disc_folder() const { return fs::path(paths::kData) / "iso_data" / game.setup->game; }
+    fs::path cards() const { return fs::path(paths::kCards) / game.setup->serial; }
+};
+std::vector<Slot> slots;
+int chosen = 0;       // the game selected on the home screen
+int settings_of = 0;  // the game whose own settings are loaded beside the shared ones
+
+appearance::Settings look;
+std::shared_ptr<const artwork::Image> local_background;
+
+fs::path look_file() { return fs::path(paths::kArtwork) / "appearance.ini"; }
+
+// ---- Settings ----
+
+void load_settings(int index) {
+    if (!slots[index].playable()) return;
+    settings_of = index;
+    launcher_games::use_fixes(slots[index].game);
+    settings::load(slots[index].settings_file());
 }
 
-// The first game's artwork and banner stay where earlier versions kept them; the others have a
-// folder of their own there.
-std::filesystem::path artwork_folder() {
-    const std::filesystem::path folder = "sdmc:/switch/openrac/artwork";
-    return game().id == "rac1-pal" ? folder : folder / game().id;
-}
-
-// As the notices name it, without the card's device.
-std::string shown_artwork_folder() {
-    return artwork_folder().string().substr(std::strlen("sdmc:")) + "/";
-}
-
-appearance::Settings default_appearance() {
-    appearance::Settings s;
-    s.title = game().title;
-    s.subtitle = game().subtitle;
-    return s;
-}
-
-bool artwork_keyboard(const char* title, const std::string& initial, bool secret, std::string& out) {
-    SwkbdConfig keyboard{};
-    if (R_FAILED(swkbdCreate(&keyboard, 0))) { notice = "Could not open the keyboard."; return false; }
-    swkbdConfigMakePresetDefault(&keyboard);
-    swkbdConfigSetHeaderText(&keyboard, title);
-    swkbdConfigSetGuideText(&keyboard, secret ? "Your personal SteamGridDB API key" : "Enter your text, or a color as #RRGGBB");
-    swkbdConfigSetStringLenMax(&keyboard, secret ? 128 : 100);
-    swkbdConfigSetPasswordFlag(&keyboard, secret ? 1 : 0);
-    swkbdConfigSetInitialText(&keyboard, initial.c_str());
-    char text[512]{};
-    const Result result = swkbdShow(&keyboard, text, sizeof(text));
-    swkbdClose(&keyboard);
-    if (R_FAILED(result)) return false;
-    out = text; return true;
-}
-
-bool load_banner_background() {
-    std::string error;
-    for (const char* name : {"background.png", "background.jpg"}) {
-        auto image = artwork::load_image(artwork_folder() / name, error);
-        if (image) { local_background = std::move(image); return true; }
-    }
-    return false;
-}
-
-const char* kAppearanceRows[] = {"Theme preset", "Menu background", "Bar color", "Panel color",
-    "Text color", "Secondary text color", "Accent / button color", "Border color", "Banner background",
-    "Banner color", "Banner image tint", "Banner text color", "Small artwork window", "Banner heading",
-    "Game title", "Banner subtitle", "Reload local background", "Restore appearance defaults"};
-
-std::string appearance_value(int row) {
-    const auto& s = launcher_appearance;
-    const auto p = s.palette();
-    const appearance::Color colors[] = {p.background,p.sidebar,p.panel,p.text,p.muted,p.accent,p.border};
-    if (row >= 1 && row <= 7) return appearance::hex(colors[row-1]);
-    switch (row) {
-        case 0: return s.preset == appearance::Preset::Dark ? "Dark" : s.preset == appearance::Preset::Light ? "Light" : "Custom";
-        case 8: return s.background == appearance::Background::Solid ? "Solid color"
-            : s.background == appearance::Background::SelectedArtwork ? "Selected artwork" : "Local background image";
-        case 9: return appearance::hex(s.banner_color);
-        case 10: return std::to_string(s.tint) + "%";
-        case 11: return appearance::hex(s.banner_text);
-        case 12: return s.window_art == appearance::WindowArt::GameLogo ? "Included game logo"
-            : s.window_art == appearance::WindowArt::SelectedArtwork ? "Selected artwork" : "Off";
-        case 13: return s.heading.empty() ? "Hidden" : s.heading;
-        case 14: return s.title.empty() ? "Hidden" : s.title;
-        case 15: return s.subtitle.empty() ? "Hidden" : s.subtitle;
-        case 16: return "A: background.png / .jpg";
-        default: return "A: Restore dark theme";
-    }
-}
-
-void appearance_action(int row, int by, bool confirm) {
-    auto& s = launcher_appearance;
-    const auto palette = s.palette();
-    const appearance::Color fields[] = {palette.background,palette.sidebar,palette.panel,palette.text,palette.muted,palette.accent,palette.border};
-    std::string text;
-    if ((row >= 1 && row <= 7) || row == 9 || row == 11) {
-        auto color = row <= 7 ? fields[row-1] : row == 9 ? s.banner_color : s.banner_text;
-        if (confirm) {
-            if (!artwork_keyboard("Choose color (#RRGGBB)", appearance::hex(color), false, text)) return;
-            if (!appearance::parse_color(text,color)) { notice = "Use six hex digits, for example #44E8C1."; return; }
-        } else {
-            constexpr appearance::Color choices[] = {appearance::rgb(9,17,30),appearance::rgb(255,255,255),
-                appearance::rgb(236,244,249),appearance::rgb(19,32,49),appearance::rgb(144,166,184),
-                appearance::rgb(68,232,193),appearance::rgb(0,111,98),appearance::rgb(64,132,242),
-                appearance::rgb(157,97,231),appearance::rgb(237,96,140),appearance::rgb(234,82,65),appearance::rgb(255,177,87)};
-            int index = 0;
-            for (int i = 0; i < 12; ++i) if (color == choices[i]) index = i;
-            color = choices[(index + by + 12) % 12];
+// The shared file is new in v0.5: an installation from before it gets one from the first game it
+// has settings of.
+void open_settings() {
+    const auto shared = fs::path(paths::kSettings) / "shared.ini";
+    settings::set_shared_file(shared);
+    std::error_code ec;
+    if (!fs::exists(shared, ec) && !fs::exists(shared.string() + ".previous", ec)) {
+        for (int i = 0; i < int(slots.size()); ++i) {
+            if (slots[i].playable() && fs::is_regular_file(slots[i].settings_file(), ec)) {
+                load_settings(i);
+                settings::save();
+                break;
+            }
         }
-        if (row <= 7) s.color(row-1,color); else if (row == 9) s.banner_color = color; else s.banner_text = color;
-    } else if (row == 0) s.select(appearance::Preset((int(s.preset)+by+3)%3));
-    else if (row == 8) {
-        s.background = appearance::Background((int(s.background)+by+3)%3);
-        if (s.background == appearance::Background::LocalImage && !load_banner_background()) {
-            appearance::save(artwork_folder() / "appearance.ini",s);
-            notice = "Add background.png or background.jpg to " + shown_artwork_folder() + ", then reload it."; return;
-        }
-    } else if (row == 10) s.tint = std::clamp(s.tint+by*5,0,90);
-    else if (row == 12) s.window_art = appearance::WindowArt((int(s.window_art)+by+3)%3);
-    else if (row >= 13 && row <= 15) {
-        if (!confirm) return;
-        std::string& field = row == 13 ? s.heading : row == 14 ? s.title : s.subtitle;
-        if (!artwork_keyboard(kAppearanceRows[row],field,false,text)) return;
-        field = text;
-    } else if (row == 16 && confirm) {
-        if (!load_banner_background()) { notice = "No valid background.png or background.jpg found in " + shown_artwork_folder() + "."; return; }
-        s.background = appearance::Background::LocalImage;
-    } else if (row == 17 && confirm) s = default_appearance();
-    else return;
-    notice = appearance::save(artwork_folder() / "appearance.ini",s) ? "Appearance saved. Press Y to preview your Play banner."
-        : "Appearance applied, but could not be saved. Check the SD card.";
-}
-
-void artwork_action(int row, int by) {
-    if (!art_library || art_library->state().busy) return;
-    const auto state = art_library->state();
-    std::string text;
-    switch (row) {
-        case 0:
-            if (artwork_keyboard("SteamGridDB API key", "", true, text)) art_library->set_key(text);
-            break;
-        case 1:
-            if (artwork_keyboard("Find game artwork", state.query, false, text)) art_library->search(text);
-            break;
-        case 2: art_library->select_game(by); break;
-        case 3: art_library->browse(); break;
-        case 4: art_library->select_image(by); break;
-        case 5: art_library->download(); break;
-        case 6: art_library->reload_local(); break;
-        case 7: art_library->reset(); break;
     }
+    load_settings(0);
 }
 
-void show_error(const std::string& error) {
-    ErrorApplicationConfig dialog;
-    if (R_SUCCEEDED(errorApplicationCreate(
-            &dialog, "OpenRAC-NX could not open the graphical launcher.", error.c_str()
-        ))) {
-        errorApplicationShow(&dialog);
-    }
+void save_settings() {
+    notice = settings::save() ? "Saved. Applied when you start a game."
+                              : "Settings could not be saved. Check the SD card.";
 }
 
-bool open_graphics() {
-    ui = std::make_unique<launcher_ui::Graphics>();
-    std::string error;
-    if (ui->open(error)) {
-        return true;
-    }
-    show_error(error);
-    ui.reset();
-    return false;
-}
-#endif
-std::string card_root() {
-    return std::string("sdmc:/switch/openrac/memcard/") + openrac_game.serial;
-}
+// ---- Installation ----
 
-bool signature(
-    const std::filesystem::path& path, std::streamoff offset, const char* expected, std::size_t size
-) {
+bool signature(const fs::path& path, std::streamoff offset, const char* expected, std::size_t size) {
     std::ifstream file(path, std::ios::binary);
     char bytes[8]{};
     file.seekg(offset);
-    return size <= sizeof(bytes) && file.read(bytes, static_cast<std::streamsize>(size))
-           && std::memcmp(bytes, expected, size) == 0;
+    return size <= sizeof(bytes) && file.read(bytes, std::streamsize(size)) && std::memcmp(bytes, expected, size) == 0;
 }
 
-struct Data {
-    bool disc, executable, levels, writable;
-
-    bool ready() const { return disc && executable && levels && writable; }
-};
-
-bool check_card() {
-    const auto root = card_root();
-    if (!card_directory(root.c_str())) {
-        return false;
+// Whether every level the game needs is prepared, by this version's format.
+bool levels_ready(const Slot& slot) {
+    std::error_code ec;
+    const auto root = slot.levels();
+    if (fs::exists(root / "setup-in-progress", ec)) return false;
+    const auto folder = [&](int level) {
+        char name[16];
+        std::snprintf(name, sizeof name, "level_%02d", level);
+        return root / name;
+    };
+    const auto manifest = [&](int level) { return fs::is_regular_file(folder(level) / "manifest.json", ec); };
+    const auto levels = slot.game.setup->levels;
+    if (!fs::exists(root / "setup-complete", ec)) {
+        // A PC's export, copied to the card.
+        const auto first = levels.first(std::min<std::size_t>(2, levels.size()));
+        return manifest(0) && std::all_of(first.begin(), first.end(), manifest);
     }
+    std::ifstream stamp(root / "setup-complete");
+    unsigned version = 0;
+    if (!(stamp >> version) || version != scene::kDiscCacheVersion) return false;
+    return std::all_of(levels.begin(), levels.end(), [&](int level) {
+        return manifest(level) && (fs::is_regular_file(folder(level) / "scene.orcache", ec)
+                                   || fs::is_regular_file(folder(level) / "placements.json", ec));
+    });
+}
+
+// The game's disc image: the one it was prepared from, else the one in /switch/openrac/ whose boot
+// files are the game's, whatever its name.
+fs::path disc_image(const Slot& slot) {
+    std::error_code ec;
+    const auto installed = assets::disc::installed_image(slot.disc_folder());
+    if (fs::is_regular_file(installed, ec)) return installed;
+    for (fs::directory_iterator it(paths::kHome, ec), end; !ec && it != end; it.increment(ec)) {
+        auto extension = it->path().extension().string();
+        for (auto& c : extension) c = char(std::tolower(static_cast<unsigned char>(c)));
+        std::error_code file;
+        if (extension == ".iso" && it->is_regular_file(file) && scene::is_switch_disc(*slot.game.setup, it->path())) {
+            return it->path();
+        }
+    }
+    return {};
+}
+
+void inspect(Slot& slot) {
+    std::error_code ec;
+    if (!slot.playable()) {
+        slot.status = Status::ComingSoon;
+    } else if (!fs::is_regular_file(slot.program(), ec)) {
+        slot.status = Status::NoProgram;
+    } else if (signature(assets::disc::installed_image(slot.disc_folder()), 16 * 2048, "\1CD001\1", 7)
+               && signature(slot.disc_folder() / slot.game.setup->serial, 0, "\177ELF", 4) && levels_ready(slot)) {
+        slot.status = Status::Ready;
+    } else {
+        slot.status = disc_image(slot).empty() ? Status::NoDisc : Status::Unprepared;
+    }
+}
+
+const char* status_text(Status status) {
+    switch (status) {
+        case Status::Ready: return "Ready to play";
+        case Status::Unprepared: return "Needs preparing";
+        case Status::NoDisc: return "Disc image not found";
+        case Status::NoProgram: return "Game program missing";
+        case Status::ComingSoon: break;
+    }
+    return "Coming soon";
+}
+
+// What to do about a game that cannot be prepared or played.
+std::string advice(const Slot& slot) {
+    if (slot.status == Status::NoProgram) {
+        return "Copy " + slot.program().filename().string() + " from the release to /switch/openrac/games/.";
+    }
+    if (slot.status == Status::NoDisc) {
+        return "Copy your " + std::string(slot.game.setup->region) + " ISO (" + std::string(slot.game.setup->serial)
+               + ") to /switch/openrac/.";
+    }
+    return std::string(slot.game.title) + " is coming soon.";
+}
+
+// Writes a file in the game's save folder and reads it back.
+bool check_card(const Slot& slot) {
+    const auto root = slot.cards().string();
+    if (!card_directory(root.c_str())) return false;
     const auto path = root + "/.openrac-write-test";
     const char marker[] = "OpenRAC save storage check";
     FILE* f = std::fopen(path.c_str(), "wb");
-    if (!f) {
-        return false;
-    }
+    if (!f) return false;
     bool ok = std::fwrite(marker, 1, sizeof marker, f) == sizeof marker;
-    if (std::fflush(f) != 0 || fsync(fileno(f)) != 0) {
-        ok = false;
-    }
-    if (std::fclose(f) != 0) {
-        ok = false;
-    }
+    if (std::fflush(f) != 0 || fsync(fileno(f)) != 0) ok = false;
+    if (std::fclose(f) != 0) ok = false;
     f = std::fopen(path.c_str(), "rb");
     if (f) {
         char readback[sizeof marker]{};
@@ -254,364 +209,140 @@ bool check_card() {
     return ok;
 }
 
-Data inspect() {
-    const auto folder = std::filesystem::path(kRoot) / "iso_data" / openrac_game.game;
-    const auto levels = std::filesystem::path(kRoot) / "port" / program::game_version();
-    std::error_code ec;
-    const auto level_folder = [&](int level) {
-        char name[16];
-        std::snprintf(name, sizeof name, "level_%02d", level);
-        return levels / name;
-    };
-    bool exported = std::filesystem::is_regular_file(level_folder(0) / "manifest.json", ec);
-#ifdef OPENRAC_FRONTEND
-    for (const int level : game().levels.first(std::min<std::size_t>(2, game().levels.size()))) {
-        exported = exported && std::filesystem::is_regular_file(level_folder(level) / "manifest.json", ec);
-    }
-#endif
-    if (std::filesystem::exists(levels / "setup-complete", ec)) {
-#ifdef OPENRAC_FRONTEND
-        std::ifstream stamp(levels / "setup-complete");
-        unsigned version = 0;
-        exported = exported && (stamp >> version) && version == scene::kDiscCacheVersion;
-        // An on-device install promises all scenes, not only the first one.
-        for (const int level : game().levels) {
-            const auto scene_folder = level_folder(level);
-            exported = exported && std::filesystem::is_regular_file(scene_folder / "manifest.json", ec)
-                       && (std::filesystem::is_regular_file(scene_folder / "scene.orcache", ec)
-                           || std::filesystem::is_regular_file(scene_folder / "placements.json", ec));
-        }
-#endif
-    }
-    return {
-        signature(program::installed_disc(kRoot), 16 * 2048, "\1CD001\1", 7),
-        signature(folder / openrac_game.serial, 0, "\177ELF", 4),
-        exported && !std::filesystem::exists(levels / "setup-in-progress", ec),
-        check_card()
-    };
-}
-#ifdef OPENRAC_FRONTEND
-using namespace settings;
-
-std::filesystem::path setup_image() {
-    std::error_code ec;
-    const auto installed = program::installed_disc(kRoot);
-    if (std::filesystem::is_regular_file(installed, ec)) {
-        return installed;
-    }
-    const auto legacy = std::filesystem::path(kRoot) / "iso_data" / openrac_game.game / "disc.iso";
-    if (std::filesystem::is_regular_file(legacy, ec)) {
-        return legacy;
-    }
-    std::filesystem::path found;
-    for (std::filesystem::directory_iterator it("sdmc:/switch/openrac", ec), end; it != end && !ec;
-         it.increment(ec)) {
-        auto extension = it->path().extension().string();
-        for (auto& c : extension) {
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        }
-        if (extension == ".iso" && it->is_regular_file(ec)) {
-            // Each game's ISO may be here: this one's is told by its boot files, not its name.
-            if (scene::is_switch_disc(game(), it->path())) {
-                return it->path();
-            }
-            // Kept so that setup can say what is wrong with it.
-            found = it->path();
-        }
-    }
-    return found;
-}
-
-void prepare(PadState& pad) {
-    std::string current_step;
-    std::ofstream setup_log;
+// Prepares a game's data from its disc, or checks what is there and makes what is missing again.
+void prepare(PadState& pad, Slot& slot) {
+    std::string step;
+    std::ofstream log;
     try {
-        if (appletGetAppletType() != AppletType_Application
-            && appletGetAppletType() != AppletType_SystemApplication) {
-            notice =
-                "Disc setup needs full application mode. Exit and relaunch Homebrew Menu that way.";
+        if (appletGetAppletType() != AppletType_Application && appletGetAppletType() != AppletType_SystemApplication) {
+            notice = "Preparing needs full application mode: hold R while you open a game, then start OpenRAC-NX.";
             return;
         }
-        if (game().levels.empty()) {
-            notice = "This game has no disc setup on the Switch yet: copy a PC's exported levels.";
-            return;
-        }
-        const auto image = setup_image();
+        const auto image = disc_image(slot);
         if (image.empty()) {
-            notice = "Copy your supported " + std::string(game().region)
-                     + " ISO into /switch/openrac/, then press A here.";
+            slot.status = Status::NoDisc;
+            notice = advice(slot);
             return;
         }
-        if (card_directory(kRoot)) {
-            setup_log.open(std::filesystem::path(kRoot) / "setup.log", std::ios::trunc);
-        }
-        auto last_draw = std::chrono::steady_clock::time_point{};
-        std::string last_text;
-        scene::prepare_switch_disc(
-            game(), image, kRoot, [&](const std::string& text, unsigned done, unsigned total) {
-                current_step = text;
-                if (!appletMainLoop()) {
-                    return false;
+        if (card_directory(paths::kData)) log.open(fs::path(paths::kData) / "setup.log", std::ios::trunc);
+        const std::string title(slot.game.title);
+        auto drawn = std::chrono::steady_clock::time_point{};
+        std::string last;
+        scene::prepare_switch_disc(*slot.game.setup, image, paths::kData, [&](const std::string& text, unsigned done, unsigned total) {
+            step = text;
+            if (!appletMainLoop()) return false;
+            padUpdate(&pad);
+            if (padGetButtonsDown(&pad) & HidNpadButton_Plus) return false;
+            const auto now = std::chrono::steady_clock::now();
+            if (text != last || now - drawn > std::chrono::milliseconds(250)) {
+                if (text != last) {
+                    log << done << '/' << total << ' ' << text << '\n';
+                    log.flush();
                 }
-                padUpdate(&pad);
-                if (padGetButtonsDown(&pad) & HidNpadButton_Plus) {
-                    return false;
-                }
-                const auto now = std::chrono::steady_clock::now();
-                if (text != last_text || now - last_draw > std::chrono::milliseconds(250)) {
-                    if (text != last_text) {
-                        setup_log << done << '/' << total << ' ' << text << '\n';
-                        setup_log.flush();
-                    }
-                    std::string graphics_error;
-                    if (!ui->progress(text, done, total, graphics_error)) {
-                        throw std::runtime_error(graphics_error);
-                    }
-                    last_draw = now;
-                    last_text = text;
-                }
-                return true;
+                std::string error;
+                if (!ui->progress(title, text, done, total, error)) throw std::runtime_error(error);
+                drawn = now;
+                last = text;
             }
-        );
-        notice = "Disc setup complete. Open Play and press A to start.";
+            return true;
+        });
+        inspect(slot);
+        notice = slot.status == Status::Ready ? title + " is ready to play." : advice(slot);
+        return;
     } catch (const std::exception& e) {
-        notice = current_step.empty() ? e.what() : current_step + ": " + e.what();
-        setup_log << "ERROR: " << notice << '\n';
+        notice = step.empty() ? e.what() : step + ": " + e.what();
+        log << "ERROR: " << notice << '\n';
     }
+    inspect(slot);
 }
 
-constexpr const char* kDisplay[] =
-    {"Picture shape",
-     "HUD position",
-     "Render resolution",
-     "Anti-aliasing",
-     "Texture filter",
-     "Anisotropy",
-     "Draw distance",
-     "VSync",
-     "Frame rate",
-     "Frame cap",
-     "Frame counter",
-     "Handheld resolution",
-     "Docked resolution"};
-constexpr const char* kAudio[] =
-    {"Master volume", "Music volume", "Sound effects", "Playback mode"};
-constexpr const char* kGameplay[] = {"Language", "Start skips cutscenes", "Detailed logging", "Lock-strafe camera", "Field of view"};
-
-// The Gameplay rows this game has, by their places in kGameplay: a PAL disc has five languages, and
-// lock-strafe and the field of view are hooks into the first game's camera (cmake/SwitchStrafe.cmake).
-const std::vector<int>& gameplay_rows() {
-    static const std::vector<int> rows = [] {
-        std::vector<int> r;
-        if (game().region == "PAL") r.push_back(0);
-        r.insert(r.end(), {1, 2});
-#ifdef OPENRAC_SWITCH_LOCK_STRAFE
-        r.insert(r.end(), {3, 4});
-#endif
-        return r;
-    }();
-    return rows;
+// The loader starts the game's program when this one ends.
+bool start(Slot& slot) {
+    inspect(slot);
+    if (slot.status != Status::Ready) {
+        notice = "The game's files changed: " + std::string(status_text(slot.status)) + ".";
+        return false;
+    }
+    if (!check_card(slot)) {
+        notice = "Cannot write to the save folder. Check the SD card.";
+        return false;
+    }
+    const std::string program = slot.program().string();
+    const std::string arguments = program + " --data " + paths::kData + " --window --no-mods";
+    if (!envHasNextLoad() || R_FAILED(envSetNextLoad(program.c_str(), arguments.c_str()))) {
+        notice = "This homebrew loader cannot start another program. Open OpenRAC-NX from Homebrew Menu.";
+        return false;
+    }
+    return true;
 }
 
-// A shown row's number for value, change and row_help.
-int row_number(int tab, int shown) {
-    return tab == 3 ? gameplay_rows().at(static_cast<std::size_t>(shown)) : shown;
+// ---- Rows ----
+
+struct Item {
+    launcher_ui::Row row;
+    // Left (-1), Right (1), or A (1, `confirm`).
+    std::function<void(int by, bool confirm)> act;
+    int binding = -1;  // the controller action it binds
+};
+
+Item heading(const char* label) { return {{label, "", "", true, false}, {}}; }
+
+Item setting(Row row) {
+    return {{settings_rows::label(row), settings_rows::value(row), settings_rows::help(row)},
+            [row](int by, bool) { settings_rows::step(row, by); save_settings(); }};
 }
 
-int rows(int tab) {
-    if (tab == launcher_ui::kAppearanceTab) return 18;
-    if (tab == launcher_ui::kArtworkTab) return 8;
-    if (tab == 1) {
-        return 13;
-    }
-    if (tab == 2) {
-        return 4;
-    }
-    if (tab == 3) {
-        return static_cast<int>(gameplay_rows().size());
-    }
-    if (tab == 4) {
-        return fixes::count();
-    }
-    if (tab == 7) {
-        return 24;
-    }
-    return 0;
-}
-
-template <class E>
-void cycle(E& value, int by, int count) {
-    value = static_cast<E>((static_cast<int>(value) + by + count) % count);
-}
-
-std::string value(int tab, int row) {
-    const auto& s = get();
-    if (tab == 1) {
-        switch (row) {
-            case 0:
-                if (const int preset = platform::switch_video::profile_resolution(s.switch_resolution,
-                        s.switch_handheld_resolution, s.switch_docked_resolution, overlay_stats::docked()); preset != 0) {
-                    const auto& r = platform::switch_video::resolution(preset);
-                    return r.width == 640 || r.width == 1024 ? "4:3 (resolution)" : "16:9 (resolution)";
-                }
-                return name(s.aspect);
-            case 1:
-                return name(s.hud);
-            case 2:
-                return platform::switch_video::resolution(s.switch_resolution).label;
-            case 3:
-                return s.msaa == 1 ? "Off" : std::to_string(s.msaa) + "x";
-            case 4:
-                return name(s.texture_filter);
-            case 5:
-                return s.anisotropy ? std::to_string(s.anisotropy) + "x" : "Auto";
-            case 6:
-                return s.draw_distance == 0     ? std::string("Unlimited")
-                       : s.draw_distance == 100 ? std::string("Original")
-                                                : std::to_string(s.draw_distance) + "%";
-            case 7:
-                return name(s.vsync);
-            case 8:
-                return frame_rate_name(s);
-            case 9:
-                return std::to_string(s.frame_cap);
-            case 10:
-                return name(s.show_fps);
-            case 11:
-                return s.switch_handheld_resolution < 0 ? "Use render resolution"
-                    : platform::switch_video::resolution(s.switch_handheld_resolution).label;
-            case 12:
-                return s.switch_docked_resolution < 0 ? "Use render resolution"
-                    : platform::switch_video::resolution(s.switch_docked_resolution).label;
-        }
-    }
-    if (tab == 2) {
-        if (row == 0) {
-            return std::to_string(s.volume) + "%";
-        }
-        if (row == 3) {
-            return game_option("game_playback", 0) ? "Mono" : "Stereo";
-        }
-        return std::to_string(
-                   (game_option(row == 1 ? "game_music_volume" : "game_sound_volume", 1024) * 100
-                    + 512)
-                   / 1024
-               )
-               + "%";
-    }
-    if (tab == 3) {
-        if (row == 4) return s.switch_fov == 100 ? "Original (100%)" : std::to_string(s.switch_fov) + "%";
-        constexpr const char* langs[] = {"English", "French", "Spanish", "German", "Italian"};
-        if (row == 0) {
-            return langs[std::clamp(game_option("game_language", 1), 1, 5) - 1];
-        }
-        return (row == 1 ? s.skip_cutscenes : row == 3 ? s.switch_lock_strafe : s.verbose_log) ? "On" : "Off";
-    }
-    if (tab == 4) {
-        return fixes::on(row) ? "On" : "Off";
-    }
-    if (tab == 7) {
-        const auto& c = s.controller;
-        switch (row) {
-            case 0:
-                return std::to_string(c.movement_deadzone) + "%";
-            case 1:
-                return std::to_string(c.camera_deadzone) + "%";
-            case 2:
-                return std::to_string(c.camera_x) + "%";
-            case 3:
-                return std::to_string(c.camera_y) + "%";
-            case 4:
-                return c.invert_x ? "On" : "Off";
-            case 5:
-                return c.invert_y ? "On" : "Off";
-            case 6:
-                return c.swap_sticks ? "On" : "Off";
-            case 23:
-                return "A  Restore";
-            default:
-                return controller::binding_name(c.buttons[row - 7]);
-        }
-    }
-    return {};
-}
-
-const char* controller_label(int row) {
-    constexpr const char* labels[] =
-        {"Movement deadzone",
-         "Camera deadzone",
-         "Camera horizontal speed",
-         "Camera vertical speed",
-         "Invert camera X",
-         "Invert camera Y",
-         "Swap sticks"};
-    if (row < 7) {
-        return labels[row];
-    }
-    if (row < 23) {
-        return controller::kActionNames[row - 7];
-    }
-    return "Restore controller defaults";
+bool ask_text(const char* title, const char* guide, const std::string& initial, bool secret, std::string& out) {
+    SwkbdConfig keyboard{};
+    if (R_FAILED(swkbdCreate(&keyboard, 0))) { notice = "Could not open the keyboard."; return false; }
+    swkbdConfigMakePresetDefault(&keyboard);
+    swkbdConfigSetHeaderText(&keyboard, title);
+    swkbdConfigSetGuideText(&keyboard, guide);
+    swkbdConfigSetStringLenMax(&keyboard, secret ? 128 : 100);
+    swkbdConfigSetPasswordFlag(&keyboard, secret ? 1 : 0);
+    swkbdConfigSetInitialText(&keyboard, initial.c_str());
+    char text[512]{};
+    const Result result = swkbdShow(&keyboard, text, sizeof(text));
+    swkbdClose(&keyboard);
+    if (R_FAILED(result)) return false;
+    out = text;
+    return true;
 }
 
 void capture_binding(PadState& pad, int action) {
     controller::BindingCapture capture;
-    std::string prompt = "Release all buttons, then press the new button.";
-    std::string shown;
+    std::string prompt = "Release all buttons, then press the new button.", shown;
     const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
     while (appletMainLoop() && std::chrono::steady_clock::now() < end) {
         padUpdate(&pad);
         const auto raw = padGetButtons(&pad);
-        if ((raw & (HidNpadButton_Plus | HidNpadButton_Minus))
-            == (HidNpadButton_Plus | HidNpadButton_Minus)) {
-            notice = "Rebind cancelled. Existing binding kept.";
-            return;
-        }
+        constexpr u64 cancel = HidNpadButton_Plus | HidNpadButton_Minus;
         HidTouchScreenState touch{};
-        const bool touched = hidGetTouchScreenStates(&touch, 1) > 0 && touch.count;
-        int touch_x = touched ? int(touch.touches[0].x) : 0;
-        int touch_y = touched ? int(touch.touches[0].y) : 0;
-        if (touched && launcher_ui::menu_touch(touch_x, touch_y) && touch_x >= launcher_ui::kCancelX
-            && touch_x < launcher_ui::kCancelX + launcher_ui::kCancelW && touch_y >= launcher_ui::kCancelY - 6
-            && touch_y < launcher_ui::kCancelY + launcher_ui::kCancelH + 6) {
+        const bool touched = hidGetTouchScreenStates(&touch, 1) > 0 && touch.count
+                             && launcher_ui::kCancel.holds(int(touch.touches[0].x), int(touch.touches[0].y));
+        const auto state = capture.update(switch_physical_buttons(raw));
+        if ((raw & cancel) == cancel || touched || state == controller::CaptureState::Cancelled) {
             notice = "Rebind cancelled. Existing binding kept.";
             return;
         }
-        const auto state = capture.update(switch_physical_buttons(raw));
         switch (state) {
-            case controller::CaptureState::Cancelled:
-                notice = "Rebind cancelled. Existing binding kept.";
-                return;
-            case controller::CaptureState::ReleaseButtons:
-                prompt = "Release all buttons, then press the new button.";
-                break;
-            case controller::CaptureState::PressButton:
-                prompt = "Press one controller button, then release it.";
-                break;
-            case controller::CaptureState::MultipleButtons:
-                prompt = "Use one button at a time. Release and try again.";
-                break;
+            case controller::CaptureState::Cancelled: break;
+            case controller::CaptureState::ReleaseButtons: prompt = "Release all buttons, then press the new button."; break;
+            case controller::CaptureState::PressButton: prompt = "Press one controller button, then release it."; break;
+            case controller::CaptureState::MultipleButtons: prompt = "Use one button at a time. Release and try again."; break;
             case controller::CaptureState::ReleaseToConfirm:
-                prompt = std::string("Release ") + controller::binding_name(capture.physical)
-                         + " to confirm.";
+                prompt = std::string("Release ") + controller::binding_name(capture.physical) + " to confirm.";
                 break;
             case controller::CaptureState::Bound:
-                controller::bind(
-                    settings::get().controller, static_cast<unsigned>(action), capture.physical
-                );
-                notice = settings::save()
-                             ? std::string("Bound ") + controller::kActionNames[action] + " to "
-                                   + controller::binding_name(capture.physical)
-                                   + ". Occupied bindings are swapped."
-                             : "Binding changed, but settings could not be saved.";
+                controller::bind(settings::get().controller, unsigned(action), capture.physical);
+                notice = settings::save() ? std::string("Bound ") + controller::kActionNames[action] + " to "
+                                                + controller::binding_name(capture.physical) + ". Occupied bindings are swapped."
+                                          : "Binding changed, but settings could not be saved.";
                 return;
         }
         if (shown != prompt) {
             std::string error;
-            if (!ui->binding(controller::kActionNames[action], prompt, error)) {
-                show_error(error);
-                return;
-            }
+            if (!ui->binding(controller::kActionNames[action], prompt, error)) { notice = error; return; }
             shown = prompt;
         }
         svcSleepThread(16'000'000);
@@ -619,320 +350,355 @@ void capture_binding(PadState& pad, int action) {
     notice = "Rebind timed out. Existing binding kept.";
 }
 
-void change(int tab, int row, int by) {
-    auto& s = get();
-    if (tab == 1) {
-        switch (row) {
-            case 0:
-                s.switch_resolution = 0;
-                s.switch_handheld_resolution = s.switch_docked_resolution = -1;
-                cycle(s.aspect, by, static_cast<int>(Aspect::Custom));
-                break;
-            case 1:
-                cycle(s.hud, by, 2);
-                break;
-            case 2:
-                s.switch_resolution = (s.switch_resolution + by + int(platform::switch_video::kResolutions.size()))
-                                      % int(platform::switch_video::kResolutions.size());
-                s.switch_handheld_resolution = s.switch_docked_resolution = -1;
-                s.render_scale = 100;
-                break;
-            case 3:
-                s.msaa = step_listed(kSampleCounts, s.msaa, by);
-                break;
-            case 4:
-                cycle(s.texture_filter, by, 2);
-                break;
-            case 5: {
-                constexpr int a[] = {0, 1, 2, 4, 8, 16};
-                s.anisotropy = step_listed(a, s.anisotropy, by);
-                break;
-            }
-            case 6:
-                s.draw_distance = settings::step_listed(settings::kDrawDistances, s.draw_distance, by);
-                break;
-            case 7:
-                cycle(s.vsync, by, 2);
-                break;
-            case 8:
-                cycle(s.frame_rate, by, static_cast<int>(FrameRate::Count));
-                break;
-            case 9:
-                s.frame_cap = std::clamp(s.frame_cap + by * 5, 20, 120);
-                s.frame_rate = FrameRate::Capped;
-                break;
-            case 10:
-                step_frame_counter(by);
-                break;
-            case 11:
-            case 12: {
-                int& preset = row == 11 ? s.switch_handheld_resolution : s.switch_docked_resolution;
-                constexpr int count = int(platform::switch_video::kResolutions.size()) + 1;
-                preset = (preset + 1 + by + count) % count - 1;
-                s.render_scale = 100;
-                break;
-            }
-        }
+std::vector<Item> controller_items(PadState& pad) {
+    auto& c = settings::get().controller;
+    std::vector<Item> items;
+    const auto number = [&](const char* label, int& field, int step, int low, int high, const char* help) {
+        items.push_back({{label, std::to_string(field) + "%", help}, [&field, step, low, high](int by, bool) {
+            field = std::clamp(field + by * step, low, high);
+            save_settings();
+        }});
+    };
+    const auto toggle = [&](const char* label, bool& field) {
+        items.push_back({{label, field ? "On" : "Off", ""}, [&field](int, bool) { field = !field; save_settings(); }});
+    };
+    number("Movement deadzone", c.movement_deadzone, 1, 0, 30, "How far the stick moves before it counts.");
+    number("Camera deadzone", c.camera_deadzone, 1, 0, 30, "How far the stick moves before it counts.");
+    number("Camera horizontal speed", c.camera_x, 5, 25, 200, "How fast the camera turns.");
+    number("Camera vertical speed", c.camera_y, 5, 25, 200, "How fast the camera turns.");
+    toggle("Invert camera X", c.invert_x);
+    toggle("Invert camera Y", c.invert_y);
+    toggle("Swap sticks", c.swap_sticks);
+    for (int action = 0; action < 16; ++action) {
+        items.push_back({{controller::kActionNames[action], controller::binding_name(c.buttons[action]),
+                          "A: press a new button for this action. X clears it. Left / Right cycles through buttons."},
+            [&pad, &c, action](int by, bool confirm) {
+                if (confirm) { capture_binding(pad, action); return; }
+                controller::bind(c, unsigned(action), (c.buttons[action] + 1 + by + 17) % 17 - 1);
+                save_settings();
+            }, action});
     }
-    if (tab == 2) {
-        if (row == 0) {
-            set_volume(s.volume + by * 5);
-        } else if (row == 3) {
-            s.game_options["game_playback"] = !game_option("game_playback", 0);
-        } else {
-            const char* key = row == 1 ? "game_music_volume" : "game_sound_volume";
-            s.game_options[key] = std::clamp(game_option(key, 1024) + by * 51, 0, 1024);
-        }
-    }
-    if (tab == 3) {
-        if (row == 0) {
-            s.game_options["game_language"] =
-                (game_option("game_language", 1) - 1 + by + 5) % 5 + 1;
-        } else if (row == 1) {
-            s.skip_cutscenes = !s.skip_cutscenes;
-        } else if (row == 3) {
-            s.switch_lock_strafe = !s.switch_lock_strafe;
-        } else if (row == 4) {
-            s.switch_fov = std::clamp(s.switch_fov + by * 5, 85, 120);
-        } else {
-            s.verbose_log = !s.verbose_log;
-        }
-    }
-    if (tab == 4) {
-        fixes::set(row, !fixes::on(row));
-    }
-    if (tab == 7) {
-        auto& c = s.controller;
-        switch (row) {
-            case 0:
-                c.movement_deadzone = std::clamp(c.movement_deadzone + by, 0, 30);
-                break;
-            case 1:
-                c.camera_deadzone = std::clamp(c.camera_deadzone + by, 0, 30);
-                break;
-            case 2:
-                c.camera_x = std::clamp(c.camera_x + by * 5, 25, 200);
-                break;
-            case 3:
-                c.camera_y = std::clamp(c.camera_y + by * 5, 25, 200);
-                break;
-            case 4:
-                c.invert_x = !c.invert_x;
-                break;
-            case 5:
-                c.invert_y = !c.invert_y;
-                break;
-            case 6:
-                c.swap_sticks = !c.swap_sticks;
-                break;
-            case 23:
-                notice = "Press A to restore controller defaults.";
-                return;
-            default: {
-                int physical = c.buttons[row - 7];
-                physical = (physical + 1 + by + 17) % 17 - 1;
-                controller::bind(c, static_cast<unsigned>(row - 7), physical);
-                break;
-            }
-        }
-    }
-    notice = save() ? "Settings saved. Applied when you start the game."
-                    : "Settings could not be saved. Check the SD card before exiting.";
-}
-#endif
-#ifdef OPENRAC_FRONTEND
-// What a row does, for the launcher's side panel (empty: the panel shows a general hint).
-std::string row_help(int tab, int row) {
-    if (tab == 1) {
-        switch (row) {
-            case 0: return "The shape of the picture. Choosing a shape returns Render resolution to Auto.";
-            case 2: return "The size the game draws at before it is scaled to the screen. Lower is smoother, "
-                           "higher is sharper. Auto keeps the picture shape with a 480p minimum.";
-            case 3: return "Smooths jagged edges. Costs GPU time.";
-            case 4: return "How textures are smoothed when they are scaled.";
-            case 5: return "Keeps textures sharp at steep angles, such as floors in the distance.";
-            case 6: return "How far scenery and objects are drawn. Original keeps the PS2's draw distances; higher values and Unlimited draw more of a level in the distance.";
-            case 7: return "Waits for the display's refresh, so the picture does not tear.";
-            case 9: return "The highest frame rate allowed when the frame rate is capped.";
-            case 10: return "Shows the frame rate while you play.";
-            case 11: return "Overrides Render resolution while the console is handheld.";
-            case 12: return "Overrides Render resolution while the console is docked.";
-        }
-        return {};
-    }
-    if (tab == 2) {
-        constexpr const char* help[] = {"The overall volume.", "The volume of the music.",
-            "The volume of sound effects and voices.", "Stereo, or mono for one speaker."};
-        return row < 4 ? help[row] : "";
-    }
-    if (tab == 3) {
-        constexpr const char* help[] = {"The game's language.", "Start skips cutscenes.",
-            "Writes more detail to the log on the SD card, for bug reports.",
-            "Hold ZL to strafe: the left stick moves without turning Ratchet, the right stick aims. "
-            "Off restores the original L2.",
-            "Experimental. Widens the on-foot camera from 85% to 120%; 100% is the original view."};
-        return row < 5 ? help[row] : "";
-    }
-    if (tab == 4) {
-        return "On is the port's fix. Off restores the console's original behaviour.";
-    }
-    if (tab == 7) {
-        if (row < 2) return "How far the stick moves before it counts.";
-        if (row < 4) return "How fast the camera turns.";
-        if (row < 7) return {};
-        if (row < 23) return "A: press a new button for this action. X clears it. Left / Right cycles through buttons.";
-        return "A restores every controller setting to its default.";
-    }
-    if (tab == launcher_ui::kAppearanceTab) {
-        return "A edits a colour or text. Left / Right changes it. Y previews the Play banner.";
-    }
-    return {};
+    items.push_back({{"Restore controller defaults", "Restore", "Every controller setting back to its default.", false, true},
+        [&c](int, bool confirm) { if (confirm) { c = controller::Profile{}; save_settings(); } }});
+    return items;
 }
 
-bool draw(int tab, int selected, bool pages_focus, const Data& data) {
-    launcher_ui::View view;
-    view.tab = tab;
-    view.selected = selected;
-    view.pages_focus = pages_focus;
-    view.disc = data.disc;
-    view.executable = data.executable;
-    view.levels = data.levels;
-    view.writable = data.writable;
-    view.notice = notice;
-    view.appearance = launcher_appearance;
-    if (art_library) {
-        const auto art = art_library->state();
-        view.art = art.art;
-        view.custom_art = art.custom;
-        if (launcher_appearance.background == appearance::Background::SelectedArtwork && art.custom)
-            view.banner_background = art.art;
-        if (launcher_appearance.background == appearance::Background::LocalImage)
-            view.banner_background = local_background;
-        if (launcher_appearance.window_art == appearance::WindowArt::GameLogo) view.window_art = included_logo;
-        if (launcher_appearance.window_art == appearance::WindowArt::SelectedArtwork) view.window_art = art.art;
-        if (tab == launcher_ui::kArtworkTab) {
-            view.notice = art.message;
-            const auto game = art.games.empty() ? "Search first" : art.games[art.game].name;
-            const auto image = art.images.empty() ? "Find banners first"
-                : std::to_string(art.image + 1) + " / " + std::to_string(art.images.size())
-                    + "  " + art.images[art.image].author;
-            view.rows = {{"SteamGridDB API key", art.key_set ? "Saved (A to replace)" : "A to add", ""},
-                {"Search game", "A: " + art.query, ""}, {"Game", game, ""},
-                {"Find banners", art.busy ? "Working..." : "A to search", ""},
-                {"Banner choice", image, ""}, {"Download and apply", art.busy ? "B to cancel" : "A to download", ""},
-                {"Load local artwork", "custom.png / custom.jpg", ""}, {"Included game art", "A to restore", ""}};
+std::vector<Item> game_items(PadState& pad, Slot& slot) {
+    std::vector<Item> items;
+    if (!slot.game.rows.empty()) {
+        items.push_back(heading("GAME"));
+        for (const Row row : slot.game.rows) items.push_back(setting(row));
+    }
+    if (fixes::count() > 0) {
+        items.push_back(heading("GAME FIXES"));
+        for (int i = 0; i < fixes::count(); ++i) {
+            items.push_back({{fixes::fix(i).name, fixes::on(i) ? "On" : "Off",
+                              "On is the port's fix. Off restores the console's original behaviour."},
+                [i](int, bool) { fixes::set(i, !fixes::on(i)); save_settings(); }});
         }
     }
-    if (launcher_ui::settings_tab(tab)) {
-        for (int i = 0; i < rows(tab); ++i) {
-            const char* label = tab == 1   ? kDisplay[i]
-                                : tab == 2 ? kAudio[i]
-                                : tab == 3 ? kGameplay[row_number(tab, i)]
-                                : tab == 7 ? controller_label(i)
-                                : tab == launcher_ui::kAppearanceTab ? kAppearanceRows[i]
-                                           : fixes::fix(i).name;
-            view.rows.push_back({label, tab == launcher_ui::kAppearanceTab ? appearance_value(i) : value(tab, row_number(tab, i)),
-                                 row_help(tab, row_number(tab, i))});
-        }
-    }
-    if (tab == 5) {
-        std::error_code ec;
-        for (std::filesystem::recursive_directory_iterator it(card_root(), ec), end;
-             it != end && !ec;
-             it.increment(ec)) {
-            if (it->is_regular_file(ec)) {
-                ++view.save_files;
-            }
-        }
-    }
+    items.push_back(heading("GAME DATA"));
+    items.push_back({{"Prepare again", status_text(slot.status),
+                      "Checks the disc image and every prepared level, and makes what is missing or damaged again. "
+                      "Saves and settings are kept.", false, true},
+        [&pad, &slot](int, bool confirm) { if (confirm) prepare(pad, slot); }});
+    return items;
+}
+
+bool load_local_background() {
     std::string error;
-    if (ui->show(view, error)) {
-        return true;
+    for (const char* name : {"background.png", "background.jpg"}) {
+        if (auto image = artwork::load_image(fs::path(paths::kArtwork) / name, error)) {
+            local_background = std::move(image);
+            return true;
+        }
     }
-    show_error(error);
     return false;
 }
-#endif
-}  // namespace
 
-#ifdef OPENRAC_FRONTEND
-void switch_launcher_change(int tab, int row, int by) {
-    change(tab, row, by);
+void save_look() {
+    notice = appearance::save(look_file(), look) ? "Appearance saved." : "Appearance could not be saved. Check the SD card.";
 }
-#endif
 
-int switch_launcher() {
-#ifndef OPENRAC_FRONTEND
+std::vector<Item> appearance_items() {
+    using appearance::Background;
+    using appearance::Color;
+    constexpr const char* kNoBackground = "Add background.png or background.jpg to /switch/openrac/artwork/; it was not found.";
+    const auto p = look.palette();
+    std::vector<Item> items;
+    items.push_back({{"Theme", look.preset == appearance::Preset::Dark ? "Dark" : look.preset == appearance::Preset::Light ? "Light" : "Custom",
+                      "Editing a colour below makes the theme Custom."},
+        [](int by, bool) { look.select(appearance::Preset((int(look.preset) + by + 3) % 3)); save_look(); }});
+    const std::pair<const char*, Color> colours[] = {{"Background colour", p.background}, {"Bar colour", p.sidebar},
+        {"Panel colour", p.panel}, {"Text colour", p.text}, {"Secondary text colour", p.muted},
+        {"Accent colour", p.accent}, {"Border colour", p.border}};
+    for (int i = 0; i < 7; ++i) {
+        items.push_back({{colours[i].first, appearance::hex(colours[i].second), "A: type a colour as #RRGGBB. Left / Right tries others."},
+            [i, colour = colours[i].second](int by, bool confirm) mutable {
+                if (confirm) {
+                    std::string text;
+                    if (!ask_text("Choose colour (#RRGGBB)", "#RRGGBB", appearance::hex(colour), false, text)) return;
+                    if (!appearance::parse_color(text, colour)) { notice = "That is not a colour. Use six hex digits, for example #44E8C1."; return; }
+                } else {
+                    using appearance::rgb;
+                    constexpr Color choices[] = {rgb(9,17,30), rgb(255,255,255), rgb(236,244,249), rgb(19,32,49), rgb(144,166,184),
+                        rgb(68,232,193), rgb(0,111,98), rgb(64,132,242), rgb(157,97,231), rgb(237,96,140), rgb(234,82,65), rgb(255,177,87)};
+                    const int count = int(std::size(choices));
+                    const int now = int(std::find(std::begin(choices), std::end(choices), colour) - choices) % count;
+                    colour = choices[(now + by + count) % count];
+                }
+                look.color(i, colour);
+                save_look();
+            }});
+    }
+    items.push_back({{"Behind the games", look.background == Background::Solid ? "Plain colour"
+                          : look.background == Background::SelectedArtwork ? "The game's artwork" : "Your own picture",
+                      "What the home screen shows behind the games. A game's artwork is chosen on the Artwork page; your own "
+                      "picture is background.png or background.jpg in /switch/openrac/artwork/."},
+        [](int by, bool) {
+            look.background = Background((int(look.background) + by + 3) % 3);
+            save_look();
+            if (look.background == Background::LocalImage && !load_local_background()) notice = kNoBackground;
+        }});
+    items.push_back({{"Picture dimming", std::to_string(look.tint) + "%", "How much the picture behind the games is dimmed."},
+        [](int by, bool) { look.tint = std::clamp(look.tint + by * 5, 0, 90); save_look(); }});
+    items.push_back({{"Reload your own picture", "Load", "Reads background.png or background.jpg again.", false, true},
+        [](int, bool confirm) {
+            if (!confirm) return;
+            if (!load_local_background()) { notice = kNoBackground; return; }
+            look.background = Background::LocalImage;
+            save_look();
+        }});
+    items.push_back({{"Restore appearance defaults", "Restore", "The dark theme and the game's artwork. Pictures and the API key are kept.", false, true},
+        [](int, bool confirm) { if (confirm) { look = {}; save_look(); } }});
+    return items;
+}
+
+std::vector<Item> artwork_items(Slot& slot) {
+    auto& art = *slot.art;
+    const auto s = art.state();
+    const std::string kept = "Your art stays cached offline. The key stays on your SD card.";
+    std::vector<Item> items;
+    const auto action = [&](const char* label, const std::string& value, const std::string& help, std::function<void()> run) {
+        items.push_back({{label, value, help, false, true}, [run = std::move(run)](int, bool confirm) { if (confirm) run(); }});
+    };
+    action("SteamGridDB API key", s.key_set ? "Saved" : "Add", "Your personal key, used for every game. " + kept, [&art] {
+        std::string text;
+        if (!ask_text("SteamGridDB API key", "Your personal SteamGridDB API key", "", true, text)) return;
+        art.set_key(text);
+        for (auto& other : slots) if (other.art && other.art.get() != &art) other.art->reread_key();
+    });
+    action("Search game", s.query, "", [&art, query = s.query] {
+        std::string text;
+        if (ask_text("Find game artwork", "The game's name", query, false, text)) art.search(text);
+    });
+    items.push_back({{"Game", s.games.empty() ? "Search first" : s.games[s.game].name, ""}, [&art](int by, bool) { art.select_game(by); }});
+    action("Find artwork", s.busy ? "Working..." : "Search", "", [&art] { art.browse(); });
+    items.push_back({{"Choice", s.images.empty() ? "Find artwork first"
+                          : std::to_string(s.image + 1) + " / " + std::to_string(s.images.size()) + "  " + s.images[s.image].author, ""},
+        [&art](int by, bool) { art.select_image(by); }});
+    action("Download and apply", s.busy ? "B to cancel" : "Download", kept, [&art] { art.download(); });
+    action("Load local artwork", "custom.png / custom.jpg", "From this game's folder in /switch/openrac/artwork/.", [&art] { art.reload_local(); });
+    action("No artwork", "Remove", "A plain background behind this game.", [&art] { art.reset(); });
+    for (auto& item : items) if (item.row.help.empty()) item.row.help = kept;
+    return items;
+}
+
+std::vector<Item> page_items(Page page, PadState& pad) {
+    std::vector<Item> items;
+    const auto list = [&](std::initializer_list<Row> rows) { for (const Row row : rows) items.push_back(setting(row)); };
+    switch (page) {
+        case Page::Display:
+            list({Row::Aspect, Row::Hud, Row::Resolution, Row::HandheldResolution, Row::DockedResolution, Row::Msaa,
+                  Row::TextureFilter, Row::Anisotropy, Row::DrawDistance, Row::VSync, Row::FrameRate, Row::FrameCap, Row::FrameCounter});
+            break;
+        case Page::Audio: list({Row::MasterVolume, Row::MusicVolume, Row::SoundVolume, Row::Playback}); break;
+        case Page::Gameplay: list({Row::SkipCutscenes, Row::VerboseLog}); break;
+        case Page::Controller: return controller_items(pad);
+        case Page::Game: return game_items(pad, slots[settings_of]);
+        case Page::Artwork: return artwork_items(slots[settings_of]);
+        case Page::Appearance: return appearance_items();
+        default: break;
+    }
+    return items;
+}
+
+std::vector<launcher_ui::MenuEntry> menu_entries() {
+    std::vector<launcher_ui::MenuEntry> entries = {{Page::Display, -1, "Display", "SETTINGS FOR ALL GAMES"},
+        {Page::Audio, -1, "Audio"}, {Page::Gameplay, -1, "Gameplay"}, {Page::Controller, -1, "Controller"}};
+    const char* section = "SETTINGS FOR ONE GAME";
+    for (int i = 0; i < int(slots.size()); ++i) {
+        if (!slots[i].playable()) continue;
+        entries.push_back({Page::Game, i, std::string(slots[i].game.title), section});
+        section = nullptr;
+    }
+    entries.push_back({Page::Saves, -1, "Saves", "LAUNCHER"});
+    entries.push_back({Page::Artwork, -1, "Artwork"});
+    entries.push_back({Page::Appearance, -1, "Appearance"});
+    entries.push_back({Page::About, -1, "About"});
+    return entries;
+}
+
+u64 button_of(launcher_ui::Key key) {
+    switch (key) {
+        case launcher_ui::Key::A: return HidNpadButton_A;
+        case launcher_ui::Key::B: return HidNpadButton_B;
+        case launcher_ui::Key::X: return HidNpadButton_X;
+        case launcher_ui::Key::Y: return HidNpadButton_Y;
+        case launcher_ui::Key::LR: return HidNpadButton_R;
+        case launcher_ui::Key::Plus: return HidNpadButton_Plus;
+        case launcher_ui::Key::LeftRight:
+        case launcher_ui::Key::UpDown: break;
+    }
     return 0;
-#else
-    launcher_active = true;
-#ifdef OPENRAC_FRONTEND
-    launcher_ui::identity = {std::string(game().disc), std::string(game().region), openrac_game.serial};
-    settings::load(std::filesystem::path("sdmc:/switch/openrac/settings") / (std::string(openrac_game.id) + ".ini"));
-    art_library = std::make_unique<artwork::Library>(artwork_folder(), "Ratchet & Clank" == game().title
-        ? std::string(game().title) : "Ratchet & Clank " + std::string(game().title));
-    launcher_appearance = appearance::load(artwork_folder() / "appearance.ini", default_appearance());
-    included_logo = artwork::bundled();
-    if (launcher_appearance.background == appearance::Background::LocalImage) load_banner_background();
-    struct ArtworkLifetime { ~ArtworkLifetime() { art_library.reset(); local_background.reset(); included_logo.reset(); } } artwork_lifetime;
-    if (!open_graphics()) {
+}
+
+class Launcher {
+    PadState pad{};
+    const std::vector<launcher_ui::MenuEntry> entries = menu_entries();
+    Page page = Page::Home;
+    bool menu = false;
+    int entry = 0;       // the side bar's line
+    int page_entry = 0;  // the one the open page was opened from
+    int selected = 0;
+    std::vector<Item> items;
+    std::vector<launcher_ui::SaveCard> saves;
+
+    // Touch: where it began, and what it does when it ends there.
+    bool touching = false, moved = false;
+    int touch_x = 0, touch_y = 0, swipe_y = 0;
+    u64 touch_button = 0;
+    u64 held_direction = 0;
+    std::chrono::steady_clock::time_point repeat_at{};
+
+    void refresh_items() {
+        items = page_items(page, pad);
+        if (items.empty()) { selected = 0; return; }
+        selected = std::clamp(selected, 0, int(items.size()) - 1);
+        while (items[selected].row.heading && selected + 1 < int(items.size())) ++selected;
+    }
+
+    void move(int by) {
+        const int n = int(items.size());
+        if (n == 0) return;
+        do selected = (selected + by + n) % n; while (items[selected].row.heading);
+    }
+
+    void check_saves() {
+        saves.clear();
+        for (const auto& slot : slots) {
+            if (!slot.playable()) continue;
+            launcher_ui::SaveCard card{std::string(slot.game.title),
+                "/switch/openrac/memcard/" + std::string(slot.game.setup->serial) + "/", 0, check_card(slot)};
+            std::error_code ec;
+            for (fs::recursive_directory_iterator it(slot.cards(), ec), end; !ec && it != end; it.increment(ec)) {
+                std::error_code file;
+                card.files += it->is_regular_file(file);
+            }
+            saves.push_back(std::move(card));
+        }
+    }
+
+    void open(int index) {
+        entry = page_entry = index;
+        page = entries[index].page;
+        menu = false;
+        selected = 0;
+        notice.clear();
+        // The page of a game, or the artwork of the one selected on the home screen.
+        if (page == Page::Game) load_settings(entries[index].game);
+        else if (slots[chosen].playable()) load_settings(chosen);
+        if (page == Page::Saves) check_saves();
+    }
+
+    // The next playable game's page, from a page that is one game's.
+    void other_game(int by) {
+        const int n = int(slots.size());
+        int next = settings_of;
+        do next = (next + by + n) % n; while (!slots[next].playable());
+        load_settings(next);
+        selected = 0;
+        notice.clear();
+        for (int i = 0; page == Page::Game && i < int(entries.size()); ++i) {
+            if (entries[i].page == Page::Game && entries[i].game == next) entry = page_entry = i;
+        }
+    }
+
+    bool draw() {
+        launcher_ui::View v;
+        v.page = page;
+        v.menu = menu;
+        v.entries = entries;
+        v.entry = entry;
+        v.game = chosen;
+        v.selected = selected;
+        v.notice = notice;
+        v.appearance = look;
+        for (const auto& slot : slots) {
+            v.games.push_back({std::string(slot.game.title), status_text(slot.status), slot.status, slot.icon});
+        }
+        if (page == Page::Home) {
+            if (look.background == appearance::Background::LocalImage) v.background = local_background;
+            if (look.background == appearance::Background::SelectedArtwork && slots[chosen].art) {
+                const auto art = slots[chosen].art->state();
+                if (art.custom) v.background = art.art;
+            }
+        } else {
+            const bool one = page == Page::Game || page == Page::Artwork;
+            const std::string game(slots[settings_of].game.title);
+            v.title = page == Page::Game ? game : entries[page_entry].label;
+            v.scope = page == Page::Game ? "This game only" : one ? game
+                      : page == Page::Saves || page == Page::Appearance || page == Page::About ? "" : "All games";
+            for (const auto& item : items) v.rows.push_back(item.row);
+            v.saves = saves;
+            if (page == Page::Artwork) {
+                const auto art = slots[settings_of].art->state();
+                v.preview = art.art;
+                if (notice.empty()) v.notice = art.message;
+            }
+        }
+        std::string error;
+        if (ui->show(v, error)) return true;
+        std::fprintf(stderr, "launcher: %s\n", error.c_str());
+        return false;
+    }
+
+    // What a touch that begins at x, y selects, and the button it is when it ends there.
+    u64 touch_down(int x, int y) {
+        namespace l = launcher_ui;
+        if (const auto hint = ui->hint_at(x, y)) return button_of(*hint);
+        if (menu) {
+            for (int i = 0; i < int(entries.size()); ++i) {
+                if (l::menu_box(entries, i).holds(x, y)) { entry = i; return HidNpadButton_A; }
+            }
+            return x >= l::kMenuW && y < l::kFooterY ? u64(HidNpadButton_B) : 0;
+        }
+        if (page == Page::Home) {
+            const int count = int(slots.size());
+            for (int i = 0; i < count; ++i) {
+                if (!l::card_box(i, count, chosen).holds(x, y)) continue;
+                if (i == chosen) return HidNpadButton_A;
+                chosen = i;
+                notice.clear();
+                return 0;
+            }
+            return 0;
+        }
+        if (x >= l::kRowX && x < l::kRowX + l::kRowW && y >= l::kRowY && y < l::kRowY + l::kVisibleRows * l::kRowStep) {
+            const int row = l::first_visible_row(selected) + (y - l::kRowY) / l::kRowStep;
+            if (row < int(items.size()) && !items[row].row.heading) {
+                selected = row;
+                return x >= l::kRowValueX ? u64(HidNpadButton_A) : 0;
+            }
+        }
         return 0;
     }
-#endif
-    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
-    PadState pad;
-    padInitializeDefault(&pad);
-    hidInitializeTouchScreen();
-    bool touching = false;
-    bool touch_moved = false;
-    int touch_x = 0, touch_y = 0, swipe_y = 0, touch_tab = 0, touch_row = 0;
-    u64 touch_action = 0;
-    int tab = 0, selected = 0;
-    // Settings and Customize open on their page list (Up / Down picks a page, A or Right opens it).
-    bool pages_focus = false;
-    const auto multi_page = [](int t) { return launcher_ui::section_pages(launcher_ui::section_of(t)).size() > 1; };
-    const auto open_section = [&](int section) {
-        tab = launcher_ui::section_pages(section)[0];
-        selected = 0;
-        pages_focus = multi_page(tab);
-    };
-    Data data = inspect();
-#ifdef OPENRAC_FRONTEND
-    std::error_code pending;
-    const auto levels = std::filesystem::path(kRoot) / "port" / program::game_version();
-    std::ifstream complete(levels / "setup-complete");
-    unsigned cache_version = 0;
-    const bool old_cache =
-        complete.is_open()
-        && (!(complete >> cache_version) || cache_version != scene::kDiscCacheVersion);
-    if (!data.levels || old_cache
-        || std::filesystem::exists(levels / "setup-in-progress", pending)) {
-        prepare(pad);
-        data = inspect();
-    }
-#endif
-    bool dirty = true;
-    std::uint64_t artwork_revision = 0;
-    auto focus = appletGetFocusState();
-    u64 previous_direction = 0;
-    auto next_repeat = std::chrono::steady_clock::now();
-    // A notice shows in the bottom bar (or the side panel) for a few seconds, then the hints return.
-    std::string shown_notice;
-    auto notice_since = std::chrono::steady_clock::now();
-    while (appletMainLoop()) {
-        if (art_library->state().revision != artwork_revision) {
-            artwork_revision = art_library->state().revision;
-            dirty = true;
-        }
-        if (appletGetFocusState() != focus) {
-            focus = appletGetFocusState();
-            dirty = true;
-        }
+
+    // The buttons of this turn: pressed, repeated by holding a direction, or touched.
+    u64 buttons(bool& touched) {
         padUpdate(&pad);
-        u64 b = padGetButtonsDown(&pad);
-        u64 direction =
-            padGetButtons(&pad)
-            & (HidNpadButton_Up | HidNpadButton_Down | HidNpadButton_Left | HidNpadButton_Right);
+        u64 b = padGetButtonsDown(&pad) & ~kDirections;
+        u64 direction = padGetButtons(&pad) & kDirections;
         const auto stick = padGetStickPos(&pad, 0);
         if (std::abs(stick.y) > std::abs(stick.x) && std::abs(stick.y) > 16000) {
             direction |= stick.y > 0 ? HidNpadButton_Up : HidNpadButton_Down;
@@ -940,239 +706,184 @@ int switch_launcher() {
             direction |= stick.x > 0 ? HidNpadButton_Right : HidNpadButton_Left;
         }
         const auto now = std::chrono::steady_clock::now();
-        if (notice != shown_notice) {
-            shown_notice = notice;
-            notice_since = now;
-        } else if (!notice.empty() && now - notice_since > std::chrono::seconds(6)) {
-            notice.clear();
-            shown_notice.clear();
-            dirty = true;
-        }
-        if (direction != previous_direction) {
+        if (direction != held_direction) {
+            b |= direction & ~held_direction;
+            repeat_at = now + std::chrono::milliseconds(350);
+        } else if (direction && now >= repeat_at && (menu || page != Page::Home)) {
+            // Not on the home screen: a held stick would run through the games.
             b |= direction;
-            next_repeat = now + std::chrono::milliseconds(350);
-        } else if (direction && now >= next_repeat) {
-            b |= direction;
-            next_repeat = now + std::chrono::milliseconds(90);
+            repeat_at = now + std::chrono::milliseconds(90);
         }
-        previous_direction = direction;
+        held_direction = direction;
+
         HidTouchScreenState touch{};
-        const bool has_touch = hidGetTouchScreenStates(&touch, 1) > 0 && touch.count > 0;
-        int x = has_touch ? int(touch.touches[0].x) : 0;
-        int y = has_touch ? int(touch.touches[0].y) : 0;
-        if (has_touch && launcher_ui::menu_touch(x, y)) {
+        if (hidGetTouchScreenStates(&touch, 1) > 0 && touch.count > 0) {
+            const int x = int(touch.touches[0].x), y = int(touch.touches[0].y);
             if (!touching) {
+                touching = touched = true;
+                moved = false;
                 touch_x = x;
                 touch_y = swipe_y = y;
-                touch_moved = false;
-                touch_action = 0;
-                namespace ui_layout = launcher_ui;
-                const int rows_first = ui_layout::first_visible_row(selected);
-                if (y >= ui_layout::kSectionY - 6 && y < ui_layout::kSectionY + ui_layout::kSectionH + 6
-                    && x >= ui_layout::kSectionX
-                    && x < ui_layout::kSectionX + ui_layout::kSectionCount * ui_layout::kSectionStep) {
-                    const int section = std::clamp((x - ui_layout::kSectionX) / ui_layout::kSectionStep, 0,
-                                                   ui_layout::kSectionCount - 1);
-                    if (section != ui_layout::section_of(tab)) {
-                        open_section(section);
-                        dirty = true;
-                    }
-                } else if (multi_page(tab) && x >= ui_layout::kPageX && x < ui_layout::kPageX + ui_layout::kPageW
-                           && y >= ui_layout::kPageY) {
-                    const auto pages = ui_layout::section_pages(ui_layout::section_of(tab));
-                    const int index = (y - ui_layout::kPageY) / ui_layout::kPageStep;
-                    if (index < int(pages.size())) {
-                        if (pages[index] != tab) selected = 0;
-                        tab = pages[index];
-                        pages_focus = false;
-                        dirty = true;
-                    }
-                } else if (multi_page(tab) && x >= ui_layout::kRowX && x < ui_layout::kRowX + ui_layout::kRowW
-                           && y >= ui_layout::kRowY && y < ui_layout::kRowY + ui_layout::kVisibleRows * ui_layout::kRowStep) {
-                    const int row = rows_first + (y - ui_layout::kRowY) / ui_layout::kRowStep;
-                    if (row < rows(tab)) {
-                        selected = row;
-                        pages_focus = false;
-                        dirty = true;
-                        if (x >= ui_layout::kRowValueX) {
-                            touch_action = HidNpadButton_A;
-                        }
-                    }
-                } else if (tab == 0 && y >= ui_layout::kLaunchY && y < ui_layout::kLaunchY + ui_layout::kLaunchH
-                           && x >= ui_layout::kLaunchX && x < ui_layout::kLaunchX + ui_layout::kLaunchW) {
-                    touch_action = HidNpadButton_A;
-                } else if (tab == 0 && y >= ui_layout::kLaunchY && y < ui_layout::kLaunchY + ui_layout::kLaunchH
-                           && x >= ui_layout::kBootX && x < ui_layout::kBootX + ui_layout::kBootW) {
-                    touch_action = HidNpadButton_Y;
-                } else if (tab == 0 && y >= ui_layout::kStatusY && y < ui_layout::kStatusY + ui_layout::kStatusH
-                           && x >= ui_layout::kHeroX && x < ui_layout::kHeroX + ui_layout::kHeroW) {
-                    touch_action = HidNpadButton_X;
-                } else if (tab == 6 && x >= ui_layout::kSetupButtonX
-                           && x < ui_layout::kSetupButtonX + ui_layout::kSetupButtonW && y >= ui_layout::kSetupButtonY
-                           && y < ui_layout::kSetupButtonY + ui_layout::kSetupButtonH) {
-                    touch_action = HidNpadButton_A;
-                } else if (x > 1090 && y >= ui_layout::kFooterY) {
-                    touch_action = HidNpadButton_Plus;
-                }
-                touch_tab = tab;
-                touch_row = selected;
+                touch_button = touch_down(x, y);
             } else {
-                if (std::abs(x - touch_x) + std::abs(y - touch_y) > 12) {
-                    touch_moved = true;
-                    touch_action = 0;
-                }
-                if (multi_page(tab) && !pages_focus && x >= launcher_ui::kRowsX
-                    && x < launcher_ui::kRowsX + launcher_ui::kRowsW && std::abs(y - swipe_y) >= 32 && rows(tab) > 0) {
-                    selected = std::clamp(selected + (y < swipe_y ? 1 : -1), 0, rows(tab) - 1);
+                if (std::abs(x - touch_x) + std::abs(y - touch_y) > 12) moved = true;
+                if (!menu && !items.empty() && std::abs(y - swipe_y) >= 32 && touch_x < launcher_ui::kHelpX
+                    && touch_y < launcher_ui::kFooterY) {
+                    // A list does not wrap under a finger.
+                    const int before = selected, by = y < swipe_y ? 1 : -1;
+                    move(by);
+                    if ((selected - before) * by < 0) selected = before;
                     swipe_y = y;
-                    dirty = true;
+                    touched = true;
                 }
             }
-            touching = true;
-        } else {
-            if (touching && !touch_moved && tab == touch_tab && selected == touch_row) {
-                b |= touch_action;
-            }
-            touch_action = 0;
+        } else if (touching) {
             touching = false;
+            if (!moved) b |= touch_button;
         }
-        if (b & HidNpadButton_Plus) {
-            break;
+        return b;
+    }
+
+    enum class Turn { Stay, Exit };
+
+    Turn home(u64 b) {
+        const int n = int(slots.size());
+        const int by = (b & (HidNpadButton_R | HidNpadButton_Right)) ? 1 : (b & (HidNpadButton_L | HidNpadButton_Left)) ? -1 : 0;
+        if (by) {
+            chosen = (chosen + by + n) % n;
+            notice.clear();
         }
-        if (b & (HidNpadButton_L | HidNpadButton_R)) {
-            const int count = launcher_ui::kSectionCount;
-            open_section((launcher_ui::section_of(tab) + ((b & HidNpadButton_R) ? 1 : count - 1)) % count);
-            dirty = true;
+        if (b & HidNpadButton_Y) {
+            menu = true;
+            notice.clear();
+        } else if (!by && (b & HidNpadButton_A)) {
+            auto& slot = slots[chosen];
+            // Files may have been copied since the last look.
+            if (slot.status != Status::Ready) inspect(slot);
+            if (slot.status == Status::Ready) return start(slot) ? Turn::Exit : Turn::Stay;
+            if (slot.status == Status::Unprepared) prepare(pad, slot);
+            else notice = advice(slot);
         }
+        return Turn::Stay;
+    }
+
+    void side_bar(u64 b) {
+        const int n = int(entries.size());
+        if (b & HidNpadButton_Up) entry = (entry + n - 1) % n;
+        if (b & HidNpadButton_Down) entry = (entry + 1) % n;
+        if (b & (HidNpadButton_B | HidNpadButton_Y)) menu = false;
+        else if (b & HidNpadButton_A) open(entry);
+    }
+
+    void on_page(u64 b) {
+        const bool one = page == Page::Game || page == Page::Artwork;
         if (b & HidNpadButton_B) {
-            if (art_library->state().busy) { art_library->cancel(); dirty = true; continue; }
-            if (multi_page(tab) && !pages_focus) {
-                pages_focus = true;  // back to the page list
-            } else {
-                tab = 0;
-                selected = 0;
-                pages_focus = false;
+            if (page == Page::Artwork && slots[settings_of].art->state().busy) {
+                slots[settings_of].art->cancel();
+                return;
             }
-            dirty = true;
-            b &= ~(HidNpadButton_A | HidNpadButton_Left | HidNpadButton_Right | HidNpadButton_Up | HidNpadButton_Down);
+            // Back to the side bar it was opened from, over the games.
+            page = Page::Home;
+            menu = true;
+            notice.clear();
+            return;
         }
-        // The page list: Up / Down picks a page, A or Right opens it.
-        if (pages_focus && multi_page(tab)) {
-            const auto pages = launcher_ui::section_pages(launcher_ui::section_of(tab));
-            const int index = int(std::find(pages.begin(), pages.end(), tab) - pages.begin());
-            const int count = int(pages.size());
-            if (b & (HidNpadButton_Up | HidNpadButton_Down)) {
-                tab = pages[(index + ((b & HidNpadButton_Down) ? 1 : count - 1)) % count];
-                selected = 0;
+        if (b & HidNpadButton_Y) { menu = true; entry = page_entry; return; }
+        if (one && (b & (HidNpadButton_L | HidNpadButton_R))) { other_game((b & HidNpadButton_R) ? 1 : -1); return; }
+        if (page == Page::Saves && (b & HidNpadButton_X)) { check_saves(); notice = "Save storage checked."; }
+        if (items.empty()) return;
+        if (b & HidNpadButton_Up) move(-1);
+        else if (b & HidNpadButton_Down) move(1);
+        else if ((b & HidNpadButton_X) && items[selected].binding >= 0) {
+            controller::bind(settings::get().controller, unsigned(items[selected].binding), -1);
+            save_settings();
+        } else if ((b & (HidNpadButton_A | HidNpadButton_Left | HidNpadButton_Right)) && items[selected].act) {
+            // A copy: the action may draw this list again.
+            const auto act = items[selected].act;
+            act((b & HidNpadButton_Left) ? -1 : 1, (b & HidNpadButton_A) != 0);
+        }
+    }
+
+public:
+    // Until the player leaves, or a game is to start.
+    void run() {
+        padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+        padInitializeDefault(&pad);
+        hidInitializeTouchScreen();
+        bool dirty = true;
+        std::uint64_t artwork_revision = 0;
+        auto focus = appletGetFocusState();
+        std::string shown_notice;
+        auto notice_since = std::chrono::steady_clock::now();
+        while (appletMainLoop()) {
+            std::uint64_t revision = 0;
+            for (const auto& slot : slots) if (slot.art) revision += slot.art->state().revision;
+            if (revision != artwork_revision) { artwork_revision = revision; dirty = true; }
+            if (appletGetFocusState() != focus) { focus = appletGetFocusState(); dirty = true; }
+            // A notice stays for a few seconds, then the button hints return.
+            const auto now = std::chrono::steady_clock::now();
+            if (notice != shown_notice) {
+                shown_notice = notice;
+                notice_since = now;
+            } else if (!notice.empty() && now - notice_since > std::chrono::seconds(6)) {
+                notice.clear();
+                shown_notice.clear();
                 dirty = true;
             }
-            if (b & (HidNpadButton_A | HidNpadButton_Right)) {
-                pages_focus = false;
-                dirty = true;
-            }
-            b &= ~(HidNpadButton_A | HidNpadButton_Left | HidNpadButton_Right | HidNpadButton_Up | HidNpadButton_Down);
-        }
-        if (tab == launcher_ui::kAppearanceTab && (b & HidNpadButton_Y)) {
-            tab = 0; selected = 0; pages_focus = false; b &= ~HidNpadButton_Y; notice.clear(); dirty = true;
-        }
-        if (tab == 7 && selected >= 7 && selected < 23 && (b & HidNpadButton_X)) {
-            controller::bind(settings::get().controller, static_cast<unsigned>(selected - 7), -1);
-            notice = settings::save()
-                         ? "Binding cleared. Menu controls and exit shortcut are unchanged."
-                         : "Could not save the cleared binding.";
-            b &= ~HidNpadButton_X;
-            dirty = true;
-        }
-        if (b & HidNpadButton_X) {
-            data = inspect();
-            notice = data.ready() ? "Installation and save storage ready."
-                                  : "Some checks failed. See the Play / Saves pages.";
-            dirty = true;
-        }
-#ifdef OPENRAC_FRONTEND
-        if (tab == 6 && (b & HidNpadButton_A)) {
-            prepare(pad);
-            data = inspect();
-            dirty = true;
-        }
-        const int n = rows(tab);
-        if (n > 0) {
-            if (b & HidNpadButton_Up) {
-                selected = (selected + n - 1) % n;
-            }
-            if (b & HidNpadButton_Down) {
-                selected = (selected + 1) % n;
-            }
-            if (b & (HidNpadButton_Left | HidNpadButton_Right | HidNpadButton_A)) {
-                if (tab == launcher_ui::kArtworkTab) {
-                    if ((b & HidNpadButton_A) || selected == 2 || selected == 4)
-                        artwork_action(selected, (b & HidNpadButton_Left) ? -1 : 1);
-                } else if (tab == launcher_ui::kAppearanceTab) {
-                    appearance_action(selected,(b & HidNpadButton_Left) ? -1 : 1,(b & HidNpadButton_A) != 0);
-                } else if (tab == 7 && (b & HidNpadButton_A) && selected >= 7 && selected < 23) {
-                    capture_binding(pad, selected - 7);
-                } else if (tab == 7 && selected == 23 && (b & HidNpadButton_A)) {
-                    settings::get().controller = controller::Profile{};
-                    notice = settings::save()
-                                 ? "Controller defaults restored."
-                                 : "Defaults restored, but settings could not be saved.";
-                } else {
-                    change(tab, row_number(tab, selected), (b & HidNpadButton_Left) ? -1 : 1);
-                }
-            }
+            const u64 b = buttons(dirty);
+            if (b & HidNpadButton_Plus) return;
             if (b) {
                 dirty = true;
+                if (menu) side_bar(b);
+                else if (page != Page::Home) on_page(b);
+                else if (home(b) == Turn::Exit) return;
             }
+            if (dirty) {
+                refresh_items();
+                if (!draw()) return;
+                dirty = false;
+            }
+            svcSleepThread(16'000'000);
         }
-        if ((b & HidNpadButton_ZL) || (tab == 0 && (b & HidNpadButton_A))) {
-            if (art_library->state().busy) {
-                notice = "Wait for the artwork download, or press B to cancel it.";
-                dirty = true;
-                continue;
-            }
-            data = inspect();
-            if (data.ready()) {
-                ui.reset();
-                launcher_active = false;
-                return 2;
-            }
-            if (!data.disc || !data.executable || !data.levels) {
-                tab = 6;
-                selected = 0;
-                pages_focus = false;
-            }
-            notice = "Cannot start: installation or save-storage check failed.";
-            dirty = true;
-        }
-#endif
-        if (tab == 0 && (b & HidNpadButton_Y) && data.disc && data.executable) {
-            std::string error;
-            ui->progress("Diagnostic boot check", 0, 300, error);
-            return 1;
-        }
-        if (dirty) {
-            if (!draw(tab, selected, pages_focus, data)) {
-                break;
-            }
-            dirty = false;
-        }
-        svcSleepThread(16'000'000);
     }
-    ui.reset();
-    launcher_active = false;
-    return 0;
-#endif
-}
+};
 
-void switch_update_console() {
-#ifdef OPENRAC_FRONTEND
-    if (launcher_active && ui) {
-        static unsigned frames = 0;
-        if ((++frames % 10) == 0) {
-            std::string error;
-            ui->progress("Diagnostic boot check", std::min(frames, 300u), 300, error);
-        }
+void show_error(const std::string& error) {
+    ErrorApplicationConfig dialog;
+    if (R_SUCCEEDED(errorApplicationCreate(&dialog, "OpenRAC-NX could not open its launcher.", error.c_str()))) {
+        errorApplicationShow(&dialog);
     }
-#endif
 }
-}  // namespace openrac::platform
+}  // namespace
+
+int main() {
+    // Before any worker thread starts.
+    overlay_stats::initialize();
+    std::string error;
+    for (const Game& game : launcher_games::games()) {
+        Slot slot{game, artwork::decode(game.icon, error), nullptr};
+        if (slot.playable()) {
+            // The first game's artwork stays where earlier versions kept it.
+            const fs::path folder = paths::kArtwork;
+            slot.art = std::make_unique<artwork::Library>(slot.id() == "rac1-pal" ? folder : folder / slot.id(), folder,
+                                                          std::string(game.artwork_query), slot.icon);
+        }
+        inspect(slot);
+        slots.push_back(std::move(slot));
+    }
+    look = appearance::load(look_file());
+    if (look.background == appearance::Background::LocalImage) load_local_background();
+    open_settings();
+
+    ui = std::make_unique<launcher_ui::Graphics>();
+    if (ui->open(error)) {
+        Launcher().run();
+    } else {
+        show_error(error);
+    }
+    // The GPU, the font service and any download are let go before the loader starts what is next.
+    ui.reset();
+    slots.clear();
+    overlay_stats::shutdown();
+    return 0;
+}

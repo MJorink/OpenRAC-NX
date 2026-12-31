@@ -14,18 +14,13 @@ struct Palette {
 };
 enum class Preset { Dark, Light, Custom };
 enum class Background { Solid, SelectedArtwork, LocalImage };
-enum class WindowArt { GameLogo, SelectedArtwork, Hidden };
 Palette dark();
 Palette light();
 struct Settings {
     Preset preset = Preset::Dark;
     Palette custom = dark();
     Background background = Background::SelectedArtwork;
-    WindowArt window_art = WindowArt::GameLogo;
-    Color banner_color = rgb(13, 19, 38), banner_text = rgb(238, 242, 250);
-    int tint = 65;
-    std::string heading = "YOUR NEXT ADVENTURE", title = "Ratchet & Clank",
-        subtitle = "Native Switch port  |  Europe / Australia v2.00";
+    int tint = 65;  // how much of the background colour lies over a background picture, in percent
     Palette palette() const;
     void select(Preset value);
     void color(int index, Color value);
@@ -33,7 +28,7 @@ struct Settings {
 bool parse_color(std::string_view text, Color& color);
 std::string hex(Color color);
 Color contrasting(Color color);
-// `defaults`: what the file leaves out (each game has a banner title of its own).
-Settings load(const std::filesystem::path& path, const Settings& defaults = {});
+// Keys of earlier versions (the Play banner's texts and colours) are read over.
+Settings load(const std::filesystem::path& path);
 bool save(const std::filesystem::path& path, const Settings& settings);
 }

@@ -191,24 +191,13 @@ fs::path default_levels(const fs::path& data) {
     return levels_or_flat(data / "port" / game_version());
 }
 
-fs::path installed_disc(const fs::path& data) {
-    const auto folder = data / "iso_data" / openrac_game.game;
-    std::string image;
-    std::ifstream pointer(folder / "disc-path.txt");
-    if (std::getline(pointer, image) && !image.empty() && image.size() < 4096) {
-        if (image.back() == '\r') image.pop_back();
-        return fs::path(image);
-    }
-    return folder / "disc.iso";
-}
-
 bool ensure_switch_sector_map(const fs::path& data) {
     const auto folder = data / "iso_data" / openrac_game.game;
     std::error_code error;
     if (fs::is_regular_file(folder / assets::disc::kSectorMapName, error)) {
         return true;
     }
-    const fs::path image = installed_disc(data);
+    const fs::path image = assets::disc::installed_image(folder);
     const auto bytes = fs::file_size(image, error);
     if (error || bytes == 0) {
         return false;
@@ -381,6 +370,10 @@ Options parse(int argc, char** argv) {
 
     if (o.settings.empty()) {
         o.settings = default_settings();
+#if defined(__SWITCH__)
+        // One launcher for all games: what is not a game's own is in one file for all of them.
+        o.shared_settings = o.settings.parent_path() / "shared.ini";
+#endif
     }
 
     // The controls are the player's, not a version's: every version of a game reads the same

@@ -251,6 +251,18 @@ void SectorMap::read(u64 offset, std::span<u8> dst) const {
     read_some(offset, dst);
 }
 
+std::filesystem::path installed_image(const std::filesystem::path& folder) {
+    std::string image;
+    std::ifstream pointer(folder / "disc-path.txt");
+    if (std::getline(pointer, image) && !image.empty() && image.size() < 4096) {
+        if (image.back() == '\r') {
+            image.pop_back();
+        }
+        return std::filesystem::path(image);
+    }
+    return folder / "disc.iso";
+}
+
 std::unique_ptr<ImageSource> open_sector_map(const std::filesystem::path& folder) {
     return std::make_unique<MapSource>(SectorMap::load(folder));
 }

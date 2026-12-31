@@ -18,9 +18,6 @@ Palette light() { return {rgb(238,242,247), rgb(226,233,241), rgb(255,255,255), 
 Palette Settings::palette() const { return preset == Preset::Dark ? dark() : preset == Preset::Light ? light() : custom; }
 void Settings::select(Preset value) {
     preset = value;
-    if (value != Preset::Custom) {
-        banner_color = palette().panel; banner_text = palette().text;
-    }
 }
 void Settings::color(int index, Color value) {
     if (preset != Preset::Custom) custom = palette();
@@ -48,18 +45,9 @@ int number(const std::string& text, int fallback) {
     int value = 0; auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
     return ec == std::errc{} && end == text.data() + text.size() ? value : fallback;
 }
-std::string clean(std::string text, std::size_t limit) {
-    text.erase(std::remove_if(text.begin(), text.end(), [](unsigned char c) { return c < 32 || c == 127; }), text.end());
-    if (text.size() > limit) {
-        std::size_t end = limit;
-        while (end && (static_cast<unsigned char>(text[end]) & 0xc0) == 0x80) --end;
-        text.resize(end);
-    }
-    return text;
 }
-}
-Settings load(const std::filesystem::path& path, const Settings& defaults) {
-    Settings s = defaults;
+Settings load(const std::filesystem::path& path) {
+    Settings s;
     std::ifstream file(path);
     if (!file) file.open(path.string() + ".previous");
     std::string line;
@@ -70,15 +58,11 @@ Settings load(const std::filesystem::path& path, const Settings& defaults) {
         const auto key = line.substr(0, split), value = line.substr(split + 1);
         if (key == "preset") s.preset = Preset(std::clamp(number(value, 0), 0, 2));
         else if (key == "background") s.background = Background(std::clamp(number(value, 1), 0, 2));
-        else if (key == "window_art") s.window_art = WindowArt(std::clamp(number(value, 0), 0, 2));
         else if (key == "tint") s.tint = std::clamp(number(value, 65), 0, 90);
-        else if (key == "heading") s.heading = clean(value, 80);
-        else if (key == "title") s.title = clean(value, 120);
-        else if (key == "subtitle") s.subtitle = clean(value, 180);
         else {
-            const char* names[] = {"background_color","sidebar_color","panel_color","text_color","muted_color","accent_color","border_color","banner_color","banner_text"};
-            Color* fields[] = {&s.custom.background,&s.custom.sidebar,&s.custom.panel,&s.custom.text,&s.custom.muted,&s.custom.accent,&s.custom.border,&s.banner_color,&s.banner_text};
-            for (int i = 0; i < 9; ++i) if (key == names[i]) parse_color(value, *fields[i]);
+            const char* names[] = {"background_color","sidebar_color","panel_color","text_color","muted_color","accent_color","border_color"};
+            Color* fields[] = {&s.custom.background,&s.custom.sidebar,&s.custom.panel,&s.custom.text,&s.custom.muted,&s.custom.accent,&s.custom.border};
+            for (int i = 0; i < 7; ++i) if (key == names[i]) parse_color(value, *fields[i]);
         }
     }
     return s;
@@ -86,12 +70,11 @@ Settings load(const std::filesystem::path& path, const Settings& defaults) {
 bool save(const std::filesystem::path& path, const Settings& s) {
     std::error_code ec; std::filesystem::create_directories(path.parent_path(), ec);
     std::ostringstream body;
-    body << "preset=" << int(s.preset) << "\nbackground=" << int(s.background) << "\nwindow_art=" << int(s.window_art)
-         << "\ntint=" << std::clamp(s.tint,0,90) << "\nheading=" << clean(s.heading,80)
-         << "\ntitle=" << clean(s.title,120) << "\nsubtitle=" << clean(s.subtitle,180) << '\n';
-    const char* names[] = {"background_color","sidebar_color","panel_color","text_color","muted_color","accent_color","border_color","banner_color","banner_text"};
-    const Color fields[] = {s.custom.background,s.custom.sidebar,s.custom.panel,s.custom.text,s.custom.muted,s.custom.accent,s.custom.border,s.banner_color,s.banner_text};
-    for (int i = 0; i < 9; ++i) body << names[i] << '=' << hex(fields[i]) << '\n';
+    body << "preset=" << int(s.preset) << "\nbackground=" << int(s.background)
+         << "\ntint=" << std::clamp(s.tint,0,90) << '\n';
+    const char* names[] = {"background_color","sidebar_color","panel_color","text_color","muted_color","accent_color","border_color"};
+    const Color fields[] = {s.custom.background,s.custom.sidebar,s.custom.panel,s.custom.text,s.custom.muted,s.custom.accent,s.custom.border};
+    for (int i = 0; i < 7; ++i) body << names[i] << '=' << hex(fields[i]) << '\n';
     const std::string text = body.str(), temp = path.string()+".new", backup = path.string()+".previous";
     FILE* file = std::fopen(temp.c_str(), "wb"); if (!file) return false;
     bool ok = std::fwrite(text.data(),1,text.size(),file) == text.size();

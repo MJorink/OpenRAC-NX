@@ -2,7 +2,7 @@
 // The rows of the game's own Video options page on the Switch (options_menu.h, page_rows), in the
 // title menu's Options and the pause menu's. Elsewhere those rows come from the desktop's in-game
 // menu (debug/menu_items.cpp), which the Switch build leaves out. The steps are the launcher's own
-// (launcher.cpp), so both menus change a setting the same way; the values are written for the
+// (settings_rows.h), so both menus change a setting the same way; the values are written for the
 // game's narrow page and font.
 #pragma once
 
