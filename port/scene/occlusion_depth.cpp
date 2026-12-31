@@ -6,6 +6,10 @@
 #include <cmath>
 #include <cstring>
 
+#ifdef __aarch64__
+#include <arm_neon.h>
+#endif
+
 namespace openrac::scene {
 namespace {
 
@@ -28,6 +32,23 @@ void store(float* to, Lanes v) { std::memcpy(to, &v, sizeof v); }
 
 Lanes lesser(Lanes a, Lanes b) { return a < b ? a : b; }
 Lanes greater(Lanes a, Lanes b) { return a > b ? a : b; }
+
+// The greatest and the least of four numbers.
+float greatest(Lanes v) {
+#ifdef __aarch64__
+    return vmaxvq_f32((float32x4_t)v);
+#else
+    return std::max(std::max(v[0], v[1]), std::max(v[2], v[3]));
+#endif
+}
+
+float smallest(Lanes v) {
+#ifdef __aarch64__
+    return vminvq_f32((float32x4_t)v);
+#else
+    return std::min(std::min(v[0], v[1]), std::min(v[2], v[3]));
+#endif
+}
 
 // The first cell whose centre is at or past a place on the screen's axis (not negative).
 int cell_from(float at) { return static_cast<int>(at + 0.5f); }
@@ -131,8 +152,7 @@ void OcclusionDepth::add(
             // The stretch of the row's centres inside the edges.
             const auto fy = static_cast<float>(y);
             const Lanes begins = left_at + left_slope * fy, ends = right_at + right_slope * fy;
-            const float from = std::max(std::max(begins[0], begins[1]), std::max(begins[2], begins[3]));
-            const float to = std::min(std::min(ends[0], ends[1]), std::min(ends[2], ends[3]));
+            const float from = greatest(begins), to = smallest(ends);
             if (!(from < to)) {
                 continue;
             }
@@ -142,14 +162,25 @@ void OcclusionDepth::add(
             }
             float* row = &m_near[static_cast<std::size_t>(y) * kWidth];
             const float base = a[2] + dy * (fy + 0.5f - a[1]) + dx * (0.5f - a[0]) - slack;
-            // Whole lanes, their cells outside the stretch left as they are.
-            const Lanes in_from = Lanes{} + static_cast<float>(first), in_to = Lanes{} + static_cast<float>(end);
-            for (int x = first & ~3; x < end; x += 4) {
-                const Lanes at = static_cast<float>(x) + steps;
-                const Lanes z = lesser(base + dx * at, limit);
-                const Lanes old = load(row + x);
-                store(row + x, (at >= in_from) & (at < in_to) & (z > old) ? z : old);
+            // Whole lanes. Only the first and the last can hold cells outside the stretch: those get 0,
+            // which no cell is less than, and so stay as they are.
+            const auto depth_at = [&](Lanes at) { return lesser(base + dx * at, limit); };
+            const auto keep = [row](int x, Lanes z) { store(row + x, greater(z, load(row + x))); };
+            const Lanes in_from = Lanes{} + static_cast<float>(first);
+            const Lanes in_to = Lanes{} + static_cast<float>(end);
+            const Lanes four = Lanes{} + 4.0f;
+            int x = first & ~3;
+            const int last = (end - 1) & ~3;
+            Lanes at = static_cast<float>(x) + steps;
+            if (x == last) {
+                keep(x, ((at >= in_from) & (at < in_to)) ? depth_at(at) : zero);
+                continue;
             }
+            keep(x, at >= in_from ? depth_at(at) : zero);
+            for (x += 4, at += four; x < last; x += 4, at += four) {
+                keep(x, depth_at(at));
+            }
+            keep(last, at < in_to ? depth_at(at) : zero);
         }
     }
 }
