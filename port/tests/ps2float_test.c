@@ -185,6 +185,9 @@ static void __attribute__((noinline)) same_bits(uint32_t x, uint32_t y) {
     CHECK(u(openrac_ps2_add_ee(a, b)) == u(openrac_ps2_add(a, b)));
     CHECK(u(openrac_ps2_sub_ee(a, b)) == u(openrac_ps2_sub(a, b)));
     CHECK(u(openrac_ps2_mul_ee(a, b)) == u(openrac_ps2_mul(a, b)));
+    CHECK(u(openrac_ps2_add_any(a, b)) == u(openrac_ps2_add(a, b)));
+    CHECK(u(openrac_ps2_sub_any(a, b)) == u(openrac_ps2_sub(a, b)));
+    CHECK(u(openrac_ps2_mul_any(a, b)) == u(openrac_ps2_mul(a, b)));
 }
 
 static uint32_t some_bits(void) {
@@ -201,6 +204,9 @@ static void inline_ones(void) {
     int i, j, k, m;
     fegetenv(&saved);
     openrac_ee_float_mode(0, 0);
+    /* Constants are not folded in the compiler's rounding: 1.1 * 1.1, and 1 + 1.9 * 2^-24. */
+    CHECK(u(openrac_ps2_mul_any(1.1f, 1.1f)) == u(openrac_ps2_mul(1.1f, 1.1f)));
+    CHECK(u(openrac_ps2_add_any(1.0f, 0x1.E66666p-24f)) == 0x3F800000u);
     /* Every pair of exponents, both signs of the second operand, a few mantissas. */
     for (i = 0; i < 256; i++) {
         for (j = 0; j < 256; j++) {

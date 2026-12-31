@@ -479,6 +479,11 @@ function(openrac_add_game config)
   add_dependencies(openrac_${target_id}_game openrac_${target_id}_hostgen)
   # The decompilation's C is read as it is: its warnings are its own.
   set_source_files_properties(${sources} PROPERTIES COMPILE_OPTIONS "-w")
+  # Its collision queries are translated C in the EE's floats ("ps2_float"): computed inline, not in
+  # calls that were a fifth of the Switch's game thread (openrac/ps2float.h).
+  if(game_name STREQUAL "rac2")
+    set_source_files_properties(${sources} PROPERTIES COMPILE_DEFINITIONS OPENRAC_PS2_FLOAT_INLINE)
+  endif()
   if(host)
     set_source_files_properties(${host} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
   endif()

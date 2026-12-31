@@ -105,6 +105,27 @@ static inline float openrac_ps2_sub_ee(float a, float b) {
     return openrac_ps2_add_ee(a, openrac_ps2_float_(openrac_ps2_bits_(b) ^ 0x80000000u));
 }
 
+/* The same for code that may name two constants, as translated C does: those go to the functions,
+ * since the compiler would fold them rounding to nearest. */
+#define OPENRAC_PS2_CONSTANTS_(a, b) (__builtin_constant_p(a) && __builtin_constant_p(b))
+static inline float openrac_ps2_add_any(float a, float b) {
+    return OPENRAC_PS2_CONSTANTS_(a, b) ? openrac_ps2_add(a, b) : openrac_ps2_add_ee(a, b);
+}
+static inline float openrac_ps2_sub_any(float a, float b) {
+    return OPENRAC_PS2_CONSTANTS_(a, b) ? openrac_ps2_sub(a, b) : openrac_ps2_sub_ee(a, b);
+}
+static inline float openrac_ps2_mul_any(float a, float b) {
+    return OPENRAC_PS2_CONSTANTS_(a, b) ? openrac_ps2_mul(a, b) : openrac_ps2_mul_ee(a, b);
+}
+
+/* A game's translated C built with this computes inline wherever it names the functions
+ * (cmake/Games.cmake: Going Commando, whose collision queries hostgen translates). */
+#ifdef OPENRAC_PS2_FLOAT_INLINE
+#define openrac_ps2_add(a, b) openrac_ps2_add_any(a, b)
+#define openrac_ps2_sub(a, b) openrac_ps2_sub_any(a, b)
+#define openrac_ps2_mul(a, b) openrac_ps2_mul_any(a, b)
+#endif
+
 #ifdef __cplusplus
 }
 #endif
