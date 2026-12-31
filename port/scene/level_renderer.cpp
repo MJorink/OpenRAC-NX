@@ -1168,6 +1168,10 @@ void LevelScene::release() {
     m_camera_culling = {};
     m_pvs = {};
     m_camera_visibility = {};
+    if (m_merged_terrain.indices) {
+        glDeleteBuffers(1, &m_merged_terrain.indices);
+    }
+    m_merged_terrain = {};
     for (auto& model : m_pvs_models) {
         glDeleteBuffers(1, &model.indices);
     }
@@ -1467,6 +1471,83 @@ const LevelScene::PvsModel& LevelScene::prepare_terrain_indices(
         cached.valid = true;
     }
     return cached;
+}
+
+bool LevelScene::merge_terrain(const renderer::GpuCullView& view) {
+    constexpr auto kTerrain = static_cast<std::size_t>(Layer::Terrain);
+    const auto& groups = m_groups[kTerrain];
+    const auto& visible = m_colour_visible[kTerrain];
+    MergedTerrain& out = m_merged_terrain;
+    out.merged.assign(groups.size(), 0);
+    out.places.assign(m_materials.size() + 1, 0);
+    const Group* like = nullptr;
+    std::size_t count = 0;
+    const auto each = [&](const Group& g, auto&& use) {
+        for (const Primitive& p : m_models[m_opaque[g.model]].primitives) {
+            if ((!view.use_pvs || terrain_primitive_visible(p, view.pvs)) && p.index_count != 0
+                && material_pass_visible(p, m_materials[static_cast<std::size_t>(p.material)], false)) {
+                use(p);
+            }
+        }
+    };
+    for (std::size_t i = 0; i < groups.size(); ++i) {
+        const Group& g = groups[i];
+        if (!visible[i] || g.count != 1 || g.pvs_count != 1 || g.camera_count != 1 || g.blend != 0
+            || g.gpu_camera || g.cpu_instances.size() != 1 || g.model >= m_opaque.size()
+            || buffers_of(g.model).indices != m_indices) {
+            continue;
+        }
+        if (like == nullptr) {
+            like = &g;
+            out.first = i;
+        } else if (g.vertex_kind != like->vertex_kind || g.floats_on_water != like->floats_on_water
+                   || g.hero_shadow_caster != like->hero_shadow_caster
+                   || std::memcmp(&g.cpu_instances[0], &like->cpu_instances[0], sizeof(InstanceData)) != 0) {
+            continue;
+        }
+        out.merged[i] = 1;
+        ++count;
+        each(g, [&](const Primitive& p) {
+            out.places[static_cast<std::size_t>(p.material) + 1] += p.index_count;
+        });
+    }
+    if (count < 2) {
+        return false;
+    }
+    // Where each material's indices start, a primitive for each that has any, then the indices.
+    out.primitives.clear();
+    for (std::size_t m = 0; m < m_materials.size(); ++m) {
+        const std::uint32_t indices = out.places[m + 1];
+        out.places[m + 1] += out.places[m];
+        if (indices != 0) {
+            Primitive& p = out.primitives.emplace_back();
+            p.first_index = out.places[m];
+            p.index_count = indices;
+            p.material = static_cast<int>(m);
+        }
+    }
+    out.stream.resize(out.places.back());
+    for (std::size_t i = 0; i < groups.size(); ++i) {
+        if (out.merged[i]) {
+            each(groups[i], [&](const Primitive& p) {
+                std::uint32_t& at = out.places[static_cast<std::size_t>(p.material)];
+                std::copy_n(m_cpu_indices.begin() + p.first_index, p.index_count, out.stream.begin() + at);
+                at += p.index_count;
+            });
+        }
+    }
+    if (!out.indices) {
+        glGenBuffers(1, &out.indices);
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, out.indices);
+    glBufferData(
+        GL_ARRAY_BUFFER,
+        static_cast<GLsizeiptr>(out.stream.size() * sizeof(std::uint32_t)),
+        out.stream.data(),
+        GL_STREAM_DRAW
+    );
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    return true;
 }
 
 // Prepares sources available to a layer's existing material and visibility passes.
@@ -2118,6 +2199,15 @@ void LevelScene::draw_visible_layer(
     const renderer::Shader* program = nullptr;
     bool program_depth_matched = false;
     std::uint64_t rigid_prepass_draws = 0, empty_prepass_groups = 0;
+    // The terrain's fragments drawn together in the opaque passes, whose order does not show.
+    static const bool merging = [] {
+        const char* v = std::getenv("OPENRAC_TERRAIN_MERGE");
+        return v == nullptr || std::string_view(v) != "0";
+    }();
+    const bool merged_terrain =
+        merging && layer == Layer::Terrain && !enhanced_rendering_available() && !inspection
+        && !state.depth_prepass && !colour_batch && !gpu_driven() && gpu_view.plane_count != 0
+        && merge_terrain(gpu_view);
     // The mobys' glow pass runs twice (scene/moby_passes.h): its texels at or above the GS's alpha
     // reference first, writing depth, then the rest without.
     const auto moby_steps = input.opaque_effects
@@ -2360,6 +2450,10 @@ void LevelScene::draw_visible_layer(
                 continue;
             }
             if (m_depth_first && g.vertex_kind != gl::VertexKind::Static) {
+                continue;
+            }
+            const bool merged = merged_terrain && pass <= 1 && m_merged_terrain.merged[gi];
+            if (merged && gi != m_merged_terrain.first) {
                 continue;
             }
             if (opaque_fragment && pass == kMobyGlow && !g.cpu_instances.empty()
@@ -2651,7 +2745,11 @@ void LevelScene::draw_visible_layer(
                 pass <= 1 && !mobys && g.model < m_opaque.size() ? m_opaque[g.model] : g.model;
             const auto* primitives = &m_models[model].primitives;
             bool compact_indices = false;
-            if (gpu_view.use_pvs && layer == Layer::Terrain && !filter_repaired_terrain) {
+            if (merged) {
+                primitives = &m_merged_terrain.primitives;
+                compact_indices = true;
+                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_merged_terrain.indices);
+            } else if (gpu_view.use_pvs && layer == Layer::Terrain && !filter_repaired_terrain) {
                 const auto& cached = prepare_terrain_indices(model, gpu_view.pvs);
                 pvs_primitives_rejected += cached.rejected;
                 if (cached.rejected) {

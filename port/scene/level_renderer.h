@@ -898,6 +898,21 @@ private:
     const PvsModel& prepare_terrain_indices(std::uint32_t model, const Pvs::Mask& mask);
     bool terrain_primitive_visible(const Primitive& primitive, const Pvs::Mask& mask) const;
 
+    // The visible terrain fragments that differ in nothing but their model, as one index stream in
+    // material order (merge_terrain): a draw a material instead of one a fragment and material
+    // (Going Commando's Aranos: 833 fragments, up to 2900 draws of some 13 triangles).
+    struct MergedTerrain {
+        unsigned indices = 0;
+        std::vector<std::uint8_t> merged;  // a group: drawn with the others
+        std::size_t first = 0;             // the group that draws them
+        std::vector<Primitive> primitives;
+        std::vector<std::uint32_t> stream;
+        std::vector<std::uint32_t> places;  // a material's next index in `stream`
+    };
+    MergedTerrain m_merged_terrain;
+    // Gathers them for this draw's opaque passes; false: too few to be worth it.
+    bool merge_terrain(const renderer::GpuCullView& view);
+
     // Terrain filtering must preserve material runs instead of leaving holes
     // in the sorted index buffer and turning each fragment into another draw.
     std::vector<std::uint32_t> m_cpu_indices;
