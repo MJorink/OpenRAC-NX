@@ -62,12 +62,14 @@ gaddr func_00131CB8(void) {
         /* Its data segment at 0x01800000 too: the legal and memory card screens' WADs, which the
          * title's loop unpacks again and a level's data has written over. */
         openrac_guest_restore_executable(RELOCATE_HIGH, 0xFFFFFFFFu);
+        openrac_guest_program_changed();
         return TITLE_LOOP;
     } else {
         /* The Insomniac Museum is level 21 to the game and to the disc's table, and its program, the
          * catalogue's and the export's numbers are the 30 its archive says. */
         loaded_level = level == MUSEUM ? MUSEUM_PROGRAM : level;
     }
+    openrac_guest_program_changed();
     return entry;
 }
 
@@ -79,4 +81,5 @@ int openrac_game_loaded_overlay(void) {
 /* A warm save-state restores the level and the runtime's overlay together. */
 void openrac_game_restore_overlay(int overlay) {
     loaded_level = overlay >= 0 && overlay < LEVELS ? overlay : OPENRAC_OVERLAY_EXE;
+    openrac_guest_program_changed();
 }
