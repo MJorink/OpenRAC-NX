@@ -12,7 +12,7 @@
 
 #include "openrac/guest.h"
 
-#if defined(__SWITCH__) || defined(OPENRAC_COMPACT_GUEST_MEMORY)
+#if defined(OPENRAC_COMPACT_GUEST_MEMORY)
 __attribute__((always_inline)) static inline uint32_t openrac_guest_offset_hot(gaddr a) {
     if (a < GUEST_RAM_SIZE) return a;
     if (a - GUEST_PORT < GUEST_PORT_SIZE) return OPENRAC_COMPACT_PORT + (a - GUEST_PORT);

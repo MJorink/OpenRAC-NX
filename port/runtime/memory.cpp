@@ -35,7 +35,7 @@
 #include <sys/syscall.h>
 #endif
 #else
-// Nintendo Switch stubs for memory management - skip POSIX headers since they don't exist on libnx
+#include <switch.h>
 #endif
 #endif
 
@@ -75,6 +75,8 @@ std::uint32_t page_size() {
     SYSTEM_INFO info;
     GetSystemInfo(&info);
     return info.dwAllocationGranularity;  // views and placeholders split at 64 KB
+#elif defined(__SWITCH__)
+    return 0x1000;
 #else
     return static_cast<std::uint32_t>(sysconf(_SC_PAGESIZE));
 #endif
@@ -302,11 +304,96 @@ void Memory::map_all() {
     }
 }
 
-#else  // Nintendo Switch: G/GADDR translate into compact backing storage.
+#else  // Nintendo Switch
+
+namespace {
+
+// Heap memory moved to an address of our choice, as the loader does with a program's data: the
+// kernel leaves the heap's own addresses without access until it is put back. With the process
+// handle the loader gives a homebrew program.
+struct Moved {
+    std::uint8_t* at = nullptr;
+    std::uint8_t* heap = nullptr;
+    std::uint64_t size = 0;
+};
+
+// The uncached views of main RAM, mapped a second and third time from where it was moved to.
+struct View {
+    std::uint8_t* at = nullptr;
+    std::uint8_t* ram = nullptr;
+    std::uint64_t size = 0;
+};
+
+std::vector<Moved> g_moved;
+std::vector<View> g_views;
+
+void move_heap(std::uint8_t* at, std::uint8_t* heap, std::uint64_t size) {
+    const Handle self = envGetOwnProcessHandle();
+    const auto to = reinterpret_cast<std::uint64_t>(at);
+    Result result =
+        svcMapProcessCodeMemory(self, to, reinterpret_cast<std::uint64_t>(heap), size);
+    if (R_SUCCEEDED(result)) {
+        g_moved.push_back({at, heap, size});
+        result = svcSetProcessMemoryPermission(self, to, size, Perm_Rw);
+    }
+    if (R_FAILED(result)) {
+        log::fatalf("could not map {:#x} bytes of game memory (result {:#x})", size, result);
+    }
+}
+
+}  // namespace
+
 void Memory::map_all() {
-    base_ = static_cast<std::uint8_t*>(std::aligned_alloc(0x1000, OPENRAC_COMPACT_SIZE));
-    if (base_ == nullptr) {
-        log::fatal("could not allocate compact game memory (about 64 MB)");
+    // The kernel maps in blocks of 2 MB where both addresses are aligned to it: fewer TLB misses.
+    constexpr std::uint64_t kBlock = 0x200000;
+    std::uint64_t total = round_up(ram_size_, kBlock);
+    for (const Region& r : kPlainRegions) {
+        total += round_up(r.size, r.size >= kBlock ? kBlock : page_size());
+    }
+    auto* heap = static_cast<std::uint8_t*>(std::aligned_alloc(kBlock, round_up(total, kBlock)));
+    if (heap == nullptr) {
+        log::fatal("could not allocate game memory (about 64 MB)");
+    }
+    g_moved.reserve(1 + std::size(kPlainRegions));
+    g_views.reserve(std::size(kRamViews));
+
+    virtmemLock();
+    void* found = virtmemFindCodeMemory(kReservation + kBlock, 0x1000);
+    if (found == nullptr || virtmemAddReservation(found, kReservation + kBlock) == nullptr) {
+        virtmemUnlock();
+        log::fatal("could not reserve 4 GB of address space for game memory");
+    }
+    virtmemUnlock();
+    base_ = reinterpret_cast<std::uint8_t*>(
+        (reinterpret_cast<std::uintptr_t>(found) + kBlock - 1) & ~(kBlock - 1)
+    );
+
+    move_heap(base_ + GUEST_RAM, heap, ram_size_);
+    std::uint64_t used = round_up(ram_size_, kBlock);
+    // The large regions first, so that each starts on a block.
+    for (const bool large : {true, false}) {
+        for (const Region& r : kPlainRegions) {
+            if ((r.size >= kBlock) == large) {
+                const std::uint32_t size = round_up(r.size, large ? kBlock : page_size());
+                move_heap(base_ + r.address, heap + used, size);
+                used += size;
+            }
+        }
+    }
+    for (const gaddr view : kRamViews) {
+        if (view == GUEST_RAM) {
+            continue;
+        }
+        const Result result = svcMapProcessMemory(
+            base_ + view,
+            envGetOwnProcessHandle(),
+            reinterpret_cast<std::uint64_t>(base_ + GUEST_RAM),
+            ram_size_
+        );
+        if (R_FAILED(result)) {
+            log::fatalf("could not alias game RAM (result {:#x})", result);
+        }
+        g_views.push_back({base_ + view, base_ + GUEST_RAM, ram_size_});
     }
     aliases_ = true;
 }
@@ -318,7 +405,7 @@ Memory& Memory::create(std::uint32_t ram_size) {
     if (ram_size != GUEST_RAM_SIZE && ram_size != GUEST_RAM_EXPANDED_SIZE) {
         log::fatalf("game RAM size {:#x} is outside the supported range", ram_size);
     }
-#if defined(__SWITCH__) || defined(OPENRAC_COMPACT_GUEST_MEMORY)
+#if defined(OPENRAC_COMPACT_GUEST_MEMORY)
     // The compact backing (openrac/guest.h) holds the console's 32 MiB of RAM only.
     if (ram_size != GUEST_RAM_SIZE) {
         log::fatal("expanded game RAM is not supported with compact game memory");
@@ -508,19 +595,32 @@ bool Memory::restore_snapshot(
 }
 
 bool Memory::contains(const void* host, gaddr* address) const {
-#ifdef __SWITCH__
-    const auto offset = reinterpret_cast<std::uintptr_t>(host) - reinterpret_cast<std::uintptr_t>(base_);
-    if (offset >= OPENRAC_COMPACT_SIZE) return false;
-    *address = GADDR(host);
-    return true;
-#else
     auto* p = static_cast<const std::uint8_t*>(host);
     if (p < base_ || p >= base_ + kReservation) {
         return false;
     }
     *address = static_cast<gaddr>(p - base_);
     return true;
-#endif
 }
 
 }  // namespace openrac::runtime
+
+#ifdef __SWITCH__
+// libnx calls it last, after the exit handlers and the static destructors. The loader starts the
+// next program in this same process, with this heap: it must be whole again.
+extern "C" void userAppExit() {
+    using namespace openrac::runtime;
+    const Handle self = envGetOwnProcessHandle();
+    for (const View& v : g_views) {
+        svcUnmapProcessMemory(v.at, self, reinterpret_cast<std::uint64_t>(v.ram), v.size);
+    }
+    for (const Moved& m : g_moved) {
+        svcUnmapProcessCodeMemory(
+            self,
+            reinterpret_cast<std::uint64_t>(m.at),
+            reinterpret_cast<std::uint64_t>(m.heap),
+            m.size
+        );
+    }
+}
+#endif

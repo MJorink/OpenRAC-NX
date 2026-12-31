@@ -83,11 +83,13 @@ are retained, including the mod's backward walk/run cycle.
 The implementation is adapted from OpenRAC/rac1-mods' GPL-3.0-or-later
 [lock-strafe](https://github.com/OpenRAC/rac1-mods/tree/2c5139c106de03a7ae2d0ef55a703a1d7c290d09/lock-strafe),
 pinned at `2c5139c106de03a7ae2d0ef55a703a1d7c290d09`. CMake fetches that source
-and generates an L2-only variant using the compact guest-memory accessors.
+and generates an L2-only variant using the guest-memory accessors.
 
-**Experimental: basic gameplay has been reported working on a Switch.** The renderer, audio, input and
-compact guest-memory implementations compile and link, and the compact address
-translation passes PC tests. Complete playthroughs, movie-audio changes and
+**Experimental: basic gameplay has been reported working on a Switch.** Game memory lies at the console's own
+addresses in a reserved 4 GB range (`runtime/memory.cpp`), so that the game's code reaches it without a check:
+heap memory is mapped there with `svcMapProcessCodeMemory`, the uncached views of RAM with
+`svcMapProcessMemory`, with the process handle the homebrew loader gives, and both are undone at the
+exit, as the loader goes on in the same process. Complete playthroughs, movie-audio changes and
 the latest strafe tuning still need broader hardware testing. Desktop debug panels are
 omitted. Vulkan, enhanced lighting and FSR are disabled. Prefer Homebrew Menu
 in full application mode: this loads level models and textures, not just the

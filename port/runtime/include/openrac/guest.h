@@ -170,7 +170,7 @@ static inline gaddr openrac_guest_ram_address(gaddr address) {
     return openrac_guest_ram_address_for_size(address, openrac_guest_ram_size);
 }
 
-#if defined(__SWITCH__) || defined(OPENRAC_COMPACT_GUEST_MEMORY)
+#if defined(OPENRAC_COMPACT_GUEST_MEMORY)
 /* Compact backing for platforms without sparse virtual mappings. RAM aliases
  * resolve to the same bytes; registers, scratchpad and host storage follow RAM. */
 #define OPENRAC_COMPACT_REGS GUEST_RAM_SIZE
