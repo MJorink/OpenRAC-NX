@@ -13,6 +13,7 @@
 #include "../../common/lib/ui_state.h"
 #include "../../common/lib/ui_textures.h"
 #include "game_protos.h"
+#include "map_labels.h"
 #include "rac2.h"
 
 /* PutDrawBufferSmall: the draw environment of the small buffer. */
@@ -25,14 +26,20 @@ OPENRAC_SETTINGS_ROUTINE(
     (unsigned int data, unsigned int size),
     (data, size)
 )
-/* VU1_setScissor: the columns and lines drawn. */
-OPENRAC_SETTINGS_ROUTINE(
-    RAC2_LIST_CURSOR,
-    func_002FC620,
-    func_002FC620__game,
-    (int x0, int x1, int y0, int y1),
-    (x0, x1, y0, y1)
-)
+
+/* VU1_setScissor: the columns and lines drawn. A label of the map sets none (map_labels.c). */
+void func_002FC620(int x0, int x1, int y0, int y1) {
+    /* The map's own clip stays. */
+    if (rac2_map_label_keeps_clip()) {
+        return;
+    }
+
+    const gaddr before = GREF(gaddr, RAC2_LIST_CURSOR);
+
+    func_002FC620__game(x0, x1, y0, y1);
+    openrac_ui_state_sent(before, GREF(gaddr, RAC2_LIST_CURSOR));
+}
+
 /* gfx_append_vu1_preset_a, _b and _c: three tables of settings. */
 OPENRAC_SETTINGS_ROUTINE(RAC2_LIST_CURSOR, func_002FC748, func_002FC748__game, (void), ())
 OPENRAC_SETTINGS_ROUTINE(RAC2_LIST_CURSOR, func_002FC7A8, func_002FC7A8__game, (void), ())

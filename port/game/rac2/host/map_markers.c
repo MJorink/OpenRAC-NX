@@ -21,6 +21,7 @@
 #include <stdint.h>
 
 #include "game_protos.h"
+#include "map_labels.h"
 #include "openrac/game_host.h"
 #include "rac2.h"
 #include "ui_quads.h"
@@ -321,7 +322,10 @@ void openrac_rac2_map_move(float dx, float dy, float notches) {
 
 /* DrawMapOverlay: v1.01's map, then v2.00's markers where v2.00 draws them. */
 void func_00295F60(int paging, int set_clip) {
+    /* Its labels leave its clip alone (map_labels.c). */
+    rac2_map_drawn(set_clip);
     func_00295F60__game(paging, set_clip);
+    rac2_map_drawn(0);
     note_map(set_clip);
 
     /* Only releases whose map lacks the markers draw them, and only while icons show and the Mapper

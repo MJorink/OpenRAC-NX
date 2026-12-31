@@ -55,4 +55,21 @@ gaddr func_002AF580__game(
 void func_L00_003C3D90__game(gaddr a0);
 void func_L00_00392530__game(gaddr a0);
 
+/* draw_settings.c */
+void func_00284FC0__game(void);
+void func_002FC410__game(unsigned int data, unsigned int size);
+void func_002FC620(int x0, int x1, int y0, int y1);
+void func_002FC620__game(int x0, int x1, int y0, int y1);
+void func_002FC748__game(void);
+void func_002FC7A8__game(void);
+void func_002FC808__game(void);
+void func_L00_0037B6F0__game(void);
+void func_L00_0037B750__game(void);
+void func_L00_0037B7B0__game(void);
+void func_L00_002F08D0__game(void);
+void func_L00_002F0930__game(void);
+void func_L08_00389B68__game(
+    int count, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, uint64_t g
+);
+
 #endif /* OPENRAC_GAME_PROTOS_H */

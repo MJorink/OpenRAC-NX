@@ -944,6 +944,11 @@ openrac_add_c_test(hero_mobys INCLUDES game/common/include)
 openrac_add_c_test(rac2_gh_fixes MATH)
 # Which hits of Going Commando's camera probe are water (camera_water.h).
 openrac_add_c_test(rac2_camera_water)
+# What Going Commando's map draws after a label is still cut to the map (map_labels.c).
+openrac_add_c_test(rac2_map_labels NO_STRICT_ALIASING
+  SOURCES tests/rac2_map_labels_test.c game/rac2/host/map_labels.c game/rac2/host/draw_settings.c
+          game/common/lib/ui_state.c
+  INCLUDES tests/rac2_host game/rac2/host game/rac2-ntsc/host game/common/include runtime/include)
 openrac_add_c_test(rac2_bolt_totals)
 # Going Commando's bolt pickup limit as a level's copy of moby_spawn_bolt_pickups forms it.
 openrac_add_c_test(rac2_bolt_limit)

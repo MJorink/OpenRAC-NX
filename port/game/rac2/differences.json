@@ -188,6 +188,21 @@
       "refs": ["port/game/rac2/host/font.c"]
     },
     {
+      "id": "map-clip",
+      "kind": "fix",
+      "group": "hud",
+      "name": "Map icons and labels",
+      "discs": ["ntsc"],
+      "original": "On USA v1.01 the first label on the map ends the map's clip. Labels at the map's edge, the icons after them and Ratchet's arrow are drawn over the frame and past it. USA v2.00 and PAL keep them inside.",
+      "port": "Everything on the map is cut at the map's edge, as on USA v2.00 and PAL. Original lets it run over the frame.",
+      "bypassed": {
+        "ntsc2": "v2.00 prints the labels with the text window's flag 0x10, which keeps the clip: host/map_labels.c reads the key in v1.01's build alone (RAC2_PRIMARY)",
+        "pal": "PAL prints the labels with the text window's flag 0x10, which keeps the clip: host/map_labels.c reads the key in v1.01's build alone (RAC2_PRIMARY)"
+      },
+      "setting": {"key": "fix_map_clip", "default": true},
+      "refs": ["port/game/rac2/host/map_labels.c", "port/game/rac2/host/draw_settings.c"]
+    },
+    {
       "id": "wide-nanotech-orbs",
       "kind": "fix",
       "group": "widescreen",

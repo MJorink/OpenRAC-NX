@@ -194,6 +194,7 @@ read through `openrac/host_env.h`: `OPENRAC_DEVELOPER`, `OPENRAC_DIRECT`, `OPENR
 
 - `rac2_bolt_limit`, `rac2_bolt_totals`: the bolt pickup limit and the totals past 9,999,999.
 - `rac2_gh_fixes`: the optional Greatest Hits corrections.
+- `rac2_map_labels`: what v1.01's map draws after a label stays inside the map.
 - `rac2_effect_attachment`, `rac2_hero_attachments`: render anchors and the hero shadow rig.
 - `rac2_enemy_copies`, `rac2_weapon_shots`, `rac2_weapon_culling`: the mods' enemy copies, weapon
   shots and target picks.
