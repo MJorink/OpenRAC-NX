@@ -532,18 +532,21 @@ void SoundPlayer::continue_groups(std::uint32_t mask) {
 // ---- Ticking and voices ----
 
 void SoundPlayer::render(std::span<float> interleaved) {
-    // One iteration per stereo frame; a trailing odd sample is left alone.
-    for (std::size_t i = 0; i + 1 < interleaved.size(); i += 2) {
+    // A trailing odd sample is left alone.
+    std::size_t left = interleaved.size() / 2;
+    while (left > 0) {
         // The library's tick comes every kFramesPerTick frames, so the grains run at the library's
-        // rate.
+        // rate; between two of them nothing changes a voice.
         if (m_frame_in_tick == 0) {
             tick();
         }
 
-        m_frame_in_tick = (m_frame_in_tick + 1) % kFramesPerTick;
-        const auto out = m_mixer.mix();
-        interleaved[i] = out[0];
-        interleaved[i + 1] = out[1];
+        const std::size_t frames =
+            std::min(left, static_cast<std::size_t>(kFramesPerTick - m_frame_in_tick));
+        m_mixer.mix(interleaved.first(frames * 2));
+        interleaved = interleaved.subspan(frames * 2);
+        left -= frames;
+        m_frame_in_tick = (m_frame_in_tick + static_cast<int>(frames)) % kFramesPerTick;
     }
 }
 

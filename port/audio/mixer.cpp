@@ -265,6 +265,45 @@ std::array<float, 2> Voice::run() {
     return {s * m_gain[0], s * m_gain[1]};
 }
 
+void Voice::add(std::span<float> out, std::span<float> send) {
+    const auto put = [&](std::size_t at, std::array<float, 2> v) {
+        out[at] += v[0];
+        out[at + 1] += v[1];
+        if (!send.empty()) {
+            send[at] += v[0];
+            send[at + 1] += v[1];
+        }
+    };
+    const std::size_t end = out.size() & ~std::size_t{1};
+    for (std::size_t at = 0; at < end && active() && m_speed != 0.0f;) {
+        const float* f = m_sample->frames.data();
+        const double n = static_cast<double>(m_sample->frames.size());
+        const double speed = static_cast<double>(m_speed);
+        const std::array<float, 2> gain = m_gain;
+        double position = m_position;
+        // While the four frames around the position and the next position are all in the sample
+        // (kMaxSpeed is more than the two frames past it): run() without its edges.
+        const double last = n - static_cast<double>(kMaxSpeed) - 1.0;
+        for (; at < end && position >= 1.0 && position < last && active(); at += 2) {
+            const auto i = static_cast<std::ptrdiff_t>(position);
+            const auto t = static_cast<float>(position - static_cast<double>(i));
+            const float p0 = f[i - 1], p1 = f[i], p2 = f[i + 1], p3 = f[i + 2];
+            const float c1 = 0.5f * (p2 - p0);
+            const float c2 = p0 - 2.5f * p1 + 2.0f * p2 - 0.5f * p3;
+            const float c3 = 0.5f * (p3 - p0) + 1.5f * (p1 - p2);
+            const float s = (((c3 * t + c2) * t + c1) * t + p1) * m_envelope.level();
+            m_envelope.run();
+            position += speed;
+            put(at, {s * gain[0], s * gain[1]});
+        }
+        m_position = position;
+        if (at < end && active()) {
+            put(at, run());
+            at += 2;
+        }
+    }
+}
+
 // ---- The mix ----
 
 Mixer::Mixer(std::size_t voices) : m_voices(voices) {}
@@ -299,6 +338,23 @@ std::array<float, 2> Mixer::mix() {
     }
 
     return out;
+}
+
+void Mixer::mix(std::span<float> interleaved) {
+    std::fill(interleaved.begin(), interleaved.end(), 0.0f);
+    const bool wet = m_reverb.active();
+    m_send.assign(wet ? interleaved.size() : 0, 0.0f);
+    // Voice after voice: each frame adds them in the same order as mix() does.
+    for (Voice& v : m_voices) {
+        if (v.active()) {
+            v.add(interleaved, v.reverb() ? std::span<float>(m_send) : std::span<float>());
+        }
+    }
+    for (std::size_t i = 0; wet && i + 1 < interleaved.size(); i += 2) {
+        const auto out = m_reverb.run({m_send[i], m_send[i + 1]});
+        interleaved[i] += out[0];
+        interleaved[i + 1] += out[1];
+    }
 }
 
 std::size_t Mixer::active_voices() const {

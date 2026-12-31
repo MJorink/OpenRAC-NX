@@ -201,8 +201,65 @@ void the_limiter() {
 
 }  // namespace
 
+// mix(span) against mix(), frame by frame: loops shorter than the four frames around a position,
+// ends in the middle of a block, releases, pauses, every speed, with the reverb and without.
+void blocks_are_the_frames() {
+    std::uint32_t seed = 7;
+    const auto random = [&seed](std::uint32_t below) {
+        seed = seed * 0x41c64e6du + 0x3039u;
+        return (seed >> 8) % below;
+    };
+    const std::vector<PcmData> samples{
+        decode_sample(sine(28 * 20, 56.0, false), 0),
+        decode_sample(sine(28 * 4, 28.0, true), 0),
+        decode_sample(sine(28, 14.0, true), 0),
+        decode_sample(sine(28, 14.0, false), 0),
+        decode_sample(sine(28 * 90, 100.0, true), 0),
+    };
+    for (const bool wet : {false, true}) {
+        Mixer one(12), many(12);
+        if (wet) {
+            one.reverb().set(ReverbMode::Hall, 0x4000, 0, 0);
+            many.reverb().set(ReverbMode::Hall, 0x4000, 0, 0);
+        }
+        int wrong = 0;
+        bool heard = false;
+        for (int block = 0; block < 3000; ++block) {
+            const std::size_t v = random(12);
+            const std::uint32_t what = random(5);
+            const auto& sample = samples[random(5)];
+            const float speed = static_cast<float>(random(4001)) / 1000.0f;
+            const std::uint16_t adsr1 = static_cast<std::uint16_t>(random(0x10000));
+            const std::uint16_t adsr2 = static_cast<std::uint16_t>(random(0x10000));
+            const bool to_reverb = random(2) != 0;
+            for (Mixer* m : {&one, &many}) {
+                Voice& voice = m->voice(v);
+                if (what <= 1) {
+                    voice.key_on(sample, speed, envelope_shape(adsr1, adsr2));
+                    voice.set_gain({speed / 5.0f, 0.3f});
+                    voice.set_reverb(to_reverb);
+                } else if (what == 2) {
+                    voice.key_off();
+                } else if (what == 3) {
+                    voice.set_speed(block % 7 == 0 ? 0.0f : speed);
+                }
+            }
+            std::vector<float> out(2 * (1 + random(200)));
+            many.mix(out);
+            for (std::size_t i = 0; i < out.size(); i += 2) {
+                const auto frame = one.mix();
+                wrong += frame[0] != out[i] || frame[1] != out[i + 1];
+                heard = heard || out[i] != 0.0f;
+            }
+        }
+        CHECK(heard);
+        CHECK(wrong == 0);
+    }
+}
+
 int main() {
     samples_decode_once();
+    blocks_are_the_frames();
     envelopes_as_rates();
     speeds();
     voices_play_at_speed();

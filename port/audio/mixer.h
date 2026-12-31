@@ -135,6 +135,10 @@ public:
     // One frame of output: (left, right).
     std::array<float, 2> run();
 
+    // As many frames as `out` (interleaved) holds, added to it, and to `send` when that is not
+    // empty: what run() gives one by one, in a loop of its own.
+    void add(std::span<float> out, std::span<float> send);
+
     // The fastest a voice plays its sample: four times, as the tones were made for.
     static constexpr float kMaxSpeed = 4.0f;
 
@@ -165,12 +169,16 @@ public:
 
     // One stereo frame of the voices and the reverb (-1..1 each at full scale, unlimited).
     std::array<float, 2> mix();
+    // The next frames, interleaved: what mix() gives one by one. Nothing may change a voice in
+    // between, so at most up to the sound library's next tick.
+    void mix(std::span<float> interleaved);
 
     std::size_t active_voices() const;
 
 private:
     std::vector<Voice> m_voices;
     ReverbEffect m_reverb;
+    std::vector<float> m_send;  // mix(span)'s, kept for its memory
 };
 
 }  // namespace openrac::audio
