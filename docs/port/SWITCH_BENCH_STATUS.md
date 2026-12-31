@@ -30,14 +30,14 @@ Handheld, folders in `temp-logs/bench`. Stock: 2026-12-30, dd657fc89, three runs
 | record avg | 4.7 | 6.4 | 6.3 | 7.8 |
 | gpu avg | 7.2 | 7.0 | 10.6-10.8 | 11.0-11.7 |
 | gpu worst window | 9.0 | 8.7 | 16.0 | 14.5-16.6 |
-(p95, p99: the highest of the three.) `tick` counts from when it was due: at stock it includes lateness.
+Now (2026-12-31, `*-r1flatquad`, one run, stock): veldin 59.87 fps, over 1.25 27, tick p95 5.4; novalis 59.82, 33, 8.3. (p95, p99: the highest of the three.) `tick` counts from when it was due: at stock it includes lateness.
 
 ## The game thread on novalis (stock)
 - Quick comparisons: `--env OPENRAC_CONTROL_FRAMES=2100` ends novalis after the first heavy stretch (70 s; 59.91 fps).
 - Profile there at b5bc4ddfb: 29% waits and locks, then nothing over 3% (`Voice::run` 2.8, `memmove` 2.6). `bench run`
   does not fetch `pc-samples.txt`: take it off the card (`/switch/openrac`) by FTP after the run.
 - MSAA does nothing in the deko3d renderer: GL_MAX_SAMPLES is 1 (`dkgl_gl.cpp`), so all numbers are at 1 sample.
-- Not looked into: raised, the same uneven swaps in all runs: veldin at ticks 166, 330 and 5041; novalis at 1074, 2998, 3722, 4898, 6199.
+- Raised, not looked into: the same uneven swaps in all runs: veldin at ticks 166, 330 and 5041; novalis at 1074, 2998, 3722, 4898, 6199.
 
 ## Building, a new checkout
 `bench build` builds in the `openrac/devkita64-clang` image (from `temp-logs/bench/tools/Dockerfile`: devkitPro's with Clang and
@@ -71,6 +71,7 @@ image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing bui
 - Kept: only what was sent of the effects' vertex store is copied (recording 8.6 -> 8.3 ms on short novalis; novalis 58.6 -> 59.0 fps, veldin unchanged).
 - Taken out, no gain on recording (short novalis, patches in `temp-logs/bench/tools`): fewer cache misses in the visibility loop and
   effect quads told apart sooner (`groups-quads-no-gain.patch`), effect uploads compared by hash (`upload-hash-no-gain.patch`, two runs).
+- Kept: effect quads of one colour by a shorter shader, game memory without a compare: see Going Commando's page.
 - Taken out, no gain: the tiled cache (effects the same, +2 ms a frame in geometry); effect quads' texture alpha tested first (6.77 -> 6.83 ms).
 - Taken out, no gain: one vertex buffer binding (`share-bindings.patch`); the sound mixer's direct path; direct field
   reads in `read_live_moby`. Triangles reordered for vertex reuse gained 0.3 fps but changed single pixels at equal depth.

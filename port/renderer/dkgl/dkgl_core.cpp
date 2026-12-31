@@ -842,7 +842,7 @@ namespace {
 struct PackedProgram {
     std::vector<std::uint8_t> vertex, fragment;
     // dk_pack.py's TWINS, by gl::VertexKind; empty where the pack has none.
-    std::array<std::array<std::vector<std::uint8_t>, 2>, 4> twins;
+    std::array<std::array<std::vector<std::uint8_t>, 2>, Program::kTwins> twins;
     Reflection reflection;
     bool decoded = false;
 };
@@ -865,7 +865,7 @@ std::shared_ptr<const PackedProgram> packed_program(std::uint64_t key) {
         || !read_file(base + ".prog", prog)) {
         return nullptr;
     }
-    static constexpr const char* kTwins[] = {nullptr, "static", "moby", "depth"};
+    static constexpr const char* kTwins[] = {nullptr, "static", "moby", "depth", "flat", "over"};
     for (std::size_t i = 1; i < read->twins.size(); ++i) {
         auto& [vertex, fragment] = read->twins[i];
         if (!read_file(std::format("{}.{}.vert.dksh", base, kTwins[i]), vertex)
@@ -975,7 +975,7 @@ bool load_program(Program& p, const std::string& vertex, const std::string& frag
         log::info("dkgl diagnostic: program {:016x}, role {}, skinning offset {}",p.key,int(p.role),p.skinning_offset);
     const std::uint64_t fs_at = align_up(vs.size(), DK_SHADER_CODE_ALIGNMENT);
     std::uint64_t end = fs_at + fs.size();
-    std::array<std::array<std::uint64_t, 2>, 4> twins_at{};
+    std::array<std::array<std::uint64_t, 2>, Program::kTwins> twins_at{};
     for (std::size_t i = 1; i < twins_at.size(); ++i) {
         for (std::size_t stage = 0; stage < 2; ++stage) {
             twins_at[i][stage] = align_up(end, DK_SHADER_CODE_ALIGNMENT);
@@ -1028,6 +1028,9 @@ bool load_program(Program& p, const std::string& vertex, const std::string& frag
     if (p.twins[1].valid || p.twins[2].valid) {
         log::info("dkgl: program {:016x} has lighter stages: static {}, moby {}, depth {}", p.key, p.twins[1].valid,
                   p.twins[2].valid, p.twins[3].valid);
+    }
+    if (p.twins[4].valid || p.twins[5].valid) {
+        log::info("dkgl: program {:016x} has lighter stages: flat {}, over {}", p.key, p.twins[4].valid, p.twins[5].valid);
     }
     p.uniforms.assign(std::size_t(std::max(0, p.reflection.default_size)), 0);
     if (generic != 0) {

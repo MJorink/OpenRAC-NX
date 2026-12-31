@@ -347,8 +347,8 @@ DkBlendOp blend_op(GLenum e) {
 // The fixed-function state of a draw, recorded each draw (a few words each; deko3d has no pipelines).
 bool record_fixed_state(DkCmdBuf c, const Target& t) {
     const State& s = g->state;
-    // The lighter stages write no clip distances: what they draw is never cut (gl::VertexKind).
-    const auto clip = [](GLenum plane) { return g->sent.twin == 0 && cap(plane); };
+    // The meshes' lighter stages write no clip distances: what they draw is never cut (gl::VertexKind).
+    const auto clip = [](GLenum plane) { return (g->sent.twin == 0 || g->sent.twin >= 4) && cap(plane); };
     // Everything below depends only on these: the same as the last draw's, nothing is sent.
     std::array<std::uint8_t, 160> key{};
     {
@@ -725,7 +725,7 @@ bool prepare_draw(Program*& p, Target& t, DkCmdBuf& c) {
         if (twin != 0 && !p->twins[twin].told) {
             p->twins[twin].told = true;
             log::info("dkgl: program {:016x} drawn with its lighter stages {}", p->key,
-                      twin == 1 ? "static" : twin == 2 ? "moby" : "depth");
+                      twin == 1 ? "static" : twin == 2 ? "moby" : twin == 3 ? "depth" : twin == 4 ? "flat" : "over");
         }
     }
     if (linear != 0 && (!cache || sent.linear != linear)) {
@@ -1094,13 +1094,13 @@ void OPENRAC_GLAPI depth_range(float near_depth, float far_depth) {
     g->sent.view_valid = false;  // sent with the viewport
 }
 
-// OPENRAC_DK_TWINS_OFF: the lighter stages not to use, 1 static + 2 moby.
+// OPENRAC_DK_TWINS_OFF: the lighter stages not to use, 1 static + 2 moby + 4 effect quads of one colour.
 void OPENRAC_GLAPI vertex_kind(int kind) {
     static const int off = [] {
         const char* v = std::getenv("OPENRAC_DK_TWINS_OFF");
         return v != nullptr ? std::atoi(v) : 0;
     }();
-    g->state.vertex_kind = kind < 1 || kind > 3 || (off & (kind == 3 ? 1 : kind)) != 0 ? 0 : kind;
+    g->state.vertex_kind = kind < 1 || kind > 5 || (off & (kind == 3 ? 1 : kind == 5 ? 4 : kind)) != 0 ? 0 : kind;
 }
 
 void OPENRAC_GLAPI viewport(GLint x, GLint y, GLsizei w, GLsizei h) {

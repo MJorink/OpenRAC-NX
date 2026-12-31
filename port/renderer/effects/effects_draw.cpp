@@ -58,6 +58,17 @@ bool plain_quad(const EffectQuad& quad) {
            && (blend == 0x44 || blend == 0x48 || blend == 0x42);
 }
 
+// The lighter stages a plain quad may be drawn with: its corners must have one colour, which those
+// do not interpolate (a ribbon's ends differ).
+// They are written in tools/deko3d/dk_pack.py (FLAT_QUAD): a change to effect_quad.frag goes there too.
+gl::VertexKind plain_quad_kind(const EffectQuad& quad) {
+    if (gl::glVertexKind == nullptr || quad.rgba[0] != quad.rgba[1] || quad.rgba[0] != quad.rgba[2]
+        || quad.rgba[0] != quad.rgba[3]) {
+        return gl::VertexKind::Any;
+    }
+    return (quad.alpha & 0xFF) == 0x44 ? gl::VertexKind::FlatQuadOver : gl::VertexKind::FlatQuad;
+}
+
 }  // namespace
 
 // ---- Ordered effect draws ----
@@ -159,6 +170,8 @@ void EffectRenderer::draw_prepared(
         bool native = false;
         EffectState material{};
         TextureHandle image = 0;
+        // What m_plain_quad_shader's lighter stages may take every quad of the draw for.
+        gl::VertexKind kind = gl::VertexKind::Any;
         bool operator==(const State&) const = default;
     };
 
@@ -184,6 +197,10 @@ void EffectRenderer::draw_prepared(
     std::optional<State> set;
     bool quad_indices = false;
     const auto draw_batch = [&] {
+        const gl::VertexKind kind = set ? set->kind : gl::VertexKind::Any;
+        if (kind != gl::VertexKind::Any) {
+            gl::glVertexKind(static_cast<int>(kind));
+        }
         if (quad_indices) {
             const auto offset = static_cast<std::uintptr_t>(batch.first) * sizeof(std::uint32_t);
             glDrawElements(
@@ -191,6 +208,9 @@ void EffectRenderer::draw_prepared(
             );
         } else {
             glDrawArrays(GL_TRIANGLES, batch.first, batch.count);
+        }
+        if (kind != gl::VertexKind::Any) {
+            gl::glVertexKind(static_cast<int>(gl::VertexKind::Any));
         }
         state.stats.draw_calls++;
         state.stats.triangles += static_cast<std::uint64_t>(batch.count / 3);
@@ -676,6 +696,7 @@ void EffectRenderer::draw_prepared(
 
             if (plain_quads && plain_quad(q)) {
                 shader = &m_plain_quad_shader;
+                wanted.kind = plain_quad_kind(q);
                 ++plain_quads_drawn;
             }
 
@@ -695,6 +716,7 @@ void EffectRenderer::draw_prepared(
                     // Only nontrivial alpha tests need the dedicated tested variant.
                     if (testing) {
                         shader = &m_test_shader;
+                        wanted.kind = gl::VertexKind::Any;
                         ++tested_quads;
                     }
                 }

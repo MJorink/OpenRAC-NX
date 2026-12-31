@@ -193,7 +193,9 @@ struct Program {
         bool valid = false;
         bool told = false;  // its first use is in the log
         DkShader vertex{}, fragment{};
-    } twins[4];
+    };
+    static constexpr std::size_t kTwins = 6;
+    Twin twins[kTwins];
     Reflection reflection;
     ProgramRole role = ProgramRole::Other;
     int skinning_offset = -1;

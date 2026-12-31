@@ -146,9 +146,56 @@ def joints_from_buffers(vert):
         raise RuntimeError(f"palette texture not as expected: declared {n} times, {m} joints, {k} columns read")
     return vert
 
+# effect_quad.frag for quads of one colour, which are nearly all: the colour comes flat and weighed already, so the
+# fragment stage interpolates two values less, divides once less, and does not weigh each channel in two steps. The same
+# colours: the parts it folds are whole numbers over powers of two, within the margins the shader's floors leave. The pair
+# run's texture is picked by its index (tex_T2 and tex_T0 follow each other), not by a branch that interpolated ST twice.
+# over: (Cs - Cd) As + Cd, whose source_scale is 5 (As, cut).
+FLAT_QUAD = """layout(binding = 1) uniform sampler2D pair_textures[2];
+
+layout(location = 2) in vec3 v_stq;
+layout(location = 0) flat in float v_pair;
+layout(location = 3) flat in vec4 v_colour;
+layout(location = 0) out vec4 out_colour;
+
+void main()
+{
+    vec4 t = texture(pair_textures[floatBitsToInt(v_pair)], v_stq.xy);
+    float a = min(floor(floor(((t.w * 255.0) * _12.tex_alpha_scale) + 0.05) * v_colour.w), 255.0);
+    if (a <= 0.0)
+    {
+        discard;
+    }
+    else
+    {
+        vec3 c = min(v_colour.xyz * t.xyz, vec3(1.9921875));
+        c = %s;
+        out_colour = vec4(c / vec3(255.0), a / 128.0);
+    }
+}
+"""
+FLAT_WEIGHTS = {"flat": "floor((c * a) + vec3(0.001))", "over": "max((c * min(a, 128.0)) - vec3(0.498), vec3(0.0))"}
+
+def flat_quads(vert, frag):
+    """The twins of effect_quad.frag's program (above)."""
+    samplers = "layout(binding = 1) uniform sampler2D tex_T2;\nlayout(binding = 2) uniform sampler2D tex_T0;\n"
+    if frag.count(samplers) != 1 or "} _12;" not in frag:
+        raise RuntimeError("effect quad shader not as expected")
+    vert = replace_once(vert, "    v_colour = colour * 255.0;",
+                        "    v_colour = floor((colour * 255.0) + vec4(0.01)) * vec4(vec3(255.0 / 16384.0), 1.0 / 128.0);")
+    vert = replace_once(vert, "    v_pair = pair;", "    v_pair = intBitsToFloat(pair > 0.5 ? 0 : 1);")
+    vert = replace_once(vert, "    v_colour *= gl_Position.w;\n", "")
+    out = {}
+    for twin, weigh in FLAT_WEIGHTS.items():
+        f = frag[:frag.index(samplers)] + FLAT_QUAD % weigh
+        out[twin] = drop_unread_outputs(vert, f), f
+    return out
+
 def twins(vert, frag):
     """The lighter stages of a mesh program, {twin: (vertex, fragment)}, from lighter_vertex's and SPIRV-Cross's GLSL; empty for
     another program, and for one whose fragment stage reads more than the game's own look needs."""
+    if "v_pair" in frag and "v_colour_w" in frag and "16384.0" in frag:
+        return flat_quads(vert, frag)
     light = "abs(dot(normalize(v_normal), "
     if "uniform sampler2D light_texture;" not in vert or frag.count(light) != 1 or len(re.findall(r"\bv_normal\b", frag)) != 2:
         return {}
