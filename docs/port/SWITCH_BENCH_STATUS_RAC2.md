@@ -3,9 +3,12 @@
 How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines. Ratchet & Clank's page, with what was
 tried in the renderer both games share: [SWITCH_BENCH_STATUS.md](SWITCH_BENCH_STATUS.md) (read it before renderer work).
 ## Next step
-1. Profile the stretch at tick 8100 (the worst of the route; then 9900, 9300, 6000, 2700): the whole route gained far less
-   than its first 35 s, so the later stretches cost something else. A full run with `--env OPENRAC_PC_SAMPLES=10`.
-2. Then recording on the worker (6.8 ms) and the GPU (windows of up to 26.6 ms at stock).
+1. The later stretches have no single hot spot (profile below). The largest group is the animation: `lanes::transform`,
+   `lanes::rotation`, `evaluate_keys_into` and scene's `evaluate...`, 15-20% together. First find who asks for it (the
+   game's own joints, or the capture for drawing) and whether one pose is computed more than once a tick.
+2. The port's own overhead on the game thread: `openrac_site_data`, `openrac_relocate_data`, `openrac_guest_function` and
+   `openrac_guest_offset_far` 7-9%, `malloc`, `free` and `mutexUnlock` 4-6%.
+3. Then recording on the worker (6.8 ms) and the GPU (windows of up to 26.6 ms at stock).
 
 ## The route
 `aranos`: level 0, the player's, 2026-12-31, 12098 ticks (202 s of play; about 290 s a run at stock).
@@ -33,9 +36,18 @@ Worst stretches by tick, stock now: 8100 (89 uneven swaps), 9900, 9300, 6000 and
 Short (first 2100 ticks), three runs: 35.7-36.4 fps before, 46.4-46.6 now (`*-short-hot2`, `*-short-points`).
 
 ## The game thread at stock
-Before the collision points in lanes (no profile since): samples of the first heavy stretch (`*-pcs-hot`, windows 3 and 4), % of wall time: `game_rot_002761F8_hc1` 9.7, `func_002761F8`
-8.1, `func_00277258` 4.9, waits about 20, then nothing over 3 (`ps2::lanes::transform` 2.5, `openrac_site_data` 1.6).
-Tick phases before the changes (`*-phases`): game code 7.3-17.5 ms a tick, capture 1.3-1.8, prepare 0.8-1.2, audio 0.6-1.4.
+`*-pcs-points`, a 10 s window each, % of wall time. Control starts in window 3; by the clock, tick 8100 is about window 17.
+
+| window | 5 | 8 | 10 | 13 | 16 | 17 | 20 | 21 |
+|---|---|---|---|---|---|---|---|---|
+| `lanes::transform` | 3.2 | 6.6 | 4.3 | 10.6 | 8.6 | 7.5 | 10.9 | 8.8 |
+| `func_002761F8` (CollLine) | 3.0 | 4.5 | 3.8 | 2.7 | 2.2 | 2.2 | 3.7 | 4.4 |
+| `audio::Voice::run` + `at` (on this thread in a bench run) | 3.6 | 6.5 | 9.4 | 4.8 | 2.7 | 2.6 | 3.7 | 6.0 |
+| `openrac_site_data` | 1.5 | 2.9 | 3.4 | 2.6 | 2.8 | 2.4 | 2.6 | 2.7 |
+| `func_00277258` (CollSphere) | 1.3 | 3.2 | 1.9 | 1.4 | 1.4 | 1.8 | 1.4 | 1.9 |
+
+A run leaves the samples on the card: fetch `/switch/openrac/pc-samples.txt` before the next one. By window:
+`tools/win.py nro/points.nm RUN/pc-samples.txt window` (`window` is the game thread, `render` the worker).
 
 ## Building
 `bench build --game rac2` builds `port/build-switch-rac2` in the `openrac/devkita64-clang` image. `run` and `verify` take the
