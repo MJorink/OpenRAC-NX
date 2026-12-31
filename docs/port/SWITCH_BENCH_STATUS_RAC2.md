@@ -4,8 +4,8 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines. Ratch
 tried in the renderer both games share: [SWITCH_BENCH_STATUS.md](SWITCH_BENCH_STATUS.md) (read it before renderer work).
 ## Next step
 1. The GPU at 7200-7900 (56-57 fps) and 9364 (56): effect quads (smoke over smoke), then ties and mobys. Not memory: at 1600 MHz the quads take as
-   long, at 384 MHz GPU 12.4 for 14.2 ms. In a shader an interpolation or division costs about four plain instructions: count those first
-   (`tools/uam-print`). Cutting the quads to what shows (`tools/quad-cut-pixels.patch`) changes pictures: the player's choice.
+   long, at 384 MHz GPU 12.4 for 14.2 ms. What limits a pixel is not known (see Tried).
+   Cutting the quads to what shows (`tools/quad-cut-pixels.patch`) changes pictures: the player's choice.
 2. Ticks 8148-8320 (56.4 fps): a chain, not one thread: the worker records (13 ms), the game thread presents (0.9), captures (1.1) and hands over; over a
    tick a picture is skipped. So shorten the recording or what frame() still does after `finish_render`; `malloc` is 3%, spread out: leave it.
    The worker's largest: `OcclusionDepth::add`, `draw_layer`, `draw_visible_layer` (cache misses), `hidden`, dkgl's `prepare_draw`.
@@ -58,6 +58,7 @@ from run to run, in v0.5.0 too, tens of thousands of pixels: run a build again b
 - Kept: the last tick's effect corners only on demand, the world's camera without the mobys: tick 9.2 -> 8.7 ms.
 - Kept: where the large terrain fragments in view have under 2000 triangles, the smaller ones hide too (`kLeastFar`): the ship seen from outside, the
   first 300 ticks 54.2 -> 59.5 fps ("ties solid" 8.1 -> 3.4 ms, the worker +2.4 ms there); the whole route the same (58.03 -> 58.10). Indoors they hide nothing more.
+- Taken out, no gain: the effect quads' `floor()`s as additions (`tools/quad-no-floor-no-gain.patch`): the pass 12.96 -> 13.07 ms at worst.
 - Taken out: three frames in flight (`kSlots` 3): 58.03 -> 58.14 fps, inside the spread, for 48 MB and possibly later input.
 - Kept: the ties and shrubs behind the terrain are not drawn (`scene/occlusion_depth.cpp`, `OPENRAC_TERRAIN_HIDES=0` without: 51.7 -> 56.3 fps
   with the next one, gpu worst 26.2 -> 19.3 ms): 92% of the ties' vertices in view at ticks 900-1500. A 256x144 depth buffer, drawn by the worker
@@ -72,7 +73,6 @@ from run to run, in v0.5.0 too, tens of thousands of pixels: run a build again b
   reaches are lit on the worker and the pool's helper together (56.3 -> 57.2 fps). `move_scenery` passes over what rests as loaded.
 - Kept: the game's vector and matrix functions in lanes (`host/vector_math.c`; 50.8 -> 51.7 fps, tick 12.4 -> 11.4 ms). A host version of
   a game function must leave the game stack as the C does: without its locals' last values the path differed from tick 10710 on.
-- Kept: `moby_pose_joints_into`: the game asks for a few joints at a time (`func_002A3F10`); only those and their parents are posed.
 - `openrac_guest_program_changed` in `level.c`: without it no global's address is kept. The constants' guard belongs in `openrac_ps2_*_any`, not `_ee`.
 - `relight_tie` in lanes: a double sum absorbs an operand that a float sum cut toward zero does not: `add4` drops it first.
 - Kept: CollLine's and CollSphere's loop over a moby's points in lanes (`openrac/ps2points.h`, `decomp-patches/0002`; short: 35.9 -> 46.5 fps).
