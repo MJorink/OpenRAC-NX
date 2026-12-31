@@ -9,9 +9,11 @@
 #include <map>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 #include "assets/geometry/shrub_lighting.h"
 #include "common/log.h"
+#include "common/parallel.h"
 #include "common/stats.h"
 #include "renderer/gl/gl.h"
 #include "renderer/settings/render_opt.h"
@@ -865,6 +867,7 @@ void LevelScene::move_scenery(const GameScenery& game) {
             moved.lit_points.assign(count, {});
             moved.last.assign(count, {});
             moved.resting.assign(count, 0);
+            moved.kept.assign(count, {});
         }
         if (moved.checked == 0) {
             continue;
@@ -933,7 +936,10 @@ void LevelScene::move_scenery(const GameScenery& game) {
                     moved.resting[i] = set == 0xFF && state == 0;
                     continue;
                 }
-                relight_shrub(i, set == 0xFF ? nullptr : &where, list, centre);
+                if (m_shrubs_to_light_count == m_shrubs_to_light.size()) {
+                    m_shrubs_to_light.emplace_back();
+                }
+                m_shrubs_to_light[m_shrubs_to_light_count++] = {i, set != 0xFF, where, list, centre, {}};
                 moved.lit[i] = where;
                 moved.lit_set[i] = set;
                 moved.lit_points[i] = key;
@@ -970,14 +976,17 @@ void LevelScene::move_scenery(const GameScenery& game) {
                 continue;
             }
             if (set == 0xFF) {
-                relight_moved_tie(i, nullptr);
+                unlight_tie(i);
             } else {
-                relight_moved_tie(
-                    i,
-                    &where,
-                    std::span<const TiePointLight>(points.data(), lights),
-                    listed ? game.tie_spheres[i] : std::array<float, 4>{}
-                );
+                if (m_ties_to_light_count == m_ties_to_light.size()) {
+                    m_ties_to_light.emplace_back();
+                }
+                TieToLight& job = m_ties_to_light[m_ties_to_light_count++];
+                job.tie = i;
+                job.matrix = where;
+                job.points = points;
+                job.lights = lights;
+                job.sphere = listed ? game.tie_spheres[i] : std::array<float, 4>{};
             }
             moved.lit[i] = where;
             moved.lit_set[i] = set;
@@ -987,43 +996,73 @@ void LevelScene::move_scenery(const GameScenery& game) {
             set_instances(kSceneryLayers[k], resident_scenery(k));
         }
     }
+    relight_listed_ties();
+    relight_listed_shrubs();
     flush_light_colours();
 }
 
-void LevelScene::relight_moved_tie(
-    std::size_t i,
-    const Mat4* matrix,
-    std::span<const TiePointLight> points,
-    const std::array<float, 4>& sphere
-) {
+const TieRelightClass* LevelScene::relit_class(std::size_t i) const {
     const Instance& instance = m_scenery[0].source[i];
     const TieRelight& relight = m_tie_relight[i];
     if (m_lights == 0 || instance.lights < 0 || relight.cls < 0
         || static_cast<std::size_t>(relight.cls) >= m_tie_relight_classes.size()
         || static_cast<std::size_t>(relight.first) + relight.count > m_tie_slots.size()) {
-        return;
+        return nullptr;
     }
     const TieRelightClass& cls = m_tie_relight_classes[static_cast<std::size_t>(relight.cls)];
-    const std::size_t first = static_cast<std::size_t>(instance.lights);
-    const std::size_t count = cls.vertices.size() / 5;
-    if (first + count > m_light_colours.size()) {
+    return static_cast<std::size_t>(instance.lights) + cls.vertices.size() / 5 <= m_light_colours.size()
+               ? &cls
+               : nullptr;
+}
+
+void LevelScene::relight_listed_ties() {
+    const std::size_t count = std::exchange(m_ties_to_light_count, 0);
+    if (count == 0) {
         return;
     }
-    std::vector<std::uint32_t> colours;
-    if (matrix != nullptr && m_light_sets.size() == std::size_t{16} * 16) {
-        relight_tie(
-            cls,
-            std::span(m_tie_slots).subspan(relight.first, relight.count),
-            *matrix,
-            std::span<const float, 16>(m_light_sets.data() + 16 * relight.light_set, 16),
-            colours,
-            points,
-            sphere
-        );
-    } else {
-        colours.assign(m_light_colours.begin() + first, m_light_colours.begin() + first + count);
+    if (m_light_sets.size() != std::size_t{16} * 16) {
+        for (std::size_t n = 0; n < count; ++n) {
+            unlight_tie(m_ties_to_light[n].tie);
+        }
+        return;
     }
-    upload_light_colours(first, colours);
+    // Each its own colours from what nobody writes: any order and thread gives the same.
+    const auto light = [this](std::size_t n) {
+        TieToLight& job = m_ties_to_light[n];
+        job.colours.clear();
+        const TieRelightClass* cls = relit_class(job.tie);
+        if (cls == nullptr) {
+            return;
+        }
+        const TieRelight& relight = m_tie_relight[job.tie];
+        relight_tie(
+            *cls,
+            std::span(m_tie_slots).subspan(relight.first, relight.count),
+            job.matrix,
+            std::span<const float, 16>(m_light_sets.data() + 16 * relight.light_set, 16),
+            job.colours,
+            std::span<const TiePointLight>(job.points.data(), job.lights),
+            job.sphere,
+            job.lights > 0 ? &m_moved[0].kept[job.tie] : nullptr
+        );
+    };
+    parallel::for_each(count, light);
+    for (std::size_t n = 0; n < count; ++n) {
+        const TieToLight& job = m_ties_to_light[n];
+        upload_light_colours(
+            static_cast<std::size_t>(std::max(m_scenery[0].source[job.tie].lights, 0)), job.colours
+        );
+    }
+}
+
+void LevelScene::unlight_tie(std::size_t i) {
+    if (const TieRelightClass* cls = relit_class(i)) {
+        const auto first = m_light_colours.begin() + m_scenery[0].source[i].lights;
+        const std::vector<std::uint32_t> colours(
+            first, first + static_cast<std::ptrdiff_t>(cls->vertices.size() / 5)
+        );
+        upload_light_colours(static_cast<std::size_t>(m_scenery[0].source[i].lights), colours);
+    }
 }
 
 void LevelScene::upload_light_colours(std::size_t first, std::span<const std::uint32_t> colours) {
@@ -1092,60 +1131,74 @@ void LevelScene::flush_light_colours() {
     m_light_dirty.clear();
 }
 
-void LevelScene::relight_shrub(
-    std::size_t i, const Mat4* matrix, std::uint16_t list, const std::array<float, 4>& centre
-) {
-    const Instance& instance = m_scenery[1].source[i];
-    const LevelData::ShrubRelight& relight = m_shrub_relight[i];
-    if (m_lights == 0 || instance.lights < 0 || relight.cls < 0
-        || static_cast<std::size_t>(relight.cls) >= m_shrub_relight_classes.size()) {
+void LevelScene::relight_listed_shrubs() {
+    const std::size_t count = std::exchange(m_shrubs_to_light_count, 0);
+    if (count == 0 || m_lights == 0) {
         return;
     }
-    const std::size_t first = static_cast<std::size_t>(instance.lights);
-    if (first + 24 > m_light_colours.size()) {
-        return;
+    // Ratchet & Clank's LightShrubs, which Going Commando's (0x2E2C38) is instruction for
+    // instruction, point lights merged from the run-time record's centre and list.
+    namespace geo = openrac::assets::rac1;
+    const bool banks = m_light_sets.size() == std::size_t{16} * 16;
+    geo::LightBank bank;
+    geo::PointLightBank points{};
+    if (banks) {
+        for (std::size_t s = 0; s < 16 && s < bank.sets.size(); ++s) {
+            std::memcpy(&bank.sets[s], m_light_sets.data() + 16 * s, sizeof(geo::DirLightSet));
+        }
+        bank.count = 16;
+        std::memcpy(points.data(), m_point_lights.data(), sizeof(points));
     }
-    std::array<std::uint32_t, 24> colours{};
-    if (matrix != nullptr && m_light_sets.size() == std::size_t{16} * 16) {
-        // Ratchet & Clank's LightShrubs, which Going Commando's (0x2E2C38) is instruction for
-        // instruction, point lights merged from the run-time record's centre and list.
-        namespace geo = openrac::assets::rac1;
-        geo::ShrubClass cls;
-        cls.normals.assign(
-            m_shrub_relight_classes[static_cast<std::size_t>(relight.cls)].begin(),
-            m_shrub_relight_classes[static_cast<std::size_t>(relight.cls)].end()
-        );
+    const auto lit = [this](const ShrubToLight& job) {
+        const LevelData::ShrubRelight& relight = m_shrub_relight[job.shrub];
+        const int lights = m_scenery[1].source[job.shrub].lights;
+        return lights >= 0 && relight.cls >= 0
+               && static_cast<std::size_t>(relight.cls) < m_shrub_relight_classes.size()
+               && static_cast<std::size_t>(lights) + 24 <= m_light_colours.size();
+    };
+    // Each its own colours from what nobody writes: any order and thread gives the same.
+    parallel::for_each(count, [&](std::size_t n) {
+        ShrubToLight& job = m_shrubs_to_light[n];
+        if (!lit(job)) {
+            return;
+        }
+        if (!job.again || !banks) {
+            std::copy_n(
+                m_light_colours.begin() + m_scenery[1].source[job.shrub].lights, 24, job.colours.begin()
+            );
+            return;
+        }
+        const LevelData::ShrubRelight& relight = m_shrub_relight[job.shrub];
+        const auto& normals = m_shrub_relight_classes[static_cast<std::size_t>(relight.cls)];
+        static thread_local geo::ShrubClass cls;  // for its memory
+        cls.normals.assign(normals.begin(), normals.end());
         geo::ShrubInstance inst;
         for (std::size_t c = 0; c < 4; ++c) {
             for (std::size_t r = 0; r < 4; ++r) {
-                inst.matrix[c][r] = (*matrix)[c * 4 + r];
+                inst.matrix[c][r] = job.matrix[c * 4 + r];
             }
         }
         inst.matrix[3][3] = 0.01f;
         inst.colour = relight.colour;
         inst.dir_lights = relight.select;
-        geo::LightBank bank;
-        for (std::size_t s = 0; s < 16 && s < bank.sets.size(); ++s) {
-            std::memcpy(&bank.sets[s], m_light_sets.data() + 16 * s, sizeof(geo::DirLightSet));
-        }
-        bank.count = 16;
-        geo::PointLightBank points{};
-        std::memcpy(points.data(), m_point_lights.data(), sizeof(points));
         const geo::ShrubPalette palette = geo::light_shrub_instance(
-            cls, inst, bank, geo::ShrubPointLights{&points, list, &centre}
+            cls, inst, bank, geo::ShrubPointLights{&points, job.list, &job.centre}
         );
         for (std::size_t j = 0; j < 24; ++j) {
-            colours[j] = static_cast<std::uint32_t>(palette[j][0])
-                         | static_cast<std::uint32_t>(palette[j][1]) << 8
-                         | static_cast<std::uint32_t>(palette[j][2]) << 16
-                         | static_cast<std::uint32_t>(palette[j][3]) << 24;
+            job.colours[j] = static_cast<std::uint32_t>(palette[j][0])
+                             | static_cast<std::uint32_t>(palette[j][1]) << 8
+                             | static_cast<std::uint32_t>(palette[j][2]) << 16
+                             | static_cast<std::uint32_t>(palette[j][3]) << 24;
         }
-    } else {
-        std::copy_n(
-            m_light_colours.begin() + static_cast<std::ptrdiff_t>(first), 24, colours.begin()
-        );
+    });
+    for (std::size_t n = 0; n < count; ++n) {
+        const ShrubToLight& job = m_shrubs_to_light[n];
+        if (lit(job)) {
+            upload_light_colours(
+                static_cast<std::size_t>(m_scenery[1].source[job.shrub].lights), job.colours
+            );
+        }
     }
-    upload_light_colours(first, colours);
 }
 
 void LevelScene::add_moved_scenery(

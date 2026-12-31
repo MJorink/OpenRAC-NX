@@ -158,6 +158,17 @@ void lanes() {
         relight_tie_reference(c, before, m, std::span<const float, 16>(set), want, given, sphere);
         relight_tie(c, before, m, std::span<const float, 16>(set), got, given, sphere);
         differ += want == got ? 0 : 1;
+        // Kept from a time with other lights, then with these, then somewhere else and back.
+        TieRelightKept kept;
+        openrac::renderer::Mat4 away = m;
+        away[12] += 3.0f;
+        for (const auto& [where, count] : {std::pair{&m, 1}, {&m, lights}, {&away, 2}, {&m, lights}, {&m, lights}}) {
+            const std::span<const TiePointLight> some(points, static_cast<std::size_t>(count));
+            std::vector<std::uint32_t> now;
+            relight_tie_reference(c, before, *where, std::span<const float, 16>(set), want, some, sphere);
+            relight_tie(c, before, *where, std::span<const float, 16>(set), now, some, sphere, &kept);
+            differ += want == now ? 0 : 1;
+        }
         relight_tie(c, before, m, std::span<const float, 16>(set), got);
         lit += want == got ? 0 : 1;
     }

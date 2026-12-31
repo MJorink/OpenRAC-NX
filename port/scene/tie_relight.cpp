@@ -326,12 +326,40 @@ void relight_tie(
     std::span<const float, 16> set,
     std::vector<std::uint32_t>& out,
     std::span<const TiePointLight> points,
-    const std::array<float, 4>& sphere
+    const std::array<float, 4>& sphere,
+    TieRelightKept* kept
 ) {
-    const Frame frame = frame_of(m, set);
     const std::size_t count = std::min({slots.size(), cls.normals.size(), kSlots});
+    const std::size_t placed = std::min(count, cls.positions.size() / 3);
+    // Whole lanes of each.
+    const std::size_t lit_slots = (count + 3) / 4 * 4, placed_slots = (placed + 3) / 4 * 4;
     Slots s;
-    directional_lanes(cls, slots, frame, set, t32(65537.9), count, s);
+    // What does not change while the instance stays: taken over from the last time, or made and kept.
+    bool placed_yet = false;
+    if (kept != nullptr && kept->matrix == m && kept->colours.size() == 3 * lit_slots) {
+        for (std::size_t k = 0; k < 3; ++k) {
+            std::copy_n(kept->colours.data() + k * lit_slots, lit_slots, s.colour[k]);
+            std::copy_n(kept->places.data() + k * placed_slots, placed_slots, s.place[k]);
+            std::copy_n(kept->places.data() + (3 + k) * placed_slots, placed_slots, s.turned[k]);
+        }
+        placed_yet = true;
+    }
+    const Frame frame = placed_yet ? Frame{} : frame_of(m, set);
+    if (!placed_yet) {
+        directional_lanes(cls, slots, frame, set, t32(65537.9), count, s);
+        if (kept != nullptr) {
+            place_lanes(cls, m, frame, placed, s);
+            placed_yet = true;
+            kept->matrix = m;
+            kept->colours.resize(3 * lit_slots);
+            kept->places.resize(6 * placed_slots);
+            for (std::size_t k = 0; k < 3; ++k) {
+                std::copy_n(s.colour[k], lit_slots, kept->colours.data() + k * lit_slots);
+                std::copy_n(s.place[k], placed_slots, kept->places.data() + k * placed_slots);
+                std::copy_n(s.turned[k], placed_slots, kept->places.data() + (3 + k) * placed_slots);
+            }
+        }
+    }
     // As relight_tie_reference's `lit` is after its first loop; a flat colour is lit by no light
     // unless the class has as many slots.
     if (cls.flat && count == kSlots) {
@@ -339,8 +367,6 @@ void relight_tie(
             s.colour[k][kSlots - 1] = static_cast<std::int32_t>((*cls.flat >> (8 * k)) & 0xFF);
         }
     }
-    const std::size_t placed = std::min(count, cls.positions.size() / 3);
-    bool placed_yet = false;
     for (const TiePointLight& light : points) {
         const float reach = std::max(light.reach, 1.0f);
         std::array<float, 3> colour{};

@@ -1369,6 +1369,8 @@ void LevelScene::hide_behind_terrain(
     const stats::Scope timing("terrain hides");
     ++m_terrain_drawn;
     m_hiding.clear();
+    renderer::Mat4 matrix = renderer::identity(), clip = view_projection;
+    auto sides = frustum_sides(clip);
     for (const Group& group : m_groups[static_cast<std::size_t>(Layer::Terrain)]) {
         if (group.blend != 0 || group.floats_on_water || group.model >= m_model_occluders.size()) {
             continue;
@@ -1378,10 +1380,12 @@ void LevelScene::hide_behind_terrain(
             if (use_pvs && !Pvs::visible(mask, group.occlusion[n])) {
                 continue;
             }
-            renderer::Mat4 matrix;
-            std::copy_n(group.cpu_instances[n].matrix, 16, matrix.begin());
-            const renderer::Mat4 clip = renderer::multiply(view_projection, matrix);
-            const auto sides = frustum_sides(clip);
+            // The pieces of a level mostly share one matrix, the identity.
+            if (!std::equal(matrix.begin(), matrix.end(), group.cpu_instances[n].matrix)) {
+                std::copy_n(group.cpu_instances[n].matrix, 16, matrix.begin());
+                clip = renderer::multiply(view_projection, matrix);
+                sides = frustum_sides(clip);
+            }
             for (std::uint32_t at = first; at < end; ++at) {
                 const Occluder& occluder = m_occluders[at];
                 float distance = clip[15], size = 0.0f;

@@ -55,13 +55,23 @@ struct TieRelight {
     std::uint8_t light_set = 0;
 };
 
+// What of an instance's lighting does not change while it stays where it is: its slots' colours by the
+// directional lights, their places and turned normals. A point light that moves or fades past it is
+// then added to them alone. For one instance and light set; empty
+// before the first time, made again when the matrix differs.
+struct TieRelightKept {
+    renderer::Mat4 matrix{};
+    std::vector<std::int32_t> colours;  // three channels of the slots, in whole lanes
+    std::vector<float> places;          // x, y, z of the places, then of the normals, alike
+};
+
 // The instance's vertex colours (RGBA words, 0x80 = 1.0) lit by `set` (16 floats: colour A with
 // its back factor in w, direction A, colour B, direction B) for the class-to-world matrix `m`,
 // into `out` (one per vertex of the class). `points`: the point lights its list names (the
 // instance record's +0x1A nibbles, at most four), each added to every slot whose instance's
 // bounding sphere `sphere` (centre, radius) the light reaches (PatchTieVertexLighting at 0x2F4688
 // and its VU0 program at 0x580): colour x 128 x (1 - d / r) x max(N . (L - P) / d + 1 - d / r, 0),
-// truncated, at least 0, the sum clamped at 255.
+// truncated, at least 0, the sum clamped at 255. `kept`: the instance's from the last time, or null.
 void relight_tie(
     const TieRelightClass& cls,
     std::span<const std::uint32_t> slots,
@@ -69,7 +79,8 @@ void relight_tie(
     std::span<const float, 16> set,
     std::vector<std::uint32_t>& out,
     std::span<const TiePointLight> points = {},
-    const std::array<float, 4>& sphere = {}
+    const std::array<float, 4>& sphere = {},
+    TieRelightKept* kept = nullptr
 );
 
 // relight_tie one slot at a time, in doubles cut to floats, as it was written after the editor's: what

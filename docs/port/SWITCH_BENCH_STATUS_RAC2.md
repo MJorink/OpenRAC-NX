@@ -3,9 +3,11 @@
 How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines. Ratchet & Clank's page, with what was
 tried in the renderer both games share: [SWITCH_BENCH_STATUS.md](SWITCH_BENCH_STATUS.md) (read it before renderer work).
 ## Next step
-1. Ticks 8148-8300: the game code alone takes most of a frame a tick, so it falls behind (36.7 fps there). Profile it again; before
-   the vector functions `func_002761F8` and `func_00277258` (collision) were 8%, `Voice::run` 4%.
-2. The next slowest: 9300 (48.8), 3000 (50.1), 7200-7800 (50-52), 0 (51.0; its swaps are near tick 233): mostly late ticks, not the GPU.
+1. Ticks 0-235 (51 fps; short runs of 400 ticks show it): the worker records 17 ms a picture, 6 ms after. Many draws
+   (`prepare_draw`, `draw_visible_layer`: 27% of its samples). Count them first: `OPENRAC_DK_COUNTERS=60`.
+2. Ticks 8148-8320 (41.8 fps), 9300, 3215-3250, 7200-7900: ticks of 14-16 ms and a picture's 17-18, so every second or third picture
+   is left out. The profile is flat: collision 6-8%, `Voice::run` 3%, sound in all about 1.2 ms. The worker lights 255 ties and 90 shrubs again a picture
+   at 8150-8320 while a light moves (4.7 ms for the ties); not tried: only those in view.
 3. Small, on the game thread: `world_drawn` reads every moby to keep a camera; `Profile::read_state`'s list grows without a reserve;
    the layer blend `func_L00_00316F60` 3%; `func_00283248` (atan2) 1-2%.
 
@@ -19,18 +21,18 @@ tried in the renderer both games share: [SWITCH_BENCH_STATUS.md](SWITCH_BENCH_ST
 ## Baseline
 Handheld, stock, the whole route, one run each, folders in `temp-logs/bench`.
 
-| | `*-joints-full` | `*-epoch-full` 9ce62d6eb | `*-relight-full` | `*-vectors2-full` | `*-hides6-full` |
-|---|---|---|---|---|---|
-| fps | 43.43 | 48.92 | 50.77 | 51.71 | 56.34 |
-| even | 65.3% | 68.8% | 72.5% | 72.0% | 87.6% |
-| p95 / p99 | 50.0 / 76.0 | 34.3 / 59.0 | 33.9 / 49.3 | 33.5 / 46.4 | 19.6 / 33.5 |
-| over 1.25 | 2162 | 1810 | 1543 | 1470 | 509 |
-| over 2 | 1269 | 720 | 710 | 580 | 121 |
-| tick avg / p95 | 16.4 / 38.1 | 13.1 / 21.4 | 12.4 / 20.8 | 11.4 / 20.0 | 10.2 / 16.7 |
-| record avg | 6.9 | 7.0 | 7.0 | 7.0 | 9.7 |
-| gpu avg / worst window | 14.1 / 26.6 | 14.5 / 26.4 | 14.6 / 26.3 | 14.5 / 26.2 | 11.3 / 19.3 |
+| | `*-joints-full` | `*-epoch-full` 9ce62d6eb | `*-relight-full` | `*-vectors2-full` | `*-hides6-full` | `*-shrubs-full` |
+|---|---|---|---|---|---|---|
+| fps | 43.43 | 48.92 | 50.77 | 51.71 | 56.34 | 57.22 |
+| even | 65.3% | 68.8% | 72.5% | 72.0% | 87.6% | 89.9% |
+| p95 / p99 | 50.0 / 76.0 | 34.3 / 59.0 | 33.9 / 49.3 | 33.5 / 46.4 | 19.6 / 33.5 | 18.6 / 32.7 |
+| over 1.25 | 2162 | 1810 | 1543 | 1470 | 509 | 390 |
+| over 2 | 1269 | 720 | 710 | 580 | 121 | 88 |
+| tick avg / p95 | 16.4 / 38.1 | 13.1 / 21.4 | 12.4 / 20.8 | 11.4 / 20.0 | 10.2 / 16.7 | 9.5 / 15.9 |
+| record avg | 6.9 | 7.0 | 7.0 | 7.0 | 9.7 | 9.6 |
+| gpu avg / worst window | 14.1 / 26.6 | 14.5 / 26.4 | 14.6 / 26.3 | 14.5 / 26.2 | 11.3 / 19.3 | 11.2 / 17.1 |
 
-Slowest stretches now (`tools/stretch.py RUN.log`: by 300 ticks): 8100 36.7 fps, 9300 48.8, 3000 50.1, 7200 50.5, 0 51.0.
+Slowest stretches now (`tools/stretch.py RUN.log`: by 300 ticks): 8100 41.8 fps, 0 51.0, 3000 51.5, 7800 52.4, 9300 52.4.
 Short (first 2100 ticks), three runs: 46.4-46.6 fps (points), 47.3-47.5 (joints), 47.8-48.0 (epoch). First 1600: 47.7 (`OPENRAC_TERRAIN_HIDES=0`), 58.1 (hides6).
 
 A run with `OPENRAC_PC_SAMPLES` leaves its samples on the card: fetch `/switch/openrac/pc-samples.txt` before the next one. By window:
@@ -41,7 +43,7 @@ A run with `OPENRAC_PC_SAMPLES` leaves its samples on the card: fetch `/switch/o
 game from the route's first line. The console has the game set up from its ISO (`data/port/ntsc`).
 
 A change to `guest.h`, `libraries.tsv` or the flags of the game's C rebuilds 4100 files (11-18 min: the console falls asleep meanwhile); `ps2float.h` or `guest_hot.h` 9 (40 s).
-Another NRO: `temp-logs/bench/tools/bench_nro.py NRO run ...`; `temp-logs/bench/nro/hides7.nro` is the
+Another NRO: `temp-logs/bench/tools/bench_nro.py NRO run ...`; `temp-logs/bench/nro/shrubs.nro` is the
 one to compare with. `bench build ... | tail` hides a failed build: use `set -o pipefail`, or `verify` runs the old one.
 
 ## Pictures
@@ -53,6 +55,8 @@ one to compare with. `bench build ... | tail` hides a failed build: use `set -o 
   and the pool's helper. 11 pixels in 3 of 79 pictures change (cracks narrower than a cell). Not for Ratchet & Clank: no gain (its baked grid).
   Traps: a scene is made on the 1 MB stack; GCC loses a write to `(c ? a : b)[i]` of vectors, so run the test with GCC (`nix shell nixpkgs#gcc`).
   To tune it on the PC: `temp-logs/bench/occ` (the console's terrain, cameras and boxes; `go.sh`, `scan.sh`).
+- Kept: a tie's directional light, places and normals are kept while it stays (`TieRelightKept`), and the ties and shrubs a point light
+  reaches are lit on the worker and the pool's helper together (56.3 -> 57.2 fps; ticks 8100-8400 36.7 -> 41.8). Pictures 5340 and 5520 differ between runs of one build (a fan).
 - Kept: `move_scenery` passes over a tie or shrub that rests as loaded, and the terrain's words while they are the same.
 - Kept: the game's vector and matrix functions in lanes (`host/vector_math.c`; 50.8 -> 51.7 fps, tick 12.4 -> 11.4 ms). A host version of
   a game function must leave the game stack as the C does: without its locals' last values the path differed from tick 10710 on.

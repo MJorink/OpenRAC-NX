@@ -739,7 +739,7 @@ private:
         std::vector<std::uint8_t> state;
         std::vector<Mat4> matrix;
         // A tie's matrix, light set and point lights when it was last lit again
-        // (relight_moved_tie); lit_set 0xFF: its colours as loaded.
+        // (relight_listed_ties); lit_set 0xFF: its colours as loaded.
         std::vector<Mat4> lit;
         std::vector<std::uint8_t> lit_set;
         std::vector<std::array<float, 32>> lit_points;
@@ -747,6 +747,8 @@ private:
         // colours as loaded.
         std::vector<std::array<float, 12>> last;
         std::vector<std::uint8_t> resting;
+        // Of the ties a point light reaches: what of their lighting stays (relight_tie).
+        std::vector<TieRelightKept> kept;
         int checked = -1;
     };
 
@@ -759,11 +761,19 @@ private:
     // The shrubs' relighting data (LevelData::shrub_relight_classes, shrub_relight).
     std::vector<std::array<std::array<std::int16_t, 4>, 24>> m_shrub_relight_classes;
     std::vector<LevelData::ShrubRelight> m_shrub_relight;
-    // Lights shrub `i` again by `matrix` and the point lights `list` names, merged from `centre`
-    // (nullptr: its colours as loaded), into the light texture.
-    void relight_shrub(
-        std::size_t i, const Mat4* matrix, std::uint16_t list, const std::array<float, 4>& centre
-    );
+    // The shrubs to light again this tick (move_scenery) by their matrix and the point lights `list`
+    // names, merged from `centre`: together on two threads, like the ties.
+    struct ShrubToLight {
+        std::size_t shrub = 0;
+        bool again = false;  // else its colours as loaded
+        Mat4 matrix{};
+        std::uint16_t list = 0xFFFF;
+        std::array<float, 4> centre{};
+        std::array<std::uint32_t, 24> colours{};
+    };
+    std::vector<ShrubToLight> m_shrubs_to_light;
+    std::size_t m_shrubs_to_light_count = 0;
+    void relight_listed_shrubs();
     // Writes `colours` into the light texture's copy from texel `first`; flush_light_colours
     // uploads what changed.
     void upload_light_colours(std::size_t first, std::span<const std::uint32_t> colours);
@@ -774,14 +784,23 @@ private:
     // flush.
     std::vector<std::uint32_t> m_light_texels;
     std::vector<std::pair<std::size_t, std::size_t>> m_light_dirty;
-    // Lights tie `i` again by `matrix` and `points` (nullptr: its colours as loaded) into the
-    // light texture.
-    void relight_moved_tie(
-        std::size_t i,
-        const Mat4* matrix,
-        std::span<const TiePointLight> points = {},
-        const std::array<float, 4>& sphere = {}
-    );
+    // Puts tie `i`'s colours as loaded back into the light texture.
+    void unlight_tie(std::size_t i);
+    // The ties to light again this tick (move_scenery), done together on two threads
+    // (relight_listed_ties); `colours` keeps its memory from tick to tick.
+    struct TieToLight {
+        std::size_t tie = 0;
+        Mat4 matrix{};
+        std::array<TiePointLight, 4> points{};
+        std::size_t lights = 0;
+        std::array<float, 4> sphere{};
+        std::vector<std::uint32_t> colours;
+    };
+    std::vector<TieToLight> m_ties_to_light;
+    std::size_t m_ties_to_light_count = 0;
+    void relight_listed_ties();
+    // Its class, or null where it has no relighting data or colours to put it in.
+    const TieRelightClass* relit_class(std::size_t i) const;
     std::array<MovedScenery, kSceneryLayers.size()> m_moved;
     std::vector<int> m_mod_hidden_ties;  // GameScenery::mod_hidden_ties, sorted
     std::size_t m_moved_count = 0;  // instances moved now, over both layers
