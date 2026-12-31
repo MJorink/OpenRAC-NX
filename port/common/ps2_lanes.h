@@ -155,8 +155,10 @@ inline std::array<V4, 4> transform_scalar(
 ) {
     const U4 m0 = load(m[0]), m1 = load(m[1]), m2 = load(m[2]), m3 = load(m[3]);
     const U4 r[4] = {load(rows[0]), load(rows[1]), load(rows[2]), load(rows[3])};
-    if (any(outside(m0) | outside(m1) | outside(m2) | outside(m3) | outside(r[0]) | outside(r[1])
-            | outside(r[2]) | outside(r[3]))) {
+    // A row's last lane is not read: a class's bind matrices hold anything there.
+    constexpr U4 kRead = {~0u, ~0u, ~0u, 0};
+    if (any(outside(m0) | outside(m1) | outside(m2) | outside(m3)
+            | ((outside(r[0]) | outside(r[1]) | outside(r[2]) | outside(r[3])) & kRead))) {
         out = transform_scalar(m, rows);
         return;
     }

@@ -100,6 +100,22 @@ std::vector<assets::rac1::JointMatrix> moby_pose_matrices(
 );
 
 /**
+ * moby_pose_matrices of only the joints whose byte in `marks` is not 0 (one byte a joint, those past
+ * its end not asked for), into `out` (its storage reused): one entry a joint, the asked ones bit for
+ * bit moby_pose_matrices', the others anything. The game asks for a few joints of a moby at a time,
+ * many times a tick; only those and what they hang from are posed. Returns whether `out` holds them.
+ */
+bool moby_pose_joints_into(
+    std::span<const std::uint8_t> ram, std::uint32_t moby, std::span<const std::uint8_t> marks,
+    std::vector<assets::rac1::JointMatrix>& out
+);
+
+/** moby_pose_matrices with new temporaries, whatever OPENRAC_POSE_REFERENCE says. */
+std::vector<assets::rac1::JointMatrix> moby_pose_matrices_reference(
+    std::span<const std::uint8_t> ram, std::uint32_t moby
+);
+
+/**
  * How far apart two frames of a class pose its joints: the largest turn of any joint (radians) and
  * the largest move of any joint's translation (packed model units). A joint a frame does not
  * translate stands at its rest translation, as the evaluator leaves it.

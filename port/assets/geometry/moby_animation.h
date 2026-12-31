@@ -280,6 +280,10 @@ struct EvalScratch {
 
 // evaluate_keys into `out` (its storage reused), with `scratch` for the temporaries: the same
 // palette, bit for bit (evaluate_keys is this with a new scratch and a new vector).
+//
+// With `marks` (one byte a joint, those past its end 0) only the joints whose byte is not 0 are
+// posed, and what they hang from: their entries of `out` are what they are without it, the others
+// are left as they were. The work is then that of the joints asked for, not of the class.
 void evaluate_keys_into(
     const MobyAnimClass& anim,
     const MobyFrame* a,
@@ -289,7 +293,8 @@ void evaluate_keys_into(
     std::span<const JointModifier> mods,
     std::span<const PoseLayer> layers,
     EvalScratch& scratch,
-    std::vector<JointMatrix>& out
+    std::vector<JointMatrix>& out,
+    std::span<const u8> marks = {}
 );
 
 // The blend snapshot (0x20ede8 / PAL func_0020FC38 with flags 0x300, after ReRAC's moby_anim.rs

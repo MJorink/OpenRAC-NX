@@ -712,9 +712,9 @@ std::vector<JointMatrix> evaluate_keys(
     return out;
 }
 
-// The same, into `out`, with `scratch` for the temporaries. Every temporary starts as a new one
-// would: the records all zero (the parent chain may read a record past the joints, or one not yet
-// built), the lists empty.
+// The same, into `out`, with `scratch` for the temporaries. Every temporary is read as a new one
+// would be: a record past the joints as zero (the parent chain may read one, or one not yet built),
+// the lists empty.
 void evaluate_keys_into(
     const MobyAnimClass& anim,
     const MobyFrame* fa,
@@ -724,7 +724,8 @@ void evaluate_keys_into(
     std::span<const JointModifier> mods,
     std::span<const PoseLayer> layers,
     EvalScratch& scratch,
-    std::vector<JointMatrix>& out
+    std::vector<JointMatrix>& out,
+    std::span<const u8> marks
 ) {
     const std::size_t jc = anim.joint_count;
 
@@ -754,20 +755,47 @@ void evaluate_keys_into(
     // before the quaternions), [1] inherited scale (B slot; w != 0 present),
     // [2] translation A (w = parent word), [3] translation B.
     auto& rec = scratch.rec;
-    rec.fill({});
+    // Read only at the joints of post_list, all of which are in a key's scale records.
     std::array<V4, 256> post_a;
     std::array<V4, 256> post_b;
-    post_a.fill(kUnitScale);
-    post_b.fill(kUnitScale);
+    for (const MobyFrame* f : {fa, fb}) {
+        for (std::size_t i = 0; f != nullptr && i < f->scales.size(); ++i) {
+            post_a[f->scales[i].joint] = kUnitScale;
+            post_b[f->scales[i].joint] = kUnitScale;
+        }
+    }
+
+    // The joints asked for, and the ones to pose for them: each one's parents up to the root.
+    const auto asked = [&](std::size_t j) {
+        return marks.empty() || (j < marks.size() && marks[j] != 0);
+    };
+    std::array<bool, kRecords> posed;
+    posed.fill(marks.empty());
+    if (!marks.empty()) {
+        for (std::size_t j = n; j-- > 0;) {
+            posed[j] = posed[j] || asked(j);
+            const auto p = posed[j] ? scratchpad_record(anim.parent_word[j]) : std::nullopt;
+            if (p && *p < j) {
+                posed[*p] = true;
+            } else if (p && *p < n) {
+                // A parent after its joint is read before it is built: pose them all, in order.
+                posed.fill(true);
+                break;
+            }
+        }
+    }
 
     // Start each joint at its rest pose with unit scale.
     for (std::size_t j = 0; j < n; ++j) {
+        if (!posed[j]) {
+            continue;
+        }
         const V4 rest = with_w(anim.rest[j], anim.parent_word[j]);
         rec[j] = {kUnitScale, kUnitScale, rest, V4{rest[0], rest[1], rest[2], 0}};
     }
 
     auto valid = [&](std::size_t j) {
-        return j < n;
+        return j < n && posed[j];
     };
     std::vector<u8>& post_list = scratch.post_list;
     post_list.clear();
@@ -806,7 +834,9 @@ void evaluate_keys_into(
 
         // The quaternions are stored for every joint, in order.
         for (std::size_t j = 0; j < n; ++j) {
-            rec[j][0] = quat_bits(fa->quat_at(j));
+            if (posed[j]) {
+                rec[j][0] = quat_bits(fa->quat_at(j));
+            }
         }
     } else {
         // Two keys: read both keys' channels, then interpolate.
@@ -900,6 +930,9 @@ void evaluate_keys_into(
 
         // Interpolate the quaternions of every joint.
         for (std::size_t j = 0; j < n; ++j) {
+            if (!posed[j]) {
+                continue;
+            }
             const V4 qa = quat_bits(fa->quat_at(j));
             const V4 qb = quat_bits(fb->quat_at(j));
             rec[j][0] = plain ? blend4(qa, qb, u, t) : quaternion_blend(qa, qb, u, t);
@@ -917,7 +950,7 @@ void evaluate_keys_into(
             const u32 uw = ps2::sub(kOne, w);
             for (const PoseRecord& r : l.records) {
                 const std::size_t j = r.joint;
-                if (j >= n) {
+                if (!valid(j)) {
                     continue;
                 }
                 rec[j][0] = nlerp_flip(rec[j][0], r.quat, uw, w);
@@ -961,7 +994,7 @@ void evaluate_keys_into(
             const std::size_t j = jj;
 
             // A joint beyond the records is ignored.
-            if (j >= n) {
+            if (!valid(j)) {
                 continue;
             }
 
@@ -1031,7 +1064,7 @@ void evaluate_keys_into(
         const std::size_t j = m.joint;
 
         // A joint beyond the records is ignored.
-        if (j >= n) {
+        if (!valid(j)) {
             continue;
         }
 
@@ -1115,6 +1148,9 @@ void evaluate_keys_into(
     // Local matrices and the parent chain, joints in index order.
     // Build each joint's matrix after its parent's, so the parent chain is ready when needed.
     for (std::size_t j = 0; j < n; ++j) {
+        if (!posed[j]) {
+            continue;
+        }
         const V4 q = rec[j][0];
         const V4 sc = rec[j][1];
         const V4 tr = rec[j][2];
@@ -1137,7 +1173,7 @@ void evaluate_keys_into(
         if (tr[3] != 0) {
             // A parent word naming a scratchpad record gives the parent's matrix.
             if (const auto p = scratchpad_record(tr[3])) {
-                pp = rec[*p];
+                pp = *p < n ? rec[*p] : std::array<V4, 4>{};
             }
         }
 
@@ -1168,11 +1204,13 @@ void evaluate_keys_into(
     }
 
     // The palette: F.r_i = P0 S_i.x + P1 S_i.y + P2 S_i.z; F.r3 adds P3.
-    out.clear();
-    out.reserve(n);
+    out.resize(n);
 
     // Combine each joint with its bind matrix to get the palette.
     for (std::size_t j = 0; j < n; ++j) {
+        if (!asked(j)) {
+            continue;
+        }
         const std::array<V4, 4>& p = rec[j];
         std::array<V4, 4> sk{};
 
@@ -1183,14 +1221,11 @@ void evaluate_keys_into(
 
         std::array<V4, 4> f;
         transform(p, sk, f);
-        JointMatrix m{};
 
         // Convert the four rows back to floats.
         for (std::size_t i = 0; i < 4; ++i) {
-            m[i] = ps2::to_floats(f[i]);
+            out[j][i] = ps2::to_floats(f[i]);
         }
-
-        out.push_back(m);
     }
 }
 

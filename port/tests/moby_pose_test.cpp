@@ -108,7 +108,9 @@ void random_mobys(const Pass& pass) {
     };
     auto r = fresh();
     std::vector<rac1::JointMatrix> out;
+    std::vector<rac1::JointMatrix> few;
     int nonempty = 0;
+    int picked = 0;
     int keyed_nonempty = 0;
     int differ = 0;
     for (int i = 0; i < 6000; ++i) {
@@ -130,6 +132,23 @@ void random_mobys(const Pass& pass) {
         CHECK(same(want, scene::moby_palette(rr.bytes(), m)));
         nonempty += want.empty() ? 0 : 1;
 
+        // The pose without the bind matrices, whole and of a few joints: as the game asks for them.
+        const auto whole = scene::moby_pose_matrices_reference(rr.bytes(), m);
+        differ += same(whole, scene::moby_pose_matrices(rr.bytes(), m)) ? 0 : 1;
+        std::vector<std::uint8_t> marks(rr.u(1, static_cast<std::uint32_t>(joints) + 2), 0);
+        for (std::uint32_t k = rr.u(1, 4); k > 0; --k) {
+            marks[rr.u(0, static_cast<std::uint32_t>(marks.size()) - 1)] = 1;
+        }
+        const bool some = scene::moby_pose_joints_into(rr.bytes(), m, marks, few);
+        // A pose with a joint that is not finite is none; a few of its joints can still be one.
+        CHECK(some || whole.empty());
+        for (std::size_t j = 0; j < whole.size() && j < marks.size(); ++j) {
+            if (marks[j] != 0) {
+                differ += std::memcmp(&whole[j], &few[j], sizeof(whole[j])) == 0 ? 0 : 1;
+                ++picked;
+            }
+        }
+
         scene::AnimKeys keys;
         keys.a = rr.key(joints);
         keys.b = rr.key(joints);
@@ -146,7 +165,7 @@ void random_mobys(const Pass& pass) {
     scene::set_moby_layer_records(false);
     CHECK(differ == 0);
     // Enough of them real palettes for the comparison to mean something.
-    CHECK(nonempty > 2500 && keyed_nonempty > 2500);
+    CHECK(nonempty > 2500 && keyed_nonempty > 2500 && picked > 2500);
     std::printf(
         "random mobys (%s): 6000 checked with their own keys and with given keys, %d and %d with a "
         "palette, %d differ\n",

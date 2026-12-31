@@ -136,6 +136,11 @@ std::vector<rac1::JointMatrix> evaluate_moby(
     std::span<const std::uint8_t> ram, std::uint32_t moby, bool bind, const AnimKeys* keys
 );
 
+bool pose_into(
+    std::span<const std::uint8_t> ram, std::uint32_t moby, bool bind, const AnimKeys* keys,
+    std::span<const std::uint8_t> marks, std::vector<rac1::JointMatrix>& out
+);
+
 }  // namespace
 
 void set_moby_anim_fields(std::uint32_t first) {
@@ -167,6 +172,25 @@ std::vector<rac1::JointMatrix> moby_palette(
 }
 
 std::vector<rac1::JointMatrix> moby_pose_matrices(std::span<const std::uint8_t> ram, std::uint32_t moby) {
+    std::vector<rac1::JointMatrix> out;
+    pose_into(ram, moby, false, nullptr, {}, out);
+    return out;
+}
+
+bool moby_pose_joints_into(
+    std::span<const std::uint8_t> ram, std::uint32_t moby, std::span<const std::uint8_t> marks,
+    std::vector<rac1::JointMatrix>& out
+) {
+    if (marks.empty()) {
+        out.clear();
+        return false;
+    }
+    return pose_into(ram, moby, false, nullptr, marks, out);
+}
+
+std::vector<rac1::JointMatrix> moby_pose_matrices_reference(
+    std::span<const std::uint8_t> ram, std::uint32_t moby
+) {
     return evaluate_moby(ram, moby, false, nullptr);
 }
 
@@ -562,10 +586,11 @@ bool key_into(
 
 // evaluate_moby with `s` for its temporaries, into `out` (empty when evaluate_moby's would be):
 // the same reads from the same memories, the same checks and bounds, the same arithmetic
-// (evaluate_keys_into). Kept in step with evaluate_moby; tests/moby_pose_test.cpp compares the two.
+// (evaluate_keys_into, which says what `marks` does; a joint not asked for is not checked to be
+// finite either). Kept in step with evaluate_moby; tests/moby_pose_test.cpp compares the two.
 void evaluate_moby_into(
     std::span<const std::uint8_t> ram, std::uint32_t moby, bool bind, const AnimKeys* keys,
-    PoseScratch& s, std::vector<rac1::JointMatrix>& out
+    std::span<const std::uint8_t> marks, PoseScratch& s, std::vector<rac1::JointMatrix>& out
 ) {
     out.clear();
     const auto cls = at<std::uint32_t>(ram, moby + 0x24);
@@ -744,10 +769,13 @@ void evaluate_moby_into(
     }
     rac1::evaluate_keys_into(
         anim, a, b, t, plain, mods,
-        std::span<const rac1::PoseLayer>(s.layers.data(), layer_count), s.eval, out
+        std::span<const rac1::PoseLayer>(s.layers.data(), layer_count), s.eval, out, marks
     );
-    for (const rac1::JointMatrix& joint : out) {
-        for (const auto& row : joint) {
+    for (std::size_t j = 0; j < out.size(); ++j) {
+        if (!marks.empty() && (j >= marks.size() || marks[j] == 0)) {
+            continue;
+        }
+        for (const auto& row : out[j]) {
             for (const float x : row) {
                 if (!std::isfinite(x)) {
                     out.clear();
@@ -758,13 +786,14 @@ void evaluate_moby_into(
     }
 }
 
-// moby_palette_into's body, with or without keys of the port's.
-bool palette_into(
-    std::span<const std::uint8_t> ram, std::uint32_t moby, const AnimKeys* keys,
-    std::vector<rac1::JointMatrix>& out
+// The body of moby_palette_into (`bind`), moby_pose_matrices and moby_pose_joints_into (`marks`),
+// with or without keys of the port's.
+bool pose_into(
+    std::span<const std::uint8_t> ram, std::uint32_t moby, bool bind, const AnimKeys* keys,
+    std::span<const std::uint8_t> marks, std::vector<rac1::JointMatrix>& out
 ) {
     if (pose_reference()) {
-        out = evaluate_moby(ram, moby, true, keys);
+        out = evaluate_moby(ram, moby, bind, keys);
         return !out.empty();
     }
     // This thread's temporaries (made on its first evaluation, freed when it ends).
@@ -775,7 +804,7 @@ bool palette_into(
     if (mine->busy) {
         // Already evaluating on this thread: temporaries of this call's own.
         const auto own = std::make_unique<PoseScratch>();
-        evaluate_moby_into(ram, moby, true, keys, *own, out);
+        evaluate_moby_into(ram, moby, bind, keys, marks, *own, out);
         return !out.empty();
     }
     struct Busy {
@@ -788,7 +817,7 @@ bool palette_into(
         Busy(const Busy&) = delete;
         Busy& operator=(const Busy&) = delete;
     } busy(*mine);
-    evaluate_moby_into(ram, moby, true, keys, *mine, out);
+    evaluate_moby_into(ram, moby, bind, keys, marks, *mine, out);
     return !out.empty();
 }
 
@@ -797,14 +826,14 @@ bool palette_into(
 bool moby_palette_into(
     std::span<const std::uint8_t> ram, std::uint32_t moby, std::vector<rac1::JointMatrix>& out
 ) {
-    return palette_into(ram, moby, nullptr, out);
+    return pose_into(ram, moby, true, nullptr, {}, out);
 }
 
 bool moby_palette_into(
     std::span<const std::uint8_t> ram, std::uint32_t moby, const AnimKeys& keys,
     std::vector<rac1::JointMatrix>& out
 ) {
-    return palette_into(ram, moby, &keys, out);
+    return pose_into(ram, moby, true, &keys, {}, out);
 }
 
 }  // namespace openrac::scene
