@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 // Shared by the Switch menu, package metadata and build information.
-#define OPENRAC_NX_VERSION "0.4.0"
+#define OPENRAC_NX_VERSION "0.5.0"
 namespace openrac::platform::switch_build {
 inline constexpr const char* kLabel = "v" OPENRAC_NX_VERSION;
 #if defined(OPENRAC_SWITCH_VULKAN_BUILD)

@@ -1,6 +1,6 @@
 # OpenRAC-NX
 
-A native Nintendo Switch port of **Ratchet & Clank (2002)**, based on [OpenRAC](https://github.com/OpenRAC/OpenRAC).
+A native Nintendo Switch port of **Ratchet & Clank (2002)** and, early, **Ratchet & Clank: Going Commando**, based on [OpenRAC](https://github.com/OpenRAC/OpenRAC).
 
 **Full application mode is required.** Veldin and Novalis run at 59.5 to 59.6 FPS at stock clocks and hold 60 at raised clocks (CPU 1785 MHz, GPU 768 MHz, memory 1600 MHz), measured handheld at 720p on two recorded routes. The app does not apply an overclock automatically. Other planets have not been measured, and a complete playthrough has not been verified.
 
@@ -16,13 +16,11 @@ Other disc revisions are currently unsupported. No game files are included.
 
 ### Going Commando (early)
 
-The port also plays **Ratchet & Clank: Going Commando** from your own NTSC-U v1.01 disc (`SCUS_972.68`). It is not in the releases yet: see the [build guide](port/platform/switch/README.md#going-commando). On a Switch, setup and the first level have been run once; nothing past that has been tested. **Up Your Arsenal** is shown in the launcher as coming soon.
+The port also plays **Ratchet & Clank: Going Commando** from your own NTSC-U v1.01 disc (`SCUS_972.68`). It is in the releases since v0.5.0; the [build guide](port/platform/switch/README.md#going-commando) describes it further. On a Switch, only setup and the first level have been tested, where a recorded route runs at 58 FPS at stock clocks. It needs another 2 GiB of free space. **Up Your Arsenal** is shown in the launcher as coming soon.
 
 ## Installation
 
-These steps are for the launcher on this branch; releases up to v0.4.0 are a single NRO.
-
-1. Copy the launcher, `OpenRAC-NX.nro`, to `SD:/switch/openrac/`, and the games' programs to `SD:/switch/openrac/games/`.
+1. Download `OpenRAC-NX-v0.5.0.zip` from the [releases](https://github.com/MJorink/OpenRAC-NX/releases) and copy its `switch` folder to the root of the SD card. It holds the launcher, `OpenRAC-NX.nro`, and the games' programs in `games/`.
 2. Put your supported ISOs in `SD:/switch/openrac/`, under any name.
 3. Open OpenRAC-NX in **full application mode**, choose a game and press **A**. The first time, this prepares the game; then **A** plays it.
 
@@ -45,8 +43,17 @@ SD:/switch/openrac/
 - Button rebinding, stick deadzones and camera sensitivity options.
 - Third-person lock-strafe: hold **ZL** to strafe while aiming with the right stick.
 - Memory-card saves stored on the SD card.
-- Native deko3d renderer (the Switch's own GPU API); an OpenGL build is available as a fallback.
+- Native deko3d renderer (the Switch's own GPU API).
 - In-game Video page with Performance, Balanced and Quality presets.
+
+### v0.5.0
+
+- Going Commando (NTSC-U v1.01), early: only the first level has been tested on a Switch.
+- `OpenRAC-NX.nro` is now a launcher for every game; each game is a program of its own in `games/`. Updating needs all the files, not only the old NRO replaced.
+- Settings are shared by the games, and artwork is chosen per game.
+- Fewer draw calls for terrain and cheaper sound mixing in both games.
+- Prepared data from v0.3.0 and later is kept.
+- The OpenGL build is no longer part of the releases; it can still be built from source.
 
 ### v0.4.0
 
@@ -103,10 +110,9 @@ Save through the game's menu and wait for it to finish before exiting.
 ## Troubleshooting
 
 - **Missing files or interrupted setup:** press **A** on the game, or open its page in the menu and select **Prepare again**.
-- **Low performance:** check that you launched in full application mode and use `OpenRAC-NX.nro`, not the OpenGL build. In heavy scenes, raised clocks help.
-- **Graphics problems:** try `OpenRAC-NX-OpenGL.nro` from the same release. It is slower, but uses a different renderer; mention in your report whether it shows the problem too.
+- **Low performance:** check that you launched in full application mode. In heavy scenes, raised clocks help.
 - **Reporting a bug:** [open an issue](https://github.com/MJorink/OpenRAC-NX/issues/new) with the build version, planet/scene and steps to reproduce it.
-- **Game log:** `SD:/switch/openrac/openrac-rac1-pal.log`
+- **Game log:** `SD:/switch/openrac/openrac-rac1-pal.log` (Going Commando: `openrac-rac2-ntsc.log`)
 - **Setup log:** `SD:/switch/openrac/data/setup.log`
 
 ## Building from source
