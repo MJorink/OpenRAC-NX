@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jorink <maxjorink@gmail.com>
+Date: Thu, 31 Dec 2026 01:57:42 +0100
+Subject: collision points turned by the port
+
+Under OPENRAC_HOSTGEN, CollLine and CollSphere (func_002761F8, func_00277258) hand the
+loop over a moby's collision points to openrac_rac2_turn_points()
+(port/game/rac2/host/collision_points.c), which computes the same bits three lanes at a
+time. One value at a time in the EE's floats it was a tenth of the Switch's game thread.
+The PS2 build is unchanged.
+---
+ nonmatching/functional/func_002761F8.c |  8 ++++++++
+ nonmatching/functional/func_00277258.c | 10 ++++++++++
+ 2 files changed, 18 insertions(+)
+
+diff --git a/nonmatching/functional/func_002761F8.c b/nonmatching/functional/func_002761F8.c
+index ba80435a0..fb9b7fe0f 100644
+--- a/nonmatching/functional/func_002761F8.c
++++ b/nonmatching/functional/func_002761F8.c
+@@ -5,6 +5,10 @@ extern unsigned char D_001D24E0[];
+ extern unsigned char D_001BF200[];
+ extern float sqrtf(float);
+ extern void func_002A3110(void *moby, int count, void *buf);
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the loop over a moby's collision points, computed by the port (the same bits). */
++extern void openrac_rac2_turn_points(float *out, const short *points, int bytes, const float *row0, const float *row1, const float *row2, const float *lo, const float *hi);
++#endif
+ 
+ #define FMAX_002761F8 3.40282347e+38f
+ 
+@@ -721,6 +725,9 @@ int func_002761F8(void *a_, void *b_, int flags, void *skip, void *rec_)
+                         lo[i] = (a1[i] < b1[i]) ? a1[i] : b1[i];
+                         hi[i] = (a1[i] > b1[i]) ? a1[i] : b1[i];
+                     }
++#ifdef OPENRAC_HOSTGEN
++                    openrac_rac2_turn_points(out, vp, vbytes, r3, r4, r5, lo, hi);
++#else
+                     do {
+                         int h;
+                         for (h = 0; h < 2; h++) {
+@@ -749,6 +756,7 @@ int func_002761F8(void *a_, void *b_, int flags, void *skip, void *rec_)
+                         out += 8;
+                         vbytes -= 16;
+                     } while (vbytes > 0);
++#endif
+ 
+                     tp2 = (unsigned int *)(col + voff + *(int *)(col + 12));
+                     tend = (unsigned int *)((unsigned char *)tp2 + *(int *)(col + 8));
+diff --git a/nonmatching/functional/func_00277258.c b/nonmatching/functional/func_00277258.c
+index 71fdde828..a0d07d7d9 100644
+--- a/nonmatching/functional/func_00277258.c
++++ b/nonmatching/functional/func_00277258.c
+@@ -5,6 +5,10 @@ extern unsigned char D_001D24E0[];
+ extern unsigned char D_001C0200[];
+ extern float sqrtf(float);
+ extern void func_002A3110(void *moby, int count, void *buf);
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the loop over a moby's collision points, computed by the port (the same bits). */
++extern void openrac_rac2_turn_points(float *out, const short *points, int bytes, const float *row0, const float *row1, const float *row2, const float *lo, const float *hi);
++#endif
+ 
+ #define FMAX_00277258 3.40282347e+38f
+ 
+@@ -659,6 +663,11 @@ int func_00277258(void *pos_, int flags, char *skip, float r)
+                             v11[i] = v22[i] - st.R;
+                             v12[i] = v22[i] + st.R;
+                         }
++#ifdef OPENRAC_HOSTGEN
++                        openrac_rac2_turn_points(out, vp, vbytes, r3, r4, r5, v11, v12);
++                        /* the first point of the last pair: its x above the box */
++                        st.a3r = ((unsigned int *)out)[(vbytes > 16 ? (vbytes - 1) / 16 : 0) * 8 + 3] & 2;
++#else
+                         do {
+                             int h;
+                             for (h = 0; h < 2; h++) {
+@@ -694,6 +703,7 @@ int func_00277258(void *pos_, int flags, char *skip, float r)
+                             out += 8;
+                             vbytes -= 16;
+                         } while (vbytes > 0);
++#endif
+ 
+                         tp = (unsigned int *)(col + voff + *(int *)(col + 12));
+                         tend = (unsigned int *)((unsigned char *)tp + *(int *)(col + 8));
