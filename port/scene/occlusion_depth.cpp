@@ -223,21 +223,23 @@ bool OcclusionDepth::hidden(const renderer::Vec3& low, const renderer::Vec3& hig
     if (!m_ready) {
         return false;
     }
-    const Lanes m0 = load(&m_cells[0]), m1 = load(&m_cells[4]), m2 = load(&m_cells[8]);
-    const std::array<Lanes, 2> xs{m0 * low[0], m0 * high[0]}, ys{m1 * low[1], m1 * high[1]};
-    const Lanes m3 = load(&m_cells[12]);
-    const std::array<Lanes, 2> zs{m2 * low[2] + m3, m2 * high[2] + m3};
-    Lanes least = Lanes{} + INFINITY, most = Lanes{} - INFINITY;
-    for (unsigned k = 0; k < 8; ++k) {
-        const Lanes at = xs[k & 1] + ys[k >> 1 & 1] + zs[k >> 2];
-        if (!(at[3] > kNearest)) {
-            return false;
-        }
-        const Lanes on = at * (1.0f / at[3]);
-        least = lesser(least, on);
-        most = greater(most, on);
+    // The corners four at a time, each of x, y and w in lanes of its own: those of the low z, then the high.
+    const Lanes xs{low[0], high[0], low[0], high[0]}, ys{low[1], low[1], high[1], high[1]};
+    const auto corners = [&](std::size_t row) {
+        const Lanes side = xs * m_cells[row] + ys * m_cells[4 + row];
+        return std::array<Lanes, 2>{
+            side + (low[2] * m_cells[8 + row] + m_cells[12 + row]),
+            side + (high[2] * m_cells[8 + row] + m_cells[12 + row])
+        };
+    };
+    const std::array<Lanes, 2> w = corners(3);
+    if (!(smallest(lesser(w[0], w[1])) > kNearest)) {
+        return false;
     }
-    const float left = least[0], right = most[0], bottom = least[1], top = most[1];
+    const std::array<Lanes, 2> over{1.0f / w[0], 1.0f / w[1]}, x = corners(0), y = corners(1);
+    const Lanes xa = x[0] * over[0], xb = x[1] * over[1], ya = y[0] * over[0], yb = y[1] * over[1];
+    const float left = smallest(lesser(xa, xb)), right = greatest(greater(xa, xb));
+    const float bottom = smallest(lesser(ya, yb)), top = greatest(greater(ya, yb));
     if (!(left < kWidth) || !(right >= 0.0f) || !(bottom < kHeight) || !(top >= 0.0f)) {
         return false;  // outside the screen, or not a number: the camera's planes decide
     }
@@ -245,11 +247,17 @@ bool OcclusionDepth::hidden(const renderer::Vec3& low, const renderer::Vec3& hig
     const int x1 = static_cast<int>(std::min(right, float(kWidth - 1)));
     const int y0 = static_cast<int>(std::max(bottom, 0.0f));
     const int y1 = static_cast<int>(std::min(top, float(kHeight - 1)));
-    const float nearest = most[2] * kMargin;
-    for (int y = y0; y <= y1; ++y) {
-        const float* row = &m_kept[static_cast<std::size_t>(y) * kWidth];
-        for (int x = x0; x <= x1; ++x) {
-            if (!(row[x] > nearest)) {
+    const float nearest = greatest(greater(over[0], over[1])) * kMargin;
+    for (int line = y0; line <= y1; ++line) {
+        const float* row = &m_kept[static_cast<std::size_t>(line) * kWidth];
+        int at = x0;
+        for (; at + 3 <= x1; at += 4) {
+            if (!(smallest(load(row + at)) > nearest)) {
+                return false;
+            }
+        }
+        for (; at <= x1; ++at) {
+            if (!(row[at] > nearest)) {
                 return false;
             }
         }
