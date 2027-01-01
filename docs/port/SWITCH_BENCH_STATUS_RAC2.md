@@ -31,7 +31,7 @@ Handheld, stock, the whole route, one run each (from `flat` on: two), folders in
 | tick avg / p95 | 9.2 / 14.4 | 8.7 / 12.7 | 7.1 / 10.5 | 7.3 / 10.9 | 7.8 / 11.0 | 7.5-7.8 / 10.9 | 7.7 / 10.7 |
 | gpu avg / worst window | 11.1 / 16.4 | 11.2 / 16.8 | 11.2 / 16.8 | 11.0 / 16.0 | 11.1 / 16.2 | 10.9 / 15.5 | 10.6 / 15.2 |
 
-(*) One skipped picture is 33.3 ms, on the line: most of these are 33.4-34. Slowest stretches now (`tools/stretch.py RUN.log`: by 300 ticks): 7800 57.4 fps, 7500 58.1, 7200 58.3, 9300 58.6, 8100 59.2. Recording: 7.7 ms, p95 10.2 (8.7, 11.4 before `ahead`).
+(*) One skipped picture is 33.3 ms, on the line: most of these are 33.4-34. Slowest stretches now (`tools/stretch.py RUN.log`: by 300 ticks): 7800 57.4 fps, 7500 58.1, 7200 58.3, 9300 58.6, 8100 59.2. Recording: 7.5 ms, p95 9.9-10.0 (`*-uniforms`, `-b`; 7.7, 10.2 with `ahead`; 8.7, 11.4 before).
 A run with `OPENRAC_PC_SAMPLES` leaves its samples on the card: fetch `/switch/openrac/pc-samples.txt` before the next one. By window:
 `tools/win.py NAMES.nm pc-samples.txt window` (`window` is the game thread, `render` the worker, `pool`); the names: `nm -C` of the ELF.
 
@@ -39,7 +39,7 @@ A run with `OPENRAC_PC_SAMPLES` leaves its samples on the card: fetch `/switch/o
 `bench build --game rac2` builds `port/build-switch-rac2` in the `openrac/devkita64-clang` image. `run` and `verify` take the game from the route's
 first line. The console has the game set up from its ISO (`data/port/ntsc`).
 A change to `guest.h`, `libraries.tsv` or the flags of the game's C rebuilds 4100 files (11-18 min: the console falls asleep meanwhile); `ps2float.h` or `guest_hot.h` 9 (40 s).
-Another NRO: `temp-logs/bench/tools/bench_nro.py NRO run ...`; `temp-logs/bench/nro/ahead.nro` (`rac1-ahead.nro`) is the one to compare with. `tools/try.sh NAME GAME ROUTE` builds, keeps the NRO and runs; `tools/passwin.py` gives the GPU passes of heavy windows.
+Another NRO: `temp-logs/bench/tools/bench_nro.py NRO run ...`; `temp-logs/bench/nro/uniforms.nro` (`rac1-uniforms.nro`) is the one to compare with. `tools/try.sh NAME GAME ROUTE` builds, keeps the NRO and runs; `tools/passwin.py` gives the GPU passes of heavy windows.
 `bench build ... | tail` hides a failed build: use `set -o pipefail`, or `verify` runs the old one.
 
 ## Pictures
@@ -50,6 +50,7 @@ from run to run, in v0.5.0 too, tens of thousands of pixels: run a build again b
 - Kept: what the terrain hides is worked out by the pool's helper while the worker records the last picture (`LevelScene::hide_ahead`): recording 8.7 -> 7.7 ms,
   8100-8400 57.4 -> 59.2 fps. Used only when camera and visibility match bit for bit, so mostly where time is short (`alpha` 1). Trap: the game thread and
   the pool's threads round toward zero, the worker to the nearest: the same sum has other last bits (`NearestRounding`).
+- Kept: `OcclusionDepth::hidden` four corners at a time (recording 7.74 -> 7.52 ms), a uniform array in one go (`uniform_4fv`: -> 7.46); no fewer uneven swaps.
 - Kept: the finished picture goes straight to the screen, one copy for two (`settle_window`, both games): gpu 10.9 -> 10.5 ms, over 1.25 80-86 -> 73.
 - Kept: the 2D path and the particles captured before the wait for the worker (`prepare_frame`): 8100-8400 53.9 -> 55.3 fps. With `OcclusionDepth::add`
   without a test a cell and the groups prefetched (`fetch_group`): recording 9.4 -> 8.9 ms, 55.3 -> 56.4 fps.
