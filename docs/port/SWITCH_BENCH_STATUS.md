@@ -12,7 +12,8 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
    Left on novalis (`tools/spikes.py RUN.log`): ticks 143 and 4898, a new page of text (glyph field, now 7 ms of 14); 1090, 2998, 3722, 4821, 5410,
    6198, the game's tick late (at 2998 and 5410 from 3 ms to 12): not looked into.
    With fewer misses the GPU's span can climb to 16.6 ms (2 of 3 runs, none before): it waits for a free screen image, finished pictures queue up. Perhaps a
-   frame more input delay; most likely the tick's own 60 Hz clock against the display's (`between`, `PictureHold`): not proven, look into it first.
+   frame more input delay. Not clock drift: the swaps step 16.667 ms and keep their place in the tick in both kinds of run. Most likely a late picture that is
+   still shown puts all after it a refresh later, until one is skipped; fewer are skipped now. Not proven (the log has no display times).
 
 SD card: do not use a run with `grep -E 'cannot (be )?read|a WAD (output|stream)' run.log` (four had; none since it was reseated).
 ## Baseline
