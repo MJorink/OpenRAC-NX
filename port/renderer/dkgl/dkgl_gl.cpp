@@ -2686,6 +2686,15 @@ void OPENRAC_GLAPI uniform_4f(GLint location, GLfloat a, GLfloat b, GLfloat c, G
 }
 
 void OPENRAC_GLAPI uniform_4fv(GLint location, GLsizei count, const GLfloat* v) {
+    // An array without gaps (they all are) in one go: looked up and compared once, not once an element.
+    if (const Uniform* u = nullptr; v != nullptr && count > 1
+        && (location & ((1 << kElementBits) - 1)) + count <= 1 << kElementBits) {
+        std::uint8_t* at = uniform_at(location, count * 16, &u);
+        if (at != nullptr && u->array_stride == 16) {
+            write_uniform(at, v, std::size_t(count) * 16);
+            return;
+        }
+    }
     for (GLsizei i = 0; v != nullptr && location >= 0 && i < count; ++i) {
         if (std::uint8_t* at = uniform_at(location + i, 16)) {
             write_uniform(at, v + i * 4, 16);
