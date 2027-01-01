@@ -22,6 +22,9 @@
 // Parts: narrower probes inside the phases (tick_phases::Part, named "phase: what"), each a tick's
 // sum, logged on a second line after each report. They overlap the phases and each other as their
 // code nests, so they need not add up to anything; a part that did not run in a tick counts 0.
+//
+// Long ticks: a tick with 4 ms more work (the whole less sleep and between) than usual has a line of its
+// own, with the phases and parts that took 0.5 ms more than usual (the usual: a running average).
 
 #pragma once
 
@@ -35,6 +38,7 @@
 #include <thread>
 
 #include "common/log.h"
+#include "common/sampler.h"
 #include "common/timing_samples.h"
 
 namespace openrac::frontend::tick_phases {
@@ -93,6 +97,9 @@ struct Tally {
     std::array<double, kMostParts> part_tick{};
     std::array<TimingSamples, kMostParts> part_samples;
     int parts = 0;
+    unsigned ticks = 0;                   // since the start, as vsync counts them
+    std::array<double, kPhases> usual{};  // running averages, for the long ticks
+    std::array<double, kMostParts> usual_parts{};
 };
 
 // Game thread only.
@@ -255,6 +262,39 @@ inline std::string report_line(Tally& t) {
     return line;
 }
 
+// A line for a tick with much more work than usual, empty for the others; then the averages go on.
+inline std::string long_tick_line(Tally& t) {
+    double more = 0.0;
+    for (int p = 0; p < kPhases; ++p) {
+        if (p != Sleep && p != Between) {
+            more += t.tick[p] - t.usual[p];
+        }
+    }
+    std::string line;
+    const auto note = [&line](const char* name, double now, double usual) {
+        if (now - usual > 0.5) {
+            line += std::format("; {} {:.2f} (usually {:.2f})", name, now, usual);
+        }
+    };
+    if (more > 4.0 && t.ticks > 60) {
+        line = std::format("long tick {}: {:.2f} ms more work than usual", t.ticks, more);
+        for (int p = 0; p < kPhases; ++p) {
+            note(kNames[static_cast<std::size_t>(p)], t.tick[p], t.usual[p]);
+        }
+        for (int i = 0; i < t.parts; ++i) {
+            const auto at = static_cast<std::size_t>(i);
+            note(t.part_names[at], t.part_tick[at], t.usual_parts[at]);
+        }
+    }
+    for (int p = 0; p < kPhases; ++p) {
+        t.usual[p] += (t.tick[p] - t.usual[p]) / 16.0;
+    }
+    for (std::size_t i = 0; i < kMostParts; ++i) {
+        t.usual_parts[i] += (t.part_tick[i] - t.usual_parts[i]) / 16.0;
+    }
+    return line;
+}
+
 // vsync's start: the game's own code ran since vsync last returned.
 inline void enter() {
     if (every() == 0) {
@@ -297,8 +337,15 @@ inline void leave() {
                     t.part_tick[static_cast<std::size_t>(i)]
                 );
             }
+            if (const std::string line = long_tick_line(t); !line.empty()) {
+                log::info("{}", line);
+                if (const std::string stacks = sampler::recent_stacks(t.tick[Game] + inside); !stacks.empty()) {
+                    log::info("long tick {} stacks:{}", t.ticks, stacks);
+                }
+            }
         }
     }
+    ++t.ticks;
     t.tick.fill(0.0);
     t.tick_presents = 0;
     t.part_tick.fill(0.0);

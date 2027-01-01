@@ -245,6 +245,10 @@ void leave_out(bool out) {
     }
 }
 
+std::string recent_stacks(double) {
+    return {};
+}
+
 std::string stop() {
     const std::lock_guard lock(g_mutex);
     if (!g_running) {
@@ -426,6 +430,16 @@ bool g_started = false;
 std::atomic<bool> g_stopping{false};
 thread_local bool t_noted = false;
 
+// The game thread's ("window") last samples (recent_stacks): written by the sampler alone, read by that
+// thread itself. An entry being overwritten while it is read only spoils its own line.
+struct Recent {
+    u64 at = 0;
+    StackTable::Key stack{};
+};
+constexpr std::uint32_t kRecent = 256;
+std::array<Recent, kRecent> g_recent;
+std::atomic<std::uint32_t> g_recent_next{0};
+
 int window_seconds() {
     static const int s = [] {
         const char* v = std::getenv("OPENRAC_PC_SAMPLES");
@@ -547,6 +561,27 @@ void run(void*) {
             if (lr >= code && lr < code_end) {
                 slot.returns.add(static_cast<std::uint32_t>(lr - code));
             }
+            if (std::string_view(slot.name) == "window") {
+                Recent& r = g_recent[g_recent_next.load(std::memory_order_relaxed) % kRecent];
+                r.at = armGetSystemTick();
+                r.stack = {};
+                r.stack[0] = pc >= code && pc < code_end ? static_cast<std::uint32_t>(pc - code) : 0;
+                std::uintptr_t fp = context.fp, last = context.sp;
+                for (std::size_t d = 1; d < kDepth; ++d) {
+                    if ((fp & 15) != 0 || fp < last || fp >= context.sp + (1u << 20)) {
+                        break;
+                    }
+                    const auto* record = reinterpret_cast<const std::uintptr_t*>(fp);
+                    const std::uintptr_t ret = record[1];
+                    if (ret < code || ret >= code_end) {
+                        break;
+                    }
+                    r.stack[d] = static_cast<std::uint32_t>(ret - code);
+                    last = fp + 16;
+                    fp = record[0];
+                }
+                g_recent_next.fetch_add(1, std::memory_order_release);
+            }
             const bool asked = std::any_of(ranges.begin(), ranges.end(), [&](const StackRange& r) {
                 return pc >= code + r.from && pc < code + r.to;
             });
@@ -636,6 +671,23 @@ void start_sampler() {
 
 }  // namespace
 
+std::string recent_stacks(double milliseconds) {
+    std::string out;
+    const u64 from = armGetSystemTick() - armNsToTicks(static_cast<u64>(milliseconds * 1e6));
+    const std::uint32_t end = g_recent_next.load(std::memory_order_acquire);
+    for (std::uint32_t i = end > kRecent ? end - kRecent : 0; i < end; ++i) {
+        const Recent& r = g_recent[i % kRecent];
+        if (r.at < from) {
+            continue;
+        }
+        out += std::format(" {:x}", r.stack[0]);
+        for (std::size_t d = 1; d < kDepth && r.stack[d] != 0; ++d) {
+            out += std::format("<{:x}", r.stack[d]);
+        }
+    }
+    return out;
+}
+
 bool available() {
     return false;
 }
@@ -680,6 +732,10 @@ void start() {}
 void note_thread(const char*) {}
 
 void leave_out(bool) {}
+
+std::string recent_stacks(double) {
+    return {};
+}
 
 std::string stop() {
     return {};

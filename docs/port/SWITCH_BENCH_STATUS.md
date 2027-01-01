@@ -9,7 +9,7 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
    their depth, 0.4; terrain 1.7, 0.1. A static vertex: 8 ns, 1.1-1.2 vertices a triangle. Next: the shrubs, whose cutout and
    translucent passes draw the same 43k triangles twice (0.44 ms of vertices each), and the mobys' lighting (0.3 ms).
    With Zcull, whole novalis: mobys 1.75, shrubs 1.53 (solid .31, cutout .65, translucent .58), ties 1.52 + .83 depth, terrain 1.05, present .5, effects .5.
-   Left on novalis (`tools/spikes.py RUN.log`): 143 and 4898, a new page of text (glyph field, now 7 ms of 14); 2998 and 5410, a tick of the game 8 ms longer;
+   Left on novalis (`tools/spikes.py RUN.log`): 143 and 4898, a new page of text (glyph field, now 7 ms of 14); 2998 and 5410 are the bench's own: speech read on the game thread (`OPENRAC_AUDIO_TICKED`);
    the others were `PictureHold` ending and beginning again (the swap moves 5-9 ms): with `switch_steady_frames` (on by default, the player's choice, 2027-01-01) it does not end.
    Off -> on: novalis over 1.25 7-8 -> 4, even 97.2-97.6 -> 99.4-99.5% (three runs), veldin 10-12 -> 5-6, 84-85 -> 99.6% (two); `--set switch_steady_frames=0` for off.
    With fewer misses the GPU's span can climb to 16.6 ms (2 of 3 runs, none before): it waits for a free screen image, finished pictures queue up. Perhaps a

@@ -44,10 +44,12 @@ say at which ticks after control the uneven swaps are: a replay has them at the 
 - Compare two builds at the same clocks with `--repeat 3` each: single runs differ.
 - To find what a spike is: `--env OPENRAC_TICK_PHASES=300` (game thread and worker by phase),
   `OPENRAC_DK_PASS_TIMING=300` (GPU by pass), `OPENRAC_PC_SAMPLES=10` (functions; see `function_order.py`).
+  Both the first and the last: each `long tick` with its call stacks (`tools/stacks.py NM run.log [FIRST TICK]` names them).
   They cost time: do not compare a run with them to one without. The rest is in [DEBUGGING.md](DEBUGGING.md).
 - Read logs with `grep`, not whole: `temp-logs/bench/RUN/run.log` holds every tick.
 - The frame-time graph is on screen in every run and recording (`OPENRAC_FRAME_GRAPH`); its cost is in all numbers.
-- Runs are silent (`OPENRAC_AUDIO_TICKED`, so that they repeat): the sound is mixed on the game thread, in the numbers.
+- Runs are silent (`OPENRAC_AUDIO_TICKED`, so that they repeat): the sound is mixed on the game thread, in the numbers. A line of speech is
+  read there too when it starts (9 ms, one uneven swap); in play a thread of its own does that.
 
 ## Rules for a change
 

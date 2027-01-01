@@ -33,4 +33,9 @@ void leave_out(bool out);
 // run or took no sample.
 std::string stop();
 
+// The Switch under OPENRAC_PC_SAMPLES: the game thread's ("window") call stacks of the last
+// `milliseconds`, a sample each millisecond at most, oldest first ("pc<caller<caller ..."); for one
+// long tick, which the counts cannot show. Empty elsewhere.
+std::string recent_stacks(double milliseconds);
+
 }  // namespace openrac::sampler
