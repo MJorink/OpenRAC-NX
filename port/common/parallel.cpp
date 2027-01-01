@@ -4,6 +4,7 @@
 #include "common/parallel.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -235,16 +236,17 @@ public:
     }
 
     // parallel::start: the threads take the job's pieces from here on.
-    void start(std::size_t count, std::function<void(std::size_t)> body) {
+    void start(std::size_t count, std::function<void(std::size_t)> body, Place place) {
+        Async& own_async = async(place);
         {
             const std::lock_guard lock(m_mutex);
-            if (m_async.active) {
+            if (own_async.active) {
                 throw std::logic_error("parallel: a job was started before the last one was joined");
             }
             // No thread holds the job (finish_async waited for its users): its fields are free.
-            Job& job = m_async.job;
-            m_async.body = std::move(body);
-            job.body = &m_async.body;
+            Job& job = own_async.job;
+            own_async.body = std::move(body);
+            job.body = &own_async.body;
             job.count = count;
             job.done.store(0);
             job.error = nullptr;
@@ -254,21 +256,23 @@ public:
             job.published = pool_stats_every() != 0 ? std::chrono::steady_clock::now()
                                                     : std::chrono::steady_clock::time_point{};
             job.next.store(0);
-            m_async.active = true;
+            own_async.active = true;
         }
         m_wake.notify_all();
     }
 
-    bool async_active() {
+    bool async_active(Place place) {
         const std::lock_guard lock(m_mutex);
-        return m_async.active;
+        return async(place).active;
     }
 
     // Ends the asynchronous job: its pieces left over run here (`run`) or are left out, and no
     // thread is in it any more on return. The first exception a piece threw, or none.
-    std::exception_ptr finish_async(bool run) {
-        Job& job = m_async.job;
-        const bool stats = run && pool_stats_every() != 0;
+    std::exception_ptr finish_async(bool run, Place place) {
+        Async& own_async = async(place);
+        Job& job = own_async.job;
+        // (The poses' alone: the sums are for the thread that joins them.)
+        const bool stats = run && place == Place::Poses && pool_stats_every() != 0;
         const auto now = [&] {
             return stats ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         };
@@ -283,10 +287,10 @@ public:
         std::exception_ptr error;
         {
             std::unique_lock lock(m_mutex);
-            m_finished.wait(lock, [&] { return m_async.users == 0; });
-            m_async.active = false;
+            m_finished.wait(lock, [&] { return own_async.users == 0; });
+            own_async.active = false;
             error = std::exchange(job.error, nullptr);
-            m_async.body = nullptr;
+            own_async.body = nullptr;
         }
         if (stats) {
             note_async_stats(job, own, joined, drained, now());
@@ -295,17 +299,26 @@ public:
     }
 
 private:
-    // The one asynchronous job (start), its storage reused. `users`: the threads in it, counted
+    // A place's asynchronous job (start), its storage reused. `users`: the threads in it, counted
     // under m_mutex, so that the next start never rewrites a job one still reads.
     struct Async {
         std::function<void(std::size_t)> body;
         Job job;
         bool active = false;
         std::size_t users = 0;
-    } m_async;
+    };
+    std::array<Async, 2> m_asyncs;  // by Place
+    Async& async(Place place) { return m_asyncs[static_cast<std::size_t>(place)]; }
 
-    // Under m_mutex: the asynchronous job has pieces nobody took.
-    bool async_waiting() const { return m_async.active && m_async.job.next.load() < m_async.job.count; }
+    // Under m_mutex: the first asynchronous job with pieces nobody took, or null.
+    Async* async_waiting() {
+        for (Async& a : m_asyncs) {
+            if (a.active && a.job.next.load() < a.job.count) {
+                return &a;
+            }
+        }
+        return nullptr;
+    }
 
     // Runs pieces of `job` until none is left; returns how many this thread ran. `helper`: a
     // pool thread, whose share is recorded for OPENRAC_POOL_STATS.
@@ -351,11 +364,13 @@ private:
         std::uint64_t seen = 0;
         for (;;) {
             std::shared_ptr<Job> job;
-            bool async = false;
+            Async* waiting = nullptr;
             {
                 std::unique_lock lock(m_mutex);
                 m_wake.wait(lock, [&] {
-                    return m_stopping || m_generation != seen || async_waiting();
+                    // (Looked up here alone: who joins a job takes its pieces without the lock.)
+                    waiting = async_waiting();
+                    return m_stopping || m_generation != seen || waiting != nullptr;
                 });
                 if (m_stopping) {
                     return;
@@ -364,18 +379,18 @@ private:
                 if (m_generation != seen) {
                     seen = m_generation;
                     job = m_job;
+                    waiting = nullptr;
                 } else {
-                    async = true;
-                    ++m_async.users;
+                    ++waiting->users;
                 }
             }
             if (job) {
                 drain(*job, true);
             }
-            if (async) {
-                drain(m_async.job, true);
+            if (waiting != nullptr) {
+                drain(waiting->job, true);
                 const std::lock_guard lock(m_mutex);
-                if (--m_async.users == 0) {
+                if (--waiting->users == 0) {
                     m_finished.notify_all();
                 }
             }
@@ -515,29 +530,30 @@ void for_each(std::size_t count, const std::function<void(std::size_t)>& body) {
     pool().run(count, body);
 }
 
-Pending start(std::size_t count, std::function<void(std::size_t)> body) {
-    pool().start(count, std::move(body));
+Pending start(std::size_t count, std::function<void(std::size_t)> body, Place place) {
+    pool().start(count, std::move(body), place);
     Pending pending;
     pending.m_active = true;
+    pending.m_place = place;
     return pending;
 }
 
-bool started() {
-    return pool().async_active();
+bool started(Place place) {
+    return pool().async_active(place);
 }
 
 void join(Pending& pending) {
     if (!std::exchange(pending.m_active, false)) {
         return;
     }
-    if (const std::exception_ptr error = pool().finish_async(true)) {
+    if (const std::exception_ptr error = pool().finish_async(true, pending.m_place)) {
         std::rethrow_exception(error);
     }
 }
 
 void Pending::cancel() noexcept {
     if (std::exchange(m_active, false)) {
-        pool().finish_async(false);
+        pool().finish_async(false, m_place);
     }
 }
 

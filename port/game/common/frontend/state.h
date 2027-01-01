@@ -521,6 +521,7 @@ struct State {
     std::optional<PreparedTick> prepared_tick;    // At most one owned next-frame CPU capture.
     std::optional<TickPackets> prepared_packets;  // Its 2D path, when that was captured early too.
     std::optional<PreparedParticles> prepared_particles;  // And its particles.
+    std::optional<renderer::Mat4> shown_projection;  // the last presented world's (prepare_frame)
     std::unique_ptr<RenderWorker> render_worker;  // Single-slot Vulkan world renderer, or none.
     std::shared_ptr<FramePresentation>
         pending_frame;  // Window-thread owned; worker writes its result.

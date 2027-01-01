@@ -170,6 +170,24 @@ void async_rethrows() {
     CHECK(ran.load() == 72);
 }
 
+// Jobs in different places run beside each other, and one can be joined by another thread.
+void async_places() {
+    for (int round = 0; round < 200; ++round) {
+        std::atomic<int> poses{0}, hides{0};
+        auto first = parallel::start(20, [&](std::size_t) { poses.fetch_add(1); });
+        auto second = parallel::start(
+            5, [&](std::size_t) { hides.fetch_add(1); }, parallel::Place::TerrainHides
+        );
+        CHECK(parallel::started() && parallel::started(parallel::Place::TerrainHides));
+        std::thread other([moved = std::move(second)]() mutable { parallel::join(moved); });
+        parallel::join(first);
+        CHECK(poses.load() == 20);
+        other.join();
+        CHECK(hides.load() == 5);
+        CHECK(!parallel::started() && !parallel::started(parallel::Place::TerrainHides));
+    }
+}
+
 // A second start before the join is refused and leaves the first job whole; dropped, a job runs no
 // piece after its owner is gone, and the next one starts.
 void async_one_at_a_time_and_dropped() {
@@ -231,6 +249,7 @@ int main() {
     async_each_once();
     async_early_and_late();
     async_rethrows();
+    async_places();
     async_one_at_a_time_and_dropped();
     async_beside_for_each();
     return openrac::test::result();

@@ -18,6 +18,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <span>
@@ -27,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/parallel.h"
 #include "renderer/gl/gl.h"
 #include "renderer/debug/debug_lines.h"
 #include "renderer/frame/raster_pass.h"
@@ -413,6 +415,23 @@ public:
 
     // The game's occlusion mask this tick (std::nullopt when the game has none).
     void set_game_pvs(const std::optional<Pvs::Mask>& mask) { m_pvs.game = mask; }
+
+    // Before the render worker gets a picture's job, and with none running: until it has hidden what the
+    // terrain hides, the job may move the scenery, and hide_ahead does nothing.
+    void expect_picture();
+
+    // Begins what the terrain hides in the next picture on the pool's threads, while the render worker may still
+    // draw the last one: for the camera, the game's mask and its far fragments (GameScenery::terrain_far) the
+    // picture is expected to have. Drawn with others, it is worked out again. From the thread that hands the
+    // worker its jobs; nothing before its job is that far (expect_picture), or without helper threads. `view` gives
+    // the view matrix, on the pool's thread and rounded as the worker rounds (the game's thread cuts toward
+    // zero): its bits must be the same as the picture's.
+    void hide_ahead(
+        const renderer::Mat4& projection,
+        std::function<renderer::Mat4()> view,
+        const std::optional<Pvs::Mask>& mask,
+        const std::vector<std::uint8_t>& far
+    );
 
     void set_light_sets(const std::vector<float>& sets) {
         if (sets.size() == 16 * 16) {
@@ -902,9 +921,7 @@ private:
     };
     std::vector<Occluder> m_occluders;  // a model's side by side
     std::vector<std::pair<std::uint32_t, std::uint32_t>> m_model_occluders;  // first, end
-    std::vector<std::pair<std::uint32_t, renderer::Mat4>> m_hiding;  // this frame's, and their places
-    // The smaller ones, for a view from far off.
-    std::vector<std::pair<std::uint32_t, renderer::Mat4>> m_hiding_small;
+    std::vector<std::pair<std::uint32_t, renderer::Mat4>> m_hiding, m_hiding_small;  // this frame's (choose_hiding)
     OcclusionDepth m_terrain_depth, m_terrain_depth_helper;
     std::optional<renderer::Mat4> m_terrain_view;  // the camera m_terrain_depth is of, this frame
     std::uint64_t m_terrain_drawn = 0;             // counts what m_terrain_depth has held
@@ -912,7 +929,39 @@ private:
     void keep_occluders(const LevelData& level);
     // Puts the terrain the frame draws from this camera in m_terrain_depth: the ties and shrubs
     // wholly behind it are then left out (draw_layer).
-    void hide_behind_terrain(const renderer::Mat4& view_projection, bool use_pvs, const Pvs::Mask& mask);
+    void hide_behind_terrain(const renderer::Camera& camera, bool use_pvs, const Pvs::Mask& mask);
+    using Hiding = std::vector<std::pair<std::uint32_t, renderer::Mat4>>;  // m_occluders' and their places
+    // The occluders worth drawing from this camera, `small` for its own use.
+    void choose_hiding(
+        const renderer::Mat4& view_projection,
+        bool use_pvs,
+        const Pvs::Mask& mask,
+        const std::vector<std::uint8_t>& far,
+        Hiding& hiding,
+        Hiding& small
+    ) const;
+    // hide_behind_terrain's work for the next picture, done by a thread of the pool from hide_ahead on, with
+    // what it was done for. Between hide_ahead and the next picture's terrain it is the pool's.
+    struct HidingAhead {
+        renderer::Mat4 projection{}, view{}, view_projection{};
+        std::function<renderer::Mat4()> find_view;
+        bool use_pvs = false;
+        Pvs::Mask mask{};
+        std::vector<std::uint8_t> far;
+        Hiding hiding, small;
+        OcclusionDepth depth;
+        std::atomic<std::size_t> next{0};  // of `hiding`, for who draws
+        std::atomic<bool> chosen{false};   // `hiding` is complete
+        // Whoever comes first decides who ends the buffer: the pool's thread once it has drawn all, or the
+        // render worker, which then draws the rest with it.
+        enum End { Open, Pool, Worker };
+        std::atomic<int> end{Open};
+        std::atomic<bool> settled{false};  // no from expect_picture to hide_behind_terrain
+        parallel::Pending pending;     // last: ended before the rest goes
+    };
+    std::unique_ptr<HidingAhead> m_ahead;
+    bool take_hiding_ahead(const renderer::Camera& camera, bool use_pvs, const Pvs::Mask& mask);
+    void drop_hiding_ahead();
 
     // The largest alpha of each of the level's models' vertices with its material's (upload); a model
     // loaded later has none.
@@ -932,7 +981,12 @@ private:
 
     // Prepares the original or material-sorted index stream for this frame's terrain mask.
     const PvsModel& prepare_terrain_indices(std::uint32_t model, const Pvs::Mask& mask);
-    bool terrain_primitive_visible(const Primitive& primitive, const Pvs::Mask& mask) const;
+    bool terrain_primitive_visible(const Primitive& primitive, const Pvs::Mask& mask) const {
+        return terrain_primitive_visible(primitive, mask, m_terrain_far);
+    }
+    bool terrain_primitive_visible(
+        const Primitive& primitive, const Pvs::Mask& mask, const std::vector<std::uint8_t>& far
+    ) const;
 
     // The visible terrain fragments that differ in nothing but their model, as one index stream in
     // material order (merge_terrain): a draw a material instead of one a fragment and material

@@ -3643,6 +3643,19 @@ void finish_poses(Kept& k, TickMobys& mobys) {
     }
 }
 
+// The game's occlusion mask, which picks retail's fallback outside the baked grid.
+std::optional<scene::Pvs::Mask> game_occlusion(std::span<const std::uint8_t> ram) {
+    std::optional<scene::Pvs::Mask> occlusion;
+    if (occlusion_address() != 0) {
+        const gaddr mask = occlusion_in_ram();
+        if (mask + sizeof(scene::Pvs::Mask) <= ram.size()) {
+            occlusion.emplace();
+            std::memcpy(occlusion->data(), ram.data() + mask, occlusion->size());
+        }
+    }
+    return occlusion;
+}
+
 // Gives the scene this tick's fog and the lights as the game holds them.
 void light_scene(std::span<const std::uint8_t> ram, const host::GameState& state) {
     // A mod's scene air (openrac_api.scene_air) over the game's fog: in the picture only.
@@ -3679,16 +3692,7 @@ void light_scene(std::span<const std::uint8_t> ram, const host::GameState& state
             }
         }
     }
-    // The game's occlusion mask, which picks retail's fallback outside the baked grid.
-    std::optional<scene::Pvs::Mask> occlusion;
-    if (occlusion_address() != 0) {
-        const gaddr mask = occlusion_in_ram();
-        if (mask + sizeof(scene::Pvs::Mask) <= ram.size()) {
-            occlusion.emplace();
-            std::memcpy(occlusion->data(), ram.data() + mask, occlusion->size());
-        }
-    }
-    g->render.scene.set_game_pvs(occlusion);
+    g->render.scene.set_game_pvs(game_occlusion(ram));
 }
 
 // Keeps this tick's scene for the frames drawn until the next one (Kept), the last tick's as
@@ -5116,6 +5120,23 @@ bool prepare_frame(
         const tick_phases::Part part("prepare: pose mobys");
         prepared.mobys =
             pose_mobys(ram, prepared.state, world_ran, only_own_camera, under_menu, debug);
+    }
+    // What the terrain hides in this tick's picture, on the pool's threads: drawn a tick or more after the
+    // tick, as all are where time is short, it has the tick's own camera, and the lens mostly stays.
+    if (world_ran && !under_menu && g->shown_projection && prepared.mobys.scenery) {
+        g->render.scene.hide_ahead(
+            *g->shown_projection,
+            [at = prepared.state.camera_position, forward = prepared.state.forward,
+             left = prepared.state.left, up = prepared.state.up] {
+                host::GameState state;
+                state.camera_position = at;
+                state.forward = forward;
+                state.left = left;
+                state.up = up;
+                return state.view();
+            },
+            game_occlusion(ram), prepared.mobys.scenery->terrain_far
+        );
     }
     // What frame() would do next with the graphics in hand, done now: the time from one snapshot's
     // end to the next one's start is the worker's idle time, and with its recording it must fit in

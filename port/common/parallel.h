@@ -21,18 +21,23 @@ namespace openrac::parallel {
 // second thread, or from inside a body) runs its pieces on its own caller.
 void for_each(std::size_t count, const std::function<void(std::size_t)>& body);
 
+// The asynchronous jobs there can be at once: one in each place. The threads take Poses first.
+enum class Place { Poses, TerrainHides };
+
 // One asynchronous job (start): the pool's threads run its pieces while its owner does other work.
-// Move-only, for one thread: the one that started it joins or drops it. Dropped without a join, it
+// Move-only, for one thread at a time: the one that started it, or one it was handed to, joins or drops it. Dropped without a join, it
 // is cancelled: the pieces nobody took are left out, the ones being run are waited for, and what
 // they threw is lost; after that nothing of the job's runs or reads any more.
 class Pending {
 public:
     Pending() = default;
-    Pending(Pending&& other) noexcept : m_active(std::exchange(other.m_active, false)) {}
+    Pending(Pending&& other) noexcept
+        : m_active(std::exchange(other.m_active, false)), m_place(other.m_place) {}
     Pending& operator=(Pending&& other) noexcept {
         if (this != &other) {
             cancel();
             m_active = std::exchange(other.m_active, false);
+            m_place = other.m_place;
         }
         return *this;
     }
@@ -45,19 +50,22 @@ public:
     void cancel() noexcept;
 
 private:
-    friend Pending start(std::size_t count, std::function<void(std::size_t)> body);
+    friend Pending start(std::size_t count, std::function<void(std::size_t)> body, Place place);
     friend void join(Pending& pending);
     bool m_active = false;
+    Place m_place = Place::Poses;
 };
 
 // Hands body(i) for each i in [0, count) to the pool's threads and returns at once; the caller runs
-// none of them before join. One such job at a time: a second start before the first is joined or
+// none of them before join. One such job at a time in a place: a second start before the first is joined or
 // dropped throws std::logic_error. for_each goes on working beside it (the threads take its pieces
 // when they are free). Allocates nothing when `body` fits std::function's own storage.
-[[nodiscard]] Pending start(std::size_t count, std::function<void(std::size_t)> body);
+[[nodiscard]] Pending start(
+    std::size_t count, std::function<void(std::size_t)> body, Place place = Place::Poses
+);
 
 // Whether a started job is still to be joined or dropped.
-bool started();
+bool started(Place place = Place::Poses);
 
 // Runs the pieces no thread has taken yet on the caller, waits for the ones being run, and throws
 // the first exception one threw. Without helper threads it runs them all. Nothing when `pending`

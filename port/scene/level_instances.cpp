@@ -575,6 +575,9 @@ void LevelScene::set_variant(int number) {
 }
 
 void LevelScene::set_instances(Layer layer, const std::vector<Instance>& source) {
+    if (layer == Layer::Terrain) {
+        drop_hiding_ahead();
+    }
 #ifdef OPENRAC_LIGHT_AUTHORING
     if (m_lighting) {
         m_lighting->prepare_instances(layer, source);
@@ -810,7 +813,10 @@ void LevelScene::move_scenery(const GameScenery& game) {
             }
         }
         bool changed = chunk != m_terrain_chunk;
-        m_terrain_chunk = chunk;
+        if (changed) {
+            drop_hiding_ahead();
+            m_terrain_chunk = chunk;
+        }
         for (Model& model : m_models) {
             for (Primitive& p : model.primitives) {
                 if (p.terrain_fragment >= 0 && p.terrain_chunk == chunk

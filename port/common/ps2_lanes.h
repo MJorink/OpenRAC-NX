@@ -36,47 +36,59 @@ constexpr bool kAvailable = true;
 constexpr bool kAvailable = false;
 #endif
 
-// The thread's float arithmetic cut toward zero with denormals as zero while this lives: the
-// functions below need it. They are never inlined and the switches are memory barriers, so the
-// compiler moves none of their arithmetic out of it.
-class CutRounding {
+// How the thread's float arithmetic rounds while this lives: cut toward zero with denormals as zero, or to the
+// nearest with denormals kept. The switches are memory barriers.
+class Rounding {
   public:
+    Rounding(const Rounding&) = delete;
+    Rounding& operator=(const Rounding&) = delete;
+
+  protected:
 #if defined(__aarch64__)
-    CutRounding() {
+    explicit Rounding(bool cut) {
         __asm__ volatile("mrs %0, fpcr" : "=r"(m_before) : : "memory");
-        set((m_before & ~kFields) | kCut);
+        set((m_before & ~kCut) | (cut ? kCut : 0));
     }
-    ~CutRounding() {
+    ~Rounding() {
         set(m_before);
     }
 
   private:
-    static constexpr std::uint64_t kFields = std::uint64_t{7} << 22;  // FZ, RMode
-    static constexpr std::uint64_t kCut = std::uint64_t{7} << 22;     // FZ, toward zero
+    static constexpr std::uint64_t kCut = std::uint64_t{7} << 22;  // FZ, RMode: toward zero
     static void set(std::uint64_t value) {
         __asm__ volatile("msr fpcr, %0" : : "r"(value) : "memory");
     }
     std::uint64_t m_before = 0;
 #elif defined(__x86_64__)
-    CutRounding() : m_before(_mm_getcsr()) {
-        set(m_before | 0xE040);  // toward zero, results and operands flushed
+    explicit Rounding(bool cut) : m_before(_mm_getcsr()) {
+        set((m_before & ~kCut) | (cut ? kCut : 0));
     }
-    ~CutRounding() {
+    ~Rounding() {
         set(m_before);
     }
 
   private:
+    static constexpr unsigned kCut = 0xE040;  // toward zero, results and operands flushed
     static void set(unsigned value) {
         __asm__ volatile("ldmxcsr %0" : : "m"(value) : "memory");
     }
     unsigned m_before = 0;
 #else
-    CutRounding() {}
-    ~CutRounding() {}
+    explicit Rounding(bool) {}
+    ~Rounding() {}
 #endif
+};
+
+// The functions below need it. They are never inlined, so the compiler moves none of their arithmetic out of it.
+class CutRounding : public Rounding {
   public:
-    CutRounding(const CutRounding&) = delete;
-    CutRounding& operator=(const CutRounding&) = delete;
+    CutRounding() : Rounding(true) {}
+};
+
+// As the render worker rounds. The pool's threads round as the game's, which started them, does: toward zero.
+class NearestRounding : public Rounding {
+  public:
+    NearestRounding() : Rounding(false) {}
 };
 
 using U4 = std::uint32_t __attribute__((vector_size(16)));

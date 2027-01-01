@@ -16,6 +16,7 @@
 
 #include "common/log.h"
 #include "common/parallel.h"
+#include "common/ps2_lanes.h"
 #include "common/stats.h"
 #include "renderer/frame/colour_graph.h"
 #include "renderer/gl/gl.h"
@@ -1019,6 +1020,7 @@ void LevelScene::release_textures(renderer::TexturePool& textures) {
 }
 
 void LevelScene::release() {
+    drop_hiding_ahead();
     m_point_emitters.clear();
     m_culling_lines.reset();
     m_culling_lines_failed = false;
@@ -1293,18 +1295,19 @@ std::vector<Instance> LevelScene::animated_instances(double seconds) const {
 }
 
 bool LevelScene::terrain_primitive_visible(
-    const Primitive& primitive, const Pvs::Mask& mask
+    const Primitive& primitive, const Pvs::Mask& mask, const std::vector<std::uint8_t>& far
 ) const {
     if (primitive.terrain_fragment >= 0 && m_terrain_chunk >= 0
         && primitive.terrain_chunk != m_terrain_chunk) {
         return false;
     }
     const auto fragment = static_cast<std::size_t>(primitive.terrain_fragment);
-    return (fragment >= m_terrain_far.size() || !m_terrain_far[fragment])
+    return (fragment >= far.size() || !far[fragment])
            && Pvs::visible(mask, primitive.occlusion);
 }
 
 void LevelScene::keep_occluders(const LevelData& level) {
+    drop_hiding_ahead();
     m_occluders.clear();
     m_model_occluders.assign(level.models.size(), {0, 0});
     m_terrain_view.reset();
@@ -1366,9 +1369,14 @@ void LevelScene::keep_occluders(const LevelData& level) {
     }
 }
 
-void LevelScene::hide_behind_terrain(
-    const renderer::Mat4& view_projection, bool use_pvs, const Pvs::Mask& mask
-) {
+void LevelScene::choose_hiding(
+    const renderer::Mat4& view_projection,
+    bool use_pvs,
+    const Pvs::Mask& mask,
+    const std::vector<std::uint8_t>& far,
+    Hiding& hiding,
+    Hiding& small
+) const {
     // A fragment whose half diagonal is less than this part of its distance hides next to nothing
     // that the nearer ones do not (Aranos: 92% of the ties' vertices in view, with half the triangles).
     constexpr float kLeast = 0.2f;
@@ -1376,10 +1384,8 @@ void LevelScene::hide_behind_terrain(
     // where the larger ones have few triangles, those down to this part hide too.
     constexpr float kLeastFar = 0.05f;
     constexpr std::size_t kFewIndices = 3 * 2000;
-    const stats::Scope timing("terrain hides");
-    ++m_terrain_drawn;
-    m_hiding.clear();
-    m_hiding_small.clear();
+    hiding.clear();
+    small.clear();
     std::size_t indices = 0;
     renderer::Mat4 matrix = renderer::identity(), clip = view_projection;
     auto sides = frustum_sides(clip);
@@ -1429,12 +1435,12 @@ void LevelScene::hide_behind_terrain(
                 if (part < kLeastFar * kLeastFar) {
                     continue;
                 }
-                if (terrain_primitive_visible(occluder.primitive, mask)
+                if (terrain_primitive_visible(occluder.primitive, mask, far)
                     && !outside(sides, occluder.low, occluder.high)) {
                     if (part < kLeast * kLeast) {
-                        m_hiding_small.emplace_back(at, matrix);
+                        small.emplace_back(at, matrix);
                     } else {
-                        m_hiding.emplace_back(at, matrix);
+                        hiding.emplace_back(at, matrix);
                         indices += occluder.indices.size();
                     }
                 }
@@ -1442,8 +1448,121 @@ void LevelScene::hide_behind_terrain(
         }
     }
     if (indices < kFewIndices) {
-        m_hiding.insert(m_hiding.end(), m_hiding_small.begin(), m_hiding_small.end());
+        hiding.insert(hiding.end(), small.begin(), small.end());
     }
+}
+
+void LevelScene::expect_picture() {
+    if (!m_ahead) {
+        m_ahead = std::make_unique<HidingAhead>();
+    }
+    m_ahead->settled.store(false, std::memory_order_relaxed);
+}
+
+void LevelScene::hide_ahead(
+    const renderer::Mat4& projection,
+    std::function<renderer::Mat4()> view,
+    const std::optional<Pvs::Mask>& mask,
+    const std::vector<std::uint8_t>& far
+) {
+    // Settled: the worker is done with m_ahead, and nothing choose_hiding reads changes before the next job.
+    if (!m_ahead || !m_ahead->settled.load(std::memory_order_acquire) || m_occluders.empty()
+        || parallel::workers() == 0) {
+        return;
+    }
+    drop_hiding_ahead();  // of a tick that was not drawn
+    HidingAhead& ahead = *m_ahead;
+    ahead.projection = projection;
+    ahead.find_view = std::move(view);
+    ahead.use_pvs = mask.has_value();
+    ahead.mask = mask.value_or(Pvs::all_visible());
+    ahead.far = far;
+    ahead.next.store(0);
+    ahead.chosen.store(false);
+    ahead.end.store(HidingAhead::Open);
+    ahead.pending = parallel::start(1, [this](std::size_t) {
+        const ps2::lanes::NearestRounding as_the_worker;
+        HidingAhead& own = *m_ahead;
+        own.view = own.find_view();
+        own.view_projection = renderer::multiply(own.projection, own.view);
+        choose_hiding(own.view_projection, own.use_pvs, own.mask, own.far, own.hiding, own.small);
+        own.depth.begin(own.view_projection);
+        own.chosen.store(true, std::memory_order_release);
+        for (std::size_t n; (n = own.next.fetch_add(1, std::memory_order_relaxed)) < own.hiding.size();) {
+            const auto& [at, matrix] = own.hiding[n];
+            own.depth.add(m_occluders[at].positions, m_occluders[at].indices, matrix);
+        }
+        int open = HidingAhead::Open;
+        if (own.end.compare_exchange_strong(open, HidingAhead::Pool)) {
+            own.depth.finish();
+        }
+    }, parallel::Place::TerrainHides);
+}
+
+void LevelScene::drop_hiding_ahead() {
+    if (m_ahead && m_ahead->pending) {
+        m_ahead->next.store(~std::size_t{0} / 2);  // what is not drawn yet is left out
+        m_ahead->pending.cancel();
+    }
+}
+
+// The depth hide_ahead began, where it is of this camera and visibility; false when it is not, and dropped.
+bool LevelScene::take_hiding_ahead(
+    const renderer::Camera& camera, bool use_pvs, const Pvs::Mask& mask
+) {
+    if (!m_ahead || !m_ahead->pending) {
+        return false;
+    }
+    HidingAhead& ahead = *m_ahead;
+    if (!ahead.chosen.load(std::memory_order_acquire)) {
+        drop_hiding_ahead();  // not even begun, or only just: no gain in it
+        return false;
+    }
+    if (ahead.projection != camera.projection || ahead.view != camera.view || ahead.use_pvs != use_pvs
+        || ahead.far != m_terrain_far || (use_pvs && ahead.mask != mask)) {
+        drop_hiding_ahead();
+        return false;
+    }
+    int open = HidingAhead::Open;
+    if (ahead.end.compare_exchange_strong(open, HidingAhead::Worker)) {
+        // Not done: the rest is drawn here as well, into another buffer.
+        bool drew = false;
+        for (std::size_t n; (n = ahead.next.fetch_add(1, std::memory_order_relaxed)) < ahead.hiding.size();) {
+            if (!std::exchange(drew, true)) {
+                m_terrain_depth_helper.begin(ahead.view_projection);
+            }
+            const auto& [at, matrix] = ahead.hiding[n];
+            m_terrain_depth_helper.add(m_occluders[at].positions, m_occluders[at].indices, matrix);
+        }
+        parallel::join(ahead.pending);
+        if (drew) {
+            ahead.depth.merge(m_terrain_depth_helper);
+        }
+        ahead.depth.finish();
+    } else {
+        parallel::join(ahead.pending);
+    }
+    std::swap(m_terrain_depth, ahead.depth);
+    return true;
+}
+
+void LevelScene::hide_behind_terrain(
+    const renderer::Camera& camera, bool use_pvs, const Pvs::Mask& mask
+) {
+    const renderer::Mat4 view_projection = renderer::multiply(camera.projection, camera.view);
+    const stats::Scope timing("terrain hides");
+    ++m_terrain_drawn;
+    // Once a job: after this the pool may have begun the next picture's (hide_ahead).
+    bool took = false;
+    if (m_ahead && !m_ahead->settled.load(std::memory_order_relaxed)) {
+        took = take_hiding_ahead(camera, use_pvs, mask);
+        m_ahead->settled.store(true, std::memory_order_release);
+    }
+    if (took) {
+        m_terrain_view = view_projection;
+        return;
+    }
+    choose_hiding(view_projection, use_pvs, mask, m_terrain_far, m_hiding, m_hiding_small);
     // On two threads where there is a helper, each taking the next one into a buffer of its own: the
     // nearest of both is the same whoever drew what.
     std::atomic<std::size_t> next{0};
@@ -1768,7 +1887,7 @@ void LevelScene::draw_layer(
             const Pvs::Mask mask = !masked                  ? Pvs::all_visible()
                                    : input.keep_pvs_history ? m_pvs.follow(input.camera.position)
                                                             : m_pvs.select(input.camera.position);
-            hide_behind_terrain(view_projection, masked, mask);
+            hide_behind_terrain(input.camera, masked, mask);
             light_waiting_ties(&view_projection, mask);
         }
     }

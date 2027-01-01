@@ -1046,6 +1046,7 @@ void queue_frame(const std::shared_ptr<FramePresentation>& output, bool views_be
             .count()
     );
     g->pending_frame = output;
+    g->render.scene.expect_picture();
     std::string error;
     if (!worker.submit(std::move(job), error, output->source_frame)) {
         g->pending_frame.reset();
@@ -1122,6 +1123,9 @@ void present_frame(FramePresentation& output) {
     frame_cost.submit += output.record_seconds;
     frame_cost.gpu += output.gpu_seconds;
     frame_cost.mark = resumed;
+    if (output.has_camera) {
+        g->shown_projection = output.camera.projection;
+    }
     // The window thread's own parts of a frame, measured apart (performance captures).
     {
         const stats::Scope menus("menus");
