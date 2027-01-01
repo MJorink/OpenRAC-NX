@@ -10,7 +10,7 @@
     "--flip-vert-y"
   ],
   "source": "openrac-shader-compiler --dkgl-programs (port/tools/shader_compiler): every program OpenGL links (FP32, clip distances, enhanced rendering off), and for each feature-mode shader the generic program (modes as uniforms), every mode 0, and the sets in renderer/dkgl/mode_variants.txt (renderer/dkgl/mode_template.h), then port/tools/deko3d/dk_pack.py",
-  "note": "Rebuilt 2026-12-20 for launcher v1.2.0 sources (mesh.frag mod_materials mode). The same tools rebuild the 2026-10-29 pack bit for bit. 2026-12-26: effect_quad.frag added (f5f1d640c8efa213), by the same tools; the others came out bit for bit. 2026-12-27: dk_pack.py makes vertex outputs the fragment shader does not read plain variables; the fragment shaders came out bit for bit. 2026-12-28: dk_pack.py fetches a joint's matrix only for a weight other than 0 (102 vertex shaders), with SPIRV-Cross 1.4.363.0 and the same uam sources, which rebuild the 2026-12-27 pack bit for bit; the others are unchanged. Later that day, by the same tools: no point size in any vertex shader and no clip distances in the 12 that draw static layers only. 2026-12-28: effect_quad.frag in fewer instructions (da594e8c5d07d9e8 for f5f1d640c8efa213), by the same tools; its vertex shader came out bit for bit. Later still: the depth stages (dk_pack.py), a position-only vertex stage for the programs whose static fragment stage discards nothing; nothing else changed. Later still: the static vertex stages read the light texture from uniform buffers (dk_pack.py, lights_from_buffers; 36 changed); nothing else changed.",
+  "note": "Rebuilt 2026-12-20 for launcher v1.2.0 sources (mesh.frag mod_materials mode). The same tools rebuild the 2026-10-29 pack bit for bit. 2026-12-26: effect_quad.frag added (f5f1d640c8efa213), by the same tools; the others came out bit for bit. 2026-12-27: dk_pack.py makes vertex outputs the fragment shader does not read plain variables; the fragment shaders came out bit for bit. 2026-12-28: dk_pack.py fetches a joint's matrix only for a weight other than 0 (102 vertex shaders), with SPIRV-Cross 1.4.363.0 and the same uam sources, which rebuild the 2026-12-27 pack bit for bit; the others are unchanged. Later that day, by the same tools: no point size in any vertex shader and no clip distances in the 12 that draw static layers only. 2026-12-28: effect_quad.frag in fewer instructions (da594e8c5d07d9e8 for f5f1d640c8efa213), by the same tools; its vertex shader came out bit for bit. Later still: the depth stages (dk_pack.py), a position-only vertex stage for the programs whose static fragment stage discards nothing; nothing else changed. Later still: the static vertex stages read the light texture from uniform buffers (dk_pack.py, lights_from_buffers; 36 changed); nothing else changed. 2027-01-01: the effect quads' flat and over stages in fewer instructions, and each for quads of one texture (one) and for those that also face the camera (facing); nothing else changed.",
   "stages": [
     {
       "name": "00a91ad7d28b3402.frag.dksh",
@@ -2509,29 +2509,85 @@
     },
     {
       "name": "da594e8c5d07d9e8.flat.vert.dksh",
-      "glsl_sha256": "74a10104e5aa28759cb137e0ee8b52456ea06adb5fd3b61cc9ae66cde057b5c2",
-      "dksh_sha256": "4d857ffbdba1f4e3d81aba071896339aacafd7058e4beb4bcc39dc8eb5c25ae7",
+      "glsl_sha256": "6fd951ab6dddb191fdd6d030168f09efbe04659e6313defb6576ac6311fc6f1d",
+      "dksh_sha256": "ed9f831bfb68501b2c4f450ea8628ba861a6e700c2bf12f531e3686d8d315d59",
       "previous_sha256": null,
       "changed": true
     },
     {
       "name": "da594e8c5d07d9e8.flat.frag.dksh",
-      "glsl_sha256": "202968f004633fd40422271ea48af4188d7788701366d1b7809a4bc554c5c7c7",
-      "dksh_sha256": "5c4ae999f46d0f068dc962b5fa2c6d1381374621ce311a3b4436bd0f7163dc14",
+      "glsl_sha256": "f3e750393b059ff3e75209a2cde3ad91085551721a619987c9f4a2ec2cea0e06",
+      "dksh_sha256": "127db34331c3a84f71e8d9f7141631bf8698f89686c3efbe5f42a9a4b1e5378d",
       "previous_sha256": null,
       "changed": true
     },
     {
       "name": "da594e8c5d07d9e8.over.vert.dksh",
-      "glsl_sha256": "74a10104e5aa28759cb137e0ee8b52456ea06adb5fd3b61cc9ae66cde057b5c2",
-      "dksh_sha256": "4d857ffbdba1f4e3d81aba071896339aacafd7058e4beb4bcc39dc8eb5c25ae7",
+      "glsl_sha256": "6fd951ab6dddb191fdd6d030168f09efbe04659e6313defb6576ac6311fc6f1d",
+      "dksh_sha256": "ed9f831bfb68501b2c4f450ea8628ba861a6e700c2bf12f531e3686d8d315d59",
       "previous_sha256": null,
       "changed": true
     },
     {
       "name": "da594e8c5d07d9e8.over.frag.dksh",
-      "glsl_sha256": "c0fb4e1ce0e276709bcc983e18dedf12b827ab08e8c11f7a35128ea986b090df",
-      "dksh_sha256": "1012fa880baf190680aed61400d5fe80d8fb9426367650ce1d3ccccba48b8d40",
+      "glsl_sha256": "024fa5f18306470c7a7dff36a9a85cbffeb8f335642ee99ac99859b05268fa06",
+      "dksh_sha256": "9cb9ca593b08a0639d8009b5e65ba538162e41ff7ffe787e33cbb3e0a54f6813",
+      "previous_sha256": null,
+      "changed": true
+    },
+    {
+      "name": "da594e8c5d07d9e8.flat-one.vert.dksh",
+      "glsl_sha256": "9563985e08bb126e3787e84e81190df3d9ac9b328d2515f99f9b53354a1323ac",
+      "dksh_sha256": "66e725ea0667f905ff2e5d59a44b90df7db01c30614b915ed27198c12ad6da86",
+      "previous_sha256": null,
+      "changed": true
+    },
+    {
+      "name": "da594e8c5d07d9e8.flat-one.frag.dksh",
+      "glsl_sha256": "ed0f1b25991c82f51af5f23bb3ecb74d51ebd2041ccea938835af0027c934da2",
+      "dksh_sha256": "15b4bb674dc445fe1551cfca3013f3019594369bb36551f4bc961e8f8c721290",
+      "previous_sha256": null,
+      "changed": true
+    },
+    {
+      "name": "da594e8c5d07d9e8.over-one.vert.dksh",
+      "glsl_sha256": "9563985e08bb126e3787e84e81190df3d9ac9b328d2515f99f9b53354a1323ac",
+      "dksh_sha256": "66e725ea0667f905ff2e5d59a44b90df7db01c30614b915ed27198c12ad6da86",
+      "previous_sha256": null,
+      "changed": true
+    },
+    {
+      "name": "da594e8c5d07d9e8.over-one.frag.dksh",
+      "glsl_sha256": "72ba3e347411a9cba540ba28c9a16f846f0222619a97c1df5d1f36bc18055f1e",
+      "dksh_sha256": "d9a33f104b815d3bf4dd4d593650401b405a7f62ff0231872137f593b5adddb1",
+      "previous_sha256": null,
+      "changed": true
+    },
+    {
+      "name": "da594e8c5d07d9e8.flat-facing.vert.dksh",
+      "glsl_sha256": "9563985e08bb126e3787e84e81190df3d9ac9b328d2515f99f9b53354a1323ac",
+      "dksh_sha256": "66e725ea0667f905ff2e5d59a44b90df7db01c30614b915ed27198c12ad6da86",
+      "previous_sha256": null,
+      "changed": true
+    },
+    {
+      "name": "da594e8c5d07d9e8.flat-facing.frag.dksh",
+      "glsl_sha256": "ce1722182d7f1868968d06b8ee528847d986d9e9ef36a925af319be52dedba83",
+      "dksh_sha256": "16c09f671a264d84d9f4ff0f5c245694877c4b697587f1e79254fc4c38c7245e",
+      "previous_sha256": null,
+      "changed": true
+    },
+    {
+      "name": "da594e8c5d07d9e8.over-facing.vert.dksh",
+      "glsl_sha256": "9563985e08bb126e3787e84e81190df3d9ac9b328d2515f99f9b53354a1323ac",
+      "dksh_sha256": "66e725ea0667f905ff2e5d59a44b90df7db01c30614b915ed27198c12ad6da86",
+      "previous_sha256": null,
+      "changed": true
+    },
+    {
+      "name": "da594e8c5d07d9e8.over-facing.frag.dksh",
+      "glsl_sha256": "5221705d5f06d4f62e8440532de0a79c7c1dc2176f66ba11c8647e997baf60bd",
+      "dksh_sha256": "aa41006cc5f335479b116bb9bbec1d5cff334b0b9b7bd75bf32199f2cab182f5",
       "previous_sha256": null,
       "changed": true
     }

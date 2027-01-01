@@ -151,30 +151,39 @@ def joints_from_buffers(vert):
 # colours: the parts it folds are whole numbers over powers of two, within the margins the shader's floors leave. The pair
 # run's texture is picked by its index (tex_T2 and tex_T0 follow each other), not by a branch that interpolated ST twice.
 # over: (Cs - Cd) As + Cd, whose source_scale is 5 (As, cut).
+# Measured (2026-12-31): a smoke pixel costs its instructions and its texel; blending, the depth test and the discard cost
+# nothing. So: colours are scaled for their limit to be 1, where the GPU clamps for nothing. "over" leaves the last rounding to
+# the target, as effect_quad.frag does; "flat" may not (added light then comes out up to 8 steps off).
+# Each in three: any quad; "one", no pair run, so the texture is tex_T0; "facing", that and all four corners equally
+# far from the camera, where interpolation needs no division by W.
 FLAT_QUAD = """layout(binding = 1) uniform sampler2D pair_textures[2];
 
-layout(location = 2) in vec3 v_stq;
-layout(location = 0) flat in float v_pair;
-layout(location = 3) flat in vec4 v_colour;
+layout(location = 2) %(straight)sin vec3 v_stq;
+%(pair)slayout(location = 3) flat in vec4 v_colour;
 layout(location = 0) out vec4 out_colour;
 
 void main()
 {
-    vec4 t = texture(pair_textures[floatBitsToInt(v_pair)], v_stq.xy);
-    float a = min(floor(floor(((t.w * 255.0) * _12.tex_alpha_scale) + 0.05) * v_colour.w), 255.0);
+    vec4 t = texture(pair_textures[%(which)s], v_stq.xy);
+    float a = floor(floor(((t.w * 255.0) * _12.tex_alpha_scale) + 0.05) * v_colour.w);
+    a = %(alpha)s;
     if (a <= 0.0)
-    {
         discard;
-    }
-    else
-    {
-        vec3 c = min(v_colour.xyz * t.xyz, vec3(1.9921875));
-        c = %s;
-        out_colour = vec4(c / vec3(255.0), a / 128.0);
-    }
+    vec3 c = clamp(v_colour.xyz * t.xyz, vec3(0.0), vec3(1.0));
+    out_colour = vec4(%(weigh)s, a);
 }
 """
-FLAT_WEIGHTS = {"flat": "floor((c * a) + vec3(0.001))", "over": "max((c * min(a, 128.0)) - vec3(0.498), vec3(0.0))"}
+FLAT_BLENDS = {
+    "flat": {"alpha": "min(a, 255.0) * (1.0 / 128.0)",
+             "weigh": "floor(fma(c, vec3(a * 255.0), vec3(0.001))) * (1.0 / 255.0)"},
+    "over": {"alpha": "clamp(a * (1.0 / 128.0), 0.0, 1.0)",
+             "weigh": "clamp(fma(c, vec3(a), vec3(-0.498 / 255.0)), vec3(0.0), vec3(1.0))"},
+}
+FLAT_KINDS = {
+    "": {"straight": "", "pair": "layout(location = 0) flat in float v_pair;\n", "which": "floatBitsToInt(v_pair)"},
+    "-one": {"straight": "", "pair": "", "which": "1"},
+    "-facing": {"straight": "noperspective ", "pair": "", "which": "1"},
+}
 
 def flat_quads(vert, frag):
     """The twins of effect_quad.frag's program (above)."""
@@ -182,13 +191,14 @@ def flat_quads(vert, frag):
     if frag.count(samplers) != 1 or "} _12;" not in frag:
         raise RuntimeError("effect quad shader not as expected")
     vert = replace_once(vert, "    v_colour = colour * 255.0;",
-                        "    v_colour = floor((colour * 255.0) + vec4(0.01)) * vec4(vec3(255.0 / 16384.0), 1.0 / 128.0);")
+                        "    v_colour = floor((colour * 255.0) + vec4(0.01)) * vec4(1.0 / 128.0);")
     vert = replace_once(vert, "    v_pair = pair;", "    v_pair = intBitsToFloat(pair > 0.5 ? 0 : 1);")
     vert = replace_once(vert, "    v_colour *= gl_Position.w;\n", "")
     out = {}
-    for twin, weigh in FLAT_WEIGHTS.items():
-        f = frag[:frag.index(samplers)] + FLAT_QUAD % weigh
-        out[twin] = drop_unread_outputs(vert, f), f
+    for kind, parts in FLAT_KINDS.items():
+        for blend, sums in FLAT_BLENDS.items():
+            f = frag[:frag.index(samplers)] + FLAT_QUAD % (parts | sums)
+            out[blend + kind] = drop_unread_outputs(vert, f), f
     return out
 
 def twins(vert, frag):

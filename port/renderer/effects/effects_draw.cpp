@@ -4,6 +4,7 @@
 // EffectRenderer's fused strip/quad recorder, preserving shared batch state and material order.
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -61,12 +62,29 @@ bool plain_quad(const EffectQuad& quad) {
 // The lighter stages a plain quad may be drawn with: its corners must have one colour, which those
 // do not interpolate (a ribbon's ends differ).
 // They are written in tools/deko3d/dk_pack.py (FLAT_QUAD): a change to effect_quad.frag goes there too.
-gl::VertexKind plain_quad_kind(const EffectQuad& quad) {
+// `paired`: of a pair run, whose vertices pick one of two textures.
+gl::VertexKind plain_quad_kind(const EffectQuad& quad, bool paired, const Mat4& view_projection) {
     if (gl::glVertexKind == nullptr || quad.rgba[0] != quad.rgba[1] || quad.rgba[0] != quad.rgba[2]
         || quad.rgba[0] != quad.rgba[3]) {
         return gl::VertexKind::Any;
     }
-    return (quad.alpha & 0xFF) == 0x44 ? gl::VertexKind::FlatQuadOver : gl::VertexKind::FlatQuad;
+    const bool over = (quad.alpha & 0xFF) == 0x44;
+    if (paired) {
+        return over ? gl::VertexKind::FlatQuadOver : gl::VertexKind::FlatQuad;
+    }
+    // Where the clip W of its corners is one, as a billboard's is, interpolation has no W to divide by.
+    const auto depth = [&](const auto& p) {
+        return view_projection[3] * p[0] + view_projection[7] * p[1] + view_projection[11] * p[2]
+               + view_projection[15];
+    };
+    const float w = depth(quad.corner[0]);
+    const float least = std::abs(w) * 1e-4f;
+    if (w > 0.0f && std::abs(depth(quad.corner[1]) - w) <= least
+        && std::abs(depth(quad.corner[2]) - w) <= least
+        && std::abs(depth(quad.corner[3]) - w) <= least) {
+        return over ? gl::VertexKind::FlatQuadOverFacing : gl::VertexKind::FlatQuadFacing;
+    }
+    return over ? gl::VertexKind::FlatQuadOverOne : gl::VertexKind::FlatQuadOne;
 }
 
 }  // namespace
@@ -633,6 +651,7 @@ void EffectRenderer::draw_prepared(
                              && (input.texture_filter == TextureFilter::Normal
                                  || !state.textures.has_upscaled_texture_colours());
     unsigned plain_quads_drawn = 0;
+    unsigned facing_quads = 0;
     unsigned tested_quads = 0;
     unsigned texture_splits = 0, sampler_splits = 0, blend_splits = 0;
     unsigned paired_quads = 0;
@@ -696,7 +715,9 @@ void EffectRenderer::draw_prepared(
 
             if (plain_quads && plain_quad(q)) {
                 shader = &m_plain_quad_shader;
-                wanted.kind = plain_quad_kind(q);
+                wanted.kind = plain_quad_kind(q, wanted.pair != 0, view_projection);
+                facing_quads += wanted.kind == gl::VertexKind::FlatQuadFacing
+                                || wanted.kind == gl::VertexKind::FlatQuadOverFacing;
                 ++plain_quads_drawn;
             }
 
@@ -820,6 +841,7 @@ void EffectRenderer::draw_prepared(
     set_depth_function(GL_GEQUAL);
     stats::gauge("effect quads alpha tested", tested_quads);
     stats::gauge("effect quads by the plain shader", plain_quads_drawn);
+    stats::gauge("effect quads facing the camera", facing_quads);
     stats::gauge("effect quads on a pair's second texture", paired_quads);
     if (quads && gl::is_vulkan()) {
         stats::gauge("effect quad texture splits", texture_splits);

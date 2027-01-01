@@ -455,6 +455,10 @@ enum class VertexKind : int {
     // Of effect quads whose four corners have one colour, in effect_quad.frag's program:
     FlatQuad = 4,      // blended Cs As + Cd or Cd - Cs As
     FlatQuadOver = 5,  // blended (Cs - Cd) As + Cd
+    FlatQuadOne = 6,   // FlatQuad and FlatQuadOver outside a pair run: they read tex_T0 alone
+    FlatQuadOverOne = 7,
+    FlatQuadFacing = 8,  // and these with their corners equally far from the camera (one clip W)
+    FlatQuadOverFacing = 9,
 };
 using PFN_glVertexKind = void(OPENRAC_GLAPI*)(int kind);
 extern PFN_glVertexKind glVertexKind;

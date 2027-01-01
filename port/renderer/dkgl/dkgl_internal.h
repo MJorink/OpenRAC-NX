@@ -194,7 +194,7 @@ struct Program {
         bool told = false;  // its first use is in the log
         DkShader vertex{}, fragment{};
     };
-    static constexpr std::size_t kTwins = 6;
+    static constexpr std::size_t kTwins = 10;
     Twin twins[kTwins];
     Reflection reflection;
     ProgramRole role = ProgramRole::Other;

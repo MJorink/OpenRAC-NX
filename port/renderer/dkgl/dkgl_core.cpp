@@ -865,7 +865,8 @@ std::shared_ptr<const PackedProgram> packed_program(std::uint64_t key) {
         || !read_file(base + ".prog", prog)) {
         return nullptr;
     }
-    static constexpr const char* kTwins[] = {nullptr, "static", "moby", "depth", "flat", "over"};
+    static constexpr const char* kTwins[] = {nullptr,    "static",   "moby",     "depth",       "flat",
+                                              "over",     "flat-one", "over-one", "flat-facing", "over-facing"};
     for (std::size_t i = 1; i < read->twins.size(); ++i) {
         auto& [vertex, fragment] = read->twins[i];
         if (!read_file(std::format("{}.{}.vert.dksh", base, kTwins[i]), vertex)

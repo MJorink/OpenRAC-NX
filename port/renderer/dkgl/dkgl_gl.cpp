@@ -725,7 +725,8 @@ bool prepare_draw(Program*& p, Target& t, DkCmdBuf& c) {
         if (twin != 0 && !p->twins[twin].told) {
             p->twins[twin].told = true;
             log::info("dkgl: program {:016x} drawn with its lighter stages {}", p->key,
-                      twin == 1 ? "static" : twin == 2 ? "moby" : twin == 3 ? "depth" : twin == 4 ? "flat" : "over");
+                      twin == 1 ? "static" : twin == 2 ? "moby" : twin == 3 ? "depth" : twin == 4 ? "flat" : twin == 5 ? "over" : twin == 6 ? "flat-one"
+                      : twin == 7 ? "over-one" : twin == 8 ? "flat-facing" : "over-facing");
         }
     }
     if (linear != 0 && (!cache || sent.linear != linear)) {
@@ -1100,7 +1101,7 @@ void OPENRAC_GLAPI vertex_kind(int kind) {
         const char* v = std::getenv("OPENRAC_DK_TWINS_OFF");
         return v != nullptr ? std::atoi(v) : 0;
     }();
-    g->state.vertex_kind = kind < 1 || kind > 5 || (off & (kind == 3 ? 1 : kind == 5 ? 4 : kind)) != 0 ? 0 : kind;
+    g->state.vertex_kind = kind < 1 || kind >= int(Program::kTwins) || (off & (kind == 3 ? 1 : kind >= 4 ? 4 : kind)) != 0 ? 0 : kind;
 }
 
 void OPENRAC_GLAPI viewport(GLint x, GLint y, GLsizei w, GLsizei h) {
