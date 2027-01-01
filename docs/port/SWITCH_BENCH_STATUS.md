@@ -9,8 +9,9 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
    their depth, 0.4; terrain 1.7, 0.1. A static vertex: 8 ns, 1.1-1.2 vertices a triangle. Next: the shrubs, whose cutout and
    translucent passes draw the same 43k triangles twice (0.44 ms of vertices each), and the mobys' lighting (0.3 ms).
    With Zcull, whole novalis: mobys 1.75, shrubs 1.53 (solid .31, cutout .65, translucent .58), ties 1.52 + .83 depth, terrain 1.05, present .5, effects .5.
-   Left on novalis (`tools/spikes.py RUN.log`): ticks 143 and 4898, a new page of text (glyph field, now 7 ms of 14); 1090, 2998, 3722, 4821, 5410,
-   6198, the game's tick late (at 2998 and 5410 from 3 ms to 12): not looked into.
+   Left on novalis (`tools/spikes.py RUN.log`): 143 and 4898, a new page of text (glyph field, now 7 ms of 14); 2998 and 5410, a tick of the game 8 ms longer;
+   the others: `PictureHold` begins or ends, and the swap moves 5-9 ms. Waits for the player's choice, as pictures then go out later in the tick (input delay):
+   `tools/picture-hold-stays.patch`, once begun it stays: novalis 8 -> 4, even 97.3 -> 99.5% (two runs), veldin 10 -> 6, 85.0 -> 99.6%, aranos 56 -> 52.
    With fewer misses the GPU's span can climb to 16.6 ms (2 of 3 runs, none before): it waits for a free screen image, finished pictures queue up. Perhaps a
    frame more input delay. Not clock drift: the swaps step 16.667 ms and keep their place in the tick in both kinds of run. Most likely a late picture that is
    still shown puts all after it a refresh later, until one is skipped; fewer are skipped now. Not proven (the log has no display times).
