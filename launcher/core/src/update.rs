@@ -7,14 +7,40 @@
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
 
 use base64::Engine;
 use minisign_verify::{PublicKey, Signature};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::remote::{Fetch, Hosts};
+
 /// The platform key of the Android launcher in the manifest.
 pub const ANDROID: &str = "android-aarch64";
+
+/// On Windows, a mod tool can keep the bundled interpreter or its modules
+/// mapped after the game exits. Probe existing files without changing them.
+pub fn bundled_python_busy(root: &Path) -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    let python = root.join("python");
+    [python.join("DLLs"), python].into_iter().any(|dir| {
+        let Ok(entries) = std::fs::read_dir(dir) else { return false };
+        entries.flatten().any(|entry| {
+            let path = entry.path();
+            let ext = path.extension().and_then(|s| s.to_str()).unwrap_or_default();
+            if !["exe", "dll", "pyd"].iter().any(|suffix| ext.eq_ignore_ascii_case(suffix)) {
+                return false;
+            }
+            // Sharing and lock violations, or a mapped file. An access denial
+            // alone does not mean that a tool is running (e.g. Program Files).
+            File::options().write(true).open(path).is_err_and(|e| matches!(e.raw_os_error(), Some(32 | 33 | 1224)))
+        })
+    })
+}
 
 /// A newer launcher in the manifest, for one platform.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -27,6 +53,12 @@ pub struct Release {
     pub url: String,
     /// The minisign signature of the file at `url`, base64 as the manifest carries it.
     pub signature: String,
+    /// A build of a branch: its commit's short hash (the manifest's `commit`), shown in place of
+    /// the build number. Empty when the manifest has none.
+    pub commit: String,
+    /// The bytes to download (`download_size`), or None when it is not known.
+    #[ts(type = "number | null")]
+    pub size: Option<u64>,
 }
 
 /// Whether `latest` is a later version than `current` (`major.minor.patch`, any prefix such as
@@ -63,26 +95,51 @@ pub fn is_newer(current: &str, latest: &str) -> bool {
 
 /// Where a launcher looks for its updates, read from its manifest's address (tauri.conf.json's
 /// `plugins.updater.endpoints`, set by the build to the repository that built it: a fork's
-/// launcher reads the fork's releases). Shown on the Settings page; a fork's launcher can pick
+/// launcher reads the fork's releases). Releases are on OpenRAC's Forgejo ([`FORGE`]); launchers
+/// built before the move read GitHub's. Shown on the Settings page; a fork's launcher can pick
 /// another branch for its development builds there ([`UpdateSource::chosen`]).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateSource {
-    /// `owner/name` of the GitHub repository; the address itself when it is not one.
+    /// `owner/name` of the repository; the address itself when it is not one.
     pub repository: String,
-    /// A GitHub repository other than [`UPSTREAM`].
+    /// A repository other than [`UPSTREAM`].
     pub fork: bool,
-    /// The release it reads: None for the repository's latest, else that release's tag (a
-    /// branch's rolling `launcher-dev-<branch>`).
+    /// The release it reads: None for the Stable channel, else that release's tag (a branch's
+    /// channel, `launcher-dev-<branch>`).
     pub channel: Option<String>,
     /// The manifest's address.
     pub manifest: String,
-    /// The page of the release it reads, or of all of them.
+    /// The page of the release it reads (GitHub's), or of all of them.
     pub page: String,
 }
 
 /// OpenRAC's own repository; a launcher built anywhere else is a fork's.
 pub const UPSTREAM: &str = "OpenRAC/OpenRAC";
+
+/// OpenRAC's Forgejo, where the releases are.
+pub const FORGE: &str = "https://git.openrac.dev";
+
+/// GitHub, where launchers built before the move to Forgejo look.
+const GITHUB: &str = "https://github.com";
+
+/// The release that holds a Forgejo repository's Stable `latest.json` (on GitHub it is the
+/// repository's latest release).
+pub const STABLE_TAG: &str = "launcher-stable";
+
+/// The server of a manifest's address, when it is one whose releases a launcher reads.
+fn site_of(manifest: &str) -> Option<&'static str> {
+    [FORGE, GITHUB].into_iter().find(|site| manifest.strip_prefix(site).is_some_and(|rest| rest.starts_with('/')))
+}
+
+/// The address of the Stable `latest.json` of REPOSITORY on SITE.
+fn stable_manifest(site: &str, repository: &str) -> String {
+    if site == GITHUB {
+        format!("{site}/{repository}/releases/latest/download/latest.json")
+    } else {
+        format!("{site}/{repository}/releases/download/{STABLE_TAG}/latest.json")
+    }
+}
 
 /// The tag of BRANCH's rolling development release, as CI names it (launcher.yml: every character
 /// but a letter, a digit, `.`, `_` and `-` becomes `-`, so `feature/x` is `launcher-dev-feature-x`).
@@ -102,20 +159,21 @@ pub fn source(manifest: &str) -> UpdateSource {
         manifest: manifest.to_string(),
         page: manifest.to_string(),
     };
-    let Some(path) = manifest.strip_prefix("https://github.com/") else { return unknown() };
-    let parts: Vec<&str> = path.split('/').collect();
+    let Some(site) = site_of(manifest) else { return unknown() };
+    let parts: Vec<&str> = manifest[site.len() + 1..].split('/').collect();
     let (owner, name) = match parts.as_slice() {
         [owner, name, "releases", ..] if !owner.is_empty() && !name.is_empty() => (*owner, *name),
         _ => return unknown(),
     };
     let repository = format!("{owner}/{name}");
     let channel = match parts.as_slice() {
-        [_, _, "releases", "download", tag, _] => Some((*tag).to_string()),
+        [_, _, "releases", "download", tag, _] if *tag != STABLE_TAG => Some((*tag).to_string()),
         _ => None,
     };
+    // A Forgejo channel's release holds only latest.json: its page is the list of releases.
     let page = match &channel {
-        Some(tag) => format!("https://github.com/{repository}/releases/tag/{tag}"),
-        None => format!("https://github.com/{repository}/releases"),
+        Some(tag) if site == GITHUB => format!("{site}/{repository}/releases/tag/{tag}"),
+        _ => format!("{site}/{repository}/releases"),
     };
     let fork = !repository.eq_ignore_ascii_case(UPSTREAM);
     UpdateSource { repository, fork, channel, manifest: manifest.to_string(), page }
@@ -148,31 +206,29 @@ impl UpdateSource {
         }
     }
 
-    /// The same repository's `channel`: its latest release, or its development builds. OpenRAC's own
-    /// launcher's are always DEV_BRANCH's, so one built from another branch (master's, before
+    /// The same repository's `channel`: its Stable releases, or its development builds. OpenRAC's
+    /// own launcher's are always DEV_BRANCH's, so one built from another branch (master's, before
     /// develop) moves over; a fork's are those of the branch it was built from (DEV_BRANCH when it
-    /// was built from none). A source that is not on GitHub has no other channel and stays as it is.
+    /// was built from none). A source on no known server has no other channel and stays as it is.
     pub fn on(&self, channel: Channel) -> UpdateSource {
-        if !self.manifest.starts_with("https://github.com/") {
-            return self.clone();
-        }
+        let Some(site) = site_of(&self.manifest) else { return self.clone() };
         if channel == Channel::Dev && !self.fork && self.channel.as_deref() != Some(dev_tag(DEV_BRANCH).as_str()) {
             return self.on_branch(DEV_BRANCH);
         }
         if self.kind() == channel {
             return self.clone();
         }
-        let repository = &self.repository;
         match channel {
-            Channel::Stable => source(&format!("https://github.com/{repository}/releases/latest/download/latest.json")),
+            Channel::Stable => source(&stable_manifest(site, &self.repository)),
             Channel::Dev => self.on_branch(DEV_BRANCH),
         }
     }
 
     /// The development builds of BRANCH in the same repository.
     pub fn on_branch(&self, branch: &str) -> UpdateSource {
+        let site = site_of(&self.manifest).unwrap_or(FORGE);
         let tag = dev_tag(branch);
-        source(&format!("https://github.com/{}/releases/download/{tag}/latest.json", self.repository))
+        source(&format!("{site}/{}/releases/download/{tag}/latest.json", self.repository))
     }
 
     /// The source for the player's `channel`; on a fork's development channel, `branch` replaces
@@ -219,7 +275,124 @@ pub fn release_for(manifest: &str, platform: &str, current: &str, switching: boo
     if !url.starts_with("https://") || signature.is_empty() {
         return Err(format!("the update manifest's {platform} entry has no https address or no signature"));
     }
-    Ok(Some(Release { version, notes: text(&manifest, "notes"), date: text(&manifest, "pub_date"), url, signature }))
+    Ok(Some(Release {
+        version,
+        notes: text(&manifest, "notes"),
+        date: text(&manifest, "pub_date"),
+        url,
+        signature,
+        commit: text(&manifest, "commit"),
+        size: None,
+    }))
+}
+
+/// A client for public HTTPS alone. It has the same roots on desktop and Android, and leaves the
+/// process's TLS provider as it is.
+fn https() -> Result<reqwest::blocking::Client, String> {
+    let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let tls = rustls::ClientConfig::builder_with_provider(Arc::new(crate::transport::crypto()))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| e.to_string())?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+
+    reqwest::blocking::Client::builder()
+        .tls_backend_preconfigured(tls)
+        .https_only(true)
+        .timeout(Duration::from_secs(4))
+        .redirect(reqwest::redirect::Policy::limited(3))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+/// How many bytes the file at URL has, asked without downloading it. None when the server does not
+/// say: an update is offered without it too.
+pub fn download_size(url: &str) -> Option<u64> {
+    let reply = https().ok()?.head(url).send().ok()?.error_for_status().ok()?;
+    // Not reqwest's content_length(): that is the answer's own body, and a HEAD has none.
+    let length = reply.headers().get(reqwest::header::CONTENT_LENGTH)?;
+    length.to_str().ok()?.parse().ok().filter(|&n| n > 0)
+}
+
+/// One commit of an update, as the update screen lists it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(rename = "UpdateCommit")]
+pub struct Commit {
+    /// Its short hash, as long as the manifest's `commit`.
+    pub hash: String,
+    /// The first line of its message.
+    pub subject: String,
+}
+
+/// Forgejo answers this many commits at a time, and [`forge_commits`] asks this many times.
+const COMMIT_PAGE: usize = 50;
+const COMMIT_PAGES: usize = 2;
+
+/// Whether S is only what a repository, a tag or a commit is made of: they come from the page and go
+/// into an address.
+fn plain(s: &str) -> bool {
+    !s.is_empty() && s != "." && s != ".." && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+}
+
+fn is_repository(s: &str) -> bool {
+    s.split_once('/').is_some_and(|(owner, name)| plain(owner) && plain(name))
+}
+
+/// The commits of REPOSITORY on Forgejo that TO has and FROM has not (tags or hashes), newest first.
+/// At most the newest 100.
+pub fn forge_commits(
+    fetch: &dyn Fetch,
+    hosts: &Hosts,
+    repository: &str,
+    from: &str,
+    to: &str,
+) -> Result<Vec<Commit>, String> {
+    if !is_repository(repository) || !plain(from) || !plain(to) {
+        return Err(format!("{repository} {from} {to} cannot be asked for"));
+    }
+    let mut commits = Vec::new();
+    for page in 1..=COMMIT_PAGES {
+        // Without each commit's files and signature the answer is quick and small.
+        let url = format!(
+            "{}/repos/{repository}/commits?sha={to}&not={from}&stat=false&files=false&verification=false&limit={COMMIT_PAGE}&page={page}",
+            hosts.forge
+        );
+        let found: Vec<Value> = serde_json::from_slice(&fetch.get(&url, true)?).map_err(|e| format!("{url}: {e}"))?;
+        commits.extend(found.iter().filter_map(|c| {
+            Some(Commit {
+                hash: c["sha"].as_str()?.chars().take(9).collect(),
+                subject: c["commit"]["message"].as_str()?.lines().next()?.to_string(),
+            })
+        }));
+        if found.len() < COMMIT_PAGE {
+            break;
+        }
+    }
+    Ok(commits)
+}
+
+/// REPOSITORY's release tagged `tag` on Forgejo (None: there is none), or without a tag its newest
+/// releases, as the API answers.
+pub fn forge_releases(
+    fetch: &dyn Fetch,
+    hosts: &Hosts,
+    repository: &str,
+    tag: Option<&str>,
+) -> Result<Option<Value>, String> {
+    if !is_repository(repository) {
+        return Err(format!("{repository} is not a repository"));
+    }
+    let releases = format!("{}/repos/{repository}/releases", hosts.forge);
+    let url = match tag {
+        Some(tag) if plain(tag) => format!("{releases}/tags/{tag}"),
+        Some(tag) => return Err(format!("{tag} is not a release's tag")),
+        None => format!("{releases}?limit=50"),
+    };
+    match fetch.get(&url, true) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(|e| format!("{url}: {e}")),
+        Err(e) if e.ends_with("not found") => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 fn decoded(base64: &str, what: &str) -> Result<String, String> {
@@ -255,11 +428,90 @@ pub fn verify(file: &Path, signature: &str, public_key: &str) -> Result<(), Stri
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn only_busy_files_in_the_bundled_python_block_updates() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        assert!(!bundled_python_busy(root));
+        std::fs::create_dir_all(root.join("python/DLLs")).unwrap();
+        for name in ["python/python.exe", "python/python312.dll", "python/DLLs/_bz2.pyd"] {
+            let path = root.join(name);
+            std::fs::write(&path, b"unchanged").unwrap();
+            let lock = File::options().read(true).share_mode(1).open(&path).unwrap();
+            assert!(bundled_python_busy(root), "{name}");
+            assert!(!bundled_python_busy(&root.join("other")));
+            drop(lock);
+            assert!(!bundled_python_busy(root));
+            assert_eq!(std::fs::read(path).unwrap(), b"unchanged");
+        }
+    }
+
     // A key made for these tests only (`tauri signer generate`), its private half thrown away, and
     // its signature of DATA (`tauri signer sign`).
     const PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEEzMzRGOTAwNkNDNzQ4REUKUldUZVNNZHNBUGswbzVDVk5MRCt6ZExLaHNIOWFaN1pFWGF4M3FYOGE4TjFERE83alY5TFplYmwK";
     const SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUZVNNZHNBUGswb3lNeGtLY0YvTm1aTm9DQlVkZlQrVWtWeS9tcW9pNVYvbE1Ndkh5bVd4V0E0L0luMDZ0WDRRam9PcHdTT2NoWFdydmN0SzdqTG5TanZKbllvMFpXYkFVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkyMzIzNTkwCWZpbGU6ZGF0YS5iaW4KUUJjTDRxT0FNVHBhK0Z1VVhoNlIxeUYxRGN5eFJsNkJSVXhJb2g4VW1Fd2JNZ3NUY2V6UEhEcEdvM2NWQkl3U1htMkhuNWJBWk1rNGJNejJReFFpQnc9PQo=";
     const DATA: &[u8] = b"OpenRAC update test data\n";
+
+    struct Forge;
+
+    impl Fetch for Forge {
+        fn get(&self, url: &str, _api: bool) -> Result<Vec<u8>, String> {
+            match url.strip_prefix("https://forge.test/repos/o/r/releases") {
+                Some("/tags/launcher-stable") => Ok(br#"{"name":"v1.2.0"}"#.to_vec()),
+                Some("?limit=50") => Ok(b"[]".to_vec()),
+                Some("/tags/broken") => Err(format!("{url} could not be fetched (HTTP 502)")),
+                _ => Err(format!("{url}: not found")),
+            }
+        }
+    }
+
+    #[test]
+    fn reads_forgejo_releases() {
+        let hosts = Hosts { forge: "https://forge.test".into(), ..Hosts::default() };
+        let ask = |repository: &str, tag: Option<&str>| forge_releases(&Forge, &hosts, repository, tag);
+        assert_eq!(ask("o/r", Some("launcher-stable")).unwrap().unwrap()["name"], "v1.2.0");
+        assert_eq!(ask("o/r", None).unwrap(), Some(serde_json::json!([])));
+        assert_eq!(ask("o/r", Some("launcher-dev-x")).unwrap(), None);
+        assert!(ask("o/r", Some("broken")).unwrap_err().contains("HTTP 502"));
+        for (repository, tag) in [("o", None), ("o/r/x", None), ("../r", None), ("o/r", Some("a/../b"))] {
+            assert!(ask(repository, tag).is_err(), "{repository} {tag:?}");
+        }
+    }
+
+    /// A Forgejo with COUNT commits between two builds.
+    struct Commits(usize);
+
+    impl Fetch for Commits {
+        fn get(&self, url: &str, _api: bool) -> Result<Vec<u8>, String> {
+            let page = url
+                .strip_prefix("https://forge.test/repos/o/r/commits?sha=new&not=old&")
+                .and_then(|rest| rest.rsplit_once("&page="))
+                .and_then(|(_, page)| page.parse::<usize>().ok())
+                .ok_or(format!("{url}: not found"))?;
+            let found: Vec<Value> = (0..self.0)
+                .skip((page - 1) * COMMIT_PAGE)
+                .take(COMMIT_PAGE)
+                .map(|n| serde_json::json!({"sha": format!("{n:040}"), "commit": {"message": format!("fix: {n}\n\nMore.")}}))
+                .collect();
+            Ok(serde_json::to_vec(&found).unwrap())
+        }
+    }
+
+    #[test]
+    fn lists_an_updates_commits() {
+        let hosts = Hosts { forge: "https://forge.test".into(), ..Hosts::default() };
+        let ask = |count: usize, from: &str| forge_commits(&Commits(count), &hosts, "o/r", from, "new");
+        assert_eq!(ask(1, "old").unwrap(), [Commit { hash: "000000000".into(), subject: "fix: 0".into() }]);
+        for (count, listed) in [(0, 0), (50, 50), (70, 70), (1000, 100)] {
+            assert_eq!(ask(count, "old").unwrap().len(), listed);
+        }
+        assert!(ask(1, "gone").is_err());
+        assert!(ask(1, "old&sha=x").is_err());
+        assert!(forge_commits(&Commits(1), &hosts, "../r", "old", "new").is_err());
+    }
 
     #[test]
     fn switches_channels() {
@@ -286,6 +538,35 @@ mod tests {
         let other = source("https://example.org/latest.json");
         assert_eq!(other.on(Channel::Dev), other);
         assert_eq!(serde_json::to_string(&Channel::Dev).unwrap(), "\"dev\"");
+    }
+
+    #[test]
+    fn reads_forgejos_channels() {
+        let stable = source("https://git.openrac.dev/OpenRAC/OpenRAC/releases/download/launcher-stable/latest.json");
+        assert_eq!(
+            (stable.kind(), stable.repository.as_str(), stable.fork),
+            (Channel::Stable, "OpenRAC/OpenRAC", false)
+        );
+        assert_eq!(stable.page, "https://git.openrac.dev/OpenRAC/OpenRAC/releases");
+        let dev = stable.on(Channel::Dev);
+        assert_eq!(
+            dev.manifest,
+            "https://git.openrac.dev/OpenRAC/OpenRAC/releases/download/launcher-dev-develop/latest.json"
+        );
+        assert_eq!(dev.page, "https://git.openrac.dev/OpenRAC/OpenRAC/releases");
+        assert_eq!(dev.on(Channel::Stable), stable);
+        // OpenRAC's own launcher built from another branch moves to develop's.
+        let branch = source("https://git.openrac.dev/OpenRAC/OpenRAC/releases/download/launcher-dev-ci-x/latest.json");
+        assert_eq!(branch.on(Channel::Dev), dev);
+        let fork = source("https://git.openrac.dev/someone/OpenRAC/releases/download/launcher-stable/latest.json");
+        assert_eq!(
+            fork.chosen(Channel::Dev, Some("feature/x")).manifest,
+            "https://git.openrac.dev/someone/OpenRAC/releases/download/launcher-dev-feature-x/latest.json"
+        );
+        // Another server with the same path is not Forgejo.
+        let other =
+            source("https://git.openrac.dev.example.org/OpenRAC/OpenRAC/releases/download/launcher-stable/latest.json");
+        assert_eq!(other.on(Channel::Dev), other);
     }
 
     #[test]

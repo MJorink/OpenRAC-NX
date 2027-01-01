@@ -1,0 +1,24 @@
+# Stubs that translated code calls and that may stay stubs (hostgen.json "stub_allow", hostgen.py stub_guard): what
+# hostgen cannot translate from the disc and the names no code is at. A stub returns 0 having done nothing, so each one
+# the program's code calls needs C (a host row in libraries.tsv) or a row here saying why it may stay one.
+# name	reason
+D_00152E58	never called, only its address is handed on, and the function table answers that: code at 0x00152E58
+D_003D7098	never called, only its address is handed on, and the function table answers that: code at 0x003D7098
+D_0046DFC0	never called, only its address is handed on, and the function table answers that: code at 0x0046DFC0
+D_004F7C28	never called, only its address is handed on, and the function table answers that: code at 0x004F7C28
+D_004F8680	never called, only its address is handed on, and the function table answers that: code at 0x004F8680
+D_004F8698	never called, only its address is handed on, and the function table answers that: code at 0x004F8698
+D_004FAD58	never called, only its address is handed on, and the function table answers that: code at 0x004FAD58
+D_004FBEE8	never called, only its address is handed on, and the function table answers that: code at 0x004FBEE8
+D_004FF540	never called, only its address is handed on, and the function table answers that: code at 0x004FF540
+D_004FFAC0	never called, only its address is handed on, and the function table answers that: code at 0x004FFAC0
+D_005060C0	never called, only its address is handed on, and the function table answers that: code at 0x005060C0
+D_00508388	never called, only its address is handed on, and the function table answers that: code at 0x00508388
+D_00532FF0	never called, only its address is handed on, and the function table answers that: code at 0x00532FF0
+D_00543E78	never called, only its address is handed on, and the function table answers that: code at 0x00543E78
+D_00544940	never called, only its address is handed on, and the function table answers that: code at 0x00544940
+D_005CF9A0	never called, only its address is handed on, and the function table answers that: code at 0x005CF9A0
+D_005D40B0	never called, only its address is handed on, and the function table answers that: code at 0x005D40B0
+D_006B0B98	never called, only its address is handed on, and the function table answers that: code at 0x006B0B98
+D_L41_003BCD00	never called, only its address is handed on, and the function table answers that: code at 0x003BCD00
+func_0021DA9C	no code on the disc: the memory there is empty when func_0012FEA8 would call it

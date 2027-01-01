@@ -214,6 +214,13 @@ class ManifestRules(unittest.TestCase):
                       " ".join(pm.check_manifest(changed(games=rac3, hooks=["rac3.player.turn_to_heading"]))))
         self.assertIn("rac3.bolt.collect", pm.hook_names("rac3"))
 
+    def test_a_mod_for_deadlocked(self):
+        rac4 = {"rac4": ["ntsc"]}
+        self.assertEqual(pm.check_manifest(changed(games=rac4, hooks=["rac4.mission.complete", "Weapon_LevelUp"])), [])
+        self.assertIn("is not a hook point of rac4",
+                      " ".join(pm.check_manifest(changed(games=rac4, hooks=["rac4.vendor.price"]))))
+        self.assertIn("rac4.weapon_mod.fit_alpha", pm.hook_names("rac4"))
+
     def test_a_setting_for_some_games(self):
         both = {"rac1": ["pal"], "rac2": ["ntsc"]}
         setting = {"key": "count", "name": "Count", "type": "bool", "default": False}

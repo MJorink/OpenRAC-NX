@@ -10,6 +10,7 @@ from pathlib import Path
 import struct
 import unittest
 
+from formats import FormatError
 import games
 from games import RAC1, RAC2, RAC3, RAC4
 from levelwrite import problem_summary
@@ -18,7 +19,7 @@ from moby_anim import bind_pose
 from mobys import moby_instances
 from shrubs import shrub_instances
 from sky import sky
-from ties import tie_instances, tie_mesh
+from ties import MULTIPASS_COLOUR, REFLECTION_SLOT, tie_instances, tie_mesh
 import wads
 import test_moby_anim
 import test_sky
@@ -46,15 +47,20 @@ class TableTests(unittest.TestCase):
         self.assertEqual((RAC2.moby.size, RAC3.moby.size, RAC4.moby.size), (0x88, 0x88, 0x70))
         self.assertEqual((RAC4.ties, RAC4.shrubs, RAC4.mobys), (0x08, 0x14, 0x30))
         self.assertTrue(RAC4.swizzled_textures and RAC4.skeleton_3x4 and not RAC4.ratchet_sequences)
+        self.assertTrue(all(fmt.moby_animations for fmt in games.FORMATS.values()))
 
     def test_going_commando_lights_its_terrain_and_shrubs(self):
         # Its terrain and shrubs are lit at level load as Ratchet & Clank's (checked byte for byte
         # against the console's memory in levels 0, 3, 4 and 22), by its own (cos, sin) table.
         self.assertTrue(RAC2.world_lighting and not RAC2.lighting)
-        self.assertFalse(RAC1.world_lighting or RAC4.world_lighting)
+        self.assertFalse(RAC1.world_lighting)
         # Up Your Arsenal's are lit the same way (its PatchTfragVertexLighting and shrub lighting
         # are Going Commando's instructions), by the table in each level's own program.
         self.assertTrue(RAC3.world_lighting and not RAC3.lighting)
+        # And Deadlocked's (func_004E4000, func_L00_00668B80), whose light sets and tie colours are
+        # in the file its ties are in.
+        self.assertTrue(RAC4.world_lighting and not RAC4.lighting)
+        self.assertEqual((RAC4.lights, RAC4.tie_colours), (0x00, 0x20))
         self.assertEqual(wads.RAC2_NTSC.normal_table, 0x238F00)
         # Where func_002F0468 forms it in the PAL and v2.00 executables.
         self.assertEqual((wads.RAC2_PAL.normal_table, wads.RAC2_NTSC2.normal_table), (0x238F00, 0x238E80))
@@ -141,6 +147,10 @@ def gc_tie(winding: int = 0, game=RAC2) -> bytearray:
     return data
 
 
+# A multipass block's normals: +x, +y, -x, +z and -y, x and y in 11 bits each and z in 10.
+PACKED_NORMALS = (0x3ff, 0x3ff << 11, 0x401, 0x1ff << 22, 0x401 << 11)
+
+
 class ReaderTests(unittest.TestCase):
     def test_tie_normals_follow_the_colour_remap_in_packet_order(self):
         data = gc_tie()
@@ -176,14 +186,60 @@ class ReaderTests(unittest.TestCase):
         # Going Commando: a vertex's place in its class's colour run, each packet's vertices in
         # their own order after the packets before (a vertex written twice keeps its one place).
         self.assertEqual(sorted(set(rac2.light_slots)), list(range(len(set(rac2.light_slots)))))
-        # Up Your Arsenal: the same colour run (its PatchTieVertexLighting is Going Commando's);
-        # Deadlocked's ties take one slot.
-        self.assertEqual(tie_mesh(gc_tie(), test_ties.REMAP, "tie", RAC3).light_slots, rac2.light_slots)
-        self.assertEqual(set(tie_mesh(gc_tie(), test_ties.REMAP, "tie", RAC4).light_slots), {0})
+        # Up Your Arsenal and Deadlocked: the same colour run (PatchTieVertexLighting is Going
+        # Commando's there).
+        for fmt in (RAC3, RAC4):
+            self.assertEqual(tie_mesh(gc_tie(), test_ties.REMAP, "tie", fmt).light_slots, rac2.light_slots)
         with self.assertRaises(Exception):
             tie_mesh(gc_tie(winding=32), test_ties.REMAP, "tie", RAC2)  # Going Commando: 0 or 1 only.
         turned = tie_mesh(gc_tie(winding=32), test_ties.REMAP, "tie", RAC3)
         self.assertEqual(turned.faces[("tie", 7)], [(2, 1, 0)])
+
+    def test_tie_multipass_covers_its_shaders_faces(self):
+        # Going Commando's second pass (packet byte 0xb): shader 1's faces drawn again with
+        # material 1, which blends 0xA8 (Cs x FIX 0x80), so they show it, with the pass's normals and
+        # its unlit colour. Shader 2's pass (material 0) blends as the GS reads 0: not drawn.
+        data = gc_tie()
+        struct.pack_into("<IIB", data, 0x120 + 80 + 64, 0xA8, 0x80, 0x42)
+        block = len(data)
+        data[0x74], data[0x7b], data[0x7e], data[0x7f] = 2, (block - 0x80) // 16, 1, 2
+        data += struct.pack("<4I", 80, 0, 0, 0) + bytes((255, 255, 255, 128)) + bytes(12)
+        data += struct.pack("<4I", 4, 1, 0, 0)
+        data += struct.pack("<5I", *PACKED_NORMALS) + bytes(12)
+        mesh = tie_mesh(data, test_ties.REMAP, "tie", RAC2)
+        self.assertEqual(mesh.faces, {("tie", 8, 0, True): [(0, 1, 2), (3, 4, 5)]})
+        self.assertEqual(mesh.normals[:3], [(0.0, 1.0, 0.0), (-1.0, 0.0, 0.0), (1.0, 0.0, 0.0)])
+        self.assertEqual(mesh.light_slots[:3], [REFLECTION_SLOT] * 3)
+        self.assertEqual(mesh.colours, [MULTIPASS_COLOUR] * 3 + [(1.0, 1.0, 1.0, 1.0)] * 3)
+        # A kind (byte 0xe) without bit 0 holds STs, mapped by a table not read here: left out.
+        data[0x7e] = 4
+        self.assertIsNone(tie_mesh(data, test_ties.REMAP, "tie", RAC2).colours)
+        data[0x7e] = 1
+        struct.pack_into("<I", data, block + 0x20, 3)
+        with self.assertRaisesRegex(FormatError, "multipass"):
+            tie_mesh(data, test_ties.REMAP, "tie", RAC2)
+
+    def test_tie_multipass_adds_its_faces_over_the_shaders(self):
+        # Shader 2's pass is material 0, which blends 0x68 with FIX 0x66 (Cs x FIX + Cd): its faces
+        # stay, and copies of them with the pass's material, normals and colour are added over them.
+        data = gc_tie()
+        struct.pack_into("<IIB", data, 0x120 + 64, 0x68, 0x66, 0x42)
+        block = len(data)
+        data[0x74], data[0x7b], data[0x7e], data[0x7f] = 2, (block - 0x80) // 16, 1, 2
+        data += struct.pack("<4I", 160, 0, 0, 0) + bytes((255, 255, 255, 128)) + bytes(12)
+        data += struct.pack("<4I", 4, 1, 0, 0)
+        data += struct.pack("<5I", *PACKED_NORMALS) + bytes(12)
+        # Shader 1's pass names no material of this class: refused.
+        with self.assertRaisesRegex(FormatError, "material source"):
+            tie_mesh(data, test_ties.REMAP, "tie", RAC2)
+        struct.pack_into("<I", data, block, 0)
+        mesh = tie_mesh(data, test_ties.REMAP, "tie", RAC2)
+        self.assertEqual(mesh.faces, {("tie", 7, 0, False, 0x66): [(3, 4, 5), (9, 10, 11)],
+                                      ("tie", 7): [(0, 1, 2)], ("tie", 8): [(6, 7, 8)]})
+        self.assertEqual(mesh.positions[9:], mesh.positions[6:9])
+        self.assertEqual(mesh.normals[9:], [(0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (0.0, -1.0, 0.0)])
+        self.assertEqual(mesh.light_slots[9:], [REFLECTION_SLOT] * 3)
+        self.assertEqual(mesh.colours[9:], [MULTIPASS_COLOUR] * 3)
 
     def test_tie_and_shrub_instances_of_the_later_games(self):
         data = bytearray(0x40 + 0x60 + 0x70 + 0x20)
@@ -232,10 +288,10 @@ class ReaderTests(unittest.TestCase):
     def test_deadlocked_skeleton_rows(self):
         data = bytearray(test_moby_anim.fixture())
         expected = bind_pose(bytes(data), 2, 0x100, 0x180)
-        # The same matrices as three rows of four floats, translation in the fourth column.
+        # The same matrices as three rows of four floats: the transpose, the translation in the fourth column.
         for j in range(2):
             rows = [struct.unpack_from("<4f", data, 0x100 + j * 64 + r * 16) for r in range(4)]
-            packed = b"".join(struct.pack("<4f", *rows[r][:3], rows[3][r]) for r in range(3))
+            packed = b"".join(struct.pack("<4f", *(rows[c][r] for c in range(4))) for r in range(3))
             data[0x300 + j * 48:0x300 + (j + 1) * 48] = packed
         # Parents by number: 0x7f for none, joint 0 with bit 7 set (Wrench's recover_moby_joints).
         struct.pack_into("<I", data, 0x18c, 0x7f)

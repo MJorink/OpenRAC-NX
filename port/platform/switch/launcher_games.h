@@ -10,7 +10,7 @@
 
 #include "fixes.h"
 #include "platform/switch/settings_rows.h"
-#include "scene/switch_games.h"
+#include "polaris/features/scene/switch_games.h"
 
 namespace openrac::platform::launcher_games {
 

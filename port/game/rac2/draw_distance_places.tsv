@@ -1,0 +1,23 @@
+# Going Commando: places whose mobys keep the game's own draw distance at every Draw distance.
+# Siberius keeps the area on top of its mountain (z 430 and up) over the valley, with no ground in it until
+# the game loads that part. The trucks there drive a loop (x 124 to 635, y 258 to 829), and after the
+# ride the four hatches of two of them (classes 4577 and 4578) stay where they stopped, with crates and
+# enemies. Only their draw distances hide them from below, so drawn farther they hang in the sky. The
+# same classes stand in the valley too, so the place is listed, not a class (draw_distance.tsv).
+#
+# Levels with no landing spot give the parked ship (class 3412) the position 20 20 20. The level loader
+# makes it there with a draw distance of 255. Drawn farther, it hangs under Aranos's Flying Lab. The
+# ship is a landmark on the other levels, so the place is listed, not the class.
+# Fields, split by tabs: level, the box's low corner (x, y, z), its high corner, how many.
+# game/common/draw_distance_list.h reads it.
+# level	low	high	mobys
+7	80 60 430	650 845 480	79
+0	19 19 19	21 21 21	1
+5	19 19 19	21 21 21	1
+10	19 19 19	21 21 21	1
+15	19 19 19	21 21 21	1
+22	19 19 19	21 21 21	1
+23	19 19 19	21 21 21	1
+25	19 19 19	21 21 21	1
+26	19 19 19	21 21 21	1
+30	19 19 19	21 21 21	1

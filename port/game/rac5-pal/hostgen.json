@@ -1,0 +1,358 @@
+{
+  "about": "Written by port/trespasser/translator/match/release_carry_rac5.py; do not edit.",
+  "id": "rac5-pal",
+  "title": "Ratchet & Clank: Size Matters (PAL)",
+  "game": "rac5",
+  "serial": "SCES_550.19",
+  "source": "games/rac5/decomp",
+  "frame_rate": 50,
+  "entry": "_start",
+  "overlay_hook": true,
+  "sources": [
+    "src/boot",
+    "src/boot/MCPTRANS_Animate__Ff.cc",
+    "src/boot/MCPTRANS_Render__Fv.cc",
+    "src/boot/MCPTRANS_UpdateStarStreaks__Fv.cc",
+    "src/boot/RENDEREFFECT_SwirlyEdgeBlur__Ff.cc",
+    "src/boot/func_01E75698.cc",
+    "src/boot/func_01E79510.cc",
+    "src/levels/01_pokitaru/LEVEL_01_0981F8.c",
+    "src/levels/01_pokitaru/LEVEL_01_098380.c",
+    "src/levels/shared/ENGINE/par/LEVEL_01_097FB8.c",
+    "src/levels/shared/ENGINE/par/LEVEL_01_098018.c",
+    "src/levels/shared/FRONTEND_002840.c",
+    "src/levels/shared/FRONTEND_0258C0.c",
+    "src/levels/shared/FRONTEND_025908.c",
+    "src/levels/shared/MATERIAL_RegisterForUpdate__FP12Material_PS2.c",
+    "src/levels/shared/Quat_Slerp__FP4QUATPC4QUATT1f.c",
+    "src/levels/shared/RatchetShipExhaust_EmitParticles__FiUiP31RatchetShipExhaust_JointStorageT2f.c",
+    "src/levels/shared/TJZIP_ParseDictionaryCode__FPPUcT0PUi.c",
+    "src/levels/shared/VEC_InverseMat4__FP7MATRIX4PC7MATRIX4.c",
+    "src/levels/shared/VEC_LookAtUpLeft__FP4VEC3T0PC4VEC3.c",
+    "src/levels/shared/VRAM_RenderTo__FP12RenderTargetUi.c",
+    "src/levels/shared/__default_terminate.c",
+    "src/levels/shared/__default_unexpected__Fv.c",
+    "src/levels/shared/func_01E7BBE0.c",
+    "src/levels/shared/sceGimPictureGetPalettePixels__FP13SceGimPictureii.c",
+    "src/levels/shared/sn_dereg_frame.c",
+    "src/levels/shared/sn_reg_frame.c",
+    "src/levels/shared/terminate__Fv.c",
+    "src/levels/shared/unexpected__Fv.c",
+    "src/pal/boot"
+  ],
+  "modules": {
+    "names": "tables/modules",
+    "release": {
+      "tables": "config/versions/pal/levels",
+      "symbols": "tables/symbols.txt"
+    },
+    "programs": [
+      {
+        "overlay": 1,
+        "folder": "01_pokitaru",
+        "file": "LVL/LEVEL_01.REL",
+        "base": "0x00D49F80",
+        "code_end": "0x1F0600"
+      },
+      {
+        "overlay": 2,
+        "folder": "02_ryllus",
+        "file": "LVL/LEVEL_02.REL",
+        "base": "0x00D31780",
+        "code_end": "0x205300"
+      },
+      {
+        "overlay": 3,
+        "folder": "03_kalidon",
+        "file": "LVL/LEVEL_03.REL",
+        "base": "0x00D2D780",
+        "code_end": "0x208D80"
+      },
+      {
+        "overlay": 4,
+        "folder": "04_metalis",
+        "file": "LVL/LEVEL_04.REL",
+        "base": "0x00D2D780",
+        "code_end": "0x209800"
+      },
+      {
+        "overlay": 5,
+        "folder": "05_medical_outpost",
+        "file": "LVL/LEVEL_05.REL",
+        "base": "0x00D53780",
+        "code_end": "0x1DFA00"
+      },
+      {
+        "overlay": 6,
+        "folder": "06_challax",
+        "file": "LVL/LEVEL_06.REL",
+        "base": "0x00D5DF80",
+        "code_end": "0x1DF600"
+      },
+      {
+        "overlay": 7,
+        "folder": "07_dreamtime",
+        "file": "LVL/LEVEL_07.REL",
+        "base": "0x00D33F80",
+        "code_end": "0x204A00"
+      },
+      {
+        "overlay": 8,
+        "folder": "08_dayni_moon",
+        "file": "LVL/LEVEL_08.REL",
+        "base": "0x00CF3780",
+        "code_end": "0x239280"
+      },
+      {
+        "overlay": 9,
+        "folder": "09_inside_clank",
+        "file": "LVL/LEVEL_09.REL",
+        "base": "0x00D63F80",
+        "code_end": "0x1DA480"
+      },
+      {
+        "overlay": 10,
+        "folder": "10_quodrona",
+        "file": "LVL/LEVEL_10.REL",
+        "base": "0x00D40780",
+        "code_end": "0x1F9680"
+      },
+      {
+        "overlay": 15,
+        "folder": "15_giant_clank_metalis",
+        "file": "LVL/LEVEL_15.REL",
+        "base": "0x00DF5780",
+        "code_end": "0x145500"
+      },
+      {
+        "overlay": 16,
+        "folder": "16_multiplayer_01",
+        "file": "LVL/LEVEL_16.REL",
+        "base": "0x00E89780",
+        "code_end": "0x19BF80"
+      },
+      {
+        "overlay": 17,
+        "folder": "17_multiplayer_02",
+        "file": "LVL/LEVEL_17.REL",
+        "base": "0x00E98F80",
+        "code_end": "0x18F680"
+      },
+      {
+        "overlay": 18,
+        "folder": "18_multiplayer_03",
+        "file": "LVL/LEVEL_18.REL",
+        "base": "0x00E89780",
+        "code_end": "0x19D480"
+      },
+      {
+        "overlay": 19,
+        "folder": "19_multiplayer_04",
+        "file": "LVL/LEVEL_19.REL",
+        "base": "0x00E89780",
+        "code_end": "0x19D200"
+      },
+      {
+        "overlay": 20,
+        "folder": "20_multiplayer_lobby",
+        "file": "LVL/LEVEL_20.REL",
+        "base": "0x00F71780",
+        "code_end": "0x0FE500"
+      },
+      {
+        "overlay": 21,
+        "folder": "21_giant_clank_challax",
+        "file": "LVL/LEVEL_21.REL",
+        "base": "0x00DF5780",
+        "code_end": "0x145500"
+      },
+      {
+        "overlay": 22,
+        "folder": "22_skyboard_kalidon",
+        "file": "LVL/LEVEL_22.REL",
+        "base": "0x00E02780",
+        "code_end": "0x14F780"
+      },
+      {
+        "overlay": 23,
+        "folder": "23_skyboard_challax",
+        "file": "LVL/LEVEL_23.REL",
+        "base": "0x00D7E780",
+        "code_end": "0x1C3980"
+      },
+      {
+        "overlay": 24,
+        "folder": "24_treehouse",
+        "file": "LVL/LEVEL_24.REL",
+        "base": "0x00D82F80",
+        "code_end": "0x1C1280"
+      },
+      {
+        "overlay": 0,
+        "folder": "00_frontend",
+        "file": "LVL/FRONTEND.REL",
+        "base": "0x00FD6780",
+        "code_end": "0x028E00"
+      }
+    ]
+  },
+  "skip": [
+    "src/boot/__divdi3.c",
+    "src/boot/__moddi3.c",
+    "src/boot/__muldi3.c",
+    "src/boot/__udivdi3.c",
+    "src/boot/__umoddi3.c",
+    "src/boot/__rethrow.c",
+    "src/boot/__sjpopnthrow.c",
+    "src/boot/__sjthrow.c",
+    "src/boot/__throw.c",
+    "src/boot/radmemcpy.c",
+    "src/boot/radmemset.c",
+    "src/boot/radmemset16.c",
+    "modules/levels/01_pokitaru/1EB8F8.c",
+    "modules/levels/01_pokitaru/1EC868.c",
+    "modules/levels/01_pokitaru/1ECB28.c",
+    "modules/levels/01_pokitaru/1ECCA0.c",
+    "modules/levels/01_pokitaru/1ED500.c",
+    "modules/levels/01_pokitaru/1ED6E0.c",
+    "modules/levels/01_pokitaru/1EDBE8.c",
+    "modules/levels/01_pokitaru/1EDDA0.c",
+    "modules/levels/01_pokitaru/1EDE20.c",
+    "modules/levels/01_pokitaru/037078.c",
+    "modules/levels/01_pokitaru/1EC8E0.c",
+    "modules/levels/01_pokitaru/1EF058.c",
+    "src/boot/ClankTransExhaust_EmitParticles__FiUiUiff.c",
+    "src/boot/MCPFONT_FontPrintCenterScaled__FssPCcff.c",
+    "src/boot/MCPFONT_FontStringPixelLength__FPCcUi.c",
+    "src/boot/MCP_FontStringPixelLength__FPCcUi.c",
+    "src/boot/MCP_InitMaxCharDrop__Fv.c",
+    "src/boot/MEMCARD_SetErrorIfWeStartedOperationFlow__Fv.c",
+    "src/boot/RatchetShipExhaust_EmitParticles__FiUiUifff.c",
+    "src/boot/SND_PlayPositionalSound__FP14SND_PositionalUi.c",
+    "src/boot/SND_UpdateATRAC__Fv.c",
+    "src/boot/SYSTEM_InitGSSettings__FP12RenderTargetT0bUiT2.c",
+    "src/boot/SkyboardTransExhaust_EmitParticles__FiUiUiff.c",
+    "src/boot/func_01E678A0.c",
+    "src/boot/func_01E67D40.c",
+    "src/boot/func_1E92B40.c"
+  ],
+  "includes": [
+    "src/boot",
+    "src/levels/shared",
+    "third_party/newlib-1.8.2/newlib/libc/include",
+    "third_party/newlib-1.8.2/newlib/libc/stdio"
+  ],
+  "defines": [
+    "__builtin_rac5_sync()=((void)0)",
+    "__builtin_rac5_debug_break()=__asm__ __volatile__(\"break 1\")",
+    "alloca=__builtin_alloca"
+  ],
+  "headers": "../rac5-ntsc/headers",
+  "names": {
+    "code": [
+      "^func_L(?P<overlay>\\d\\d)_(?P<addr>[0-9A-F]{8})(?:_\\d+)?$",
+      "^func_(?P<addr>0?1[EF][0-9A-F]{5})$"
+    ],
+    "data": [
+      "^(?:D|func)_L(?P<overlay>\\d\\d)_(?P<addr>[0-9A-F]{8})(?:_\\d+)?$",
+      "^(?:D|func)_(?P<addr>0?1[EF][0-9A-F]{5})$"
+    ]
+  },
+  "derived": {
+    "table": "tables/symbols.txt"
+  },
+  "libraries": "libraries.tsv",
+  "roots": [
+    "_start",
+    "main",
+    "supplement_crt0",
+    "__main",
+    "LookAt__Q34scee3Psp3GumPC14ScePspFVector3N21",
+    "RENDEREFFECT_SwirlyEdgeBlur__Ff",
+    "YUV_16_4x2_even",
+    "YUV_32_4x2_even",
+    "YUV_32a_4x2_even",
+    "__builtin_vec_new",
+    "__rethrow",
+    "__sjpopnthrow",
+    "__throw_bad_cast",
+    "__throw_bad_typeid",
+    "memmove",
+    "strncat"
+  ],
+  "overrides": "hand/overrides.tsv",
+  "own_units": "hand/units.tsv",
+  "module_forwarders": {
+    "func_L00_00FEED90": [
+      "void *"
+    ],
+    "func_L00_00FF03B0": [
+      "void *"
+    ],
+    "func_L01_00D9B9B8": [
+      "void *",
+      "float"
+    ],
+    "func_L01_00EA0980": [
+      "void *"
+    ],
+    "func_L01_00EA09F0": [
+      "void *"
+    ],
+    "func_L01_00ED21A8": [
+      "void *"
+    ],
+    "func_L01_00ED3770": [
+      "void *",
+      "float"
+    ],
+    "func_L02_00EF39D0": [
+      "unsigned int"
+    ],
+    "func_L04_00EA05C0": [
+      "unsigned int"
+    ],
+    "func_L16_00F36030": [],
+    "func_L20_01058B98": [
+      "int"
+    ]
+  },
+  "records_by_address": true,
+  "records_in_registers": true,
+  "asm": {
+    "enabled": true,
+    "discover_entries": true,
+    "dirs": [],
+    "gp": "0x01F300F0",
+    "retail": {
+      "exe": "baserom/pal/SCES_550.19"
+    },
+    "cop0_count": true,
+    "wide_register_calls": true,
+    "leave": {
+      "func_L00_00FF7880": "not a function: a branch target inside FRONTEND.REL + 0x01FFC0, whose C is a unit",
+      "func_01E970B8": "not a function: where __throw, __rethrow, __sjthrow and __sjpopnthrow go on after a jump, which host/cxx_runtime.c answers for",
+      "func_01E97220": "not a function: where __throw, __rethrow, __sjthrow and __sjpopnthrow go on after a jump, which host/cxx_runtime.c answers for",
+      "func_01E97A7C": "not a function: where __throw, __rethrow, __sjthrow and __sjpopnthrow go on after a jump, which host/cxx_runtime.c answers for",
+      "func_01E97C64": "not a function: where __throw, __rethrow, __sjthrow and __sjpopnthrow go on after a jump, which host/cxx_runtime.c answers for",
+      "func_01EC0400": "not a function: __smakebuf's flag 0x400 beside the upper half of an address, read as one address"
+    }
+  },
+  "file_statics": true,
+  "ps2_float": "every",
+  "locals_from_zero": true,
+  "assembly_allow": "checks/assembly_allow.tsv",
+  "tick_rate": 50,
+  "release": {
+    "version": "pal",
+    "table": "release/release_names.json"
+  },
+  "hand_shared": {
+    "dir": "../rac5-ntsc/hand",
+    "names": "hand/names.tsv"
+  },
+  "host_shared": [
+    "../rac5-ntsc/host"
+  ],
+  "profile_shared": "../rac5-ntsc/profile.cpp"
+}

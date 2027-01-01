@@ -1,4 +1,4 @@
-# Functions the rac1 programs bind differently, on purpose or known (port/tools/versionmap/parity.py).
+# Functions the rac1 programs bind differently, on purpose or known (port/trespasser/translator/match/parity.py).
 # Every other difference fails the build. Remove a row when the versions agree again.
 # PAL v2.00 name	place (boot, level, or * for every place)	the programs that differ	why
 # Also: a name, "sig" (its row's C type differs); an address (L13:001D9E40), "data" (no evidence for it).
@@ -56,10 +56,11 @@ func_L00_001F2BE8	00	rac1-ntsc	the NTSC decomp has no C for it: the port's own (
 func_L00_001F34F0	00	rac1-ntsc	the NTSC decomp has no C for it: the port's own (its row names the file) stands in; PAL's decomp has C
 func_L00_00252D20	*	rac1-ntsc	the NTSC decomp has no C for it: the port's own (its row names the file) stands in; PAL's decomp has C
 func_L00_0025AC00	sig	rac1-ntsc	the NTSC decomp puts PostHitMessage's damage last; rac1-ntsc's rac1_version.h maps world.c's call to that order
-func_L01_002F74D0	sig	rac1-ntsc	the NTSC decomp declares the Novalis water draws without the moby; each disc has its own host C for them (rac1-pal/host/water.c, rac1-ntsc/host/water.c)
-func_L01_002F7528	sig	rac1-ntsc	the NTSC decomp declares the Novalis water draws without the moby; each disc has its own host C for them (rac1-pal/host/water.c, rac1-ntsc/host/water.c)
-func_L01_002FFF00	sig	rac1-ntsc	the NTSC decomp declares the Novalis water draws without the moby; each disc has its own host C for them (rac1-pal/host/water.c, rac1-ntsc/host/water.c)
-func_L01_0030AFD0	sig	rac1-ntsc	the NTSC decomp declares the Novalis water draws without the moby; each disc has its own host C for them (rac1-pal/host/water.c, rac1-ntsc/host/water.c)
+func_L01_002F74D0	sig	rac1-ntsc	the NTSC decomp declares the Novalis water draws without the moby; rac1_version.h's novalis_draw_params says which
+func_L01_002F7528	sig	rac1-ntsc	the NTSC decomp declares the Novalis water draws without the moby; rac1_version.h's novalis_draw_params says which
+func_L01_002FFF00	sig	rac1-ntsc	the NTSC decomp declares the Novalis water draws without the moby; rac1_version.h's novalis_draw_params says which
+func_L01_0030AFD0	sig	rac1-ntsc	the NTSC decomp declares the Novalis water draws without the moby; rac1_version.h's novalis_draw_params says which
+func_L09_0021E770	sig	rac1-ntsc	the NTSC decomp puts the strips' count before the texture's step; rac1_version.h's gaspar_strips_params says which order
 func_L00_001F1D20	*	rac1-ntsc	the NTSC decomp's catalogue folds the levels' copies into the executable's collision kernel, which the port answers with its own C (rac1/host/collision.c) in every place; PAL names the levels' copy apart and runs its decomp C there
 func_L00_001F2BE8	*	rac1-ntsc	the NTSC decomp's catalogue folds the levels' copies into the executable's collision kernel, which the port answers with its own C (rac1/host/collision.c) in every place; PAL names the levels' copy apart and runs its decomp C there
 func_L00_001F34F0	*	rac1-ntsc	the NTSC decomp's catalogue folds the levels' copies into the executable's collision kernel, which the port answers with its own C (rac1/host/collision.c) in every place; PAL names the levels' copy apart and runs its decomp C there
@@ -67,4 +68,5 @@ func_L00_002569F8	*	rac1-ntsc	MobyProc: the NTSC decomp's catalogue folds the le
 func_001F7DD8	*	rac1-ntsc	VU0 math only the console's quad renderer calls, which the port replaces; the NTSC decomp names the levels' copy apart (FUN_L00_001fd108), so it keeps the game's code there, never reached
 func_001F7E98	*	rac1-ntsc	VU0 math only the console's quad renderer calls, which the port replaces; the NTSC decomp names the levels' copy apart (FUN_L00_001fd1c8, hand C), so it keeps that code there, never reached
 func_0020C738	*	rac1-ntsc	WadDecompress's toSPR window: only the hand-written WadDecompress calls it, and the NTSC port answers both of its copies with host C (rac1/host/hand.c, rac1-ntsc/host/catalogue.c)
+func_00218928	*	rac1-ntsc	create_part: the NTSC decomp names the levels' copy apart (FUN_L00_002678b8), whose C calls func_L00_00268760, where the port notes the particle; PAL's copy runs its own C and is noted itself
 func_L17_002EBF08	sig	rac1-ntsc	the NTSC decomp's lock marker takes its four floats first; the other programs come from assembly, colour bytes first. rac1-ntsc's rac1_version.h (RAC1_LOCK_MARKER_FLOATS_FIRST) gives hud.c's wrap that order

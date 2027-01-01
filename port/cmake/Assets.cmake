@@ -4,10 +4,11 @@
 # The libraries every program shares that need no window:
 #
 #   openrac_assets   the games' data formats, read from the player's disc
-#                    (no GL, no SDL): assets/
+#                    (no GPU, no SDL): assets/
 #   openrac_media    the movies (PSS, MPEG-2 video) and ADPCM sound: media/
-#   openrac_audio    the sound engine the games' sound library drives: audio/
 #   openrac-extractor  sets a game up from the player's disc: extract/
+#
+# The sound engine's libraries are in cmake/Taunter.cmake.
 #
 # Each library takes every .cpp of its directory; each tests/<module>/*.cpp is
 # a test program of its own (tests/<module>/foo.cpp -> <module>_foo_test;
@@ -125,7 +126,8 @@ openrac_write_versions("${OPENRAC_GENERATED}/assets_versions.inc")
 #                     baked lighting
 #   assets/world/     what the game reads about a level: collision,
 #                     occlusion, cameras, the gameplay file, water, fonts, HUD
-#   assets/sound/     sound banks, VAG, PSS movies (containers)
+#   assets/sound/     PSS movies (a container; the sound's own formats are taunter/formats/)
+# assets/online_map/ is not one of them: it changes a level's data instead of reading it.
 openrac_add_module(openrac_assets_core assets)
 target_include_directories(openrac_assets_core PRIVATE "${OPENRAC_GENERATED}")
 add_library(openrac_assets INTERFACE)
@@ -153,13 +155,17 @@ foreach(part geometry world)
   endif()
 endforeach()
 
+# A movie's sound is ADPCM, which Taunter decodes (cmake/Taunter.cmake).
+if(TARGET openrac_assets_sound)
+  target_link_libraries(openrac_assets_sound PRIVATE openrac_taunter_formats)
+endif()
+
+# A custom map for Up Your Arsenal's online play, checked and put over its base map.
+openrac_add_module(openrac_online_map assets/online_map openrac_assets_core openrac_assets_disc)
+openrac_add_module_tests(online_map openrac_online_map)
+
 openrac_add_module(openrac_media media openrac_assets)
 openrac_add_module_tests(media openrac_media)
-
-if(TARGET openrac_media)
-  openrac_add_module(openrac_audio audio openrac_assets openrac_media)
-  openrac_add_module_tests(audio openrac_audio)
-endif()
 
 # The extractor: every extract/*.cpp but main.cpp is openrac_extract (tested),
 # main.cpp is openrac-extractor.
@@ -173,6 +179,12 @@ if(extractor_sources)
     add_executable(openrac-extractor extract/main.cpp)
     target_link_libraries(openrac-extractor PRIVATE openrac_extract)
     openrac_warnings(openrac-extractor)
+    # The program's command line and exit statuses, pinned for the extractor's refactor.
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_FOUND)
+      add_test(NAME extract_cli COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_extractor_cli.py" "$<TARGET_FILE:openrac-extractor>")
+    endif()
   endif()
   openrac_add_module_tests(extract openrac_extract)
 endif()

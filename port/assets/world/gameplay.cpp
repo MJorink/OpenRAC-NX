@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 #include "assets/world/known_games.h"
 
@@ -75,29 +76,53 @@ constexpr std::array<std::string_view, kGameplaySectionCount> kSectionNames{
 // at 0x84 run from the bank's end to the cameras' start (word 0x08) as Going Commando's.
 constexpr std::size_t kRac2HeaderWords = 40;
 
-// Whether `game` keeps Going Commando's header.
+// Deadlocked's header: 36 offsets, in the order its loader (func_L00_005D41D8) places them. It has
+// no environment transitions (its light bank is in the art file) and its records are of other
+// sizes, so no section a reader here takes is placed; only its mobys' light is read
+// (read_placed_moby_lights).
+constexpr std::size_t kRac4HeaderWords = 36;
+
+// Whether `game` has one of the later games' headers, which are placed section by section.
 bool later_header(Game game) {
-    return game == Game::Rac2 || game == Game::Rac3;
+    return game == Game::Rac2 || game == Game::Rac3 || game == Game::Rac4;
 }
 
 // The byte position of a section's offset in `game`'s header, or none when it is not placed.
 std::optional<std::size_t> pointer_of(Game game, GameplaySection section) {
+    // Ratchet & Clank's header is one word per section, in GameplaySection's order.
     if (!later_header(game)) {
         return 4 * static_cast<std::size_t>(section);
     }
 
-    switch (section) {
-        case GameplaySection::DirectionalLights:
-            return 0x04;
-        case GameplaySection::EnvTransitions:
-            return 0x84;
-        default:
-            return std::nullopt;
+    // No section a reader here takes is where another game has it.
+    if (game == Game::Rac4) {
+        return std::nullopt;
     }
+
+    // Up Your Arsenal keeps the background and fog at the first offset on both discs.
+    if (game == Game::Rac3 && section == GameplaySection::LevelSettings) {
+        return 0;
+    }
+
+    // The later games put their directional lights at the second offset.
+    if (section == GameplaySection::DirectionalLights) {
+        return 0x04;
+    }
+
+    // The env transitions' offset is the header's word at 0x84.
+    if (section == GameplaySection::EnvTransitions) {
+        return 0x84;
+    }
+
+    return std::nullopt;
 }
 
 // How many offsets `game`'s header holds.
 std::size_t header_words(Game game) {
+    if (game == Game::Rac4) {
+        return kRac4HeaderWords;
+    }
+
     return later_header(game) ? kRac2HeaderWords : kGameplaySectionCount;
 }
 
@@ -111,7 +136,233 @@ std::size_t index_of(s32 value, const char* what) {
     return static_cast<std::size_t>(value);
 }
 
+// Reads instance `i`'s record at `r`, checking the record's own size field.
+MobyInstance read_moby_instance(ByteView g, std::size_t r, std::size_t i) {
+    MobyInstance m;
+
+    m.size = g.s32_at(r);
+
+    // Every instance record carries its own size, which must match the layout read here.
+    if (m.size != static_cast<s32>(kMobyInstanceSize)) {
+        fail("moby instance {}: size {:#x}, expected 0x78", i, m.size);
+    }
+
+    m.mission = g.s32_at(r + 0x04);
+    m.spawn_flags = g.s32_at(r + 0x08);
+    m.spawn_id = g.s32_at(r + 0x0c);
+    m.start_value = g.s32_at(r + 0x10);
+    m.start_value_done = g.s32_at(r + 0x14);
+    m.class_id = g.s32_at(r + 0x18);
+    m.scale = g.f32_at(r + 0x1c);
+    m.draw_distance = g.s32_at(r + 0x20);
+    m.update_distance = g.s32_at(r + 0x24);
+    m.unused_28 = g.s32_at(r + 0x28);
+    m.unused_2c = g.s32_at(r + 0x2c);
+
+    // Three components per vector: position, rotation and colour.
+    for (std::size_t k = 0; k < 3; ++k) {
+        m.position[k] = g.f32_at(r + 0x30 + 4 * k);
+        m.rotation[k] = g.f32_at(r + 0x3c + 4 * k);
+        m.colour[k] = g.s32_at(r + 0x64 + 4 * k);
+    }
+
+    m.group = g.s32_at(r + 0x48);
+    m.is_rooted = g.s32_at(r + 0x4c);
+    m.rooted_distance = g.f32_at(r + 0x50);
+    m.unknown_54 = g.s32_at(r + 0x54);
+    m.pvar_index = g.s32_at(r + 0x58);
+    m.occlusion = g.s32_at(r + 0x5c);
+    m.mode_bits = g.s32_at(r + 0x60);
+    m.light = g.s32_at(r + 0x70);
+    m.unknown_74 = g.s32_at(r + 0x74);
+
+    return m;
+}
+
+// The later games' moby list: its offset in the header, and the size of a record.
+constexpr std::size_t kGcMobyPointer = 0x4c;
+constexpr std::size_t kGcMobySize = 0x88;
+
+// Where a later game's moby list keeps what lights a moby.
+struct MobyLightLayout {
+    std::size_t pointer;      // the list's offset in the header
+    std::size_t record_size;  // one moby
+    std::size_t position;     // three floats
+    std::size_t colour;       // three s32, 0 to 255
+    std::size_t light;        // s32: the light set in its low byte
+};
+
+constexpr MobyLightLayout kGcMobyLight{kGcMobyPointer, kGcMobySize, 0x40, 0x74, 0x80};
+// Deadlocked's records (func_L00_005D2BE8 reads them).
+constexpr MobyLightLayout kRac4MobyLight{0x30, 0x70, 0x28, 0x5C, 0x68};
+
+// Going Commando stores the count before a 16-byte aligned array of fixed-size records.
+ByteView gc_placements(ByteView gameplay, std::size_t pointer, std::size_t record_size) {
+    const auto offset = gameplay.u32_at(pointer);
+
+    if (offset == 0) {
+        return {};
+    }
+
+    const auto section = gameplay.tail(offset);
+    const auto records = section.tail(16);
+    const auto count = index_of(section.s32_at(0), "placement count");
+
+    if (count > records.size() / record_size) {
+        fail("gameplay: {} placement records do not fit at {:#x}", count, offset);
+    }
+
+    return records.sub(0, count * record_size);
+}
+
+// Group offsets are relative to the aligned member data; bit 15 marks the last member.
+std::vector<std::vector<u16>> gc_scenery_groups(
+    ByteView gameplay, std::size_t pointer, std::size_t placement_count
+) {
+    const auto offset = gameplay.u32_at(pointer);
+
+    if (offset == 0) {
+        return {};
+    }
+
+    const auto section = gameplay.tail(offset);
+    const auto table = section.tail(16);
+    const auto count = index_of(section.s32_at(0), "scenery group count");
+
+    if (count > table.size() / sizeof(s32)) {
+        fail("gameplay: {} scenery group offsets do not fit at {:#x}", count, offset);
+    }
+
+    const auto offsets = table.sub(0, count * sizeof(s32));
+    const auto member_offset = (offsets.size() + 15) & ~std::size_t{15};
+    const auto members = table.sub(member_offset, section.u32_at(4));
+    std::vector<std::vector<u16>> groups(count);
+
+    for (std::size_t index = 0; index < groups.size(); ++index) {
+        const auto start = offsets.s32_at(index * sizeof(s32));
+
+        if (start == -1) {
+            continue;
+        }
+
+        for (auto at = index_of(start, "scenery group offset");; at += sizeof(u16)) {
+            const auto entry = members.u16_at(at);
+            const auto placement = static_cast<u16>(entry & 0x7fff);
+
+            if (placement >= placement_count) {
+                fail("scenery group {} references missing placement {}", index, placement);
+            }
+
+            groups[index].push_back(placement);
+
+            if ((entry & 0x8000) != 0) {
+                break;
+            }
+        }
+    }
+
+    return groups;
+}
+
+// The controller attaches to the nearest tie in XY. Equal distances keep the first group.
+std::optional<std::size_t> nearest_gc_tie_group(
+    ByteView ties,
+    const std::vector<std::vector<u16>>& groups,
+    std::size_t tie_size,
+    float x,
+    float y
+) {
+    float closest = std::numeric_limits<float>::infinity();
+    std::size_t match = 0;
+
+    for (std::size_t group = 0; group < groups.size(); ++group) {
+        for (const auto tie : groups[group]) {
+            const auto record = tie * tie_size;
+            const float dx = x - ties.f32_at(record + 0x40);
+            const float dy = y - ties.f32_at(record + 0x44);
+            const float distance = dx * dx + dy * dy;
+
+            if (distance < closest) {
+                closest = distance;
+                match = group;
+            }
+        }
+    }
+
+    constexpr float kMaximumDistanceSquared = 4.0f;
+
+    return closest <= kMaximumDistanceSquared ? std::optional{match} : std::nullopt;
+}
+
 }  // namespace
+
+DobboBuildingScenery read_dobbo_building_scenery(ByteView gameplay) {
+    constexpr std::size_t kTieSize = 0x60;
+    constexpr std::size_t kShrubSize = 0x70;
+    constexpr u32 kBuildingController = 3389;
+    const auto ties = gc_placements(gameplay, 0x34, kTieSize);
+    const auto shrubs = gc_placements(gameplay, 0x40, kShrubSize);
+    const auto mobys = gc_placements(gameplay, kGcMobyPointer, kGcMobySize);
+
+    DobboBuildingScenery scenery{
+        std::vector<bool>(ties.size() / kTieSize), std::vector<bool>(shrubs.size() / kShrubSize)
+    };
+    const auto tie_groups = gc_scenery_groups(gameplay, 0x38, scenery.ties.size());
+    const auto shrub_groups = gc_scenery_groups(gameplay, 0x44, scenery.shrubs.size());
+
+    // barrier_pieces_update attaches the shrub group with the same index as its tie group.
+    for (std::size_t at = 0; at < mobys.size(); at += kGcMobySize) {
+        if (mobys.u32_at(at + 0x28) != kBuildingController) {
+            continue;
+        }
+
+        const auto match = nearest_gc_tie_group(
+            ties, tie_groups, kTieSize, mobys.f32_at(at + 0x40), mobys.f32_at(at + 0x44)
+        );
+
+        if (!match) {
+            continue;
+        }
+
+        for (const auto tie : tie_groups[*match]) {
+            scenery.ties[tie] = true;
+        }
+
+        if (*match < shrub_groups.size()) {
+            for (const auto shrub : shrub_groups[*match]) {
+                scenery.shrubs[shrub] = true;
+            }
+        }
+    }
+
+    return scenery;
+}
+
+std::vector<PlacedMobyLight> read_placed_moby_lights(Game game, ByteView gameplay) {
+    // Deadlocked's light word holds the moby's two light sets, their cross-fade and another byte.
+    constexpr s32 kFirstLightSet = 0xFF;
+    const auto& layout = game == Game::Rac4 ? kRac4MobyLight : kGcMobyLight;
+    const auto mobys = gc_placements(gameplay, layout.pointer, layout.record_size);
+    std::vector<PlacedMobyLight> lights(mobys.size() / layout.record_size);
+
+    for (std::size_t index = 0; index < lights.size(); ++index) {
+        const auto record = index * layout.record_size;
+        auto& light = lights[index];
+
+        for (std::size_t axis = 0; axis < light.position.size(); ++axis) {
+            light.position[axis] = mobys.f32_at(record + layout.position + 4 * axis);
+            light.colour[axis] = mobys.s32_at(record + layout.colour + 4 * axis);
+        }
+
+        light.light = mobys.s32_at(record + layout.light);
+
+        if (game == Game::Rac4) {
+            light.light &= kFirstLightSet;
+        }
+    }
+
+    return lights;
+}
 
 // Throws (via at()) for a value outside the enum.
 std::string_view gameplay_section_name(GameplaySection section) {
@@ -120,7 +371,8 @@ std::string_view gameplay_section_name(GameplaySection section) {
 
 // Borrows the bytes; the caller keeps them alive. Fails when the header does not fit.
 GameplayFile::GameplayFile(Game game, ByteView bytes) : m_game(game), m_bytes(bytes) {
-    // Going Commando's header (and Up Your Arsenal's) is known for the sections pointer_of() places.
+    // The later games' headers are known for the sections pointer_of()
+    // places, so only the other games' layouts are checked.
     if (!later_header(game)) {
         require_world_layout(game, "gameplay file");
     }
@@ -132,6 +384,7 @@ GameplayFile::GameplayFile(Game game, ByteView bytes) : m_game(game), m_bytes(by
 // is not known to place it).
 u32 GameplayFile::offset(GameplaySection section) const {
     const auto pointer = pointer_of(m_game, section);
+
     return pointer ? m_bytes.u32_at(*pointer) : 0;
 }
 
@@ -168,9 +421,12 @@ std::vector<GameplaySectionRange> GameplayFile::sections() const {
 
     // Each section runs to the start of the next one in the file, the last to the end.
     for (std::size_t k = 0; k < out.size(); ++k) {
+        // The later games' headers place only some sections, so the next placed section may not be
+        // the next one in the file; their ends come from every start the header names.
         if (later_header(m_game)) {
             // Going Commando and Up Your Arsenal: the next start of any section, placed or not.
             const auto next = std::upper_bound(starts.begin(), starts.end(), out[k].start);
+
             out[k].end = next != starts.end() ? *next : m_bytes.size();
         } else {
             out[k].end = k + 1 < out.size() ? out[k + 1].start : m_bytes.size();
@@ -227,6 +483,7 @@ LevelSettings read_level_settings(const GameplayFile& file) {
     l.ship_path = g.s32_at(s + 0x3c);
     l.ship_camera_cuboid_first = g.s32_at(s + 0x40);
     l.ship_camera_cuboid_last = g.s32_at(s + 0x44);
+
     return l;
 }
 
@@ -257,48 +514,14 @@ std::vector<MobyInstance> read_moby_instances(const GameplayFile& file) {
 
     g.check(s + 0x10, static_cast<std::size_t>(count) * kMobyInstanceSize, "moby instances");
     std::vector<MobyInstance> out;
+
     out.reserve(static_cast<std::size_t>(count));
 
     // Instances follow the 0x10-byte section header, kMobyInstanceSize bytes each.
     for (std::size_t i = 0; i < static_cast<std::size_t>(count); ++i) {
         const std::size_t r = s + 0x10 + i * kMobyInstanceSize;
-        MobyInstance m;
-        m.size = g.s32_at(r);
 
-        // Every instance record carries its own size, which must match the layout read here.
-        if (m.size != static_cast<s32>(kMobyInstanceSize)) {
-            fail("moby instance {}: size {:#x}, expected 0x78", i, m.size);
-        }
-
-        m.mission = g.s32_at(r + 0x04);
-        m.spawn_flags = g.s32_at(r + 0x08);
-        m.spawn_id = g.s32_at(r + 0x0c);
-        m.start_value = g.s32_at(r + 0x10);
-        m.start_value_done = g.s32_at(r + 0x14);
-        m.class_id = g.s32_at(r + 0x18);
-        m.scale = g.f32_at(r + 0x1c);
-        m.draw_distance = g.s32_at(r + 0x20);
-        m.update_distance = g.s32_at(r + 0x24);
-        m.unused_28 = g.s32_at(r + 0x28);
-        m.unused_2c = g.s32_at(r + 0x2c);
-
-        // Three components per vector: position, rotation and colour.
-        for (std::size_t k = 0; k < 3; ++k) {
-            m.position[k] = g.f32_at(r + 0x30 + 4 * k);
-            m.rotation[k] = g.f32_at(r + 0x3c + 4 * k);
-            m.colour[k] = g.s32_at(r + 0x64 + 4 * k);
-        }
-
-        m.group = g.s32_at(r + 0x48);
-        m.is_rooted = g.s32_at(r + 0x4c);
-        m.rooted_distance = g.f32_at(r + 0x50);
-        m.unknown_54 = g.s32_at(r + 0x54);
-        m.pvar_index = g.s32_at(r + 0x58);
-        m.occlusion = g.s32_at(r + 0x5c);
-        m.mode_bits = g.s32_at(r + 0x60);
-        m.light = g.s32_at(r + 0x70);
-        m.unknown_74 = g.s32_at(r + 0x74);
-        out.push_back(m);
+        out.push_back(read_moby_instance(g, r, i));
     }
 
     return out;
@@ -321,6 +544,7 @@ std::vector<s32> read_class_list(const GameplayFile& file, GameplaySection secti
     }
 
     const std::size_t count = index_of(g.s32_at(s), "class count");
+
     return g.read_array<s32>(s + 0x10, count, "class list");
 }
 
@@ -349,6 +573,129 @@ std::vector<PvarFixup> read_fixup_list(ByteView g, std::size_t at) {
     }
 }
 
+// The highest pvar index any instance or fixup uses, or -1 when none does.
+s32 highest_pvar_index(const std::vector<MobyInstance>& instances, const PvarFixups& fixups) {
+    s32 highest = -1;
+
+    // The highest pvar index any instance uses sets the number of blocks.
+    for (const MobyInstance& m : instances) {
+        highest = std::max(highest, m.pvar_index);
+    }
+
+    // Fixups also name pvar indices, so they count towards the highest.
+    for (const auto* list : {&fixups.moby_links, &fixups.pointers}) {
+        // Take each fixup of this list.
+        for (const PvarFixup& f : *list) {
+            highest = std::max(highest, f.pvar_index);
+        }
+    }
+
+    return highest;
+}
+
+// Copies pvar blocks 0 to `highest` out of `g`, through the table at `table` into the data at
+// `data`; a block that is not in the file stays empty.
+std::vector<std::optional<std::vector<u8>>> copy_pvar_blocks(
+    ByteView g, std::size_t table, std::size_t data, s32 highest
+) {
+    std::vector<std::optional<std::vector<u8>>> blocks;
+
+    // One block per index up to the highest.
+    for (s32 i = 0; i <= highest; ++i) {
+        const std::size_t entry = table + 8 * static_cast<std::size_t>(i);
+        std::optional<std::vector<u8>> block;
+
+        // A table entry outside the file leaves its block empty.
+        if (entry + 8 <= g.size()) {
+            const s32 offset = g.s32_at(entry);
+            const s32 size = g.s32_at(entry + 4);
+            const std::size_t start = data + static_cast<std::size_t>(offset);
+
+            // A block outside the data leaves its block empty rather than failing.
+            if (offset >= 0 && size >= 0 && start <= g.size()
+                && static_cast<std::size_t>(size) <= g.size() - start) {
+                block = g.sub(start, static_cast<std::size_t>(size)).to_vector();
+            }
+        }
+
+        blocks.push_back(std::move(block));
+    }
+
+    return blocks;
+}
+
+// The runtime index of each of `count` instances (0x1acc00[i]): the created instances before it,
+// or -1. `spawned` says which instances the loader created; empty means all.
+std::vector<s32> runtime_moby_indices(std::size_t count, std::span<const bool> spawned) {
+    std::vector<s32> runtime;
+    s32 next = 0;
+
+    // Number the instances the loader creates, in order: a skipped instance gets -1.
+    for (std::size_t i = 0; i < count; ++i) {
+        const bool created = spawned.empty() || i >= spawned.size() || spawned[i];
+
+        runtime.push_back(created ? next++ : -1);
+    }
+
+    return runtime;
+}
+
+// The field at `offset` in block `index` that a fixup names, or null when the block does not
+// exist. Fails when the field is outside the block.
+u8* fixup_field(std::vector<std::optional<std::vector<u8>>>& blocks, s32 index, s32 offset) {
+    // A fixup into a block past the table is ignored.
+    if (index < 0 || static_cast<std::size_t>(index) >= blocks.size()) {
+        return nullptr;
+    }
+
+    std::optional<std::vector<u8>>& slot = blocks[static_cast<std::size_t>(index)];
+
+    // So is a fixup into a block that is not in the file.
+    if (!slot) {
+        return nullptr;
+    }
+
+    std::vector<u8>& block = *slot;
+
+    // A negative offset would address before the block.
+    if (offset < 0) {
+        fail("pvar {}: negative fixup offset {}", index, offset);
+    }
+
+    ByteView(block).check(static_cast<std::size_t>(offset), 4, "pvar fixup field");
+
+    return block.data() + offset;
+}
+
+// Turns the instance index each moby link fixup holds into the instance's runtime index.
+void patch_moby_links(
+    std::vector<std::optional<std::vector<u8>>>& blocks,
+    const std::vector<PvarFixup>& links,
+    const std::vector<s32>& runtime
+) {
+    // Patch each link in turn.
+    for (const PvarFixup& f : links) {
+        u8* p = fixup_field(blocks, f.pvar_index, f.offset);
+
+        // The fixup names a block that does not exist, so there is nothing to patch.
+        if (!p) {
+            continue;
+        }
+
+        s32 value = 0;
+
+        std::memcpy(&value, p, 4);
+
+        // A negative value is the file's "no moby"; leave it.
+        if (value >= 0) {
+            const auto i = static_cast<std::size_t>(value);
+            const s32 r = i < runtime.size() ? runtime[i] : -1;
+
+            std::memcpy(p, &r, 4);
+        }
+    }
+}
+
 }  // namespace
 
 // The moby link list and the pointer list, which the pvar blocks need patched.
@@ -369,6 +716,7 @@ std::vector<u8> read_pvar_shared_data(const GameplayFile& file) {
     }
 
     const std::size_t size = index_of(file.bytes().s32_at(s), "shared data size");
+
     return file.bytes().sub(s + 0x10, size, "pvar shared data").to_vector();
 }
 
@@ -385,8 +733,11 @@ std::vector<PvarSharedRecord> read_pvar_shared_records(const GameplayFile& file)
     const std::size_t size = index_of(g.s32_at(s), "shared data size");
     const std::size_t count = index_of(g.s32_at(s + 4), "shared data count");
     const std::size_t at = s + 0x10 + size;
+
     g.check(at, count * 8, "pvar shared records");
     std::vector<PvarSharedRecord> out;
+
+    out.reserve(count);
 
     // Each record is 8 bytes: two u16 and an s32.
     for (std::size_t k = 0; k < count; ++k) {
@@ -438,103 +789,20 @@ std::vector<std::optional<std::vector<u8>>> read_pvars(
 
     const std::vector<MobyInstance> instances = read_moby_instances(file);
     const PvarFixups fixups = read_pvar_fixups(file);
-    s32 highest = -1;
+    auto blocks = copy_pvar_blocks(g, table, data, highest_pvar_index(instances, fixups));
+    const std::vector<s32> runtime = runtime_moby_indices(instances.size(), spawned);
 
-    // The highest pvar index any instance uses sets the number of blocks.
-    for (const MobyInstance& m : instances) {
-        highest = std::max(highest, m.pvar_index);
-    }
-
-    // Fixups also name pvar indices, so they count towards the highest.
-    for (const auto* list : {&fixups.moby_links, &fixups.pointers}) {
-        // Take each fixup of this list.
-        for (const PvarFixup& f : *list) {
-            highest = std::max(highest, f.pvar_index);
-        }
-    }
-
-    std::vector<std::optional<std::vector<u8>>> blocks;
-
-    // One block per index up to the highest; a block that is not in the file stays empty.
-    for (s32 i = 0; i <= highest; ++i) {
-        const std::size_t entry = table + 8 * static_cast<std::size_t>(i);
-        std::optional<std::vector<u8>> block;
-
-        // A table entry outside the file leaves its block empty.
-        if (entry + 8 <= g.size()) {
-            const s32 offset = g.s32_at(entry);
-            const s32 size = g.s32_at(entry + 4);
-            const std::size_t start = data + static_cast<std::size_t>(offset);
-
-            // A block outside the data leaves its block empty rather than failing.
-            if (offset >= 0 && size >= 0 && start <= g.size()
-                && static_cast<std::size_t>(size) <= g.size() - start) {
-                block = g.sub(start, static_cast<std::size_t>(size)).to_vector();
-            }
-        }
-
-        blocks.push_back(std::move(block));
-    }
-
-    // The runtime index of instance i (0x1acc00[i]): the created instances
-    // before it, or -1.
-    std::vector<s32> runtime;
-    s32 next = 0;
-
-    // Number the instances the loader creates, in order: a skipped instance gets -1.
-    for (std::size_t i = 0; i < instances.size(); ++i) {
-        const bool created = spawned.empty() || i >= spawned.size() || spawned[i];
-        runtime.push_back(created ? next++ : -1);
-    }
-
-    // The block and field a fixup names, when the block exists.
-    auto field = [&](s32 index, s32 offset) -> u8* {
-        // A fixup into a block that does not exist is ignored.
-        if (index < 0 || static_cast<std::size_t>(index) >= blocks.size()
-            || !blocks[static_cast<std::size_t>(index)]) {
-            return nullptr;
-        }
-
-        auto& block = *blocks[static_cast<std::size_t>(index)];
-
-        // A negative offset would address before the block.
-        if (offset < 0) {
-            fail("pvar {}: negative fixup offset {}", index, offset);
-        }
-
-        ByteView(block).check(static_cast<std::size_t>(offset), 4, "pvar fixup field");
-        return block.data() + offset;
-    };
-
-    // Moby link fixups hold instance indices; turn each into the runtime moby index.
-    for (const PvarFixup& f : fixups.moby_links) {
-        u8* p = field(f.pvar_index, f.offset);
-
-        // The fixup names a block that does not exist, so there is nothing to patch.
-        if (!p) {
-            continue;
-        }
-
-        s32 value;
-        std::memcpy(&value, p, 4);
-
-        // A negative value is the file's "no moby"; leave it.
-        if (value >= 0) {
-            const auto i = static_cast<std::size_t>(value);
-            const s32 r = i < runtime.size() ? runtime[i] : -1;
-            std::memcpy(p, &r, 4);
-        }
-    }
+    patch_moby_links(blocks, fixups.moby_links, runtime);
 
     // Pointer fixups stay block-relative here, but their offsets are still checked.
     for (const PvarFixup& f : fixups.pointers) {
-        field(f.pvar_index, f.offset);  // checked only: kept block-relative
+        fixup_field(blocks, f.pvar_index, f.offset);  // checked only: kept block-relative
     }
 
     // Shared records patch a data offset into each block that uses the shared data.
     for (const PvarSharedRecord& r : read_pvar_shared_records(file)) {
         // Only blocks that exist take a patch.
-        if (u8* p = field(r.pvar_index, r.offset)) {
+        if (u8* p = fixup_field(blocks, r.pvar_index, r.offset)) {
             std::memcpy(p, &r.data_offset, 4);
         }
     }
@@ -545,6 +813,7 @@ std::vector<std::optional<std::vector<u8>>> read_pvars(
 // The fog colour of one side, as 8-bit channels from the low three bytes.
 std::array<u8, 3> EnvTransition::fog_rgb(std::size_t side_index) const {
     const u32 c = fog_colour.at(side_index);
+
     return {static_cast<u8>(c), static_cast<u8>(c >> 8), static_cast<u8>(c >> 16)};
 }
 
@@ -560,8 +829,10 @@ EnvTransitions read_env_transitions(const GameplayFile& file) {
 
     const std::size_t count = index_of(g.s32_at(s), "env transition count");
     EnvTransitions out;
+
     out.circles = g.read_array<std::array<float, 4>>(s + 0x10, count, "env transition circles");
     const std::size_t records = s + 0x10 + 16 * count;
+
     g.check(records, count * 0x80, "env transitions");
 
     // Each transition record is 0x80 bytes, after the circles.
@@ -590,6 +861,7 @@ EnvTransitions read_env_transitions(const GameplayFile& file) {
 
             z.fog_colour[k] = g.u32_at(r + 0x54 + 4 * k);
             const std::size_t side = r + 0x5c + 16 * k;
+
             z.side[k] =
                 {g.f32_at(side), g.f32_at(side + 4), g.f32_at(side + 8), g.f32_at(side + 12)};
         }
@@ -600,6 +872,44 @@ EnvTransitions read_env_transitions(const GameplayFile& file) {
     }
 
     return out;
+}
+
+EnvTransitionView closest_env_transition(
+    std::span<const EnvTransition> transitions, const std::array<float, 3>& position
+) {
+    EnvTransitionView closest;
+    float best = std::numeric_limits<float>::infinity();
+
+    for (const auto& volume : transitions) {
+        std::array<float, 3> local{};
+        float distance_squared = 0;
+
+        for (std::size_t axis = 0; axis < local.size(); ++axis) {
+            const auto& inv = volume.inverse;
+            const float x = inv[0][axis], y = inv[1][axis], z = inv[2][axis];
+            const float norm_squared = x * x + y * y + z * z;
+
+            local[axis] = position[0] * x + position[1] * y + position[2] * z + inv[3][axis];
+
+            if (!(norm_squared > 0) || !std::isfinite(norm_squared)
+                || !std::isfinite(local[axis])) {
+                distance_squared = std::numeric_limits<float>::infinity();
+                break;
+            }
+
+            // Convert the gap on each orthogonal cuboid axis back to world units.
+            const float excess = local[axis] - std::clamp(local[axis], -1.f, 1.f);
+
+            distance_squared += excess * excess / norm_squared;
+        }
+
+        if (distance_squared < best && (volume.lerps_fog() || volume.lerps_hero_light())) {
+            best = distance_squared;
+            closest = {&volume, std::clamp((local[0] + 1.f) * .5f, 0.f, 1.f)};
+        }
+    }
+
+    return closest;
 }
 
 // The point light records and the grid that indexes them; both sections are optional.

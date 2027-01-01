@@ -48,6 +48,23 @@ def image(files: dict[str, bytes]) -> bytes:
 
 
 class PlaceTests(unittest.TestCase):
+    def test_toolchains_link_resolves_from_the_destination_and_keeps_existing_files(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(openrac, "ROOT", Path(tmp)):
+            root = Path(tmp)
+            tools = root / "toolchains"
+            tools.mkdir()
+            (tools / "check").write_text("ok")
+            link = root / "games" / "test" / "toolchain"
+            openrac.place_toolchains(link)
+            self.assertTrue(link.samefile(tools))
+            openrac.place_toolchains(link)
+            self.assertEqual((link / "check").read_text(), "ok")
+            existing = link.parent / "existing"
+            existing.mkdir()
+            openrac.place_toolchains(existing)
+            self.assertFalse(existing.samefile(tools))
+
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

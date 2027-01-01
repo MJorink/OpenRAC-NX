@@ -14,6 +14,11 @@ takes colour k of the packet's run, which starts on a multiple of four (EmitTieD
 Checked against retail's cache in level 3 (fcheck states, test only): byte for byte for every
 instance without point lights. Point lights (a level's dynamic ones) are not applied; a blended
 light set (select & 0xFF00) takes its first set.
+
+Deadlocked's routine (func_L00_00674160) is the same but for the class's slot records, which open
+with 16 bytes there (HEADER below, games.TieHeader.slot_header): f32 the scale of the positions,
+u32 flags. A record is s8 x, y, z, 0, 0, u8 brightness, u16 normal code; with flag 1 the lit
+colour is multiplied by brightness / 128.
 """
 from __future__ import annotations
 
@@ -48,9 +53,9 @@ _TRIG = [(struct.unpack("<f", struct.pack("<f", math.cos(k * 2 * math.pi / 256))
           struct.unpack("<f", struct.pack("<f", math.sin(k * 2 * math.pi / 256)))[0]) for k in range(256)]
 
 
-def colour_entries(gameplay: bytes) -> dict[int, bytes]:
-    """Instance index -> its colour entry (header word and slots), from header word 0x94."""
-    at, = struct.unpack_from("<I", gameplay, 0x94)
+def colour_entries(gameplay: bytes, word: int = 0x94) -> dict[int, bytes]:
+    """Instance index -> its colour entry (header word and slots), from header word WORD."""
+    at, = struct.unpack_from("<I", gameplay, word)
     result = {}
     if not at:
         return result
@@ -64,19 +69,21 @@ def colour_entries(gameplay: bytes) -> dict[int, bytes]:
 
 
 def decode_slots(entry: bytes, count: int) -> list[tuple[int, int, int, int]]:
-    """The entry's COUNT slot colours, RGBA bytes (0x80 = 1.0), before lighting."""
+    """The entry's COUNT slot colours, RGBA bytes (0x80 = 1.0), before lighting. An entry can hold
+    fewer than its class has (Aranos' monitors: 210 of 214). The game copies what is there and lights
+    whatever its memory held after it; here those slots get the entry's base colour."""
     word, = struct.unpack_from("<I", entry, 0)
     base = (word & 0xFF, (word >> 8) & 0xFF, (word >> 16) & 0xFF, 0x80)
     shift = word >> 24
+    held = min(count, (len(entry) - 4) // 2)
     slots = []
-    for i in range(count):
-        h, = struct.unpack_from("<H", entry, 4 + 2 * i)
+    for h in struct.unpack_from(f"<{held}H", entry, 4) + (0,) * (count - held):
         fields = ((h & 31) << 3, ((h >> 5) & 31) << 3, ((h >> 10) & 31) << 3, (h >> 15) << 7)
         slots.append(tuple(min(255, b + (v >> shift)) for b, v in zip(base, fields)))
     return slots
 
 
-def light_slots(slots, cls: bytes, matrix: list[float], light_set) -> list[tuple[int, int, int, int]]:
+def light_slots(slots, cls: bytes, matrix: list[float], light_set, header: int = 0) -> list[tuple[int, int, int, int]]:
     """The slots lit by LIGHT_SET (colour A with its back factor in w, direction A, colour B,
     direction B; floats) for an instance placed by MATRIX (column-major, as the gameplay file's).
     A slot's normal is its code at class +0x34's 8-byte records (+6): (cos a cos e, sin a cos e,
@@ -102,11 +109,11 @@ def light_slots(slots, cls: bytes, matrix: list[float], light_set) -> list[tuple
                 for r in axes]
 
     r0, r1 = into(unit(l0)), into(unit(l1))
-    records, = struct.unpack_from("<I", cls, 0x34)
+    codes = slot_normal_codes(cls, header)
     ceiling = _t32(65537.9)
     out = []
     for i, colour in enumerate(slots):
-        code, = struct.unpack_from("<H", cls, records + 8 * i + 6)
+        code = codes[i]
         lo, hi = _TRIG[code & 0xFF], _TRIG[code >> 8]
         n = (_mul(lo[0], hi[0]), _mul(lo[1], hi[0]), hi[1])
         d0 = _add(_add(_mul(n[0], r0[0]), _mul(n[1], r0[1])), _mul(n[2], r0[2]))
@@ -174,13 +181,17 @@ def _remap(cls: bytes, lod: int, slots) -> list[tuple[int, int, int, int]]:
 
 
 def vertex_colours(entry: bytes, cls: bytes, matrix: list[float] | None = None, light_set=None,
-                   lod: int = 0) -> list[int]:
+                   lod: int = 0, header: int = 0) -> list[int]:
     """One RGBA word (little-endian bytes, 0x80 = 1.0) per vertex of the class's LOD, packets in
     order and each packet's vertices in its own order (ties.tie_mesh's colour index)."""
     count, = struct.unpack_from("<H", cls, 0x38)
     slots = decode_slots(entry, count)
     if light_set is not None and matrix is not None:
-        slots = light_slots(slots, cls, matrix, light_set)
+        slots = light_slots(slots, cls, matrix, light_set, header)
+        bright = slot_brightness(cls, header)
+        if bright:
+            slots = [(*((v * b >> 7) & 0xFF for v in s[:3]), max(s[3] * b >> 7, 0x80) & 0xFF)
+                     for s, b in zip(slots, bright)]
     slots = list(slots) + [(0, 0, 0, 0)] * (512 - len(slots))
     if struct.unpack_from("<H", cls, 0x3C)[0] & 0x10:
         slots[SLOT_511] = tuple(cls[0x4C:0x50])
@@ -250,19 +261,33 @@ def vertex_slot_refs(cls: bytes, lod: int = 0) -> list[tuple[int, int, int, int,
     return result
 
 
-def slot_normal_codes(cls: bytes) -> list[int]:
+def _records(cls: bytes, header: int) -> tuple[int, int]:
+    """How many light slots the class has, and where their 8-byte records start (class +0x34, after
+    HEADER bytes)."""
+    at, = struct.unpack_from("<I", cls, 0x34)
+    return struct.unpack_from("<H", cls, 0x38)[0], at + header
+
+
+def slot_brightness(cls: bytes, header: int) -> list[int]:
+    """Each slot's brightness (0x80 = 1.0), or none when the class has no such thing."""
+    count, at = _records(cls, header)
+    if not header or not struct.unpack_from("<I", cls, at - header + 4)[0] & 1:
+        return []
+    return [cls[at + 8 * i + 5] for i in range(count)]
+
+
+def slot_normal_codes(cls: bytes, header: int = 0) -> list[int]:
     """Each slot's normal code (class +0x34's 8-byte records, +6): azimuth | elevation << 8."""
-    count, = struct.unpack_from("<H", cls, 0x38)
-    records, = struct.unpack_from("<I", cls, 0x34)
+    count, records = _records(cls, header)
     return [struct.unpack_from("<H", cls, records + 8 * i + 6)[0] for i in range(count)]
 
 
-def vertex_normals(cls: bytes) -> list[Vec3]:
-    """Apply the LOD-0 colour remap's slot weights to the authored normals."""
+def vertex_normals(cls: bytes, lod: int = 0, header: int = 0) -> list[Vec3]:
+    """Apply the selected LOD colour remap's slot weights to the authored normals."""
     weights = ((), (1,), (1, 1), (3, 1), (2, 1, 1), (1, 1, 1, 1))
-    slots = [spherical_normal(code & 0xff, code >> 8) for code in slot_normal_codes(cls)]
+    slots = [spherical_normal(code & 0xff, code >> 8) for code in slot_normal_codes(cls, header)]
     normals = []
-    for kind, *refs in vertex_slot_refs(cls):
+    for kind, *refs in vertex_slot_refs(cls, lod):
         # Unmapped slots and the flat colour slot have no authored direction.
         terms = [(slots[slot], weight) for slot, weight in zip(refs, weights[kind])
                  if slot < len(slots) and slot != SLOT_511]
@@ -271,17 +296,24 @@ def vertex_normals(cls: bytes) -> list[Vec3]:
     return normals
 
 
-def slot_positions(cls: bytes) -> list[int]:
+def slot_positions(cls: bytes, header: int = 0) -> list[int]:
     """Each slot's position, s16 x, y, z in the class's units (class +0x34's 8-byte records): the
-    point lights' pass places it by the instance's matrix times the class scale (+0x40) / 1024."""
-    count, = struct.unpack_from("<H", cls, 0x38)
-    records, = struct.unpack_from("<I", cls, 0x34)
-    return [v for i in range(count) for v in struct.unpack_from("<3h", cls, records + 8 * i)]
+    point lights' pass places it by the instance's matrix times position_scale / 1024. s8 with a
+    HEADER (Deadlocked), whose pass takes the first three times 256: a fault, not copied."""
+    count, records = _records(cls, header)
+    return [v for i in range(count) for v in struct.unpack_from("<3b" if header else "<3h", cls, records + 8 * i)]
 
 
 def class_scale(cls: bytes) -> float:
     """The class's scale (+0x40), which the game keeps in its instances' matrices' last word."""
     return struct.unpack_from("<f", cls, 0x40)[0]
+
+
+def position_scale(cls: bytes, header: int = 0) -> float:
+    """slot_positions' scale, times 1024: the class's, or the one its slot records open with."""
+    if not header:
+        return class_scale(cls)
+    return struct.unpack_from("<f", cls, _records(cls, header)[1] - header)[0] * 1024
 
 
 def flat_colour(cls: bytes) -> int | None:

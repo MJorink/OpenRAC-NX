@@ -8,11 +8,10 @@ console's graphics chip a GPU renderer has to reproduce in its shaders.
 The renderer described here does **not** model the console. It does what
 each of the game's renderers does, on the GPU, from the data the game
 prepares and the assets extracted from the player's disc. That is how
-OpenGOAL draws Jak and Daxter ([OPENGOAL_NOTES.md](OPENGOAL_NOTES.md)).
+OpenGOAL draws Jak and Daxter.
 
-Sources: [RAC1_PAL_SURVEY.md](RAC1_PAL_SURVEY.md) (sections 1 to 4 and 10),
-[VU_PROGRAMS.md](VU_PROGRAMS.md), [OPENGOAL_NOTES.md](OPENGOAL_NOTES.md),
-[ASSETS.md](../../games/rac1/decomp/docs/ASSETS.md), the editor's readers
+Sources: [VU_PROGRAMS.md](VU_PROGRAMS.md),
+[ASSETS.md](../../games/rac1/decomp/docs/game/assets.md), the editor's readers
 ([extractor/](../../extractor/README.md)) and the C in `games/rac1/decomp/src/game`
 (`vuchain.c`, `draw.c`, `framebuf.c`, `tfragfunc.c`, `tiefunc.c`,
 `shrubfunc.c`, `mobyfunc.c`, `skyfunc.c`, `lights.c`, `effects.c`). Names
@@ -69,7 +68,7 @@ states.
 | Terrain (tfrag) | `DrawTfrag` `func_002346C0`, `TfragProc` `func_002352C8`, `ComputeTfragTextureUsage` `func_00235EF0` | hand-written asm | 55907, and 903379 for the second strip list | 0x40-byte fragments with level-of-detail and refinement VIF streams; [extractor/terrain.py](../../extractor/terrain.py) (LOD 0 and 2) |
 | Ties (instanced scenery) | `DrawTies_1/_2` `func_00236BE0/00236CA8`, `TieProc` `func_00236F00`, `BuildTieTextureDma` `func_002383D8` | asm | 13507, and 224979 | [extractor/ties.py](../../extractor/ties.py) (LOD 0, 0xE0-byte placements) |
 | Shrubs | `DrawShrubs` `func_00229E50`, `ShrubProc` `func_00229F00`, `BuildShrubTextureDma` `func_0022B648` | asm | 56467, and 912339 | [extractor/shrubs.py](../../extractor/shrubs.py) (the billboard flag at class +0x1C is not used yet) |
-| Mobys (characters and objects) | `DrawMobys` `func_0020E2B0`, `DrawMobysSetup` `func_0020E0C8`, `DrawMobyList` `func_0020E180`, MobyProc `func_00212658`; animation `MobyAnimProc` `func_00212578`, `moby_anim_eval_chain` `func_00211808` | asm | 13859, VU0 104691 | [extractor/moby_class.py](../../extractor/moby_class.py) (high-detail packets), [extractor/moby_anim.py](../../extractor/moby_anim.py) (skeletons, animations); low-detail, metal and glow packets not read yet |
+| Mobys (characters and objects) | `DrawMobys` `func_0020E2B0`, `DrawMobysSetup` `func_0020E0C8`, `DrawMobyList` `func_0020E180`, MobyProc `func_00212658`; animation `MobyAnimProc` `func_00212578`, `eval_marked_moby_joints` `func_00211808` | asm | 13859, VU0 104691 | [extractor/moby_class.py](../../extractor/moby_class.py) (high-detail packets), [extractor/moby_anim.py](../../extractor/moby_anim.py) (skeletons, animations); low-detail, metal and glow packets not read yet |
 | Sky | `SkyDrawShell` `func_0022C9A8` (C), `SkyDrawShellTextured/Gouraud` (not decompiled), `skyproc` asm | EE side | none for the shells; sprites reuse the particle program | [extractor/sky.py](../../extractor/sky.py) |
 | Particles | `PartProc` `func_00218B10`, `UpdateParts` `func_00218A80` | asm | 221571 | records come from level code; not read yet |
 | Sprites, billboards, light quads | `DrawSpriteHelper_A` `func_001F7868` (C); `drawquad` asm | mixed | 57843 | the setup packet is built in C (section 3) |
@@ -174,7 +173,7 @@ experiment, operation for operation in the console's order
   So **an address in the chip's memory is not a stable texture identity**:
   a native renderer identifies textures by pass and texture-table index,
   converts them once when the level loads, and never models the chip's
-  memory ([OPENGOAL_NOTES.md](OPENGOAL_NOTES.md), section 9, item 2).
+  memory, as OpenGOAL does.
 
 ## 6. OpenGOAL's approach, applied
 

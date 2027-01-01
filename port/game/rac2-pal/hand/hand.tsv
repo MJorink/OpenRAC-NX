@@ -1,4 +1,4 @@
-# Written by port/tools/hostgen/release_carry.py from the primary release's hand C and the
+# Written by port/trespasser/translator/match/release_carry.py from the primary release's hand C and the
 # release's own (release/release.json "hand"); do not edit.
 # name	file (relative to this table)
 func_00283108	fastfunc.c
@@ -39,5 +39,18 @@ func_0012B180	mpeg.c
 func_0012DF18	mpeg_spr.c
 func_0012E238	mpeg_csc.c
 func_0012E538	mpeg_csc.c
+func_002813F0	vu0_math.c
+func_00283650	vu0_math.c
+func_002836B0	vu0_math.c
+func_00283708	vu0_math.c
+func_002837E0	vu0_math.c
+func_00283878	vu0_math.c
+func_002838E8	vu0_math.c
+func_00283B08	vu0_math.c
+func_00283C78	vu0_math.c
+func_00284090	vu0_math.c
+func_002840D0	vu0_math.c
+func_00284290	vu0_math.c
+func_002A0F18	vu0_math.c
 func_002A0F68	func_002A0F68.c
 func_002A2E30	func_002A2E30.c

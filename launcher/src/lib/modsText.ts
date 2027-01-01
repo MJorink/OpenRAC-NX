@@ -28,6 +28,7 @@ export const KIND_LABEL = {
   script: { text: "Sandboxed script", tone: "ok" },
   tool: { text: "Launcher page", tone: "ok" },
   pack: { text: "Textures and models", tone: "off" },
+  map: { text: "Map", tone: "off" },
   builtIn: { text: "Experimental", tone: "warn" },
   alwaysOn: { text: "Part of the game", tone: "ok" },
 } as const satisfies Record<string, Label>;
@@ -40,6 +41,7 @@ export const KIND_HINT = {
     "Runs in the game's sandbox: it reaches only what the game lets scripts change, never your files.",
   tool: "A page of its own in the launcher, kept apart from it: it reads the game's levels and saved textures, and saves only where you choose.",
   pack: "Data only: it replaces textures, models or levels, and runs nothing.",
+  map: "Data only: a new planet made in OpenRAC Editor, built from your own disc. It runs nothing.",
   builtIn: "Part of the game, off unless you turn it on. Still being worked on.",
   alwaysOn: "Part of the game and always on: it is used the moment you play with it.",
 } as const satisfies Record<KindKey, string>;
@@ -79,7 +81,8 @@ export const MODS_INTRO = {
   understand: "I understand",
 } as const;
 
-export const READ_MORE_URL = "https://github.com/OpenRAC/openrac-mods#labels";
+export const READ_MORE_URL =
+  "https://git.openrac.dev/OpenRAC/openrac-mods/src/branch/master/docs/INDEX.md#labels";
 
 /** The filter on the Mods tab's list. */
 export const CHECKED_ONLY = "Checked by OpenRAC only";
@@ -94,7 +97,7 @@ export const NOT_CHECKED = {
 export function notCheckedText(names: string[]): string {
   const verb = names.length === 1 ? "runs" : "run";
 
-  return `Nobody from OpenRAC looked at ${list(names)}. ${names.length === 1 ? "It" : "They"} ${verb} code on this computer, outside the game's sandbox.`;
+  return `Nobody from OpenRAC looked at ${list(names)}. ${names.length === 1 ? "It" : "They"} ${verb} code on this device, outside the game's sandbox.`;
 }
 
 export const trustAuthor = (authors: string[]) =>
@@ -115,7 +118,7 @@ export const SAFETY = {
 
 /** The openrac-mods form for reporting a mod. */
 export const reportUrl = (id: string) =>
-  `https://github.com/OpenRAC/openrac-mods/issues/new?template=report-mod.yml&mod=${encodeURIComponent(id)}&title=${encodeURIComponent(`Report: ${id}`)}`;
+  `https://git.openrac.dev/OpenRAC/openrac-mods/issues/new?template=.github%2fISSUE_TEMPLATE%2freport-mod.yml&mod=${encodeURIComponent(id)}&title=${encodeURIComponent(`Report: ${id}`)}`;
 
 /** An update's reach: what it adds, and what the installed version could already do. */
 export const reachNew = (label: string) => `New: ${label}`;
@@ -265,6 +268,9 @@ export const KEYBOARD_MOUSE = {
   tabsLabel: "Keyboard and mouse or gyro",
   tabKeys: "Keyboard and mouse",
   tabGyro: "Gyro",
+  /** The page's own head (Settings, Controls): what it is, with no word of mods. */
+  line: (game: string) =>
+    `OpenRAC's keyboard and mouse framework for ${game}. The game switches to it when you press a key or move the mouse.`,
   about:
     "Play with a keyboard and mouse like a PC game. The mouse turns the camera with raw input (no acceleration) and the picture follows it at your display's rate. The game starts on the gamepad and switches the moment you press a key or move the mouse, and back when you press the gamepad. Every key can be changed below.",
 } as const;
@@ -272,16 +278,20 @@ export const KEYBOARD_MOUSE = {
 /** The built-in Enhanced graphics entry (core/src/enhanced.rs; its page is ModPage.svelte's). */
 export const ENHANCED = {
   id: "enhanced-graphics",
-  vulkan: "Plays with the Vulkan renderer while on.",
   about:
-    "Light that bounces off the world, sharp sun shadows and Ratchet's own, and soft shade in corners, drawn by the game's Vulkan renderer. The bounced light is baked on this computer from your own levels: once, and again after they are read from your disc again.",
+    "Sharp sun shadows and Ratchet's own, soft shade in corners and, with the lighting prepared, light that bounces off the world, drawn by the game itself. Classic keeps the game's own light and is ready at once. Balanced and Cinematic add the bounced light, prepared on this computer from your own levels: once, and again after they are read from your disc again.",
+  chooseAsk:
+    "Classic: the game's own light with modern shadows. Ready now, and the fastest.\n\nBetter lighting: light that bounces off the world. First the lighting is prepared from your levels, which takes a while; until then, and if it fails, the game plays in Classic.",
+  chooseBetter: "Better lighting",
+  chooseClassic: "Classic now",
   lightingTitle: "Lighting",
   baking: "Preparing the lighting",
   ready: (n: number) => `Ready for all ${n} levels.`,
   some: (ready: number, n: number) => `Ready for ${ready} of ${n} levels.`,
   failed: (n: number) =>
     n === 1 ? "1 level could not be prepared." : `${n} levels could not be prepared.`,
-  fallback: "A level without it keeps its original lighting.",
+  fallback:
+    "A level without it keeps the game's own light: Balanced, Cinematic and bounced light wait for it.",
   noLevels: "Get the levels ready on the game's page first.",
   noBaker: "This copy of the game has no lighting baker.",
   noBakerHere:
@@ -328,16 +338,18 @@ export const MOD_PAGE = {
 
 /** Saving as you go, at the top of a mod's settings (lib/autosave.ts). */
 export const SAVE = {
-  idle: "Changes save as you make them",
+  idle: "Saves as you go",
   waiting: "Saving…",
   saving: "Saving…",
-  saved: "Saved. Used from the game's next start",
+  saved: "Saved",
   failed: "Not saved",
   retry: "Try again",
 } as const;
 
 /** One setting's control (ModSetting.svelte). */
 export const SETTING = {
+  stepUp: (name: string) => `${name}: one step up`,
+  stepDown: (name: string) => `${name}: one step down`,
   reset: (name: string, value: string) => `Reset ${name} to ${value}`,
   resetShort: "Reset",
   more: (name: string) => `More about ${name}`,
@@ -353,8 +365,7 @@ export const SETTING = {
 /** A key-binding setting (KeyBindSetting.svelte) and a mod's presets of them. */
 export const KEYBIND = {
   press: "Press a key…",
-  pressHint: "A key, a mouse button or the wheel. Click elsewhere to cancel.",
-  cancel: "Cancel",
+  pressHint: "Press a key, a mouse button or turn the wheel. Click elsewhere to cancel.",
   none: "Not bound",
   add: "Add",
   swapped: "That one was its other bind: the two swapped.",
@@ -397,6 +408,7 @@ export const TEXTURES = {
   badge: "Texture pack",
   badgeHint: "Pictures that replace the game's own by their name, at any size.",
   make: "Make your own",
+  emptyHint: "Add a texture first.",
   import: "Import",
   importZip: "A texture pack (.zip)…",
   share: "Share my pack…",
@@ -414,12 +426,10 @@ export const TEXTURES = {
       ? `Added ${n} to your texture pack, ${replaced} of them in place of yours.`
       : `Added ${n} to your texture pack.`,
   makeTitle: "Make a texture pack",
-  makeLead: "Save the game's pictures, repaint or upscale them, and they become your texture pack.",
-  whereItIs:
-    "Your pack is in My mods, with the other packs, where you switch it on, share it or replace it.",
+  makeLead: "Save the game's pictures, change them, and they become your pack.",
+  whereItIs: "Your pack is in My mods. Its folders are in the game's Storage.",
   goToMine: "Show it in My mods",
-  foldersAre: "The saved textures and your pack are folders in Settings, Files.",
-  goToFiles: "Settings, Files",
+  goToFiles: "Storage",
 } as const;
 
 /** Mods, the switch beside Play on the game's page (GamePlayer.svelte): off,
@@ -491,7 +501,7 @@ export const EDITOR = {
     `Packed ${edits} changed object${edits === 1 ? "" : "s"} in ${levels} level${levels === 1 ? "" : "s"}. Turn on Mods under Play to try them.`,
   packedNone: "Nothing to pack: your levels are as on the disc.",
   docs: "Editor documentation",
-  folders: "Their folders: Settings, Files",
+  folders: "Folders",
 } as const;
 
 // ---- Sentences with a name or a number in them ----
@@ -633,10 +643,10 @@ export const crashModsLine = (ids: string[]) =>
 
 /** Models and textures (AssetsPanel.svelte). */
 export const ASSETS = {
-  lead: "Export a level's models and textures, edit them in Blender or an image editor, then import them back as a pack.",
+  lead: "Export models and textures, edit them, and import them back as a pack.",
   howItWorks: "How it works",
   exportTitle: "Export",
-  exportLine: "Writes a folder of glTF models and PNG textures, in Exports (Settings, Files).",
+  exportLine: "glTF models and PNG textures, in Exports.",
   exporting: "Writing the files…",
   readFirst: "Read the levels from your disc first: a few minutes, once.",
   readyFirst: "Get the levels ready first, on the game's page.",
@@ -644,9 +654,9 @@ export const ASSETS = {
   whatLabel: "What to export",
   read: "Read the levels",
   export: "Export",
-  openFolder: "Settings, Files",
+  openFolder: "Storage",
   importTitle: "Import your edits",
-  importLine: "Choose the folder you edited: your changes become a pack in My mods.",
+  importLine: "Your changes become a pack in My mods.",
   importing: "Checking what you changed…",
   import: "Import…",
   pickImport: "Choose the export folder you edited",
@@ -656,7 +666,7 @@ export const ASSETS = {
   importStopped: "The import stopped. The activity log has what it said.",
   exportStopped: "The export stopped. The activity log has what it said.",
   readStopped: "Reading the levels stopped. The activity log has what it said.",
-  exported: (level: string) => `Exported ${level}: it is in Exports, in Settings, Files.`,
+  exported: (level: string) => `Exported ${level}: it is in Exports, in Storage.`,
   weaponsNote:
     "Weapons and gadgets come from whichever level has each one; the level chosen does not matter.",
 } as const;
@@ -665,7 +675,7 @@ export const ASSETS = {
  *  font and the effects exported from the player's disc, from the project's run or their own. */
 export const INTERFACE = {
   title: "Interface textures",
-  lead: "The HUD, menus, font and effects from your disc, named the way texture packs name them.",
+  lead: "The HUD, menus, font and effects, as PNG files.",
   font: "Font",
   hud: "HUD and menus",
   effects: "Effects",
@@ -680,13 +690,13 @@ export const INTERFACE = {
   exportKind: (kind: string) => `Export ${kind}`,
   export: "Export",
   exporting: "Making the pictures from your disc…",
-  exportLine: "Writes a folder of them, in Exports (Settings, Files). A few seconds.",
+  exportLine: "PNG files, in Exports. A few seconds.",
   exported: (written: number, skipped: number) =>
-    `Exported ${written}${skipped ? `; ${skipped} not on your disc` : ""}. They are in Exports, in Settings, Files.`,
+    `Exported ${written}${skipped ? `; ${skipped} not on your disc` : ""}. They are in Exports, in Storage.`,
   exportStopped: "The export stopped. The activity log says why.",
   notReady: "Run Setup and build the game first.",
   nothingYet: "Not available for this version yet.",
-  nothingYetRun: "Make one first: the game plays a few routes hidden.",
+  nothingYetRun: "Press Make first. The game plays a few routes, hidden.",
   runAsk:
     "The game plays the routes these textures need, hidden, and notes what it draws. A few minutes to a quarter of an hour; you can use the computer meanwhile and stop it any time.",
   runYes: "Start",
@@ -788,10 +798,10 @@ export const MOD_CODES = {
 
 /** Audio (AudioPanel.svelte). */
 export const AUDIO = {
-  lead: "Export the game's sounds as WAV files, edit or replace them, then import them back as a pack.",
+  lead: "Export sounds, edit them, and import them back as a pack.",
   howItWorks: "How it works",
   exportTitle: "Export",
-  exportLine: "Writes a folder of WAV files, in Exports (Settings, Files).",
+  exportLine: "WAV files, in Exports.",
   exporting: "Writing the files…",
   readyFirst: "Set the game up from your disc first, on its page.",
   levelLabel: "Level to export",
@@ -805,11 +815,11 @@ export const AUDIO = {
     all: "Everything is about 2.1 GB.",
   },
   export: "Export",
-  openFolder: "Settings, Files",
+  openFolder: "Storage",
   exportStopped: "The export stopped. The activity log has what it said.",
-  exported: "Exported: it is in Exports, in Settings, Files.",
+  exported: "Exported: it is in Exports, in Storage.",
   importTitle: "Import your edits",
-  importLine: "Choose the folder you edited: the files you changed become a pack in My mods.",
+  importLine: "The files you changed become a pack in My mods.",
   importing: "Checking what you changed…",
   import: "Import…",
   pickImport: "Choose the audio export you edited",
@@ -820,16 +830,13 @@ export const AUDIO = {
     `Nothing imported: ${n} file${n === 1 ? " was" : "s were"} refused.`,
   openActivityLog: "Open activity log",
   nothing: "No file in that folder differs from what was exported, so no pack is left from it.",
-  recipeTitle: "Share audio adjustments",
-  recipeLine:
-    "Make a small recipe instead of sharing recordings. Each player generates the sounds from their own disc.",
+  recipeTitle: "Share a speed or volume change",
+  recipeLine: "A small recipe. Each player makes the sounds from their own disc.",
   recipeName: "Pack name",
   recipeDefaultName: "Audio adjustments",
-  recipeSpeed: "Speed (%)",
-  recipeGain: "Volume (dB)",
-  recipeHelp:
-    "Speed changes pitch and duration together. Positive volume can clip loud sounds. Uses the level and sounds selected above.",
-  recipeCreate: "Create shareable recipe",
+  recipeSpeed: "Speed %",
+  recipeGain: "Volume dB",
+  recipeCreate: "Make recipe",
   recipeBusy: "Preparing the recipe…",
   recipeReady:
     "Recipe installed: share its ZIP. The sounds will be prepared when you play with mods.",
@@ -838,9 +845,9 @@ export const AUDIO = {
 
 // ---- The mod hub: the change set (DeepLinkInstall.svelte), opened by a link from openrac.dev ---
 // Each message says what happened, why if known, and what to do, in two short sentences at most,
-// with no code in it (core/src/mod_error.rs gives the kind; `detail` stays in "Copy details").
+// with no code in it (core/src/mod_error.rs gives the kind; `detail` stays under Details).
 
-import type { ModError, PlanNote, Why } from "./api";
+import { errorText, type ModError, modErrorOf, onAndroid, type PlanNote, type Why } from "./api";
 
 const list = (names: string[]) =>
   names.length <= 1
@@ -863,14 +870,15 @@ export const CHANGE_SET = {
   retry: "Try again",
   useCached: "Use the saved list",
   report: "Report a problem",
-  copyDetails: "Copy details",
+  details: "Details",
   working: "Installing…",
   closeAria: "Close",
   backedUp: "Your saves were backed up first.",
   blocked: "Fix what's above to install.",
 } as const;
 
-export const installCount = (n: number) => (n === 1 ? "Install 1 mod" : `Install ${n} mods`);
+export const installCount = (n: number) =>
+  n === 0 ? "Install" : n === 1 ? "Install 1 mod" : `Install ${n} mods`;
 
 export const alsoCount = (n: number) => (n === 1 ? "and 1 it needs" : `and ${n} they need`);
 
@@ -884,7 +892,7 @@ export const offeredBy = (name: string) => `Suggested by ${name}`;
 export function nativeWarning(names: string[]): string {
   const verb = names.length === 1 ? "runs" : "run";
 
-  return `${list(names)} ${verb} code on this computer, outside the game's sandbox. Install only mods you trust.`;
+  return `${list(names)} ${verb} code on this device, outside the game's sandbox. Install only mods you trust.`;
 }
 
 export const STEP_LABEL = {
@@ -915,6 +923,17 @@ export function noteText(n: PlanNote): string {
   }
 }
 
+/** A platform's name, from its key (core/src/plugins.rs, platform_name). */
+const PLATFORM_NAME: Record<string, string> = {
+  "macos-arm64": "Mac (Apple silicon)",
+  "macos-x86_64": "Mac (Intel)",
+  "linux-x86_64": "Linux",
+  "linux-aarch64": "Linux (ARM)",
+  "windows-x86_64": "Windows",
+  "windows-arm64": "Windows (ARM)",
+  "android-arm64": "Android",
+};
+
 /** Why no version of a mod can be installed. */
 export function whyText(name: string, why: Why): string {
   switch (why.kind) {
@@ -923,7 +942,7 @@ export function whyText(name: string, why: Why): string {
     case "notForDisc":
       return `${name} doesn't work with this disc (${why.disc.toUpperCase()}).`;
     case "notForPlatform":
-      return `${name} isn't built for this system yet.`;
+      return `${name} has no ${PLATFORM_NAME[why.platform] ?? why.platform} version yet.`;
     case "needsNewerApi":
       return `${name} needs a newer launcher (mod API ${why.api}).`;
     case "needsHooks":
@@ -954,26 +973,56 @@ export const conflictText = (name: string, withName: string, reason: string) =>
 
 export const replaceWith = (withName: string, name: string) => `Replace ${withName} with ${name}`;
 
-/** A mod hub error's headline, by its kind: never its detail. */
+/** A mod error's headline, by its kind: what happened and what to do. Its detail is shown only
+ *  where it is a sentence for the player. */
 export function modErrorText(e: ModError): string {
   switch (e.kind) {
     case "transient":
-      return "Couldn't reach the mod list. Check your connection and try again.";
+      return "Couldn't download it. Check your internet connection and try again.";
     case "upstreamBad":
       return e.modId
-        ? `${e.modId} couldn't be verified, so it wasn't installed. Nothing else changed.`
+        ? "The download isn't the file its author published, so it wasn't installed. Nothing else changed."
         : "The mod list couldn't be verified, so it isn't used.";
     case "userFixable":
       return e.detail;
     case "notFound":
-      return e.modId ? `${e.modId} isn't there any more.` : "That mod isn't in the mod list.";
+      return e.modId
+        ? "Its download isn't there any more. The author may have removed it."
+        : "Couldn't find that mod. Check the link: it may have been moved or deleted.";
+    case "badMod":
+      return "This isn't a working OpenRAC mod: a file in it is missing or broken. Download it again, or tell its author.";
+    case "diskFull":
+      return "There isn't enough free space. Free some up and try again.";
+    case "fileInUse":
+      return "Windows is still using this mod's files. Close the game and try again. If that doesn't help, check your antivirus.";
+    case "noAccess":
+      return onAndroid
+        ? "Android didn't let OpenRAC save the mod. Restart the app and try again."
+        : "OpenRAC isn't allowed to write to its mods folder. Check the folder's permissions and try again.";
     case "bug":
       return "Something went wrong in the launcher. Copy the details and tell us.";
   }
 }
 
+/** A failure as the page shows it: the words, and the technical reason under Details. */
+export interface Failure {
+  text: string;
+  detail: string | null;
+}
+
+/** A failed command's words for the player, and the technical reason when they leave it out. */
+export function failureText(e: unknown): Failure {
+  const detail = errorText(e);
+  const mod = modErrorOf(e);
+  const text = mod ? modErrorText(mod) : detail;
+
+  return { text, detail: text === detail ? null : detail };
+}
+
+/** What installing a change set came to; it stops at the first mod that fails. */
 export function appliedText(done: number, total: number, failed: string | null): string {
-  if (failed) return `Installed ${done} of ${total}. ${failed} failed; the others are on.`;
+  if (failed && done === 0) return `${failed} couldn't be installed.`;
+  if (failed) return `Installed ${done} of ${total}. ${failed} couldn't be installed.`;
 
   return done === 1 ? "Installed 1 mod. It's on." : `Installed ${done} mods. They're on.`;
 }
@@ -1042,6 +1091,12 @@ export const alsoTurnedOn = (names: string[]) => `Also turned on ${list(names)}.
 export const turnOffAsk = (needers: string[], name: string) =>
   `${list(needers)} ${needers.length === 1 ? "needs" : "need"} ${name}. Turn off ${needers.length === 1 ? "it" : "them"} too?`;
 
+/** A mod reads other games' files and they are not installed: the row's badge, and the sentence. */
+export const needsGames = (games: string[]) => `Needs ${list(games)}`;
+
+export const needsGamesHint = (mod: string, games: string[]) =>
+  `${mod} uses files from ${list(games)}, which ${games.length === 1 ? "is" : "are"} not installed. Install ${games.length === 1 ? "it" : "them"} too, or the mod may not work.`;
+
 export const fixInstall = (id: string) => `Fix: install ${id}`;
 
 export const removeDepsAsk = (names: string[]) =>
@@ -1064,20 +1119,21 @@ export const rolledBack = (name: string, version: string) => `${name} is back at
 /** Settings: the launcher in Steam's library (AddToSteam.svelte). */
 export const STEAM_TEXT = {
   title: "Steam",
-  line: "Add OpenRAC to your Steam library, with its name and pictures.",
+  line: "Add OpenRAC to your Steam library, with its name and pictures. An open Steam restarts.",
+  startedBySteam: "Steam started OpenRAC. Start OpenRAC outside Steam to add it.",
   inLibrary: "In your Steam library.",
   noUser: "Sign in to Steam once to add OpenRAC to it.",
   flatpak: "Flatpak Steam can't start OpenRAC. Use Steam's normal package to add it.",
   add: "Add to Steam",
   update: "Update in Steam",
   inSteam: "In Steam",
-  added: "Added. If Steam is open and does not show it, restart Steam.",
+  added: "Added. Steam shows it the next time it opens.",
 } as const;
 
 /** A game's page: its own Steam entry and desktop shortcut (GameShortcuts.svelte). */
 export const SHORTCUT_TEXT = {
   steamLine:
-    "Add this game to your Steam library as its own entry. It starts without the launcher's window.",
+    "Add this game to your Steam library as its own entry. It starts without the launcher's window. An open Steam restarts.",
   steamIn: "In your Steam library.",
   desktopTitle: "Desktop shortcut",
   desktopLine: "A shortcut on your Desktop that starts this game without the launcher's window.",

@@ -54,6 +54,16 @@ pub struct VersionView {
     /// that goes after "from scratch because it ..."-style text). The Incremental builds setting
     /// still cleans then. None: an incremental build can catch up (port_build::Why).
     pub port_clean_reason: Option<String>,
+    /// Its game is there to be found and the player has not yet: Play is held back until then
+    /// (actions.rs, `lock`).
+    pub locked: bool,
+}
+
+/// The checkout's actions as the player has them: without the port of a game still to be unlocked.
+fn player_actions(root: &std::path::Path, config: &Config) -> Result<ActionFile, String> {
+    let mut file = actions::load(root)?;
+    file.lock(root, &config.games_unlocked, Platform::current());
+    Ok(file)
 }
 
 /// A version's status, with the disc image a set-up from the player's disc
@@ -61,8 +71,12 @@ pub struct VersionView {
 fn version_status(root: &std::path::Path, config: &Config, version: &Version) -> VersionStatus {
     let mut status = status::version_status(root, version);
     if status.disc.state != DiscState::Found {
-        let installed =
-            config.install_dir.as_deref().and_then(|dir| install::disc_image(dir, &version.game, &version.key));
+        // The set-up's own image, else the one the player set it up from or chose (Storage).
+        let installed = config
+            .install_dir
+            .as_deref()
+            .and_then(|dir| install::disc_image(dir, &version.game, &version.key))
+            .or_else(|| crate::disc_choice::remembered_image(config, version));
         if let Some(image) = installed {
             status.disc.state = DiscState::Found;
             status.disc.message = "setup from your disc".into();
@@ -75,7 +89,7 @@ fn version_status(root: &std::path::Path, config: &Config, version: &Version) ->
 pub fn library(config: &Config) -> Result<Library, String> {
     let root = config.root()?.to_path_buf();
     let catalog = catalog::load_with(&root, config.progress_cache.as_deref())?;
-    let (file, actions_error) = match actions::load(&root) {
+    let (file, actions_error) = match player_actions(&root, config) {
         Ok(file) => (Some(file), None),
         Err(e) => (None, Some(e)),
     };
@@ -120,12 +134,20 @@ pub fn library(config: &Config) -> Result<Library, String> {
                         option: None,
                     };
                     let actions = views(file.as_ref().and_then(|f| f.versions.get(&version.key)), &ctx);
-                    let built = actions.iter().any(|a| a.id == "play" && a.this_platform && a.done);
+                    // The installed launcher's game (installed_copy.rs) is built from what the
+                    // checkout has: the checkout's own build folder says nothing about it.
+                    let from_copy = file
+                        .as_ref()
+                        .and_then(|f| f.find(&Scope::Version(version.key.clone()), "play"))
+                        .is_some_and(|a| a.from_copy);
+                    let built = !from_copy && actions.iter().any(|a| a.id == "play" && a.this_platform && a.done);
                     let why =
                         if built { port_build::outdated_why(&root, &version.key.replace('/', "-")) } else { None };
                     let port_outdated = why.is_some();
                     let port_clean_reason = why.and_then(|w| w.clean_reason()).map(str::to_string);
-                    VersionView { version, status, actions, port_outdated, port_clean_reason }
+                    let locked = !config.games_unlocked.contains(&version.game)
+                        && catalog::locked(&root, &version.key, platform);
+                    VersionView { version, status, actions, port_outdated, port_clean_reason, locked }
                 })
                 .collect(),
             id: game.id,
@@ -142,7 +164,7 @@ pub fn library(config: &Config) -> Result<Library, String> {
 pub fn plan(config: &Config, scope: &Scope, id: &str, inputs: &Inputs) -> Result<Plan, String> {
     let (level, path, option) = (inputs.level, inputs.path.as_deref(), inputs.option.as_deref());
     let root = config.root()?;
-    let file: ActionFile = actions::load(root)?;
+    let file: ActionFile = player_actions(root, config)?;
     let action = file.find(scope, id).ok_or_else(|| format!("no action {id:?} for {scope:?}"))?;
     let toolchains = status::toolchains_present(root);
     let platform = Platform::current();
@@ -182,7 +204,7 @@ pub fn plan(config: &Config, scope: &Scope, id: &str, inputs: &Inputs) -> Result
 /// is answered without reading it.
 pub fn is_play(config: &Config, scope: &Scope, id: &str) -> bool {
     let (Scope::Version(_), Some(root)) = (scope, &config.root) else { return false };
-    actions::load(root).is_ok_and(|file| file.is_play(scope, id))
+    player_actions(root, config).is_ok_and(|file| file.is_play(scope, id))
 }
 
 /// The command that plays version `key` from a shortcut (`--play`): its first `play` action, as
@@ -191,7 +213,7 @@ pub fn is_play(config: &Config, scope: &Scope, id: &str) -> bool {
 /// start now, and the launcher shows the game instead.
 pub fn direct_play(config: &Config, key: &str) -> Result<Plan, String> {
     let root = config.root()?;
-    let file = actions::load(root)?;
+    let file = player_actions(root, config)?;
     let action = file
         .versions
         .get(key)
@@ -207,7 +229,7 @@ pub fn direct_play(config: &Config, key: &str) -> Result<Plan, String> {
 /// (Action::filled).
 pub fn filled(config: &Config, key: &str, id: &str) -> Result<(Vec<String>, Option<std::path::PathBuf>), String> {
     let root = config.root()?;
-    let file: ActionFile = actions::load(root)?;
+    let file: ActionFile = player_actions(root, config)?;
     let scope = Scope::Version(key.to_string());
     let action = file.find(&scope, id).ok_or_else(|| format!("no action {id:?} for {key}"))?;
     let catalog = catalog::load(root)?;
@@ -383,8 +405,8 @@ mod tests {
     }
 
     /// Up Your Arsenal's discs are played the way Going Commando's are (set up, build, levels,
-    /// Play), with a warning first: the port is early. NTSC-U's program is PAL's carried to its
-    /// addresses (port/game/rac3-ntsc).
+    /// Play), with no warning to accept first. NTSC-U's program is PAL's carried to its addresses
+    /// (port/game/rac3-ntsc).
     #[test]
     fn up_your_arsenals_discs_play_their_levels() {
         let player = Config { root: Some(checkout()), ..Config::default() };
@@ -396,8 +418,7 @@ mod tests {
             let play = action("play").unwrap_or_else(|| panic!("a player has {key}'s Play"));
             assert!(!play.developer, "{key}");
             assert_ne!(play.state, actions::State::Planned, "{key}");
-            let warning = play.warning.unwrap_or_else(|| panic!("{key}'s Play says what does not work yet"));
-            assert!(warning.contains("early port") && !warning.contains("no level loads"), "{key}: {warning}");
+            assert!(play.warning.is_none(), "{key}: {:?}", play.warning);
             for id in ["port-build", "port-rebuild", "port-levels"] {
                 let a = action(id).unwrap_or_else(|| panic!("a player has {key}'s {id}"));
                 assert!(!a.developer, "{key} {id}");

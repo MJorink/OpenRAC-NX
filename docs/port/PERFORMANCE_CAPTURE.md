@@ -24,8 +24,8 @@ and snapshots of the game's state (`_effects.json`, below). Send the whole zip.
 - Android: the **Diagnostics recordings** folder in the Files app.
 - Desktop: `perf/` in OpenRAC's data folder, beside the memory cards: `%LOCALAPPDATA%\openrac\perf`
   on Windows, `~/Library/Application Support/OpenRAC/perf` on macOS,
-  `~/.local/share/openrac/perf` on Linux. The menu's **Files** tab (and the launcher's
-  Settings, Files) opens it, and the message after a recording names the file.
+  `~/.local/share/openrac/perf` on Linux. The menu's **Storage** tab (and, in the launcher,
+  the game's Storage) opens it, and the message after a recording names the file.
 
 **Tips:** keep it short and repeatable. Stay in one place in one level, keep the same
 settings and record for 30 s. Record the same scene before and after a change.
@@ -55,21 +55,23 @@ time; the other nine give the frame's true GPU time. Nothing needs switching on.
 
 ### What each graphics setting costs (settings sweep)
 
-Developer tools > **Record diagnostics** > **Graphics sweep**. The row shows only while Enhanced
-graphics is on, because the sweep measures its parts.
+Developer tools > **Record diagnostics** > **Graphics sweep**. With Enhanced graphics on, it
+measures their parts. With them off, it measures the base game's options.
 
 - Each step runs for 4 seconds. Stand still for the whole sweep.
   A step waits while the driver compiles its pipelines in the background (up to 90 seconds in
   all), so the first sweep of a build runs longer.
 - VSync is off, so each step shows the device's real time, not a step of the display's rate.
-- Steps: Enhanced off; render scale 50% and 25%; every world draw cut to one triangle (what
+- Base game steps: anti-aliasing off and 4x; render scale 50% and 25%; anisotropic filtering
+  off and 16x; draw distance Original and 400%.
+- Enhanced steps: Enhanced off; render scale 50% and 25%; every world draw cut to one triangle (what
   the draws themselves cost), then at render scale 25% and with probe lighting off; the
   prepass with the general shader; probe lighting off; the
   blended passes left out or without probe light; the mobys' glow, blended and metal passes
   left out; draw distance Original; each `render_opt` speed-up switched off on its own;
   temporal off and Performance; each effect off; every effect off (at native size, and with
   your upscaler kept); anisotropic filtering off; the cheap steps (shadow
-  filtering Fast, occlusion Low); effects detail High and Low; the presets High, Medium and Low.
+  filtering Fast, occlusion Low); effects detail High and Low; the presets Cinematic, Balanced and Classic.
 - The report gives each step's time a picture and GPU time. The first 1.5 s of a step are left
   out, and so are the frames drawn while the driver still compiles a step's pipelines in the
   background. Each frame has a `settings sweep step` gauge.
@@ -86,7 +88,9 @@ graphics is on, because the sweep measures its parts.
   game code and the GPU. It also shows the *work* of each thread, without time spent
   waiting. On a weaker device only the work counts.
 - **Sections**: every timed part of the frame, with CPU time, GPU time, draw calls and
-  triangles.
+  triangles. On Vulkan, a pass timed in a split frame also shows `frags`, its fragment
+  shader runs a frame, and `over`, those runs divided by the frame buffer's pixels (its
+  overdraw: 1.00 is each pixel shaded once). They need the device's pipeline statistics.
 - **Counters and gauges**: draws, uploads, binds and renderer stats.
 - **Timeline**: one row per second. A frame rate that drops while the work stays the same
   means the device is overheating.
@@ -111,8 +115,7 @@ gameplay bug. Each one lists:
 | | Desktop | Android |
 |---|---|---|
 | CPU time per section | yes | yes |
-| GPU time (OpenGL) | yes | Adreno, most Mali |
-| GPU time (Vulkan) | yes | yes |
+| GPU time | yes | yes |
 | Counters | yes | yes |
 | CPU clock speeds | Linux | if the system allows it |
 | Thermal state | no | Android 11+ |

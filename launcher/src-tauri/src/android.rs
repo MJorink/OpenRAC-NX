@@ -69,6 +69,9 @@ impl<R: Runtime> openrac_launcher_core::remote::Fetch for KotlinFetch<R> {
                 Err(format!("{url} is larger than the launcher takes"))
             }
             Ok(bytes) => Ok(bytes),
+            Err(e) if e.contains("HTTP 429") || (e.contains("HTTP 403") && url.contains("://api.github.com/")) => {
+                Err("GitHub's limit for this network is used up; try again in an hour".into())
+            }
             Err(e) if e.contains("HTTP 404") => Err(format!("{url}: not found")),
             Err(e) => Err(format!("{url} could not be fetched ({e})")),
         }
@@ -115,9 +118,11 @@ pub fn games_dir() -> Option<PathBuf> {
 /// The player picks their disc image with the system's picker; it is copied into the app's own
 /// storage (the extractor links it into place, and Android gives no path to the original), with
 /// `disc-copy` events as it goes; a CHD is unpacked into a plain image instead (core/src/chd.rs).
+/// `place`: an SD card's place the game goes to (core places.rs); the copy goes to its `discs`
+/// folder, so the card holds the whole game and the app's storage none of it.
 /// The copy's path, or None when the player cancelled.
 #[tauri::command]
-pub async fn pick_disc<R: Runtime>(app: AppHandle<R>) -> Result<Option<PathBuf>, String> {
+pub async fn pick_disc<R: Runtime>(app: AppHandle<R>, place: Option<PathBuf>) -> Result<Option<PathBuf>, String> {
     #[cfg(target_os = "android")]
     {
         #[derive(Deserialize)]
@@ -127,11 +132,16 @@ pub async fn pick_disc<R: Runtime>(app: AppHandle<R>) -> Result<Option<PathBuf>,
             size: Option<i64>,
             free: Option<i64>,
         }
-        let picked: Picked = kotlin(&app, "pickDisc", ()).await?;
+        let card = place.filter(|p| Some(p.as_path()) != games_dir().as_deref()).map(|p| p.join("discs"));
+        let ask = serde_json::json!({ "path": card });
+        let picked: Picked = kotlin(&app, "pickDisc", ask).await?;
         let (Some(fd), Some(name)) = (picked.fd, picked.name) else { return Ok(None) };
         // The descriptor Kotlin detached is this process's to close: File owns it from here.
         let file = unsafe { <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(fd) };
-        let dir = discs_dir().ok_or("OPENRAC_DISCS_DIR is not set")?;
+        let dir = match card {
+            Some(dir) => dir,
+            None => discs_dir().ok_or("OPENRAC_DISCS_DIR is not set")?,
+        };
         let name = disc_file_name(&name);
         // A CHD by its name or, when the picker dropped the extension, by its first bytes.
         let packed = chd::is_chd(std::path::Path::new(&name)) || chd::starts_as_chd(&file);
@@ -159,8 +169,25 @@ pub async fn pick_disc<R: Runtime>(app: AppHandle<R>) -> Result<Option<PathBuf>,
     }
     #[cfg(not(target_os = "android"))]
     {
-        let _ = app;
+        let _ = (app, place);
         Err(ANDROID_ONLY.into())
+    }
+}
+
+/// The app's own folder on each SD card that is in now (OpenracPlugin.kt sdCards); none elsewhere.
+pub async fn sd_cards<R: Runtime>(app: &AppHandle<R>) -> Vec<PathBuf> {
+    #[cfg(target_os = "android")]
+    {
+        #[derive(Deserialize)]
+        struct Cards {
+            dirs: Vec<PathBuf>,
+        }
+        kotlin::<R, Cards>(app, "sdCards", ()).await.map(|c| c.dirs).unwrap_or_default()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Vec::new()
     }
 }
 
@@ -367,21 +394,6 @@ pub async fn save_as_type<R: Runtime>(
     }
 }
 
-/// What the game draws with from its next start: "vulkan" or "gles".
-#[tauri::command]
-pub async fn gpu_renderer_select<R: Runtime>(app: AppHandle<R>, renderer: String) -> Result<(), String> {
-    #[cfg(target_os = "android")]
-    {
-        let _: serde_json::Value = kotlin(&app, "selectRenderer", serde_json::json!({ "renderer": renderer })).await?;
-        Ok(())
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = (app, renderer);
-        Err(ANDROID_ONLY.into())
-    }
-}
-
 #[tauri::command]
 pub async fn gpu_driver_remove<R: Runtime>(app: AppHandle<R>, id: String) -> Result<(), String> {
     #[cfg(target_os = "android")]
@@ -398,7 +410,7 @@ pub async fn gpu_driver_remove<R: Runtime>(app: AppHandle<R>, id: String) -> Res
 
 /// Shows a folder of the player's files in the system's Files app, through OpenRAC's place there
 /// (FilesProvider.kt): the saves, the settings, the games' set-up, the disc images. A folder outside
-/// those, or none, shows OpenRAC's place itself. What Settings, Files opens on Android.
+/// those, or none, shows OpenRAC's place itself. What Storage opens on Android.
 pub fn show_folder<R: Runtime>(app: &AppHandle<R>, path: Option<&str>) -> Result<(), String> {
     #[cfg(target_os = "android")]
     {
@@ -511,7 +523,12 @@ pub async fn update_check<R: Runtime>(
         // newer version is a later CI run, so a higher version code (docs/RELEASING.md). An older
         // one is the build made before this release, which Android would refuse.
         let back_to_stable = switching && source.channel.is_none();
-        update::release_for(&text, update::ANDROID, &crate::launcher_version(&app), back_to_stable)
+        let found = update::release_for(&text, update::ANDROID, &crate::launcher_version(&app), back_to_stable)?;
+        let Some(mut release) = found else { return Ok(None) };
+        let url = release.url.clone();
+        let size = tauri::async_runtime::spawn_blocking(move || update::download_size(&url)).await;
+        release.size = size.ok().flatten();
+        Ok(Some(release))
     }
     #[cfg(not(target_os = "android"))]
     {

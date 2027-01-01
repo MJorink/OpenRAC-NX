@@ -41,6 +41,6 @@ Use build/deko3d-test/openrac-rac1-pal-deko3d.nro. Leave
 OPENRAC_DK_DIAGNOSTIC absent or none. No extra audit setting is required.
 Visit the title model, landing cutscene, Novalis scenery and vendor weapon
 preview in one session. Collect the session log, driver log and startup log,
-with a clip of the remaining visible defects. Session log contains both
-`dkgl selftest` and `dkgl geometry` entries. Hardware confirmation remains
+with a clip of the remaining visible defects. Session log contains
+`dkgl geometry` entries (the `dkgl selftest` ones went with launcher v1.3.0's renderer). Hardware confirmation remains
 necessary before claiming that any visible model is correct.

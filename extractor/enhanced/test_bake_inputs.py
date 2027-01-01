@@ -1,14 +1,29 @@
 import json
+import struct
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from enhanced import liquids
 from enhanced.bake_inputs import write_bake_inputs
+from scene_cameras import rac2_scene_cameras
 
 
 class BakeInputs(unittest.TestCase):
+    def test_cutscene_export_retains_distinct_positions_in_one_cell(self):
+        header = bytearray(0x137C)
+        struct.pack_into('<2I', header, 8 + 12 * 4, 1, 2)
+        chunk = bytearray(0x20 + 3 * 32)
+        struct.pack_into('<H', chunk, 0, 3)
+        struct.pack_into('<I', chunk, 0x10, 0x20)
+        for index, position in enumerate(((1, 1, 2), (3, 1, 2), (1, 1, 2))):
+            struct.pack_into('<3f', chunk, 0x20 + 32 * index, *position)
+        with patch('scene_cameras.wad', return_value=chunk):
+            positions = rac2_scene_cameras(header, 2, lambda start, count: b'WAD')
+        self.assertEqual(positions, [(1, 1, 2), (3, 1, 2)])
+
     def test_retains_source_without_analysis_or_proxies(self):
         source = {"overlay": b"source overlay", "core_index": b"source index", "core_data": b"source core"}
         level = SimpleNamespace(game="rac1", version="ntsc", id=9, stored=source, gameplay=b"gameplay")
@@ -45,7 +60,8 @@ class BakeInputs(unittest.TestCase):
 
     def test_going_commando_keeps_its_gameplay_only(self):
         # Its level 9 is not Gaspar: no lava sources are asked of the disc.
-        level = SimpleNamespace(game="rac2", version="ntsc", id=9, stored={}, gameplay=b"gc gameplay")
+        level = SimpleNamespace(game="rac2", version="ntsc", id=9, stored={}, gameplay=b"gc gameplay",
+                                cutscene_cameras=[])
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             self.assertEqual(write_bake_inputs(level, root), {"gameplay": "rac2-v1"})
@@ -54,14 +70,55 @@ class BakeInputs(unittest.TestCase):
 
     def test_going_commandos_three_discs_keep_their_gameplay(self):
         for version in ("ntsc", "pal", "ntsc2"):
-            level = SimpleNamespace(game="rac2", version=version, id=9, stored={}, gameplay=b"gc gameplay")
+            level = SimpleNamespace(game="rac2", version=version, id=9, stored={}, gameplay=b"gc gameplay",
+                                    cutscene_cameras=[(1.0, 2.0, 3.0)])
             with tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 write_bake_inputs(level, root)
                 self.assertEqual((root/"bake-inputs/gameplay.bin").read_bytes(), b"gc gameplay", version)
+                self.assertEqual(json.loads((root/"bake-inputs/cutscene-cameras.json").read_text()),
+                                 {"positions": [[1.0, 2.0, 3.0]]})
+
+    def test_up_your_arsenals_two_discs_keep_their_gameplay(self):
+        for version in ("pal", "ntsc"):
+            level = SimpleNamespace(game="rac3", version=version, id=40, stored={}, gameplay=b"uya gameplay")
+            with tempfile.TemporaryDirectory() as temporary, \
+                    patch("enhanced.bake_inputs.liquids.write_rac3_liquids", return_value=None):
+                root = Path(temporary)
+                self.assertEqual(write_bake_inputs(level, root), {"gameplay": "rac3-v1"}, version)
+                self.assertEqual((root/"bake-inputs/gameplay.bin").read_bytes(), b"uya gameplay", version)
+
+    def test_deadlockeds_two_discs_keep_their_gameplay(self):
+        for version in ("pal", "ntsc"):
+            level = SimpleNamespace(game="rac4", version=version, id=40, stored={}, gameplay=b"dl gameplay")
+            with tempfile.TemporaryDirectory() as temporary, \
+                    patch("enhanced.bake_inputs.liquids.write_rac3_liquids",
+                          return_value={"liquids": "rac3-strips-v1"}) as write:
+                root = Path(temporary)
+                self.assertEqual(write_bake_inputs(level, root),
+                                 {"gameplay": "rac4-v1", "liquids": "rac3-strips-v1"}, version)
+                self.assertEqual((root/"bake-inputs/gameplay.bin").read_bytes(), b"dl gameplay", version)
+                self.assertIs(write.call_args.args[-1], liquids.rac4_surfaces)
+
+    def test_deadlockeds_missions_are_placed_once(self):
+        def moby(class_id, x, light):
+            return {"index": 0, "class_id": class_id, "light": light, "fields": {"colour": [70, 71, 72]},
+                    "matrix": [1.0] * 12 + [x, 2.0, 3.0, 1.0]}
+        missions = [SimpleNamespace(classes={21: 21}, mobys=[moby(501, 5.0, 0x0202), moby(21, 9.0, 1)]),
+                    SimpleNamespace(classes={21: 3000021}, mobys=[moby(501, 5.1, 0x0202), moby(21, 9.0, 1)])]
+        level = SimpleNamespace(game="rac4", version="ntsc", id=1, stored={}, gameplay=b"", missions=missions)
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch("enhanced.bake_inputs.liquids.write_rac3_liquids", return_value=None), \
+                patch("enhanced.bake_inputs.moby_instances", return_value=[None] * 40):
+            root = Path(temporary)
+            metadata = write_bake_inputs(level, root)
+            found = json.loads((root/"bake-inputs/mission-mobys.json").read_text())["mobys"]
+        self.assertEqual([(m["index"], m["class"], m["light"]) for m in found],
+                         [(40, 501, 2), (41, 21, 1), (42, 3000021, 1)])
+        self.assertEqual(len(metadata["mission_mobys"]), 64)
 
     def test_other_levels_and_versions_are_unchanged(self):
-        for game, version, level_id in [("rac2", "jp", 9), ("rac3", "ntsc", 3), ("rac1", "unknown", 3)]:
+        for game, version, level_id in [("rac2", "jp", 9), ("rac3", "jp", 3), ("rac1", "unknown", 3)]:
             level = SimpleNamespace(game=game, version=version, id=level_id)
             with tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)

@@ -1,0 +1,602 @@
+{
+  "about": "Written by port/trespasser/translator/match/release_rac4.py from port/game/rac4-ntsc/hostgen.json and release/release.json; do not edit.",
+  "id": "rac4-pal",
+  "title": "Ratchet: Deadlocked (PAL)",
+  "game": "rac4",
+  "serial": "SCES_532.85",
+  "source": "games/rac4/decomp",
+  "frame_rate": 60,
+  "entry": "func_001574E8",
+  "sources": [
+    "src"
+  ],
+  "skip": [
+    "src/core/001315F8.c",
+    "src/core/001318E8.c",
+    "src/data",
+    "src/pal/data",
+    "src/libgcc",
+    "src/libm/er_gamma.c",
+    "src/libm/erf_gamma.c",
+    "src/libm/w_drem.c",
+    "src/libm/wf_drem.c",
+    "src/loader"
+  ],
+  "includes": [
+    "include",
+    "src",
+    "src/libm",
+    "."
+  ],
+  "defines": [
+    "vu0_resize(v,length)=(v)",
+    "ASM_FUNC_H",
+    "ASM_FUNC(NAME,BODY)=extern int openrac_asm_##NAME",
+    "DNAS_H",
+    "DNAS_BEGIN(fn,n,crypt)=",
+    "DNAS_END_ONCE(fn,n)=",
+    "DNAS_END(fn,n,crypt)=",
+    "DNAS_STRING(text)=((char *)(text))",
+    "DNAS_BYTES(var,...)=do { static unsigned char dnas_bytes[] = {__VA_ARGS__}; (var) = (void *)dnas_bytes; } while (0)"
+  ],
+  "symbols": [],
+  "libraries": "libraries.tsv",
+  "catalogues": [
+    "config/pal/executable.tsv"
+  ],
+  "executable_functions": "config/pal/executable.tsv",
+  "places": "config/pal/functions.tsv",
+  "level_short_names": "^func_(?P<addr>[0-9A-F]{6,8})$",
+  "level_extents": true,
+  "level_file_data": true,
+  "hand_addresses": true,
+  "overlay_hook": true,
+  "relocate": [
+    2220544,
+    7864320
+  ],
+  "vu0_state": "program",
+  "mask_shifts": true,
+  "ee_compound_division": true,
+  "double_bits": true,
+  "other_spelling_answers": true,
+  "host_functions": [
+    "func_0012D580",
+    "func_0012DC30",
+    "func_0012DD90",
+    "func_001275F0",
+    "func_00158410"
+  ],
+  "roots": [
+    "func_00157C58",
+    "func_00158C70",
+    "func_00139DA0",
+    "func_00438470",
+    "func_00163AC8",
+    "func_004608D8",
+    "func_00460970",
+    "func_00460978",
+    "func_00460998",
+    "func_004609B8",
+    "func_004609C0",
+    "func_00460A20",
+    "func_00460A50",
+    "func_00460A80",
+    "func_00460AA0",
+    "func_00460AC8",
+    "func_00460B00",
+    "func_00460B28",
+    "func_00460B68",
+    "func_00465460",
+    "func_004654B0",
+    "func_00465598",
+    "func_004655E0",
+    "func_00465650",
+    "func_00465698",
+    "func_004656C8",
+    "func_00465770",
+    "func_004657E0",
+    "func_00465870",
+    "func_004658B0",
+    "func_00465910",
+    "func_00465960",
+    "func_004659C0",
+    "func_00465A80",
+    "func_00465B00",
+    "func_00465B88",
+    "func_00465BF0",
+    "func_00465DE8",
+    "func_00465EC0",
+    "func_00465EF0",
+    "func_00465F38",
+    "func_00465F88",
+    "func_00465FD0",
+    "func_00466048",
+    "func_00466078",
+    "func_004661C8",
+    "func_00466218",
+    "func_00466128",
+    "func_00465C98",
+    "func_00465D78",
+    "func_00466268",
+    "func_00465330",
+    "func_00465618",
+    "func_0050FAE0",
+    "func_0050F340",
+    "func_0050F348",
+    "func_0050FA98",
+    "func_0050FA80",
+    "func_0050F508",
+    "func_0050D198",
+    "func_0050F4D8",
+    "func_0050F878",
+    "func_0012FEA8",
+    "func_0050D040",
+    "func_0050D128",
+    "func_0050D408",
+    "func_0050D548",
+    "func_0050D5C0",
+    "func_0050D5C8",
+    "func_0050D658",
+    "func_0050D6C8",
+    "func_0050D6D0",
+    "func_0050DE48",
+    "func_0050DF08",
+    "func_0050E1C8",
+    "func_0050E318",
+    "func_0050E320",
+    "func_0050E3E0",
+    "func_0050E450",
+    "func_0050E498",
+    "func_0050E4A0",
+    "func_0050EAF0",
+    "func_0050EB40",
+    "func_0050EC18",
+    "func_0050EDB0",
+    "func_0050EE08",
+    "func_0050EE50",
+    "func_0050EED0",
+    "func_0050F2A0",
+    "func_0050F308",
+    "func_0050FB10",
+    "func_0050FB18",
+    "func_0050FD80",
+    "func_00510670",
+    "func_00511530",
+    "func_00511600",
+    "func_005116F0",
+    "func_00511738",
+    "func_00511740",
+    "func_00511968",
+    "func_00511A68",
+    "func_00511A80",
+    "func_00511B10",
+    "func_00511C08",
+    "func_00511C40"
+  ],
+  "asm": {
+    "enabled": true,
+    "interface": "asm_interface.json",
+    "wide": "mp/wide.json",
+    "wide_c": "mp/wide_c.tsv",
+    "forward_unprototyped": true,
+    "dirs": [],
+    "gp": "0x002259FF",
+    "never_run": "tables/never_run.tsv",
+    "retail": {
+      "image": "baserom/SCES_532.85.iso",
+      "required": true,
+      "levels": [
+        0,
+        1,
+        2,
+        4,
+        5,
+        6,
+        7,
+        8,
+        10,
+        11,
+        13,
+        14,
+        15,
+        41,
+        99
+      ],
+      "programs": {
+        "frontbin": 99
+      }
+    },
+    "vu0_programs": {
+      "0xC60": "rac4_vu0_sine_cosine",
+      "0xC78": "rac4_vu0_cosine",
+      "0xC88": "rac4_vu0_sine",
+      "0xD28": "rac4_vu0_quaternion_rows",
+      "0xDA0": "rac4_vu0_arc_sine",
+      "0xE10": "rac4_vu0_keep_temporaries",
+      "0xE50": "rac4_vu0_keep_all",
+      "0xE90": "rac4_vu0_keep_low",
+      "0xF00": "rac4_vu0_restore_temporaries",
+      "0xF40": "rac4_vu0_restore_low"
+    },
+    "discover_entries": false,
+    "files": 64,
+    "results_before_calls": true,
+    "spr_copies": true,
+    "follow_saved_registers": true,
+    "pair_through_moves": true,
+    "gp_addresses": true,
+    "fit_declarations": true,
+    "register_jumps": true,
+    "input_idioms": true,
+    "vu_flush": true,
+    "trap_ends": true,
+    "wide_register_calls": true,
+    "wide_call_results": true,
+    "float_parameters_on_calls": true,
+    "signature_check": true,
+    "params_from_code": true,
+    "stack_arguments": true,
+    "result_flow": true,
+    "variant_callees": "tables/variant_callees.tsv",
+    "signatures": {},
+    "signature_allow": {
+      "func_0044C650": "a hand-written clipper whose helpers (0x0044C568, 0x0044C5E8, 0x0044C628) work on its registers; every caller passes its three arguments",
+      "func_0046E958": "hand-written, reached only by a branch inside the joint decoder, whose registers it works on",
+      "func_00471418": "hand-written: it keeps its two arguments in $f0 and $f1 across the calls, which leave them alone",
+      "func_01EADA78": "hand-written big-number routine of the online library: its loops shift in $t0 to $t3, which each pass sets before it reads them again; the C declares its real arguments",
+      "func_01EADE5C": "hand-written big-number routine of the online library: its loops shift in $t0 to $t3, which each pass sets before it reads them again; the C declares its real arguments",
+      "func_01EADFBC": "hand-written big-number routine of the online library: its loops shift in $t0 to $t3, which each pass sets before it reads them again; the C declares its real arguments"
+    }
+  },
+  "returns_64": [
+    "func_004495D8",
+    "func_004FC560",
+    "func_00449990",
+    "func_0045F440"
+  ],
+  "vu0_assembly_from_retail": true,
+  "variadic_thunks": true,
+  "helpers_data_copies": true,
+  "level_spellings": true,
+  "stack_arguments": {
+    "func_L01_004A8B18": 7,
+    "func_L15_004D8480": 11
+  },
+  "fallen_results": true,
+  "unpassed_registers": true,
+  "params_from_declarations": [
+    "func_0013B320",
+    "func_003FE5F0",
+    "func_00403230",
+    "func_004071B0",
+    "func_00407408",
+    "func_004074A8",
+    "func_0040A0E8",
+    "func_00513820",
+    "func_01EA7D70",
+    "func_01EA7D98",
+    "func_01EA8DC8",
+    "func_01EF04A4",
+    "func_01EFB8A8",
+    "func_L00_004F7EA0",
+    "func_L00_004F7EE8",
+    "func_L00_004F7F30",
+    "func_L00_004F7F78",
+    "func_L00_004F8008",
+    "func_L00_004F8050",
+    "func_L00_004F8098",
+    "func_L00_004F80E0",
+    "func_L00_004F8170",
+    "func_L00_004F81B8",
+    "func_L00_004F8208",
+    "func_L00_004F8250",
+    "func_L00_004F8420",
+    "func_L00_004F8450",
+    "func_L00_004F85B8",
+    "func_L00_004F8648",
+    "func_L00_004F8690",
+    "func_L00_004F86D8",
+    "func_L00_004F8768",
+    "func_L00_004F87B0",
+    "func_L00_004FAFC0",
+    "func_L00_004FB1D8",
+    "func_L00_004FB200",
+    "func_L00_004FB228",
+    "func_L00_0051F300",
+    "func_L00_0051F328",
+    "func_L00_00521470",
+    "func_L00_005214C0",
+    "func_L00_00521510",
+    "func_L00_00521560",
+    "func_L00_00540D40",
+    "func_L00_00542178",
+    "func_L00_005421B8",
+    "func_L00_00566DD8",
+    "func_L00_00566E10",
+    "func_L00_0072E3D0",
+    "func_L00_007732C0",
+    "func_L01_00588328"
+  ],
+  "extra_params": {
+    "func_0013B320": [
+      "int"
+    ],
+    "func_003FE5F0": [
+      "int"
+    ],
+    "func_00403230": [
+      "int",
+      "int",
+      "int",
+      "int",
+      "int",
+      "int",
+      "int"
+    ],
+    "func_004071B0": [
+      "int"
+    ],
+    "func_00407408": [
+      "int"
+    ],
+    "func_004074A8": [
+      "int",
+      "int",
+      "int",
+      "int",
+      "int",
+      "int",
+      "int"
+    ],
+    "func_0040A0E8": [
+      "int"
+    ],
+    "func_00513820": [
+      "int"
+    ],
+    "func_01EA7D70": [
+      "int"
+    ],
+    "func_01EA7D98": [
+      "int",
+      "int"
+    ],
+    "func_01EA8DC8": [
+      "int",
+      "int",
+      "int"
+    ],
+    "func_01EF04A4": [
+      "int",
+      "int",
+      "int",
+      "int",
+      "int"
+    ],
+    "func_01EFB8A8": [
+      "int"
+    ],
+    "func_L00_004F7EA0": [
+      "int"
+    ],
+    "func_L00_004F7EE8": [
+      "int",
+      "int"
+    ],
+    "func_L00_004F7F30": [
+      "int",
+      "int"
+    ],
+    "func_L00_004F7F78": [
+      "int",
+      "int",
+      "int"
+    ],
+    "func_L00_004F8008": [
+      "int"
+    ],
+    "func_L00_004F8050": [
+      "int"
+    ],
+    "func_L00_004F8098": [
+      "int"
+    ],
+    "func_L00_004F80E0": [
+      "int"
+    ],
+    "func_L00_004F8170": [
+      "int",
+      "int"
+    ],
+    "func_L00_004F81B8": [
+      "int",
+      "int",
+      "int"
+    ],
+    "func_L00_004F8208": [
+      "int"
+    ],
+    "func_L00_004F8250": [
+      "int",
+      "int"
+    ],
+    "func_L00_004F8420": [
+      "int",
+      "int"
+    ],
+    "func_L00_004F8450": [
+      "int",
+      "int",
+      "int",
+      "int"
+    ],
+    "func_L00_004F85B8": [
+      "int",
+      "int",
+      "int",
+      "int",
+      "int"
+    ],
+    "func_L00_004F8648": [
+      "int",
+      "int",
+      "int",
+      "int",
+      "int"
+    ],
+    "func_L00_004F8690": [
+      "int",
+      "int",
+      "int",
+      "int",
+      "int",
+      "int"
+    ],
+    "func_L00_004F86D8": [
+      "int",
+      "int"
+    ],
+    "func_L00_004F8768": [
+      "int",
+      "int",
+      "int",
+      "int"
+    ],
+    "func_L00_004F87B0": [
+      "int"
+    ],
+    "func_L00_004FAFC0": [
+      "int",
+      "int",
+      "int",
+      "int"
+    ],
+    "func_L00_004FB1D8": [
+      "int"
+    ],
+    "func_L00_004FB200": [
+      "int",
+      "int",
+      "int"
+    ],
+    "func_L00_004FB228": [
+      "int"
+    ],
+    "func_L00_0051F300": [
+      "int"
+    ],
+    "func_L00_0051F328": [
+      "int",
+      "int",
+      "int"
+    ],
+    "func_L00_00521470": [
+      "int",
+      "int",
+      "int"
+    ],
+    "func_L00_005214C0": [
+      "int"
+    ],
+    "func_L00_00521510": [
+      "int",
+      "int",
+      "int"
+    ],
+    "func_L00_00521560": [
+      "int",
+      "int",
+      "int"
+    ],
+    "func_L00_00540D40": [
+      "int",
+      "int",
+      "int"
+    ],
+    "func_L00_00542178": [
+      "int",
+      "int",
+      "int",
+      "int"
+    ],
+    "func_L00_005421B8": [
+      "int",
+      "int",
+      "int"
+    ],
+    "func_L00_00566DD8": [
+      "int"
+    ],
+    "func_L00_00566E10": [
+      "int"
+    ],
+    "func_L00_0072E3D0": [
+      "int"
+    ],
+    "func_L00_007732C0": [
+      "int"
+    ],
+    "func_L01_00588328": [
+      "int"
+    ]
+  },
+  "records_by_address": true,
+  "records_by_value": true,
+  "unit_data": "tables/unit_data.tsv",
+  "ps2_float": "every",
+  "ps2_float_helpers": true,
+  "ps2_double": true,
+  "quad_registers": true,
+  "caller_aliases": true,
+  "folded_wrappers": "tables/variant_callees.tsv",
+  "call_copies": "tables/call_copies.tsv",
+  "call_copies_same_shape": "registers",
+  "assembly_allow": "checks/assembly_allow.tsv",
+  "assembly_named": true,
+  "stub_allow": "checks/stub_allow.tsv",
+  "result_allow": "checks/result_allow.tsv",
+  "long_long_128": {
+    "except_units": [
+      "src/levels/00_multiplayer_menu/L00_00546F50.c"
+    ]
+  },
+  "folded_calls": "tables/folded_calls.tsv",
+  "misnamed_calls": "tables/misnamed_calls.tsv",
+  "misnamed_guard": true,
+  "idle_rows": "ci",
+  "findings": "ci",
+  "data_copies": "tables/data_copies.tsv",
+  "aliases": [
+    "config/us/library_names.h"
+  ],
+  "unit_aliases": {
+    "src/levels/shared/L41_0040DD68.c": {
+      "func_004D83A0": "func_00454328"
+    }
+  },
+  "headers": "headers",
+  "overrides": "hand/overrides.tsv",
+  "own_units": "hand/units.tsv",
+  "hand": "hand/hand.tsv",
+  "split_places": "tables/split_places.tsv",
+  "tick_rate": 60,
+  "short_names_without_c": true,
+  "skip_table": "release/skip.txt",
+  "places_in_release": true,
+  "release": {
+    "version": "pal",
+    "table": "release/release_names.json"
+  },
+  "derived": {
+    "table": "release/release_names.json"
+  },
+  "host_shared": [
+    "../rac4-ntsc/host"
+  ],
+  "profile_shared": "../rac4-ntsc/profile.cpp",
+  "hand_shared": {
+    "dir": "../rac4-ntsc/hand",
+    "names": "hand/names.tsv"
+  }
+}

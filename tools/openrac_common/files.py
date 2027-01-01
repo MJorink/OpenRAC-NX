@@ -13,7 +13,7 @@ Placing files: links, tree copies and atomic moves that tolerate brief Windows l
 link_or_copy is written from the copies tools/extractor.py and tools/openrac.py (place_link,
 whose checks of an existing DEST stay with it) had, and copy_tree from
 tools/bundle_standalone.py's; those three use these now.
-port/tools/hostgen/prep.py has a copy_tree of the same name that rewrites C as it copies;
+port/trespasser/translator/csource/prep.py has a copy_tree of the same name that rewrites C as it copies;
 it is a different function and stays where it is.
 """
 import hashlib
@@ -21,7 +21,19 @@ import os
 import shutil
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+
+def link_folder(folder: Path, link: Path) -> None:
+    """Link a directory without requiring the symlink privilege on Windows.
+    A relative target is interpreted from the parent of the link.
+    """
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str((link.parent / folder).resolve()), str(link.absolute()))
+    else:
+        link.symlink_to(folder, target_is_directory=True)
 
 
 def _move(operation, source: Path | str, dest: Path | str) -> None:
@@ -99,6 +111,16 @@ def copy_tree(source: Path | str, dest: Path | str, keep: Callable[[Path], bool]
         if path.is_file() and "__pycache__" not in relative.parts and keep(relative):
             (dest / relative).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, dest / relative)
+
+
+def link_all(links: list[tuple[Path, Path]]) -> None:
+    """link_or_copy of each (source, new file), with their folders, on several threads: each is a wait
+    for the file system, and tens of thousands one after another took Windows minutes."""
+    for folder in {dest.parent for _, dest in links}:
+        folder.mkdir(parents=True, exist_ok=True)
+    with ThreadPoolExecutor(16) as pool:
+        for _ in pool.map(lambda link: link_or_copy(*link), links):
+            pass
 
 
 def link_identical(paths: list[Path]) -> int:

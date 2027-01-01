@@ -1,0 +1,742 @@
+{
+  "format": 1,
+  "about": "Ratchet: Deadlocked's binding for mods (docs/port/MODS.md, sections 4 and 11): its hook points and the fields scripts can read and write. sdk/tools/gen_binding.py writes port/game/rac4/script_binding.c, sdk/include/openrac/games/rac4.hpp and sdk/types/rac4.d.luau from it, with every hook point's permanent id and aliases (rac4.ids.lock); --check holds the hook points to the hook rows of port/game/rac4-<disc>/libraries.tsv. Symbols are each disc's: NTSC-U first, where the ids are anchored (a routine every program has is named by the main program's address, a level's by the first level's that has it, one hook point in every level). The fields are words of the resident program, at one address in every level. An id reuses rac2's and rac3's <area>.<name> for the same job; a signature is Deadlocked's own, whose routines take the hero or his inventory first.",
+  "game": "rac4",
+  "discs": [
+    "ntsc"
+  ],
+  "hooks": [
+    {
+      "id": "rac4.player.take_damage",
+      "name": "Hero_TakeDamage",
+      "signature": "void(u32,f32)",
+      "params": [
+        "hero",
+        "amount"
+      ],
+      "symbols": {
+        "ntsc": "func_005127A8"
+      },
+      "about": "Takes a hit's points from a hero's health (hero_take_damage, f32 at +0x2E20): the amount times the difficulty's factor, rounded, at least 1, and never below 0; nothing for a hero of another machine. The hero's hit reaction, his burns and falls call it. Up Your Arsenal's rac3.player.take_damage."
+    },
+    {
+      "id": "rac4.player.heal",
+      "name": "Hero_Heal",
+      "signature": "void(u32,f32)",
+      "params": [
+        "hero",
+        "amount"
+      ],
+      "symbols": {
+        "ntsc": "func_005128B0"
+      },
+      "about": "Adds health to a hero, up to his most (hero_heal, f32 at +0x2E20 and +0x2F24), and shows his health bar. Health pickups and the crates' nanotech call it."
+    },
+    {
+      "id": "rac4.player.handle_hit",
+      "name": "Hero_HandleHit",
+      "signature": "i32(u32,i32)",
+      "params": [
+        "hero",
+        "mode"
+      ],
+      "symbols": {
+        "ntsc": "func_005185D0"
+      },
+      "about": "Reads the hit waiting on a hero's moby (hero_handle_hit): his damage (Hero_TakeDamage), the push and the reaction state, and the end of the bolt multiplier. A replacement that does not call the original leaves him untouched by hits."
+    },
+    {
+      "id": "rac4.player.respawn",
+      "name": "Hero_Respawn",
+      "signature": "void(u32)",
+      "params": [
+        "hero"
+      ],
+      "symbols": {
+        "ntsc": "func_0051A110"
+      },
+      "about": "Brings a hero back after his death (hero_respawn): full health, a place to stand, his item in hand and the camera behind him."
+    },
+    {
+      "id": "rac4.player.update",
+      "name": "Hero_Update",
+      "signature": "void(u32)",
+      "params": [
+        "hero"
+      ],
+      "symbols": {
+        "ntsc": "func_L00_006BF300"
+      },
+      "about": "A hero's whole update each tick (hero_update): his state's own routine, his turn and matrix, what he holds and his timers. It runs once for each hero of the level, two in split-screen co-op: filter on hero. Going Commando's rac2.player.update."
+    },
+    {
+      "id": "rac4.player.approach_speed",
+      "name": "Hero_ApproachSpeed",
+      "signature": "void(u32,f32,f32)",
+      "params": [
+        "hero",
+        "up",
+        "down"
+      ],
+      "symbols": {
+        "ntsc": "func_0051BEC0"
+      },
+      "about": "Eases a hero's speed (+0x1784) toward the speed he wants (+0x1780) each tick, by up when speeding up and by down when slowing (hero_approach_speed). Rac1's and rac2's player.approach_speed."
+    },
+    {
+      "id": "rac4.player.turn_to_heading",
+      "name": "Hero_TurnToHeading",
+      "signature": "void(u32,i32,f32,f32,f32)",
+      "params": [
+        "hero",
+        "mode",
+        "accel",
+        "damping",
+        "limit"
+      ],
+      "symbols": {
+        "ntsc": "func_0051BB40"
+      },
+      "about": "Eases a hero's facing toward the way he moves (hero_turn_to_heading). Rac1's player.turn_to_heading."
+    },
+    {
+      "id": "rac4.player.init_inventory",
+      "name": "Hero_InitInventory",
+      "signature": "void(u32)",
+      "params": [
+        "hero"
+      ],
+      "symbols": {
+        "ntsc": "func_00527050"
+      },
+      "about": "Gives a hero his inventory record as a level starts, and in a new game his first weapons (hero_init_inventory): 2, 3, 12, 14 and 1 through Item_Give, 7 too in split-screen co-op, and one alpha mod."
+    },
+    {
+      "id": "rac4.item.give",
+      "name": "Item_Give",
+      "signature": "void(i32,i32,i32,i32,i32)",
+      "params": [
+        "inventory",
+        "item",
+        "level",
+        "refill",
+        "new_mod"
+      ],
+      "symbols": {
+        "ntsc": "func_00548DF8"
+      },
+      "about": "Gives weapon or gadget item at level (weapon_give): nothing when it is owned already; its first alpha mod, and a full load of ammo for a gun that has none (any gun with refill). inventory is the game address of the player's record (hero +0x26E4). Purchases, pickups and a new game go through it."
+    },
+    {
+      "id": "rac4.item.remove",
+      "name": "Item_Remove",
+      "signature": "void(i32,i32)",
+      "params": [
+        "inventory",
+        "item"
+      ],
+      "symbols": {
+        "ntsc": "func_00548F48"
+      },
+      "about": "Takes weapon item away (weapon_remove): its ammo and experience to 0 and its level to -1. inventory is the game address of the player's record (hero +0x26E4)."
+    },
+    {
+      "id": "rac4.weapon.level_up",
+      "name": "Weapon_LevelUp",
+      "signature": "void(i32,i32,u32,i32,i32,i32)",
+      "params": [
+        "inventory",
+        "item",
+        "moby",
+        "effect",
+        "player",
+        "screen"
+      ],
+      "symbols": {
+        "ntsc": "func_00549100"
+      },
+      "about": "Steps weapon item to its next level (weapon_level_up): the level and its experience, an alpha mod below level 10, the ammo at least about a third, and the message (screen: the upgrade screen instead). moby is the weapon in his hand, or 0. The vendor's upgrades call it too. A replacement that does not call the original blocks the step."
+    },
+    {
+      "id": "rac4.weapon.add_experience",
+      "name": "Weapon_AddExperience",
+      "signature": "i32(u32,i32,i32)",
+      "params": [
+        "inventory",
+        "item",
+        "amount"
+      ],
+      "symbols": {
+        "ntsc": "func_005481A8"
+      },
+      "about": "Adds experience to weapon item (weapon_add_experience) and returns 1 when it is enough for the next level: the caller then calls Weapon_LevelUp. Nothing for one not owned, one without ammo, or one at level 10 or 99."
+    },
+    {
+      "id": "rac4.weapon.level_experience",
+      "name": "Weapon_LevelExperience",
+      "signature": "i32(i32,i32)",
+      "params": [
+        "item",
+        "level"
+      ],
+      "symbols": {
+        "ntsc": "func_005480A8"
+      },
+      "about": "The experience weapon item needs to leave level (weapon_get_level_experience, levels from 0). A replacement can make weapons level faster or slower; the weapon's bar reads it too."
+    },
+    {
+      "id": "rac4.weapon.add_ammo",
+      "name": "Weapon_AddAmmo",
+      "signature": "i32(i32,i32,i32)",
+      "params": [
+        "inventory",
+        "item",
+        "amount"
+      ],
+      "symbols": {
+        "ntsc": "func_00547F58"
+      },
+      "about": "Adds rounds to weapon item's ammo, up to its max ammo (weapon_add_ammo); a negative amount takes them, which is how Weapon_TakeAmmo does it. Pickups and the vendor call it."
+    },
+    {
+      "id": "rac4.weapon.take_ammo",
+      "name": "Weapon_TakeAmmo",
+      "signature": "void(u32,i32,i32)",
+      "params": [
+        "inventory",
+        "item",
+        "amount"
+      ],
+      "symbols": {
+        "ntsc": "func_00547FF8"
+      },
+      "about": "Takes rounds of weapon item's ammo as it fires (weapon_remove_ammo). A replacement that does not call the original gives endless ammo. Rac1's and rac3's take_ammo, with the inventory first."
+    },
+    {
+      "id": "rac4.weapon.max_ammo",
+      "name": "Weapon_MaxAmmo",
+      "signature": "i16(i32,i32)",
+      "params": [
+        "inventory",
+        "item"
+      ],
+      "symbols": {
+        "ntsc": "func_00547E30"
+      },
+      "about": "Weapon item's max ammo (weapon_get_max_ammo): its record's (+0x42, +0x44 online) and the ammo mods' share. Pickups, the vendor, the HUD and the weapon select all ask it."
+    },
+    {
+      "id": "rac4.weapon_mod.give_alpha",
+      "name": "WeaponMod_GiveAlpha",
+      "signature": "void(u32,i32,i32,i32)",
+      "params": [
+        "inventory",
+        "mod",
+        "popup",
+        "item"
+      ],
+      "symbols": {
+        "ntsc": "func_00549D20"
+      },
+      "about": "Adds one alpha mod of kind mod (1 to 8) to the spares (alpha_mod_add), fits it to weapon item when that is 2 or more, and shows its message for player popup (-1: none)."
+    },
+    {
+      "id": "rac4.weapon_mod.fit_alpha",
+      "name": "WeaponMod_FitAlpha",
+      "signature": "i32(i32,i32,i32)",
+      "params": [
+        "inventory",
+        "item",
+        "mod"
+      ],
+      "symbols": {
+        "ntsc": "func_0054A290"
+      },
+      "about": "Fits a spare alpha mod to weapon item's first free slot (alpha_mod_install), one slot a level up to 10: 1 done, 0 no spare or no slot."
+    },
+    {
+      "id": "rac4.weapon_mod.unlock_omega",
+      "name": "WeaponMod_UnlockOmega",
+      "signature": "void(u32,i32,i32,i32)",
+      "params": [
+        "inventory",
+        "mod",
+        "popup",
+        "item"
+      ],
+      "symbols": {
+        "ntsc": "func_00549DC0"
+      },
+      "about": "Unlocks omega mod mod (1 to 8) for every weapon that takes it (omega_mod_unlock) and fits it to weapon item when that is 2 or more."
+    },
+    {
+      "id": "rac4.weapon_mod.fit_omega",
+      "name": "WeaponMod_FitOmega",
+      "signature": "i32(u32,i32,i32)",
+      "params": [
+        "inventory",
+        "item",
+        "mod"
+      ],
+      "symbols": {
+        "ntsc": "func_0054A370"
+      },
+      "about": "Fits omega mod mod to weapon item in place of the one it has (omega_mod_equip; 0 takes it off): 1 done, 0 not unlocked."
+    },
+    {
+      "id": "rac4.vendor.build_list",
+      "name": "Vendor_BuildList",
+      "signature": "i32(u32,i32,i32,i32)",
+      "params": [
+        "rows",
+        "max",
+        "vehicles",
+        "missions"
+      ],
+      "symbols": {
+        "ntsc": "func_004E6048"
+      },
+      "about": "Fills the vendor's rows (0x24 bytes each: kind, id, price and texts) at rows, at most max, and returns how many: ammo, weapons, mods and armour, or the vehicles' parts, or the skins. The vendor calls it as it opens and after a purchase."
+    },
+    {
+      "id": "rac4.vendor.buy",
+      "name": "Vendor_Buy",
+      "signature": "i32(u32,i32,i32)",
+      "params": [
+        "row",
+        "player",
+        "variant"
+      ],
+      "symbols": {
+        "ntsc": "func_004E7000"
+      },
+      "about": "Buys the vendor's row (vendor_buy_item): checks and takes the price (row +8; kind 12, a skin, takes points; the others bolts) and gives what it sells (kind at row +0, number at +4): 1 ammo, 2 a weapon, 3 a level, 4 an alpha mod, 5 an omega mod. 1 bought, 0 not enough."
+    },
+    {
+      "id": "rac4.moby.record_death",
+      "name": "Moby_RecordDeath",
+      "signature": "void(u32)",
+      "params": [
+        "moby"
+      ],
+      "symbols": {
+        "ntsc": "func_004729D8"
+      },
+      "about": "Pays for a destroyed enemy or object (moby_destroy_reward): experience for the hero (0x00171B48) and the weapon that did it, bolts times the bolt multiplier (Bolt_SpawnPickups) and the count of its class. The campaign's only. Rac2's and rac3's moby.record_death."
+    },
+    {
+      "id": "rac4.combat.post_hit",
+      "name": "Moby_PostHit",
+      "signature": "void(u32,u32)",
+      "params": [
+        "victim",
+        "record"
+      ],
+      "symbols": {
+        "ntsc": "func_00474488"
+      },
+      "about": "Queues a damage record (a game address: +0x10 the attacker, +0x14 its flags, +0x1C the damage, f32) for moby victim in the hit ring (moby_damage_queue; 0x002397C0, 64 entries of 0x40 bytes). A moby keeps one waiting, which a stronger hit replaces. Rac2's and rac3's combat.post_hit; hits given as a place and a push do not come here."
+    },
+    {
+      "id": "rac4.combat.resolve_hit",
+      "name": "Moby_ResolveHit",
+      "signature": "void(u32,u32,u32,u32,u32,u32)",
+      "params": [
+        "moby",
+        "damage",
+        "friendly",
+        "push",
+        "reaction",
+        "hit"
+      ],
+      "symbols": {
+        "ntsc": "func_00481298"
+      },
+      "about": "Works out what the hit waiting on a moby does to it (moby_resolve_hit): writes the damage (f32) at damage, a teammate's at friendly, its push and its reaction. Enemies, vehicles and squad bots all call it, so a replacement can call the original and then change the f32 at damage."
+    },
+    {
+      "id": "rac4.bolt.spawn_pickups",
+      "name": "Bolt_SpawnPickups",
+      "signature": "i32(u32,i32,i32)",
+      "params": [
+        "moby",
+        "amount",
+        "count"
+      ],
+      "symbols": {
+        "ntsc": "func_00473650"
+      },
+      "about": "Throws a burst of bolts out of moby (bolt_drops_spawn): amount split into at most count pieces of the biggest sizes that fit. Returns what is left over, which the next burst gets. Enemies and crates call it; a replacement can change amount."
+    },
+    {
+      "id": "rac4.bolt.collect",
+      "name": "Bolt_Collect",
+      "signature": "void(u32)",
+      "params": [
+        "moby"
+      ],
+      "symbols": {
+        "ntsc": "func_L01_0046AE78"
+      },
+      "about": "Collects a bolt: its value added to the player's bolts (0x00171B40) and to the bolt counter. A replacement can add more with openrac_api.bolts. Rac2's and rac3's bolt.collect."
+    },
+    {
+      "id": "rac4.bolt.raise_multiplier",
+      "name": "Bolt_RaiseMultiplier",
+      "signature": "void()",
+      "params": [],
+      "symbols": {
+        "ntsc": "func_00473778"
+      },
+      "about": "Counts a kill toward the next step of challenge mode's bolt multiplier (bolt_multiplier_advance; the step at 0x00171B5E, at most 19). Nothing outside challenge mode."
+    },
+    {
+      "id": "rac4.mission.start",
+      "name": "Mission_Start",
+      "signature": "void(i32)",
+      "params": [
+        "mission"
+      ],
+      "symbols": {
+        "ntsc": "func_0046A290"
+      },
+      "about": "Starts mission number mission of the level, from 0 (challenge_start; sdk/catalogue/rac4/missions.tsv): it becomes the current one (0x0021F198) and the level's own start runs."
+    },
+    {
+      "id": "rac4.mission.is_available",
+      "name": "Mission_IsAvailable",
+      "signature": "i32(u32)",
+      "params": [
+        "requirement"
+      ],
+      "symbols": {
+        "ntsc": "func_0054ACE8"
+      },
+      "about": "Whether a mission's requirement (a game address) is met (challenge_is_available): the medals, the rank, the Dread Points and the mission before it. A replacement returning 1 opens every mission."
+    },
+    {
+      "id": "rac4.mission.bolt_reward",
+      "name": "Mission_BoltReward",
+      "signature": "i32(i32,i32)",
+      "params": [
+        "level",
+        "mission"
+      ],
+      "symbols": {
+        "ntsc": "func_0046B3B8"
+      },
+      "about": "The bolts a mission pays (challenge_bolt_reward): half as much each time it was done before, none after the third, more in challenge mode. The mission list shows it."
+    },
+    {
+      "id": "rac4.mission.points_reward",
+      "name": "Mission_PointsReward",
+      "signature": "i32(i32,i32)",
+      "params": [
+        "level",
+        "mission"
+      ],
+      "symbols": {
+        "ntsc": "func_0046B330"
+      },
+      "about": "The Dread Points a mission pays (challenge_experience_reward), half as much each time it was done before."
+    },
+    {
+      "id": "rac4.skill_point.complete",
+      "name": "SkillPoint_Complete",
+      "signature": "void(i32,i32)",
+      "params": [
+        "level",
+        "key"
+      ],
+      "symbols": {
+        "ntsc": "func_L01_0064FAF0"
+      },
+      "about": "Earns a skill point of level, once (challenge_complete; key: sdk/catalogue/rac4/skill_points.tsv): its bolts, the level's when all 15 are earned, and the message. A replacement that does not call the original earns none."
+    },
+    {
+      "id": "rac4.mission.complete",
+      "name": "Mission_Complete",
+      "signature": "void()",
+      "params": [],
+      "symbols": {
+        "ntsc": "func_L01_00584568"
+      },
+      "about": "The current mission won (mission_complete), as its end page opens: counts the win, pays its Dread Points and bolts, opens what it unlocks and saves. rac4.mission.start is where a mission begins."
+    },
+    {
+      "id": "rac4.level.load",
+      "name": "Level_Load",
+      "signature": "i32()",
+      "params": [],
+      "symbols": {
+        "ntsc": "func_004F3DA8"
+      },
+      "about": "The way to the next level (level_change_begin): picks the change for the level asked for (0x002212E0) and starts reading its files. Rac2's and rac3's level.load."
+    },
+    {
+      "id": "rac4.level.request",
+      "name": "Level_Request",
+      "signature": "void(i32,i32,i32)",
+      "params": [
+        "level",
+        "prepare",
+        "param"
+      ],
+      "symbols": {
+        "ntsc": "func_0045CA60"
+      },
+      "about": "Asks for a level (level_change_request; -1: back to the title screen): the request is carried out at the end of the frame. The star map, the missions' ends and openrac_api.play_travel come here."
+    },
+    {
+      "id": "rac4.level.restore_checkpoint",
+      "name": "Level_RestoreCheckpoint",
+      "signature": "void()",
+      "params": [],
+      "symbols": {
+        "ntsc": "func_L00_00664CF8"
+      },
+      "about": "Puts the players, the fog and the level's part back as the last checkpoint kept them (checkpoint_restore_level), or clears it when there is none."
+    },
+    {
+      "id": "rac4.squad.update_bot",
+      "name": "Squad_UpdateBot",
+      "signature": "void(i32)",
+      "params": [
+        "moby"
+      ],
+      "symbols": {
+        "ntsc": "func_L01_0049CF70"
+      },
+      "about": "A combat bot's whole update each tick (squad_bot_update): his order, then his state. It runs for Merc and for Green."
+    },
+    {
+      "id": "rac4.squad.run_order",
+      "name": "Squad_RunOrder",
+      "signature": "void(u32)",
+      "params": [
+        "moby"
+      ],
+      "symbols": {
+        "ntsc": "func_L01_0049DE60"
+      },
+      "about": "Runs a combat bot's current order (squad_bot_run_order, a byte at moby +0x69): his stance, his target and when he shoots."
+    },
+    {
+      "id": "rac4.squad.revive",
+      "name": "Squad_Revive",
+      "signature": "void(u32)",
+      "params": [
+        "moby"
+      ],
+      "symbols": {
+        "ntsc": "func_L01_004A6908"
+      },
+      "about": "Brings a combat bot back on his feet (squad_bot_revive): his health to its most."
+    },
+    {
+      "id": "rac4.vehicle.enter_driver",
+      "name": "Vehicle_EnterDriver",
+      "signature": "void(u32,u32)",
+      "params": [
+        "vehicle",
+        "hero"
+      ],
+      "symbols": {
+        "ntsc": "func_0053D1D0"
+      },
+      "about": "A hero takes a vehicle's wheel: vehicle +0x2B8 is the driver, hero +0x2EF4 the vehicle; his state becomes 0x31."
+    },
+    {
+      "id": "rac4.vehicle.enter_passenger",
+      "name": "Vehicle_EnterPassenger",
+      "signature": "void(u32,u32)",
+      "params": [
+        "vehicle",
+        "hero"
+      ],
+      "symbols": {
+        "ntsc": "func_0053CDA8"
+      },
+      "about": "A hero takes a vehicle's second seat (vehicle_enter_passenger, +0x2BC): the gunner's."
+    },
+    {
+      "id": "rac4.vehicle.exit_driver",
+      "name": "Vehicle_ExitDriver",
+      "signature": "void(u32,u32,i32,i32)",
+      "params": [
+        "vehicle",
+        "hero",
+        "keep",
+        "swap"
+      ],
+      "symbols": {
+        "ntsc": "func_0053D450"
+      },
+      "about": "The driver leaves a vehicle (vehicle_exit_driver); hero may be 0."
+    },
+    {
+      "id": "rac4.vehicle.update_damage",
+      "name": "Vehicle_UpdateDamage",
+      "signature": "void(u32)",
+      "params": [
+        "vehicle"
+      ],
+      "symbols": {
+        "ntsc": "func_0053E160"
+      },
+      "about": "Applies the hit waiting on a vehicle to its health and wrecks it at 0 (vehicle_update_damage). A replacement that does not call the original keeps vehicles whole."
+    },
+    {
+      "id": "rac4.hud.quick_select.init",
+      "name": "Hud_QuickSelect_Init",
+      "signature": "void()",
+      "params": [],
+      "symbols": {
+        "ntsc": "func_004A9990"
+      },
+      "about": "Builds the quick select (quick_select_build_ui) for the player whose screen it is: the weapon wheel's icons, name and ammo."
+    },
+    {
+      "id": "rac4.hud.quick_select.update",
+      "name": "Hud_QuickSelect_Update",
+      "signature": "void()",
+      "params": [],
+      "symbols": {
+        "ntsc": "func_004A9568"
+      },
+      "about": "The quick select's wheel each tick (quick_select_wheel_update): the stick picks a slot, which becomes the weapon to hold. The slots are at 0x00308108, 0xB8 bytes a player."
+    },
+    {
+      "id": "rac4.camera.follow.read_stick",
+      "name": "FollowCamera_ReadStick",
+      "signature": "void(u32,u32,u32)",
+      "params": [
+        "camera",
+        "turn",
+        "tilt"
+      ],
+      "symbols": {
+        "ntsc": "func_L00_0058E6A8"
+      },
+      "about": "The follow camera's read of the look stick each tick (camera_read_look_stick): the game addresses of the floats it then turns and tilts by. Going Commando's rac2.camera.follow.read_stick."
+    },
+    {
+      "id": "rac4.text.by_id",
+      "name": "Text_ById",
+      "signature": "u32(i32)",
+      "params": [
+        "id"
+      ],
+      "symbols": {
+        "ntsc": "func_0045E038"
+      },
+      "about": "Finds the game's text of an id (text_get): the game address of its string in the language played, which every label, name and message asks. Going Commando's rac2.text.by_id."
+    },
+    {
+      "id": "rac4.save.serialize",
+      "name": "Save_Serialize",
+      "signature": "void(u32)",
+      "params": [
+        "output"
+      ],
+      "symbols": {
+        "ntsc": "func_00468A78"
+      },
+      "about": "Writes the game's progress into the save at output (save_pack_game_data): the common part, then the 15 levels'. A mod that stands something of its own in for an item puts it back before calling the original."
+    }
+  ],
+  "fields": [
+    {
+      "name": "progress.bolts",
+      "type": "i32",
+      "address": {
+        "ntsc": "0x00171B40"
+      },
+      "about": "The player's bolts, at most 99,999,999."
+    },
+    {
+      "name": "progress.experience",
+      "type": "i32",
+      "address": {
+        "ntsc": "0x00171B48"
+      },
+      "about": "The hero's experience."
+    },
+    {
+      "name": "progress.dread_points",
+      "type": "i32",
+      "address": {
+        "ntsc": "0x00171B4C"
+      },
+      "about": "The Dread Points earned."
+    },
+    {
+      "name": "progress.level",
+      "type": "i16",
+      "address": {
+        "ntsc": "0x00171B50"
+      },
+      "about": "The hero's level.",
+      "readonly": true
+    },
+    {
+      "name": "progress.skin_points_spent",
+      "type": "i16",
+      "address": {
+        "ntsc": "0x00171B5C"
+      },
+      "about": "The points spent on skins, of those the missions earned."
+    },
+    {
+      "name": "progress.bolt_multiplier",
+      "type": "u8",
+      "address": {
+        "ntsc": "0x00171B5E"
+      },
+      "about": "Steps of the bolt multiplier in challenge mode: enemies pay this and one more times their bolts."
+    },
+    {
+      "name": "progress.challenge_mode",
+      "type": "u8",
+      "address": {
+        "ntsc": "0x00171B66"
+      },
+      "about": "Not 0 in challenge mode."
+    },
+    {
+      "name": "game.level",
+      "type": "i32",
+      "address": {
+        "ntsc": "0x0021DE10"
+      },
+      "about": "The level played or loading.",
+      "readonly": true
+    },
+    {
+      "name": "game.mode",
+      "type": "i32",
+      "address": {
+        "ntsc": "0x0021DDB4"
+      },
+      "about": "What runs: 0 play, 1 a movie, 2 a scene, 3 the pause menu, 4 another menu, 6 loading.",
+      "readonly": true
+    },
+    {
+      "name": "game.difficulty",
+      "type": "i32",
+      "address": {
+        "ntsc": "0x0021DF64"
+      },
+      "about": "The difficulty, from 0 for the easiest."
+    },
+    {
+      "name": "game.frame",
+      "type": "i32",
+      "address": {
+        "ntsc": "0x0021DDB8"
+      },
+      "about": "Frames since the start.",
+      "readonly": true
+    }
+  ]
+}

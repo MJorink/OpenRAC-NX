@@ -123,6 +123,30 @@ struct Bolt_Collect {
     using fn = int32_t (*)(int32_t);
 };
 
+// Sets up the quick select's panel (quick_select_ring_init) as it opens, paused or not: the first page's eight slots from the player's quick select (0x001D4C60; the second page's eight are at 0x001D4C80), its size and fades, no slot chosen. Clank's own ring is not covered.
+struct Hud_QuickSelect_Init {
+    static constexpr const char* id = "rac3.hud.quick_select.init";
+    static constexpr const char* name = "Hud_QuickSelect_Init";
+    static constexpr const char* signature = "void(u32)";
+    using fn = void (*)(uint32_t);
+};
+
+// The quick select each tick (quick_select_ring_update): while R1 is held (R2 in the other button layout) it shows the second page, the stick or the d-pad picks a slot, the gadget's class is loaded, and letting go of Triangle equips it and closes the panel. A short tap of Triangle, which takes the last gun, is not decided here but in the hero's own code (hero_quick_switch_button: let go within 17 ticks), so it stays the game's when this is replaced; a replacement equips nothing while no slot has been chosen, as the game does.
+struct Hud_QuickSelect_Update {
+    static constexpr const char* id = "rac3.hud.quick_select.update";
+    static constexpr const char* name = "Hud_QuickSelect_Update";
+    static constexpr const char* signature = "void(u32)";
+    using fn = void (*)(uint32_t);
+};
+
+// Draws the quick select (quick_select_ring_draw): the page's icons, the chosen item's name and ammo. Returns the panel's width.
+struct Hud_QuickSelect_Draw {
+    static constexpr const char* id = "rac3.hud.quick_select.draw";
+    static constexpr const char* name = "Hud_QuickSelect_Draw";
+    static constexpr const char* signature = "i32(u32)";
+    using fn = int32_t (*)(uint32_t);
+};
+
 // The way to the next level (level_load, each level's copy): picks the transition for the level asked for, sets level_current (0x001D545C) and starts reading its files. Going Commando's rac2.level.load.
 struct Level_Load {
     static constexpr const char* id = "rac3.level.load";
@@ -147,6 +171,22 @@ struct Hero_DeathDone {
     using fn = void (*)();
 };
 
+// The hero's whole update each tick: his animation, the stick and his state machine (hero_update), his floor, ledges and rails, his state's transitions, his body, camera and moby (hero_tick, in levels 1, 3, 5 to 7, 10 to 14, 16 to 24, 26 and 28 to 36; Florana's own copy, hero_tick_florana; and hero_frame_marcadia in levels 4, 8, 9 and 27: one hook point). Holostar Studios' Giant Clank runs his own update (giant_clank_rider_update) in its place, which this point does not cover. Going Commando's rac2.player.update. A replacement that skips the original moves him by itself.
+struct Hero_Update {
+    static constexpr const char* id = "rac3.player.update";
+    static constexpr const char* name = "Hero_Update";
+    static constexpr const char* signature = "void()";
+    using fn = void (*)();
+};
+
+// Puts the hero into a move state (the s32 at hero +0x25C4, 0x001A71A4): hero_change_state in 20 levels, and the own copies of Florana, Marcadia, Aquatos, Tyhrranosis, the Thran Asteroid Belt, Holostar Studios' Clank level, the Aquatos Base and the vid-comics (levels 30 to 36): one hook point for all of them. It refuses the change and returns 0 when hero_can_change_state says no; else it records the state before, sets up the new state's motion and, when force is non-zero, its animation, and returns 1, or 0 where it passes him on to another state. Every change of his state goes through it: his update, his items, and the mobys and triggers that move him. A replacement can send him to another state by calling the original with that state. Ratchet & Clank's rac1.player.enter_move_state.
+struct Hero_EnterMoveState {
+    static constexpr const char* id = "rac3.player.enter_move_state";
+    static constexpr const char* name = "Hero_EnterMoveState";
+    static constexpr const char* signature = "i32(i32,i32)";
+    using fn = int32_t (*)(int32_t, int32_t);
+};
+
 namespace hooks {
     namespace bolt {
         using collect = rac3::Bolt_Collect;
@@ -156,6 +196,13 @@ namespace hooks {
     namespace combat {
         using post_hit = rac3::Moby_PostHit;
     }  // namespace combat
+    namespace hud {
+        namespace quick_select {
+            using draw = rac3::Hud_QuickSelect_Draw;
+            using init = rac3::Hud_QuickSelect_Init;
+            using update = rac3::Hud_QuickSelect_Update;
+        }  // namespace quick_select
+    }  // namespace hud
     namespace item {
         using give = rac3::Item_Give;
         using upgrade = rac3::Item_Upgrade;
@@ -169,7 +216,9 @@ namespace hooks {
     }  // namespace moby
     namespace player {
         using death_done = rac3::Hero_DeathDone;
+        using enter_move_state = rac3::Hero_EnterMoveState;
         using take_damage = rac3::Hero_TakeDamage;
+        using update = rac3::Hero_Update;
     }  // namespace player
     namespace vendor {
         using build_list = rac3::Vendor_BuildList;

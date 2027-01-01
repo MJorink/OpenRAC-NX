@@ -46,6 +46,13 @@ SD:/switch/openrac/
 - Native deko3d renderer (the Switch's own GPU API).
 - In-game Video page with Performance, Balanced and Quality presets.
 
+### Next version (not released)
+
+- OpenRAC launcher v1.3.0: its new renderer, sound output and the games' fixes since v1.2.0.
+- Not tested on a Switch yet. The speedups of v0.4.0 to v0.5.1 that were in the old renderer are not in it, so expect a lower frame rate for now.
+- Setup prepares the level data again on the first launch.
+- The **Steady frame timing** setting and the OpenGL build are gone.
+
 ### v0.5.1
 
 - Smoother at stock clocks: Going Commando's Aranos route went from 58.1 to 59.0 FPS with far fewer late frames, and Veldin and Novalis now average 60 FPS.

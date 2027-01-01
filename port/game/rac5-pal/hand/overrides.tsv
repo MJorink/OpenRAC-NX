@@ -1,0 +1,9 @@
+# Written by port/trespasser/translator/match/release_carry_rac5.py; do not edit.
+# The C is the primary release's, read in the names of names.tsv.
+# The port's own C in place of matching C (hostgen.json "overrides"): function<TAB>file, relative to this table.
+sceKernelGetSystemTimeLow__Fv	matched_system_time.c
+sscanf	matched_sscanf.c
+func_01EB2D20	matched_bink_audio.c
+load_unaligned	matched_bink_plane.c
+bit_length	matched_bink_plane.c
+func_01E98B08	matched_find_fde.c

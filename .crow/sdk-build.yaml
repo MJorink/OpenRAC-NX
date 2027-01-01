@@ -1,0 +1,57 @@
+# The template and the examples built against a copy of sdk/ on each system. A merge queue batch
+# builds on Linux only. .crow/scripts/ci.sh sdk-build SYSTEM.
+labels:
+  platform: ${PLATFORM}
+  backend: ${BACKEND}
+
+when:
+  - event: push
+    branch: queue/develop
+    evaluate: 'SYSTEM == "linux_x86_64"'
+  - event: push
+    branch: master
+  - event: tag
+    ref: refs/tags/launcher-v*
+  - event: manual
+    evaluate: '(STABLE_VERSION ?? "") == "" && ((DEV_RELEASE ?? "false") != "true" || CI_COMMIT_BRANCH != "develop") && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
+variables:
+  SDK_RELEASE:
+    description: Publish the SDK of this branch if it changed since its last release
+    options: ['false', 'true']
+    default: 'false'
+
+matrix:
+  include:
+    - SYSTEM: linux_x86_64
+      PLATFORM: linux/amd64
+      BACKEND: '[docker, podman]'
+      IMAGE: ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+    - SYSTEM: android_arm64
+      PLATFORM: linux/amd64
+      BACKEND: '[docker, podman]'
+      IMAGE: ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+    - SYSTEM: windows_x86_64
+      PLATFORM: windows/amd64
+      BACKEND: hyperv
+      # The VM backends run the agent's own image: the name is only a placeholder.
+      IMAGE: bash
+    - SYSTEM: macos_arm64
+      PLATFORM: darwin/arm64
+      BACKEND: '[tart, local]'
+      IMAGE: bash
+
+# Only OpenRAC: the job checks out the decomps itself, shallow and with LF endings.
+clone:
+  - name: clone
+    image: codefloe.com/crow-plugins/clone:1.3.1@sha256:caaaeba9760cbe90fea2205eb1ce529642bf1edc57af82ec4e91fc93f4954b69
+    settings:
+      recursive: false
+      lfs: false
+      # bump_api.py reads the sdk-v* tags; later steps have no sign-in while the repo is private.
+      tags: true
+
+steps:
+  - name: build
+    image: ${IMAGE}
+    commands:
+      - bash .crow/scripts/ci.sh sdk-build ${SYSTEM}

@@ -37,6 +37,40 @@ def tearDownModule():
     _priority.stop()
 
 
+def setUpModule():
+    """No test's build may move this checkout's decomps."""
+    patcher = mock.patch.object(build_port, "align_decomps")
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
+class Decomps(unittest.TestCase):
+    def build(self, *more, **aligned):
+        run, err = mock.Mock(return_value=mock.Mock(returncode=1)), io.StringIO()
+        with mock.patch.object(build_port, "read_cache", return_value={}), \
+                mock.patch.object(build_port, "prepare", return_value=({}, Path("cmake"), None)), \
+                mock.patch.object(build_port, "align_decomps", **aligned) as align, \
+                mock.patch.object(build_port.proc, "run", run), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            self.assertEqual(build_port.main(["rac3-pal", *more]), 1)
+        return align, run, err.getvalue()
+
+    def test_a_build_first_puts_its_decomp_at_the_commit_it_needs(self):
+        align, run, _ = self.build()
+        align.assert_called_once_with([build_port.ROOT / "games/rac3/decomp"])
+        run.assert_called()
+
+    def test_a_decomp_that_cannot_be_put_there_stops_the_build(self):
+        _, run, said = self.build(side_effect=build_port.BuildError("no network"))
+        run.assert_not_called()
+        self.assertIn("no network", said)
+
+    def test_the_decomps_are_kept_when_asked(self):
+        align, run, _ = self.build("--keep-decomps")
+        align.assert_not_called()
+        run.assert_called()
+
+
 class Reading(unittest.TestCase):
     def test_build_jobs_leave_threads_free_unless_told(self):
         with mock.patch.dict(os.environ, {}, clear=False), mock.patch("os.cpu_count", return_value=8):
@@ -64,6 +98,17 @@ class Reading(unittest.TestCase):
         self.assertEqual(build_port.targets(["rac2-ntsc"]), ["openrac-rac2-ntsc", "openrac-extractor"])
         self.assertIn("rac1-pal", build_port.games())
         self.assertEqual(build_port.default_source("rac1-pal"), build_port.ROOT / "games" / "rac1" / "decomp")
+
+    def test_a_port_that_is_being_tried_is_built_by_name_only(self):
+        with tempfile.TemporaryDirectory() as port:
+            for game, name in (("rac1-pal", "hostgen.json"), ("rac9-ntsc", "hostgen.trial.json")):
+                config = Path(port) / "game" / game / name
+                config.parent.mkdir(parents=True)
+                config.write_text('{"source": "games/rac9/decomp"}', encoding="utf-8")
+            with mock.patch.object(build_port, "PORT", Path(port)):
+                self.assertEqual(build_port.trials(), ["rac9-ntsc"])
+                self.assertEqual(build_port.games(), ["rac1-pal"])
+                self.assertEqual(build_port.default_source("rac9-ntsc"), build_port.ROOT / "games/rac9/decomp")
 
     def test_clang_is_looked_for_in_order(self):
         env = {"OPENRAC_CLANG": "X:/mine/clang.exe", "PROGRAMFILES": "X:/PF", "USERPROFILE": "X:/me", "PATH": ""}
@@ -180,6 +225,80 @@ class Clean(unittest.TestCase):
             index.chmod(0o444)
             build_port.remove_tree(build)
             self.assertFalse(build.exists())
+
+    def test_a_clean_keeps_the_dependencies_downloaded_into_this_folder(self):
+        # The 2.4 GB that took a rebuild twenty minutes to fetch again. A dependency recorded
+        # in another folder (the checkout moved since) would stop CMake, and goes.
+        with tempfile.TemporaryDirectory() as tmp:
+            build = Path(tmp) / "release"
+            deps = build / "_deps"
+
+            def dependency(name: str, made_in: Path | None) -> None:
+                pack = deps / f"{name}-src" / ".git" / "objects" / "pack"
+                pack.mkdir(parents=True)
+                (pack / "pack-0.idx").write_bytes(b"x")
+                (pack / "pack-0.idx").chmod(0o444)
+                (deps / f"{name}-build").mkdir()
+                (deps / f"{name}-build" / "lib.a").write_bytes(b"x")
+                if made_in is not None:
+                    (deps / f"{name}-subbuild").mkdir()
+                    # CMake writes the drive's letter in either case.
+                    where = made_in.as_posix()
+                    where = where[0].lower() + where[1:]
+                    (deps / f"{name}-subbuild" / "CMakeCache.txt").write_text(
+                        f"CMAKE_CACHEFILE_DIR:INTERNAL={where}\n", encoding="utf-8")
+
+            dependency("sdl3", deps / "sdl3-subbuild")
+            dependency("moved", Path(tmp) / "elsewhere" / "_deps" / "moved-subbuild")
+            dependency("unrecorded", None)
+            (build / "generated" / "rac1-pal").mkdir(parents=True)
+            (build / "openrac-rac1-pal.exe").write_bytes(b"x")
+            (build / "CMakeCache.txt").write_text(CACHE, encoding="utf-8")
+            (build / "CMakeCache.txt").chmod(0o444)
+
+            build_port.clear_build(build)
+            self.assertEqual(sorted(p.relative_to(build).as_posix() for p in build.rglob("*")), [
+                "_deps", "_deps/sdl3-src", "_deps/sdl3-src/.git", "_deps/sdl3-src/.git/objects",
+                "_deps/sdl3-src/.git/objects/pack", "_deps/sdl3-src/.git/objects/pack/pack-0.idx",
+                "_deps/sdl3-subbuild", "_deps/sdl3-subbuild/CMakeCache.txt",
+            ])
+
+    def test_clean_rebuilds_from_the_kept_dependencies(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build = Path(tmp) / "port" / "build" / "release"
+            build.mkdir(parents=True)
+            (build / "CMakeCache.txt").write_text(CACHE, encoding="utf-8")
+            (build / "build.ninja").write_text("")
+            ran = []
+            with mock.patch.object(build_port, "ROOT", Path(tmp)), \
+                    mock.patch.object(build_port, "PORT", Path(tmp) / "port"), \
+                    mock.patch.object(build_port, "games", return_value=["rac1-pal"]), \
+                    mock.patch.object(build_port, "clear_build") as clear, \
+                    mock.patch.object(build_port, "remove_tree") as remove, \
+                    mock.patch.object(build_port, "prepare", return_value=({}, Path("cmake"), None)), \
+                    mock.patch.object(build_port, "write_stamp"), \
+                    mock.patch.object(build_port.proc, "run",
+                                      side_effect=lambda c, **_: ran.append(c) or mock.Mock(returncode=0)), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(build_port.main(["rac1-pal", "--clean"]), 0)
+            clear.assert_called_once_with(build)
+            remove.assert_not_called()
+            # The folder's own choices again, from the preset: it holds no configuration now.
+            self.assertEqual(ran[0][:3], ["cmake", "--preset", "release"])
+            self.assertIn("-DOPENRAC_RAC1_PAL_SOURCE=C:/work/rac1-decomp", ran[0])
+
+
+class ConfiguredGames(unittest.TestCase):
+    def test_a_folder_is_configured_for_the_games_named_and_those_it_has_built(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(build_port, "games", return_value=["rac1-pal", "rac2-pal", "rac3-pal", "rac4-ntsc"]):
+            build = Path(tmp)
+            self.assertEqual(build_port.configured_games(build, ["rac4-ntsc"], {}), "rac4-ntsc")
+            (build / "games" / "rac3-pal" / "gen").mkdir(parents=True)
+            (build / "games" / "gone" / "gen").mkdir(parents=True)
+            self.assertEqual(build_port.configured_games(build, ["rac4-ntsc"], {}), "rac3-pal;rac4-ntsc")
+            self.assertEqual(build_port.configured_games(build, ["rac4-ntsc"], {"OPENRAC_GAMES": "rac1-pal"}),
+                             "rac1-pal;rac3-pal;rac4-ntsc")
 
 
 class Commands(unittest.TestCase):
@@ -312,6 +431,13 @@ class Commands(unittest.TestCase):
             options = build_port.embree_options(machine)
             self.assertFalse([key for key in options if key.startswith("EMBREE_ISA_")], machine)
             self.assertEqual(options["EMBREE_STATIC_LIB"], "ON")
+
+    def test_embree_follows_the_arm64_toolchain(self):
+        arm = build_port.target_options({"CMAKE_TOOLCHAIN_FILE": build_port.ARM64_TOOLCHAIN.as_posix()})
+        self.assertEqual(arm["CMAKE_TOOLCHAIN_FILE"], build_port.ARM64_TOOLCHAIN.as_posix())
+        self.assertNotIn("EMBREE_ISA_AVX", arm)
+        self.assertEqual(build_port.target_options({}), build_port.embree_options())
+        self.assertNotEqual(build_port.embree_stamp({}, arm), build_port.embree_stamp({}))
 
     def test_embree_uses_the_dll_runtime_on_windows_only(self):
         # The baker links the DLL runtime (/MD): a static Embree (/MT) does not link with it.
@@ -519,10 +645,10 @@ class Stamp(unittest.TestCase):
         self.assertEqual(self.read()["games"], ["rac1-ntsc", "rac1-pal"])
 
     def test_a_ci_build_records_its_repository(self):
-        with mock.patch.dict(build_port.os.environ, {"GITHUB_REPOSITORY": "someone/OpenRAC"}):
+        with mock.patch.dict(build_port.os.environ, {"OPENRAC_SOURCE_REPOSITORY": "someone/OpenRAC"}):
             build_port.write_stamp(self.build, ["rac2-ntsc"])
         self.assertEqual(self.read()["repository"], "someone/OpenRAC")
-        with mock.patch.dict(build_port.os.environ, {"GITHUB_REPOSITORY": "not a repository"}):
+        with mock.patch.dict(build_port.os.environ, {"OPENRAC_SOURCE_REPOSITORY": "not a repository"}):
             build_port.write_stamp(self.build, ["rac2-ntsc"])
         self.assertNotIn("repository", self.read())
 
@@ -550,6 +676,23 @@ class CommandLine(unittest.TestCase):
                 resolved.update(part[2:].split("=", 1) for part in configure if part.startswith("-D"))
                 for key, value in zip(("OPENRAC_TRACY", "OPENRAC_TRACY_SYSTEM", "OPENRAC_TRACY_SAMPLING"), expected):
                     self.assertEqual(resolved[key], value)
+
+    def test_only_an_official_build_is_marked(self):
+        # A folder kept from a release (its cache says ON) must not mark the next build.
+        for flags, expected in (([], "OFF"), (["--official"], "ON")):
+            for cached in ({}, {"OPENRAC_OFFICIAL_BUILD": "ON"}):
+                with self.subTest(flags=flags, cached=cached), \
+                        mock.patch.object(build_port, "read_cache", return_value=cached), \
+                        mock.patch.object(build_port, "prepare", return_value=({}, Path("cmake"), None)), \
+                        mock.patch.object(build_port, "write_stamp"), \
+                        mock.patch.object(build_port.subprocess, "run", return_value=mock.Mock(returncode=0)) as run, \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(build_port.main(["rac1-pal", *flags]), 0)
+                    configure = run.call_args_list[0].args[0]
+                    # What CMake ends up with: a folder that is already configured is only given what changes.
+                    resolved = dict(cached)
+                    resolved.update(part[2:].split("=", 1) for part in configure if part.startswith("-D"))
+                    self.assertEqual(resolved["OPENRAC_OFFICIAL_BUILD"], expected)
 
     def refused(self, argv):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):

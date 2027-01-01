@@ -14,6 +14,7 @@
 namespace {
 
 using openrac::frontend::drawn_in_view;
+using openrac::frontend::effects_of_view;
 using openrac::frontend::fade_in_views;
 using openrac::frontend::kEveryView;
 
@@ -21,6 +22,7 @@ using openrac::frontend::kEveryView;
 // distance. Tested from the first view's camera alone, the second view lost its own player.
 void test_a_moby_only_one_camera_reaches() {
     const auto drawn = fade_in_views(0b11, [](std::uint32_t view) -> std::optional<std::uint8_t> {
+        // Only the second view's camera passes the distance test.
         if (view == 1) {
             return std::uint8_t{0x80};
         }
@@ -43,6 +45,7 @@ void test_both_none_and_untested_views() {
     CHECK(none.views == 0);
     CHECK(!none.fade);
     int asked = 0;
+
     const auto second = fade_in_views(0b10, [&](std::uint32_t view) -> std::optional<std::uint8_t> {
         ++asked;
         return view == 1 ? std::optional<std::uint8_t>{0x80} : std::nullopt;
@@ -55,9 +58,34 @@ void test_both_none_and_untested_views() {
 void test_each_view_takes_its_mobys() {
     const std::vector<int> items{10, 11, 12, 13};
     const std::vector<std::uint8_t> views{0b01, 0b10, kEveryView};
+
     CHECK((drawn_in_view(items, views, 0) == std::vector<int>{10, 12, 13}));
     CHECK((drawn_in_view(items, views, 1) == std::vector<int>{11, 12, 13}));
     CHECK((drawn_in_view(items, {}, 1) == items));
+}
+
+// Each view's world: the effects its own camera drew, and those of no view.
+void test_each_view_takes_its_effects() {
+    struct Effect {
+        std::uint32_t view = 0;
+        int name = 0;
+    };
+
+    const std::vector<Effect> all{{1, 1}, {2, 2}, {0, 3}, {2, 4}};
+    const auto names = [&all](std::uint32_t view) {
+        std::vector<int> out;
+
+        // The names of what the view draws, in order.
+        for (const Effect& effect : effects_of_view(std::span<const Effect>{all}, view)) {
+            out.push_back(effect.name);
+        }
+
+        return out;
+    };
+
+    CHECK((names(0) == std::vector<int>{1, 3}));
+    CHECK((names(1) == std::vector<int>{2, 3, 4}));
+    CHECK((names(2) == std::vector<int>{3}));
 }
 
 }  // namespace
@@ -66,5 +94,6 @@ int main() {
     test_a_moby_only_one_camera_reaches();
     test_both_none_and_untested_views();
     test_each_view_takes_its_mobys();
+    test_each_view_takes_its_effects();
     return openrac::test::result();
 }

@@ -2,8 +2,9 @@
 # Copyright (c) 2026 the OpenRAC contributors
 """Run the enhanced CI build's tests and check that each required test ran.
 
-Two CTest calls: first the tests that need no Vulkan (short; timing tests run without the
-software renderer's load), then every Vulkan test. Most Vulkan tests share one lock
+Three CTest calls: first the tests that need no Vulkan (short; timing tests run without the
+software renderer's load), then the lighting baker's, then every Vulkan test. A merge queue run
+does only the first (.crow/scripts/ci.sh, job_enhanced). Most Vulkan tests share one lock
 (cmake/GpuTests.cmake) and run one by one; the lock-free ones fill the other CTest slots.
 """
 
@@ -18,8 +19,8 @@ from pathlib import Path
 REQUIRED = {
     "probe_gpu_vulkan", "early_lighting_vulkan", "hero_shadow_vulkan",
     "sun_shadow_vulkan", "gtao_vulkan", "probe_bake", "bake_liquids",
-    "object_lights", "object_preview", "object_preview_opengl",
-    "object_preview_es", "local_lights", "render_bench_smoke",
+    "object_lights", "object_preview",
+    "local_lights", "render_bench_smoke",
     "render_equivalence_prepare_vulkan", "render_equivalence_vulkan",
     "render_equivalence_vulkan_remaining", "render_equivalence_vulkan_shard_2",
     "render_equivalence_vulkan_shard_3", "render_equivalence_support",
@@ -27,6 +28,7 @@ REQUIRED = {
     "water_runtime", "effect_material", "vulkan_uniform",
     "vulkan_present", "vulkan_present_timing", "shadow_scroll_vulkan",
     "render_equivalence_seed_vulkan", "vulkan_prewarm",
+    "opengl_backend", "opengl_backend_es",
 }
 
 
@@ -56,7 +58,7 @@ def write_selection(build, group, names):
     return path
 
 
-GROUPS = ("host", "vulkan")
+GROUPS = ("host", "baker", "vulkan")
 
 
 def plan(build):
@@ -66,7 +68,8 @@ def plan(build):
         raise SystemExit(f"Missing required tests: {sorted(missing)}")
     # CTest adds fixture setups to a label listing, so the Vulkan group holds its own setups.
     vulkan = set(inventory(build, "-L", "^gpu$"))
-    for group, names in zip(GROUPS, (tests - vulkan, vulkan)):
+    baker = set(inventory(build, "-L", "^baker$")) - vulkan
+    for group, names in zip(GROUPS, (tests - vulkan - baker, baker, vulkan)):
         if external := {dep for name in names for dep in dependencies[name]} - names:
             raise SystemExit(f"{group} tests depend on another group: {sorted(external)}")
         path = write_selection(build, group, names)
@@ -86,16 +89,13 @@ def execute(build, path, report, jobs, env=None):
     if report.exists():
         cases = list(ET.parse(report).iter("testcase"))
         rows = sorted(cases, key=lambda case: float(case.attrib.get("time", 0)), reverse=True)
-        summary = [f"### Enhanced tests: {path.stem}", "",
-                   f"Elapsed: {time.monotonic() - start:.1f}s; CTest slots: {jobs}", "",
-                   "| Test | Seconds | Result |", "| --- | ---: | --- |"]
+        counts = {"passed": 0, "skipped": 0, "failed": 0}
         for case in rows:
-            status = ("failed" if case.find("failure") is not None else
-                      "skipped" if case.find("skipped") is not None else "passed")
-            summary.append(f"| {case.attrib['name']} | {float(case.attrib.get('time', 0)):.2f} | {status} |")
-        if destination := os.environ.get("GITHUB_STEP_SUMMARY"):
-            with open(destination, "a", encoding="utf-8") as output:
-                output.write("\n".join(summary) + "\n\n")
+            counts["failed" if case.find("failure") is not None else
+                   "skipped" if case.find("skipped") is not None else "passed"] += 1
+        slowest = ", ".join(f"{case.attrib['name']} {float(case.attrib.get('time', 0)):.0f}s" for case in rows[:5])
+        print(f"{path.stem}: {counts['passed']} passed, {counts['skipped']} skipped, {counts['failed']} failed "
+              f"in {time.monotonic() - start:.0f}s on {jobs} slots; slowest: {slowest}")
     result.check_returncode()
     return list(ET.parse(report).iter("testcase"))
 

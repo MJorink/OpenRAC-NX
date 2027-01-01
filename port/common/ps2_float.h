@@ -4,19 +4,25 @@
 // Adapted from ReRAC (https://github.com/re-rac/rerac), crates/rc-formats/src/tfrag_light.rs
 // (module ps2) and moby_anim.rs (ftoi): ISC License, Copyright (c) 2026 ReRAC contributors.
 //
+// The multiplier's low bits, the divider and the square root are adapted from PCSX2's soft float
+// (pcsx2/PS2Float.cpp, https://github.com/GitHubProUser67/pcsx2): GPL-3.0+, Copyright (C) 2002-2024
+// PCSX2 Dev Team.
+//
 // The PS2's FPU and vector-unit float arithmetic on raw bit patterns. The
 // game's baked lighting and its animation evaluator run on these units, and
 // their results end up as bytes (colour channels on a 1/128 grid, vertex
 // positions after ftoi): to reproduce those bytes the arithmetic has to be the
 // console's, not IEEE's.
 //
-// Modelled (ReRAC docs/plan/tfrag_lighting.md): no NaN, infinity or denormal
-// (exponent 0 is zero, exponent 255 an ordinary value, overflow clamps to
-// +-0x7fffffff, underflow flushes to +-0); every result rounds toward zero; the
-// adder first drops the bits of the smaller operand that lie more than one bit
-// below the larger one's last bit, and returns the larger operand unchanged
-// when the exponents differ by 25 or more. Not modelled: the multiplier's rare
-// last-bit deviations from a truncated exact product.
+// Modelled (ReRAC docs/plan/tfrag_lighting.md): no NaN, infinity or denormal (exponent 0 is
+// zero, exponent 255 an ordinary value, overflow clamps to +-0x7fffffff, underflow flushes to
+// +-0); sums and conversions round toward zero; the adder first drops the bits of the smaller
+// operand that lie more than one bit below the larger one's last bit, and returns the larger
+// operand unchanged when the exponents differ by 25 or more. The multiplier leaves out some low
+// bits of its partial products, so a product can be one place below the truncated one, and a *
+// b is not always b * a. The divider and the square root work out one digit at a time and do
+// not correct the last one, so their results are the truncated ones or one place above.
+// port/tests/ps2float_test.c checks all of it against results written down on a console.
 
 #pragma once
 
@@ -68,27 +74,36 @@ inline std::array<f32, 4> to_floats(const V4& v) {
 }
 
 // The pieces mul() and add() share, defined here so the hot callers (the animation evaluator, the
-// lighting) can inline them. Forced inline with add, sub and mul: GCC kept add out of line, and the
-// Switch PC samples (Dec 2026) had the moby poses' mat3 and add at ~7% of the game thread.
+// lighting) can inline them.
 namespace detail {
 
-[[gnu::always_inline]] inline int exponent(u32 x) {
+// Returns the biased exponent of a float's bit pattern: bits 23 to 30.
+inline int exponent(u32 x) {
     return static_cast<int>((x >> 23) & 0xff);
 }
 
-[[gnu::always_inline]] inline u64 mantissa(u32 x) {
+// Returns the 24-bit significand of a float's bit pattern: its 23 stored bits with the hidden
+// leading bit (bit 23) set.
+inline u64 mantissa(u32 x) {
     return (x & 0x7f'ffff) | 0x80'0000;
 }
 
 // Packs sign * mag * 2^lsb_exp (mag > 0; lsb_exp is the biased exponent of
 // mag's bit 23), truncating to 24 significant bits.
-[[gnu::always_inline]] inline u32 pack(u32 sign, u64 mag, int lsb_exp) {
+inline u32 pack(u32 sign, u64 mag, int lsb_exp) {
+    // `k` is the index of mag's top set bit; the result's exponent and mantissa shift it to bit 23.
     const int k = 63 - std::countl_zero(mag);
     const int e = lsb_exp + (k - 23);
+    // A wide magnitude shifts right, dropping its low bits (truncation); a narrow one shifts left.
     const u64 m = k >= 23 ? mag >> (k - 23) : mag << (23 - k);
+
+    // Past the largest exponent the result clamps to the largest magnitude (documented).
     if (e > 255) {
         return sign | kMax;
     }
+
+    // Below the smallest exponent the result flushes to zero of its sign: no denormals
+    // (documented).
     if (e < 1) {
         return sign;
     }
@@ -97,65 +112,116 @@ namespace detail {
 
 }  // namespace detail
 
-// Returns a * b as the multiplier gives it: the product truncated toward zero.
-[[gnu::always_inline]] inline u32 mul(u32 a, u32 b) {
+namespace detail {
+
+// A sum kept as two numbers, as a carry-save adder gives it.
+struct CarrySave {
+    u32 sum;
+    u32 carry;
+};
+
+// Returns x + y + z without passing the carries on.
+inline CarrySave carry_save(u32 x, u32 y, u32 z) {
+    const u32 u = x ^ y;
+    return {u ^ z, ((u & z) | (x & y)) << 1};
+}
+
+// Returns the 48-bit product of two significands as the multiplier has it before it cuts the low
+// 23 bits. It leaves bits of the low rows out of its sum, so bit 15 can come out wrong; when it
+// does, the product is one place of that bit too small.
+u64 multiply_significands(u32 a, u32 b);
+
+}  // namespace detail
+
+// Returns a * b as the multiplier gives it: the product truncated toward zero, or one place below.
+// The order of the factors counts.
+inline u32 mul(u32 a, u32 b) {
     using detail::exponent, detail::mantissa;
     const u32 sign = (a ^ b) & kSign;
+
+    // Exponent 0 is zero on the console, whatever the mantissa, so the product is a signed zero
+    // (documented).
     if (exponent(a) == 0 || exponent(b) == 0) {
         return sign;
     }
     // The 48-bit product has its binary point at bit 46; bit 23 of (p >> 23)
     // is worth 2^(ea + eb - 254).
-    return detail::pack(sign, (mantissa(a) * mantissa(b)) >> 23, exponent(a) + exponent(b) - 127);
+    u64 product = mantissa(a) * mantissa(b);
+
+    // One place of bit 15 too small shows above bit 22 only when bits 15 to 22 are zero, and the
+    // rows that lose bits are zero when the second factor's low 16 bits are.
+    if ((product & 0x7f'8000) == 0 && (b & 0xffff) != 0) [[unlikely]] {
+        product = detail::multiply_significands(
+            static_cast<u32>(mantissa(a)), static_cast<u32>(mantissa(b))
+        );
+    }
+    return detail::pack(sign, product >> 23, exponent(a) + exponent(b) - 127);
 }
 
 // Returns a + b as the adder gives it: the smaller operand's bits more than one place below the
 // larger one's last bit dropped first, then the sum truncated toward zero.
-[[gnu::always_inline]] inline u32 add(u32 a, u32 b) {
+inline u32 add(u32 a, u32 b) {
     using detail::exponent, detail::mantissa;
     const int ea = exponent(a);
     const int eb = exponent(b);
+
+    // Exponent 0 is zero (documented): the sum is the other operand.
     if (ea == 0 || eb == 0) {
+        // `b` is the zero.
         if (ea != 0) {
             return a;
         }
+
+        // `a` is the zero.
         if (eb != 0) {
             return b;
         }
+        // Two zeros sum to -0 only when both are -0.
         return (a & b & kSign) != 0 ? kSign : 0;
     }
+    // `hi` is the operand with the larger exponent, `lo` the other.
     const u32 hi = ea >= eb ? a : b;
     u32 lo = ea >= eb ? b : a;
     const int d = exponent(hi) - exponent(lo);
+
+    // A smaller operand 25 or more binary places down does not change the larger (documented).
     if (d >= 25) {
         return hi;
     }
+
+    // The adder drops the smaller operand's bits more than one place below the larger one's last
+    // bit (documented).
     if (d >= 1) {
         lo &= ~u32{0} << (d - 1);
     }
+    // Gives magnitude `m` the sign of `x`; called on this thread by the sum below.
     auto signed_value = [](u32 x, u64 m) {
         return (x & kSign) != 0 ? -static_cast<s64>(m) : static_cast<s64>(m);
     };
+    // The sum, exact, in units of lo's last mantissa bit: hi's significand shifts up by `d`.
     const s64 sum = signed_value(hi, mantissa(hi) << d) + signed_value(lo, mantissa(lo));
+
+    // Equal and opposite operands cancel to +0.
     if (sum == 0) {
         return 0;
     }
+    // The sum's sign and magnitude are packed apart, truncating the magnitude toward zero.
     const u64 magnitude = sum < 0 ? static_cast<u64>(-sum) : static_cast<u64>(sum);
     return detail::pack(sum < 0 ? kSign : 0, magnitude, exponent(lo));
 }
 
 // Returns a - b: the sum with b's sign turned, as the adder forms it.
-[[gnu::always_inline]] inline u32 sub(u32 a, u32 b) {
+inline u32 sub(u32 a, u32 b) {
     return add(a, b ^ kSign);
 }
 
-// Returns a / b truncated (DIV); a division by zero gives +-kMax.
+// Returns a / b as the divider gives it (DIV): truncated, or one place above; a division by zero gives +-kMax.
 u32 div(u32 a, u32 b);
 
-// Returns the square root of |x|, truncated (SQRT).
+// Returns the square root of |x| (SQRT): truncated, or one place above.
 u32 sqrt(u32 x);
 
-// Returns a / sqrt(b) (RSQRT): the root is truncated first, then divided.
+// Returns a / sqrt(b) (RSQRT): the root as sqrt() gives it, then divided.
 inline u32 rsqrt(u32 a, u32 b) {
     return div(a, sqrt(b));
 }

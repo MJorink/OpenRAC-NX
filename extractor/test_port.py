@@ -121,7 +121,7 @@ class WriterTests(unittest.TestCase):
         level = synthetic_level()
         level.id, level.version = 1, "ntsc"
         level.stored['overlay'] = b'authored water overlay'
-        source = Path(__file__).resolve().parents[1] / "port/enhanced/lighting/profiles/rac1-ntsc/level_01/probe-bake.json"
+        source = Path(__file__).resolve().parents[1] / "port/polaris/enhanced/lighting/profiles/rac1-ntsc/level_01/probe-bake.json"
         with tempfile.TemporaryDirectory() as temp:
             self.export(Path(temp), level)
             directory = Path(temp) / "level_01"
@@ -141,8 +141,9 @@ class WriterTests(unittest.TestCase):
                                      "textures/shrub_0002.png", "textures/sky_0000.png",
                                      "textures/terrain_0000.png", "textures/tie_0001.png", "ties/tie_5.glb"])
             manifest = json.loads((level / "manifest.json").read_text())
-            self.assertEqual((manifest["format"], manifest["level"], manifest["game"]), (4, 3, "rac1"))
-            lights_source = Path(__file__).resolve().parents[1] / "port/enhanced/lighting/profiles/rac1/object-lights.json"
+            self.assertEqual((manifest["format"], manifest["level"], manifest["game"]),
+                             (port.levels_format("rac1"), 3, "rac1"))
+            lights_source = Path(__file__).resolve().parents[1] / "port/polaris/enhanced/lighting/profiles/rac1/object-lights.json"
             self.assertEqual((level / "object-lights.json").read_bytes(), lights_source.read_bytes())
             self.assertEqual(manifest["terrain"], "terrain.glb")
             self.assertIsNone(manifest["collision"])
@@ -150,6 +151,7 @@ class WriterTests(unittest.TestCase):
             self.assertEqual(manifest["classes"]["tie"], {"5": {"mesh": "ties/tie_5.glb"}})
             self.assertEqual(manifest["classes"]["shrub"]["6"]["billboard_fade"], 40)
             self.assertEqual(stats["shrub_billboards"], 1)
+            self.assertEqual(manifest["stats"]["render_features"], {"shrub_billboard": 1})
             names = moby_class_names()
             for class_id, mesh, scale in ((7, "mobys/moby_7.glb", 0.25), (8, None, 1.0)):
                 entry = manifest["classes"]["moby"][str(class_id)]
@@ -162,7 +164,7 @@ class WriterTests(unittest.TestCase):
             self.assertEqual(stats["sky"]["shells"], 2)
 
             placements = json.loads((level / "placements.json").read_text())
-            self.assertEqual(placements["format"], 4)
+            self.assertEqual(placements["format"], port.levels_format("rac1"))
             ties = placements["ties"]
             self.assertEqual([t["class"] for t in ties], [5, 5])
             self.assertEqual(ties[0]["matrix"], translated(10, 20, 30))

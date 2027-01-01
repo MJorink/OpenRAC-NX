@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "renderer/dkgl/sampler_refresh.h"
+#include "polaris/backends/dkgl/sampler_refresh.h"
 #include <array>
 #include <cassert>
 #include <cstdio>

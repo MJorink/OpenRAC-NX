@@ -91,6 +91,54 @@ fn printed(mut command: std::process::Command) -> Option<String> {
     output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
+/// Match the native level loader's validity check and hash the same bytes parsed here.
+fn baked_directional_sha256(level: &Path) -> Option<String> {
+    let bytes = std::fs::read(level.join("directional-lighting.json")).ok()?;
+    let profile: Value = serde_json::from_slice(&bytes).ok()?;
+    (profile["version"].as_f64() == Some(1.0) && profile["fill_light"].is_boolean()).then(|| crate::sha256_hex(&bytes))
+}
+
+fn directional_lighting_matches(stamp: &Value, level: &Path, overrides: Option<&Path>) -> bool {
+    let base = baked_directional_sha256(level);
+    let overlay = overrides.and_then(baked_directional_sha256);
+    let masks_base = base.is_some()
+        && overlay.is_none()
+        && overrides.is_some_and(|path| path.join("directional-lighting.json").is_file());
+    stamp["directional_lighting_sha256"].as_str() == base.as_deref()
+        && stamp["mod_directional_lighting_sha256"].as_str() == overlay.as_deref()
+        && stamp["mod_directional_lighting_masks_base"].as_bool().unwrap_or(false) == masks_base
+}
+
+/// The baker stamps ceiling placement separately from the transport profile. Only levels
+/// using interior lighting, a source sidecar or authored rectangles need this revision.
+fn current_ceiling_placement(stamp: &Value, level: &Path) -> bool {
+    if let Some(revision) = stamp.get("ceiling_placement_revision") {
+        return revision == 4;
+    }
+    if stamp["regions"]["interior_lighting"] == true || level.join("probe-interiors.json").is_file() {
+        return false;
+    }
+    // Older stamps omit the revision even for authored rectangles.
+    let Ok(profile) = std::fs::read_to_string(level.join("probe-bake.json")) else {
+        return true;
+    };
+    serde_json::from_str::<Value>(&profile)
+        .is_ok_and(|profile| profile["area_lights"].as_array().is_none_or(Vec::is_empty))
+}
+
+/// Up Your Arsenal's and Deadlocked's rooms take their light from the level's placed objects. Bakes
+/// from before that have black interiors and no such revision.
+fn current_placed_lighting(stamp: &Value, manifest: &Path) -> bool {
+    if stamp["regions"]["interior_lighting"] != true {
+        return true;
+    }
+    let game = std::fs::read_to_string(manifest)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .map(|manifest| manifest["game"].clone());
+    game.is_none_or(|game| game != "rac3" && game != "rac4") || stamp["placed_lighting_revision"] == 1
+}
+
 /// Current native bake stamps must match the resolved transport profile exactly.
 fn made_by(stamp: &Value, profile: &str) -> bool {
     let digest = crate::sha256_hex(profile.as_bytes());
@@ -132,10 +180,9 @@ fn verified_bake(baked: &Path, reflections: ReflectionRequirement) -> bool {
     if result["empty"] == Value::Bool(true) {
         return reflections != ReflectionRequirement::Global;
     }
-    let present = |name: &str| {
-        Path::new(name).file_name().and_then(|n| n.to_str()) == Some(name)
-            && name.ends_with(".orpg")
-            && std::fs::metadata(baked.join(name)).is_ok_and(|m| m.is_file() && m.len() > 0)
+    let present = |name: &str| std::fs::metadata(baked.join(name)).is_ok_and(|m| m.is_file() && m.len() > 0);
+    let probe_grid_ready = |name: &str| {
+        Path::new(name).file_name().and_then(|n| n.to_str()) == Some(name) && name.ends_with(".orpg") && present(name)
     };
     let environment_ready = match result.get("environment") {
         None => match reflections {
@@ -143,15 +190,19 @@ fn verified_bake(baked: &Path, reflections: ReflectionRequirement) -> bool {
             ReflectionRequirement::Automatic => result["environment_unavailable"] == Value::Bool(true),
             ReflectionRequirement::Global => false,
         },
-        Some(name) => {
-            name.as_str() == Some("environment.orpe")
-                && std::fs::metadata(baked.join("environment.orpe")).is_ok_and(|m| m.is_file() && m.len() > 0)
-        }
+        Some(name) => name.as_str() == Some("environment.orpe") && present("environment.orpe"),
+    };
+    let brick_ready = match result.get("brick_lookup") {
+        None => true,
+        Some(name) => name
+            .as_str()
+            .is_some_and(|name| matches!(name, "probe-bricks.orpb" | "probe-bricks-standalone.orpb") && present(name)),
     };
     environment_ready
+        && brick_ready
         && present("sparse.orpg")
         && match result.get("regions") {
-            Some(Value::Array(regions)) => regions.iter().all(|r| r.as_str().is_some_and(present)),
+            Some(Value::Array(regions)) => regions.iter().all(|r| r.as_str().is_some_and(probe_grid_ready)),
             _ => false,
         }
 }
@@ -234,6 +285,12 @@ fn bake_status_with_mods(
     let version = version.replace('/', "-");
     bake_status_selected(levels, probes, baker, SHIPS_BAKER, mods, &|level, overrides, stamp| {
         if tracked_level_file_needs_refresh(
+            profiles,
+            shared_lighting_version(&version),
+            level,
+            "directional-lighting.json",
+            ".directional-lighting.sha256",
+        ) || tracked_level_file_needs_refresh(
             profiles,
             &version,
             level,
@@ -322,6 +379,7 @@ fn same_global_probe(left: &Value, right: &Value) -> bool {
 fn shared_lighting_version(version: &str) -> &str {
     match version {
         "rac2-pal" | "rac2-ntsc2" => "rac2-ntsc",
+        "rac4-pal" => "rac4-ntsc",
         other => other,
     }
 }
@@ -466,6 +524,11 @@ fn bake_status_selected(
                 && s["profile_sha256"].as_str() == sha256(&level.join("probe-bake.json")).as_deref()
                 && s["lighting_environments_sha256"].as_str()
                     == sha256(&level.join("lighting-environments.json")).as_deref()
+                && s["cutscene_cameras_sha256"].as_str()
+                    == sha256(&level.join("bake-inputs/cutscene-cameras.json")).as_deref()
+                && directional_lighting_matches(s, &level, overrides.as_deref())
+                && current_ceiling_placement(s, &level)
+                && current_placed_lighting(s, &manifest)
                 && has_baker
                 && verified_bake(&baked, ReflectionRequirement::from_stamp(s))
                 && prepared_water(&level, &manifest)
@@ -537,7 +600,7 @@ fn bake_folders(config: &crate::config::Config, key: &str) -> Result<(PathBuf, P
 pub fn version_bake_status(config: &crate::config::Config, key: &str) -> BakeStatus {
     let status = || {
         let (levels, probes, baker) = bake_folders(config, key)?;
-        let profiles = config.root()?.join("port/enhanced/lighting/profiles");
+        let profiles = config.root()?.join("port/polaris/enhanced/lighting/profiles");
         let snapshot = if baker.is_file() && levels.is_dir() { assemble_bake_mods(config, key, false)? } else { None };
         let mods = snapshot.as_ref().map(|snapshot| snapshot.path());
         Ok(bake_status_with_mods(&levels, &probes, &baker, &profiles, key, mods.as_deref()))
@@ -646,6 +709,22 @@ mod tests {
     }
 
     #[test]
+    fn runtime_bundle_requires_its_registered_brick_lookup() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let lookup = "probe-bricks-standalone.orpb";
+        std::fs::write(root.join("sparse.orpg"), "probe bytes").unwrap();
+        std::fs::write(
+            root.join("bake-result.json"),
+            serde_json::json!({"verified":true, "regions":[], "brick_lookup":lookup}).to_string(),
+        )
+        .unwrap();
+        assert!(!verified_bake(root, ReflectionRequirement::Optional));
+        std::fs::write(root.join(lookup), "brick bytes").unwrap();
+        assert!(verified_bake(root, ReflectionRequirement::Optional));
+    }
+
+    #[test]
     fn pal_emission_uses_the_shared_recipe() {
         let temp = tempfile::tempdir().unwrap();
         let profiles = temp.path();
@@ -733,6 +812,45 @@ mod tests {
                 "baker_profile_sha256":crate::sha256_hex(profile.as_bytes())});
             assert!(!made_by(&stamp, profile));
         }
+    }
+
+    #[test]
+    fn ceiling_placement_invalidates_only_lighting_that_uses_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let level = temp.path();
+        let mut stamp = serde_json::json!({"regions":{"interior_lighting":false}});
+        assert!(current_ceiling_placement(&stamp, level));
+        stamp["regions"]["interior_lighting"] = true.into();
+        assert!(!current_ceiling_placement(&stamp, level));
+        stamp["ceiling_placement_revision"] = 3.into();
+        assert!(!current_ceiling_placement(&stamp, level));
+        stamp["ceiling_placement_revision"] = 4.into();
+        assert!(current_ceiling_placement(&stamp, level));
+
+        let stamp = serde_json::json!({"regions":{"interior_lighting":false}});
+        std::fs::write(level.join("probe-bake.json"), r#"{"area_lights":[{}]}"#).unwrap();
+        assert!(!current_ceiling_placement(&stamp, level));
+        std::fs::write(level.join("probe-bake.json"), r#"{"area_lights":[]}"#).unwrap();
+        assert!(current_ceiling_placement(&stamp, level));
+        std::fs::write(level.join("probe-interiors.json"), "{}").unwrap();
+        assert!(!current_ceiling_placement(&stamp, level));
+    }
+
+    #[test]
+    fn placed_lighting_invalidates_only_the_later_games_interiors() {
+        let temp = tempfile::tempdir().unwrap();
+        let manifest = temp.path().join("manifest.json");
+        let mut stamp = serde_json::json!({"regions":{"interior_lighting":true}});
+        std::fs::write(&manifest, r#"{"game":"rac2"}"#).unwrap();
+        assert!(current_placed_lighting(&stamp, &manifest));
+        std::fs::write(&manifest, r#"{"game":"rac3"}"#).unwrap();
+        assert!(!current_placed_lighting(&stamp, &manifest));
+        std::fs::write(&manifest, r#"{"game":"rac4"}"#).unwrap();
+        assert!(!current_placed_lighting(&stamp, &manifest));
+        stamp["placed_lighting_revision"] = 1.into();
+        assert!(current_placed_lighting(&stamp, &manifest));
+        let stamp = serde_json::json!({"regions":{"interior_lighting":false}});
+        assert!(current_placed_lighting(&stamp, &manifest));
     }
 
     #[test]
@@ -853,9 +971,64 @@ mod tests {
         std::fs::remove_file(&authoring).unwrap();
         assert_eq!(status().ready, 0);
         std::fs::write(baked.join(STAMP), stamp.to_string()).unwrap();
+        let directional = level.join("directional-lighting.json");
+        std::fs::write(&directional, r#"{"version":1,"fill_light":false}"#).unwrap();
+        assert_eq!(status().ready, 0);
+        authored_stamp = stamp.clone();
+        authored_stamp["directional_lighting_sha256"] = serde_json::json!(baked_directional_sha256(&level));
+        std::fs::write(baked.join(STAMP), authored_stamp.to_string()).unwrap();
+        assert_eq!(status().ready, 1);
+        std::fs::write(&directional, r#"{"version":1,"fill_light":false,"main":{"intensity":2}}"#).unwrap();
+        assert_eq!(status().ready, 0);
+        std::fs::remove_file(&directional).unwrap();
+        std::fs::write(baked.join(STAMP), stamp.to_string()).unwrap();
         std::fs::write(level.join("probe-bake.json"), "{}").unwrap();
         assert_eq!(status().ready, 0);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_mod_directional_profile_invalidates_the_inherited_directional_bake() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let levels = root.path().join("levels");
+        let level = levels.join("level_01");
+        let probes = root.path().join("probes");
+        let baked = probes.join("variants/42/level_01");
+        let mods = root.path().join("mods");
+        let overlay = mods.join("level_01");
+        let baker = root.path().join("baker");
+        for dir in [&level, &baked, &overlay] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(&baker, "#!/bin/sh\nprintf '42\\n'\n").unwrap();
+        std::fs::set_permissions(&baker, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(level.join("manifest.json"), "{}").unwrap();
+        std::fs::write(level.join("directional-lighting.json"), r#"{"version":1,"bake":true,"fill_light":false}"#)
+            .unwrap();
+        std::fs::write(baked.join("bake-result.json"), r#"{"verified":true,"empty":true}"#).unwrap();
+        let mut stamp = serde_json::json!({
+            "version": 5,
+            "manifest_sha256": sha256(&level.join("manifest.json")),
+            "baker_profile_sha256": crate::sha256_hex(b"profile"),
+            "directional_lighting_sha256": baked_directional_sha256(&level),
+        });
+        std::fs::write(baked.join(STAMP), stamp.to_string()).unwrap();
+        let ready = || {
+            bake_status_selected(&levels, &probes, &baker, true, Some(&mods), &|_, _, _| Some("profile".to_owned()))
+                .ready
+        };
+        assert_eq!(ready(), 1);
+        let path = overlay.join("directional-lighting.json");
+        std::fs::write(&path, r#"{"version":1,"fill_light":true}"#).unwrap();
+        assert_eq!(ready(), 0);
+        stamp["mod_directional_lighting_sha256"] = serde_json::json!(baked_directional_sha256(&overlay));
+        std::fs::write(baked.join(STAMP), stamp.to_string()).unwrap();
+        assert_eq!(ready(), 1);
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(ready(), 0);
     }
 
     #[test]

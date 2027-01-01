@@ -11,10 +11,21 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <optional>
 
 namespace openrac::frontend {
+
+// Retires both sets of model indices when the game thread replaces the scene. A skipped capture
+// can leave a held picture to present before the new level supplies its first tick.
+template <class Snapshot, class Prepared>
+void forget_level_ticks(std::shared_ptr<Snapshot>& kept, std::optional<Prepared>& prepared) {
+    prepared.reset();
+    kept = std::make_shared<Snapshot>();
+}
 
 // The world layers a tick can draw (sky, terrain, ties, shrubs, mobys: Kept::draws' bits 0 to 4).
 inline constexpr std::uint32_t kWorldLayers = 0x1Fu;
@@ -43,23 +54,30 @@ struct TickFacts {
     std::size_t before_world = 0;  // of those, the bytes before the world
     bool has_picture = false;      // a frame has been drawn to stand or go over
     int level = -1;                // the level program loaded (-1: the boot program)
+    bool sends_lists = true;       // the game sends a 2D list with its world (world_in_commands)
 };
 
 // Decides each tick's start from it and the ticks before. A value, used by the game's thread.
 class TickPictures {
 public:
+    // Returns how the tick `tick` starts, and records it as the tick before the next call.
     [[nodiscard]] TickPicture choose(const TickFacts& tick) {
         const bool world = (tick.draws & kWorldLayers) != 0;
         const bool menu_list = tick.before_world >= kMenuSnapshotBytes;
         const bool menu_gap = !world && menu_list;
+
+        // A tick with no world under a page menu's list adds to the run; any other ends it.
         m_menu_gap_ticks = menu_gap ? m_menu_gap_ticks + 1 : 0;
         // A world with no 2D list after it is a list the game has not finished: the first tick of
         // the vendor's fly-in and of a scene (no list at all), the first world tick after a fade's
         // ticks without one (the flight's take-off: only the fade's clears, before the world).
-        // Drawn, it showed the world unfaded for a frame between the fade's black.
+        // Drawn, it showed the world unfaded for a frame between the fade's black. A game that
+        // hands its world over in commands has no list to wait for.
         const bool nothing_after_world = tick.packets <= tick.before_world;
-        const bool unfinished = tick.has_camera && world
+
+        const bool unfinished = tick.sends_lists && tick.has_camera && world
                                 && (tick.packets == 0 || (nothing_after_world && !m_last_world));
+
         // Another level program loaded forgets this level's pictures: what was shown last is
         // another program's (the loading picture, when a save is loaded in play, whose camera is
         // still in the game's memory), not this level's frame.
@@ -67,23 +85,31 @@ public:
             m_world_shown = m_world_shown && m_level == kNoLevel;
             m_level = tick.level;
         }
+
         // A level's tick with a camera and no world, whose list is not a page menu's: the picture
         // shown stays under its 2D, while that picture is a world's. Over a page menu's (the
         // in-game Load Game page, whose loaded save's story card comes while the old level and
         // its camera are still in memory) it starts from a cleared frame, as from the title.
         const bool over = !world && !menu_list && tick.has_camera && tick.in_level && m_world_shown;
+
         m_last_world = world;
         TickPicture picture = TickPicture::Draw;
+
+        // With a picture to keep, a page menu's first few world-less ticks and an unfinished list
+        // repeat it.
         if (tick.has_picture
             && ((menu_gap && m_menu_gap_ticks <= kMostMenuGapTicks) || unfinished)) {
             picture = TickPicture::Repeat;
         } else if (tick.has_picture && over) {
+            // A level tick with no world over a world's picture draws its 2D over that picture.
             picture = TickPicture::Overdraw;
         }
+
         // A drawn tick's picture is a world's when it drew one; the others keep the picture shown.
         if (picture == TickPicture::Draw) {
             m_world_shown = world;
         }
+
         return picture;
     }
 
@@ -95,5 +121,14 @@ private:
     int m_level = kNoLevel;     // the level program of the tick before
     bool m_world_shown = true;  // the picture shown is a world drawn in that program
 };
+
+// Returns how many of the tick's `count` splices to draw before its world at `split`.
+[[nodiscard]] inline std::size_t background_splices(
+    std::uint32_t draws, std::size_t split, std::size_t count
+) {
+    // A menu's mobys need their background under them even when the level itself stays hidden.
+    // With no world layer at all, the whole list stays together in the HUD pass.
+    return (draws & kWorldLayers) != 0 ? std::min(split, count) : 0;
+}
 
 }  // namespace openrac::frontend

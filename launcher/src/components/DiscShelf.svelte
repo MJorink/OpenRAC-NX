@@ -8,9 +8,8 @@
 
   import type { GameView, SaveSlotInfo } from "$lib/api";
   import { api } from "$lib/api";
-  import { app, dismissCrashes, jobs, openVersion, pickVersion } from "$lib/app.svelte";
+  import { app, dismissCrashes, openVersion, pickVersion, toast } from "$lib/app.svelte";
   import { supports } from "$lib/capabilities";
-  import { choiceFor } from "$lib/discChoice";
   import { grouped, pct } from "$lib/format";
   import { gameMenu, setWithMods, startsPlay } from "$lib/gameMenu.svelte";
   import { regionLabel, titleLines } from "$lib/labels";
@@ -26,19 +25,20 @@
     playerVersion,
     playWarning,
   } from "$lib/player.svelte";
-  import { backgroundStatus } from "$lib/progress";
+  import { readProgress, shortPhase } from "$lib/progress";
   import { when } from "$lib/reports";
   import { newestSave, savedSeconds } from "$lib/saves";
   import { shelfWave } from "$lib/shelfWave.svelte";
   import { ACCENTS, themeStyle } from "$lib/themes";
 
   import Disc from "./Disc.svelte";
+  import DiscGarland from "./DiscGarland.svelte";
   import DiscLaunch from "./DiscLaunch.svelte";
-  import DiscSwitch from "./DiscSwitch.svelte";
   import Icon from "./Icon.svelte";
   import Menu from "./Menu.svelte";
   import ModsSwitch from "./ModsSwitch.svelte";
   import RegionChip from "./RegionChip.svelte";
+  import RendererChip from "./RendererChip.svelte";
   import TexturesSwitch from "./TexturesSwitch.svelte";
 
   let { games }: { games: GameView[] } = $props();
@@ -55,6 +55,13 @@
   const next = $derived(game && v ? playerState(game, v) : null);
   const name = $derived(titleLines(game?.title ?? ""));
   const offers = $derived(offersStep(next));
+  /** Another game runs: Play shows greyed out. It stays pressable (and in the controller's reach),
+   *  to say why. */
+  const waits = $derived(next?.kind === "waiting");
+  /** Whether the main button, or a running step in its place, stands beside Game page. */
+  const pair = $derived(
+    offers || waits || next?.kind === "installing" || next?.kind === "building",
+  );
   const playable = $derived(hasPort(v));
   const warning = $derived(playWarning(v));
   const crashed = $derived(game ? (app.crashes[game.id]?.recent ?? 0) > 0 : false);
@@ -70,10 +77,6 @@
 
   /** The game's "..." menu, as on its page. */
   const menu = $derived(game && v ? gameMenu(game, v, next) : []);
-  /** Developer tools on and two of the game's discs found: which one Play plays. */
-  const choice = $derived(
-    app.config?.developer && game ? choiceFor(app.discChoices, game.id) : null,
-  );
 
   /** The Mods switch (ModsSwitch), shown while Play would start the game. */
   const startsGame = $derived(startsPlay(next));
@@ -122,7 +125,9 @@
 
     return seconds ? when(seconds) : null;
   });
-  const continues = $derived(next?.kind === "play" && !!last);
+  const continues = $derived(
+    (next?.kind === "play" || (waits && next?.label === "Play")) && !!last,
+  );
 
   // ---- what changed ----
 
@@ -437,12 +442,21 @@
 
   // ---- what A does ----
 
-  let launching = $state<{ game: string; version: string; title: string; from: DOMRect } | null>(
-    null,
-  );
+  let launching = $state<{
+    game: string;
+    version: string;
+    title: string;
+    from: DOMRect;
+  } | null>(null);
 
   function primary() {
     if (!v || !next || !game) return;
+
+    if (waits) {
+      toast(next.hint);
+
+      return;
+    }
 
     if (!offers) {
       openVersion(v.key);
@@ -521,13 +535,15 @@
     if (!covered()) openPage();
   }
 
-  const job = $derived(
-    backgroundStatus(
-      jobs.list.find((j) => j.state === "running"),
-      jobs.list.filter((j) => j.state === "queued").length,
-      null,
-    ),
-  );
+  /** A set-up or build of this game: the button shows its step and how far along it is, filling
+   *  from the left (user decision: not a bar along the foot). */
+  const work = $derived(next?.kind === "installing" || next?.kind === "building" ? next.job : null);
+  const workPercent = $derived.by(() => {
+    if (work?.state !== "running") return null;
+    const p = readProgress(work.actionId, work.lines).percent;
+
+    return p === null ? null : Math.floor(p);
+  });
 
   let root = $state<HTMLElement | null>(null);
   $effect(() => {
@@ -567,9 +583,7 @@
 {#if game && v && next}
   <div class="shelf" bind:this={root} style={glow ? `--glow: ${glow}` : undefined}>
     <div
-      class="stage"
-      class:twisting
-      class:snap
+      class={["stage", { twisting, snap }]}
       bind:this={stage}
       onpointerdown={down}
       onpointermove={move}
@@ -592,13 +606,13 @@
         role="group"
       >
         {#each games as g, i (g.id)}
-          {@const gv = playerVersion(g)}
-          {@const near = Math.abs(i - at) <= 1}
+          {const gv = $derived(playerVersion(g))}
+          {const near = $derived(Math.abs(i - at) <= 1)}
           <button
-            class="slot"
-            class:on={i === at}
-            class:far={Math.abs(i - at) >= 2}
-            class:away={i === at && !!launching}
+            class={[
+              "slot",
+              { on: i === at, far: Math.abs(i - at) >= 2, away: i === at && !!launching },
+            ]}
             aria-current={i === at ? "true" : undefined}
             style={place(i)}
             inert={!near}
@@ -622,6 +636,7 @@
                   idle={Math.abs(i - at) <= 2}
                 />
               </span>
+              {#if i === at && app.config?.christmasTheme}<DiscGarland still={reduced} />{/if}
             </span>
           </button>
         {/each}
@@ -639,7 +654,10 @@
           out:fly={leave()}
         >
           <p class="over" in:fly={enter(0)}>
-            <RegionChip {game} version={v} />
+            <RegionChip {game} version={v} busy={!!next.job} /><RendererChip
+              game={game.id}
+              busy={!!next.job}
+            />
           </p>
           <h1 in:fly={enter(1)}>
             <span>{name.series}</span>{#if name.game}<span>{name.game}</span>{/if}
@@ -653,13 +671,16 @@
               </p>
             {:else if rebuilt !== null && !playable}
               <p class="save">Not playable yet · <b>{pct(rebuilt)}</b> of its code rebuilt</p>
-            {:else}
+            {:else if next.kind !== "return"}
               <!-- Not a class from the tone: "info" would match the .info box above. -->
-              <p class="save" class:ok={next.tone === "ok"} class:warn={next.tone === "warn"}>
+              <p class={["save", { ok: next.tone === "ok", warn: next.tone === "warn" }]}>
                 {next.status}
               </p>
             {/if}
             {#if crashed}<p class="note err">It crashed last time: a report is on its page.</p>{/if}
+            {#if game.install?.place.missing}<p class="note warn">
+                {next.status}. Put it back in.
+              </p>{/if}
             {#if warning}<p class="note warn" title={warning}>Early and unstable</p>{/if}
             {#if last?.mods?.length}<p class="note">
                 Saved with {last.mods.length} mod{last.mods.length === 1 ? "" : "s"}
@@ -667,33 +688,55 @@
             {#if matched}<p class="note mono">{matched} matched</p>{/if}
           </div>
           <!-- The buttons and the switches under them share one width: the switches split it. -->
-          <div class="buttons">
+          <div class={["buttons", { pair, more: menu.length > 0 }]}>
             <div class="acts" in:fly={enter(3)}>
-              {#if offers}
-                <button class="go" class:primary={next.primary} onclick={primary}>
-                  <span class="glyph a" aria-hidden="true">A</span><span class="label"
-                    >{continues ? "Continue" : next.label}</span
-                  >
+              {#if work}
+                <!-- The page has the step's details and its Stop. -->
+                <button
+                  class="go primary work"
+                  style={`--done: ${workPercent ?? 0}%`}
+                  onclick={openPage}
+                  aria-label={`${shortPhase(work)}${workPercent === null ? "" : `, ${workPercent} %`}: open the game's page`}
+                >
+                  {#each [false, true] as ink (ink)}
+                    <span class={["fill", { ink }]} aria-hidden="true">
+                      <span class="label">{shortPhase(work)}</span><span class="num">
+                        {workPercent === null ? "" : `${workPercent} %`}
+                      </span>
+                    </span>
+                  {/each}
+                </button>
+              {:else if offers || waits}
+                <button
+                  class={["go", { primary: next.primary }]}
+                  aria-disabled={waits || undefined}
+                  title={waits ? next.hint : undefined}
+                  onclick={primary}
+                >
+                  <span class="glyph a" aria-hidden="true">A</span><span class="label">
+                    {continues ? "Continue" : next.label}
+                  </span>
                 </button>
               {/if}
-              <button onclick={openPage}
-                ><span class="glyph" aria-hidden="true">Y</span><span class="label">Game page</span
-                ></button
-              >
+              <!-- An icon beside Play (user decision); alone, it has the room for its words. -->
+              {#if pair}
+                <button class="page" onclick={openPage} aria-label="Game page" title="Game page">
+                  <Icon name="info" size={20} />
+                </button>
+              {:else}
+                <button onclick={openPage}><span class="label">Game page</span></button>
+              {/if}
               {#if menu.length}<Menu items={menu} />{/if}
             </div>
-            {#if (startsGame && playable) || choice}
+            {#if startsGame && playable}
               <!-- |global: a local intro in an {#if} plays only when the {#if} changes, not with the
                  words around it on a new disc. Not as the page opens, where the words above it
                  show at once: alone it came in late and blinked. -->
               <div class="extra" in:fly|global={opened ? enter(4) : { duration: 0 }}>
-                {#if startsGame && playable}
-                  <!-- Short names: with their counts, "Enable mods" and "Enable textures" took a
+                <!-- Short names: with their counts, "Enable mods" and "Enable textures" took a
                      second row beside the disc. -->
-                  <ModsSwitch compact version={v} setUp={!!game.install?.extracted} />
-                  <TexturesSwitch compact version={v} />
-                {/if}
-                {#if choice}<DiscSwitch {game} {choice} busy={!!next.job} />{/if}
+                <ModsSwitch compact version={v} setUp={!!game.install?.extracted} />
+                <TexturesSwitch compact version={v} />
               </div>
             {/if}
           </div>
@@ -718,16 +761,19 @@
                 class="main"
                 onclick={() => {
                   follow(n);
-                }}><i></i>{n.title}</button
+                }}
               >
+                <i></i>{n.title}
+              </button>
               {#if n.kind === "crash" && n.game}
-                {@const crashedGame = n.game}
+                {const crashedGame = $derived(n.game)}
                 <button
                   class="x"
                   aria-label="Dismiss"
                   onclick={() => void dismissCrashes(crashedGame)}
-                  ><Icon name="x" size={12} /></button
                 >
+                  <Icon name="x" size={12} />
+                </button>
               {/if}
             </span>
           {/each}
@@ -736,25 +782,15 @@
     </div>
 
     <footer class="foot">
-      <div class="job">
-        {#if job}
-          <span class="spinner"></span>
-          <span class="what">{job.title}</span>
-          {#if job.percent !== null}
-            <span class="pb"><i style={`width: ${job.percent}%`}></i></span>
-            <span class="num">{job.percent} %</span>
-          {/if}
-        {/if}
-      </div>
       <div class="hints" aria-hidden="true">
         <!-- Up and down on the pad: two solid arrows, plainer than a ↕ in the font. -->
-        <span
-          ><span class="glyph"
-            ><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"
-              ><path d="M12 2.5l5.5 6.5h-11zM12 21.5l5.5-6.5h-11z" /></svg
-            ></span
-          >Games</span
-        >
+        <span>
+          <span class="glyph">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 2.5l5.5 6.5h-11zM12 21.5l5.5-6.5h-11z" />
+            </svg>
+          </span>Games
+        </span>
         <span><span class="glyph wide">LB</span><span class="glyph wide">RB</span>Tabs</span>
       </div>
     </footer>
@@ -880,6 +916,8 @@
   }
 
   .roll {
+    /* The Christmas lights' canvas lies in it (DiscGarland.svelte). */
+    position: relative;
     display: block;
     width: 100%;
     height: 100%;
@@ -907,7 +945,7 @@
     max-width: 560px;
     /* One scale for the words and buttons beside the disc, from the screen's height: a phone held
        sideways (about 410 px) gets the small end, a tablet or a desktop window the large one. */
-    --ctl: clamp(42px, 7vh, 52px);
+    --ctl: clamp(44px, 7vh, 52px);
     --ctl-font: clamp(0.9375rem, 2.3vh, 1.0625rem);
     /* The secondary buttons: a light veil, so they show on the page's dark ground. */
     --veil: color-mix(in srgb, var(--text) 9%, transparent);
@@ -915,8 +953,14 @@
     container-type: inline-size;
   }
 
+  /* The year and region, then the renderer, on one line. */
   .over {
-    margin: 0 0 clamp(4px, 1.4vh, 10px);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    /* 4 px more than the words alone: room for the chips, which stand out of the line. */
+    margin: 0 0 calc(clamp(4px, 1.4vh, 10px) + 4px);
     font-size: clamp(0.75rem, 1.8vh, 0.8125rem);
     text-transform: uppercase;
     letter-spacing: 0.1em;
@@ -982,22 +1026,22 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* The buttons stay on one line: tighter when the words are narrow, and the label shortened with
-     "..." only if even that is not enough. */
+  /* The buttons stay on one line, tighter when the words are narrow. */
   .acts {
-    display: flex;
-    gap: 10px;
+    display: grid;
+    grid-template-columns: var(--cols);
+    gap: var(--gap);
     margin-top: clamp(16px, 4vh, 28px);
   }
 
   .acts button {
-    flex: 0 1 auto;
     min-width: 0;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 10px;
     height: var(--ctl);
-    padding: 0 18px 0 12px;
+    padding: 0 16px;
     border-radius: var(--radius);
     /* Filled, as the buttons on Mods' cards: the wave behind never shows through. */
     background: var(--control-card);
@@ -1017,17 +1061,15 @@
   }
 
   @container (max-width: 420px) {
-    .acts {
-      gap: 6px;
+    /* Over the row's own widths below. */
+    .info .buttons {
+      --gap: 6px;
+      --words: 190px;
     }
 
     .acts button {
       gap: 8px;
-      padding: 0 12px 0 8px;
-    }
-
-    .acts .go.primary {
-      padding-right: 14px;
+      padding: 0 10px;
     }
   }
 
@@ -1043,12 +1085,28 @@
     }
   }
 
-  /* The "..." menu's button, as tall and round as the buttons beside it. */
-  .acts :global(.menu) {
-    flex: none;
+  .acts .page {
+    padding: 0;
   }
 
-  .acts :global(.trigger) {
+  /* The main button's words are never shortened: the row grows. */
+  .acts .go {
+    min-width: auto;
+  }
+
+  /* Greyed out, not see-through: the wave behind would show. */
+  .acts .go[aria-disabled="true"] {
+    opacity: 1;
+    color: var(--dim);
+  }
+
+  .go[aria-disabled="true"] .glyph.a {
+    background: color-mix(in srgb, var(--text) 14%, transparent);
+    color: var(--dim);
+  }
+
+  /* The "..." menu's button, as tall and round as the buttons beside it. */
+  .acts :global(.menu .trigger) {
     width: var(--ctl);
     height: var(--ctl);
     border-radius: var(--radius);
@@ -1056,11 +1114,28 @@
     box-shadow: none;
   }
 
-  /* As wide as the row of buttons, no wider: the switches under it fill that width. */
   .buttons {
+    --gap: 10px;
+    --words: 225px;
+    --cols: minmax(0, 1fr);
     display: inline-flex;
     flex-direction: column;
     max-width: 100%;
+  }
+
+  .buttons.more {
+    --cols: minmax(0, 1fr) var(--ctl);
+  }
+
+  /* Play takes what the icons leave of the row, which is one width from game to game, whatever
+     Play says ("Resume", "Continue"). */
+  .buttons.pair {
+    --cols: 1fr var(--ctl);
+    min-width: min(100%, calc(var(--ctl) * 2.4 + var(--words)));
+  }
+
+  .buttons.pair.more {
+    --cols: 1fr var(--ctl) var(--ctl);
   }
 
   /* Two equal columns, each at least as wide as its words; anything else takes a row of its own. */
@@ -1068,7 +1143,7 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(max-content, 1fr));
     align-items: center;
-    gap: 10px;
+    gap: var(--gap);
     margin-top: clamp(8px, 1.8vh, 12px);
   }
 
@@ -1091,10 +1166,44 @@
   }
 
   .go.primary {
-    padding-right: 24px;
     background: var(--amber);
     color: var(--bar-ink-deep);
     font-weight: 700;
+  }
+
+  /* A step running: the button's own fill, the gold growing from the left under the words. The
+     words are drawn twice, light on the fill and dark on the gold, the dark copy cut to the gold. */
+  .go.work {
+    position: relative;
+    overflow: hidden;
+    padding: 0;
+    background: var(--control-card);
+    color: var(--text);
+  }
+
+  .work .fill {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    height: 100%;
+    padding: 0 20px;
+  }
+
+  .work .fill.ink {
+    position: absolute;
+    inset: 0;
+    background: var(--amber);
+    color: var(--bar-ink-deep);
+    clip-path: inset(0 calc(100% - var(--done)) 0 0);
+    transition: clip-path 400ms var(--ease-out);
+  }
+
+  /* Room for "100 %" from the start: the button keeps its width as the count appears. */
+  .work .num {
+    min-width: 4.5ch;
+    font-variant-numeric: tabular-nums;
   }
 
   /* ---- what changed ---- */
@@ -1150,44 +1259,11 @@
     height: var(--foot-h);
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 16px;
     padding: 0 var(--page-x);
     font-size: 0.8125rem;
     color: var(--soft);
-  }
-
-  .job {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-  }
-
-  .job .what {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .pb {
-    flex: none;
-    width: 110px;
-    height: 5px;
-    border-radius: 3px;
-    background: color-mix(in srgb, var(--text) 12%, transparent);
-  }
-
-  .pb i {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: var(--amber);
-    transition: width 400ms var(--ease-out);
-  }
-
-  .num {
-    font-variant-numeric: tabular-nums;
   }
 
   .hints {
@@ -1260,6 +1336,15 @@
   @media (max-height: 500px) {
     .shelf {
       --foot-h: 38px;
+    }
+
+    /* Over the wheel: the words beside the disc reach the top here. */
+    .news {
+      top: 10px;
+      right: auto;
+      left: 12px;
+      flex-direction: column;
+      align-items: flex-start;
     }
   }
 

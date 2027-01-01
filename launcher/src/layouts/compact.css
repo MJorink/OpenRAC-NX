@@ -17,7 +17,7 @@
   justify-items: start;
   gap: 12px 28px;
   padding: 24px 28px;
-  border-radius: 22px;
+  border-radius: var(--radius);
 }
 :root:root .hero > .title {
   grid-area: title;
@@ -100,6 +100,8 @@
    and a job's strip take the band's full width below. A narrow window puts the column under
    the name. */
 :root:root:not([data-platform="android"]) .hero {
+  /* Play's column (below); GamePlayer reads it to fit the name. */
+  --go-width: 320px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -121,12 +123,23 @@
   color: var(--on-game);
   text-shadow: 0 2px 18px rgb(0 0 0 / 0.45);
 }
+:root:root:not([data-platform="android"]) .hero > .title {
+  /* The column's whole width, so the page knows how much room the name has (GamePlayer). */
+  justify-self: stretch;
+  min-width: 0;
+  position: relative;
+}
+/* A line never breaks: in a window too narrow even for the list's discs, it ends in "...". */
 :root:root:not([data-platform="android"]) .hero > .title .part {
-  white-space: normal;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 :root:root:not([data-platform="android"]) .hero > .title small {
   order: -1;
-  margin: 0 0 6px;
+  /* 4 px more than the words alone: room for the chips, which stand out of the line. */
+  margin: 0 0 10px;
   font-family: var(--font-sans);
   font-size: 0.75rem;
   font-weight: 600;
@@ -141,7 +154,7 @@
   flex-wrap: wrap;
   align-items: stretch;
   gap: 8px;
-  width: 320px;
+  width: var(--go-width);
   max-width: 100%;
 }
 @media (max-width: 900px) {
@@ -225,14 +238,14 @@
 
 :root:root .card {
   padding: 18px;
-  border-radius: 22px;
+  border-radius: var(--radius);
 }
 :root:root .card-content {
   gap: 12px;
 }
 :root:root .card .title {
   padding: 9px 18px;
-  border-radius: 14px;
+  border-radius: var(--radius-sm);
 }
 :root:root .card .title-text {
   font-size: 1.25rem;

@@ -42,6 +42,16 @@ SHIP_BODIES = 0x48d8
 SHIP_PAINTS = 0x48f0        # Going Commando
 SHIP_PAINT_COUNT = 18       # the pairs there: the Ship Shack's paint jobs (0x152C30 holds the loaded one)
 FLIGHT_BASE = 0x3e24        # Going Commando: the sector the flights' ranges start from
+MISSIONS = 128              # Deadlocked: the missions a level header has room for ...
+MISSION_DATA = 0x460        # ... and where it lists their data, a (sector, sector count) each
+# Deadlocked: the global header of the hero's classes: its file's sector, then a (sector, sector count)
+# pair each for a class and its pictures, up to an empty one, and the three sets of ready-made pictures
+# (func_00461990, func_00462080, func_00462160, func_00462240): where each starts and its count.
+HERO_CLASSES, HERO_CLASS_ROOM = 0x9ac, 20
+READY_MADE = ((0xaf0, 12), (0xb50, 5), (0xb90, 5))
+# Deadlocked: the global header of the online menu's files: the first has the skins (func_L00_00707778),
+# ONLINE_SKINS of them, each twice.
+ONLINE_FILES, SKIN_TABLE, SKIN_RECORD, ONLINE_SKINS = 0xc3cc, 0x250, 20, 22
 LEVEL_PAIR = 24              # three (sector, sector count) pairs
 
 # A header's kind by its size (Wrench's WAD_FILE_TYPES, for these games' NTSC-U discs).
@@ -49,6 +59,13 @@ LEVEL, AUDIO, SCENE = "level", "audio", "scene"
 # The words of one scene's entry in Up Your Arsenal's scene header (WadDisc.scene_class_lumps).
 SCENE_WORDS = 83
 HEADER_KINDS = {0x60: LEVEL, 0xc68: LEVEL, 0x1018: AUDIO, 0x1818: AUDIO, 0x2a0: AUDIO, 0x137c: SCENE, 0x26f0: SCENE}
+
+
+def scene_level(slot: int) -> int:
+    """The entry of the level table whose scenes and sounds a Deadlocked level plays, as the disc's
+    disc_level_tables_load (0x00159AB0; PAL's has the same code) folds it: 20 to 39 are co-op's copies of 0 to
+    19, 40 and up the online levels, with the menu's."""
+    return 0 if slot >= 40 else slot - 20 if slot >= 20 else slot
 
 
 @dataclass(frozen=True)
@@ -70,9 +87,11 @@ class Version:
     flights: int = 0        # where it keeps the flights' (sector, sector count) pairs, after their base sector
     flight_count: int = 0
     # Up Your Arsenal's loading screens: the (sector, sector count) pairs of their packs, after
-    # their base sector (the word before), and which pack is the ship's scene.
+    # their base sector (the word before), which pack is the last scene's (the ship's) and how many
+    # scenes there are, one pack after another.
     loading_packs: int = 0
     loading_ship_pack: int = 0
+    loading_scenes: int = 0
     normal_table: int = 0   # the executable's (cos, sin) table the terrain is lit by (lighting.py), if known
     # Where a game keeps what Going Commando keeps at the module's constants (0 for those): the hero
     # packs of his wrench's forms (else the WRENCHES after his looks), his ship's hulls and paint
@@ -86,9 +105,10 @@ class Version:
     # sector, one per skin of his (the game loads one over the classes that wear his picture).
     clank_skins: int = 0
     clank_skin_count: int = 0
-    # Up Your Arsenal: each scene of a level's scene file loads the moby classes it plays with
+    # Up Your Arsenal and Deadlocked: each scene of a level's scene file loads the moby classes it plays with
     # (Version.scene_classes, the word of a scene's entry in the scene header that holds them).
     scene_classes: int = 0
+    missions: bool = False  # the level header lists missions, with classes of their own (Deadlocked)
 
 
 RAC2_NTSC = Version(game="rac2", key="ntsc", **util.disc_identity("rac2", "ntsc"), level_header=0x60,
@@ -111,7 +131,7 @@ RAC2_NTSC2 = Version(game="rac2", key="ntsc2", **util.disc_identity("rac2", "nts
 RAC3_NTSC = Version(game="rac3", key="ntsc", **util.disc_identity("rac3", "ntsc"), level_header=0x60,
                     hero_packs=0x1eb4, hero_armours=31, item_banks=0x458c, wrench_packs=(31,),
                     ship_bodies=0x1d60, ship_paints=0x1d78, ship_paint_count=32, flight_base=0x1284,
-                    loading_packs=0x1288, loading_ship_pack=11, clank_skins=0x2238, clank_skin_count=2,
+                    loading_packs=0x1288, loading_ship_pack=11, loading_scenes=6, clank_skins=0x2238, clank_skin_count=2,
                     scene_classes=12)
 # Up Your Arsenal's PAL disc: the same table of contents and level headers as NTSC-U's, read where
 # Veldin's copies of Going Commando's loaders read it (the table of contents at 0x00160C40):
@@ -131,11 +151,17 @@ RAC3_NTSC = Version(game="rac3", key="ntsc", **util.disc_identity("rac3", "ntsc"
 RAC3_PAL = Version(game="rac3", key="pal", **util.disc_identity("rac3", "pal"), level_header=0x60,
                    hero_packs=0x1eb4, hero_armours=31, item_banks=0x458c, wrench_packs=(31,),
                    ship_bodies=0x1d60, ship_paints=0x1d78, ship_paint_count=32, flight_base=0x1284,
-                   loading_packs=0x1288, loading_ship_pack=11, clank_skins=0x2238, clank_skin_count=2,
+                   loading_packs=0x1288, loading_ship_pack=11, loading_scenes=6, clank_skins=0x2238, clank_skin_count=2,
                    scene_classes=12)
-RAC4_NTSC = Version(game="rac4", key="ntsc", **util.disc_identity("rac4", "ntsc"), level_header=0xc68)
+# Deadlocked's loading screens: ten packs, of which transition_scene_load (0x004F2728) is asked for three
+# (level_change_begin, 0x004F3DA8: 0x003DB8B0's rows name a kind for each trip, 0x003DB820's the kind's
+# pack): 1 the trips of the story, 2 the one to the last level, 3 those to and from the menus and the
+# matches. The others belong to kinds no trip has.
+RAC4_NTSC = Version(game="rac4", key="ntsc", **util.disc_identity("rac4", "ntsc"), level_header=0xc68, missions=True,
+                    loading_packs=0x948, loading_ship_pack=3, loading_scenes=3, scene_classes=12)
 # Deadlocked's PAL disc (Ratchet: Gladiator): the same table of contents and level headers as NTSC-U's.
-RAC4_PAL = Version(game="rac4", key="pal", **util.disc_identity("rac4", "pal"), level_header=0xc68)
+RAC4_PAL = Version(game="rac4", key="pal", **util.disc_identity("rac4", "pal"), level_header=0xc68, missions=True,
+                   loading_packs=0x948, loading_ship_pack=3, loading_scenes=3, scene_classes=12)
 VERSIONS = (RAC2_NTSC, RAC2_PAL, RAC2_NTSC2, RAC3_NTSC, RAC3_PAL, RAC4_NTSC, RAC4_PAL)
 
 
@@ -312,6 +338,14 @@ class WadDisc:
         pairs = (unpack("<2i", self.toc, self.version.clank_skins + n * 8) for n in range(self.version.clank_skin_count))
         return [self.disc.sectors(base + sector, count) for sector, count in pairs]
 
+    def scene_part(self, entry: dict) -> dict | None:
+        """The scene part of a level: its own, or on Deadlocked's discs the one the game reads for a level
+        without it (scene_level): co-op's levels play the story's scenes."""
+        if SCENE in entry or not self.version.missions:
+            return entry.get(SCENE)
+        story = scene_level(entry["slot"])
+        return next((level.get(SCENE) for level in self.levels() if level["slot"] == story), None)
+
     def scene_class_lumps(self, entry: dict) -> list[bytes]:
         """The moby class lumps of a level's scenes (Version.scene_classes), as stored, in the
         order of the scenes: none on a disc without them or for a level without a scene file.
@@ -321,7 +355,7 @@ class WadDisc:
         to the next sector the header names (or the file's end). Seen in Veldin's memory in its
         first scene: scene 0's lump unpacked at 0x007F8320, its classes 10 (Clank) and 7322 (the
         gun the Ranger hands over) in the level's class slots 153 and 154."""
-        scene = entry.get(SCENE)
+        scene = self.scene_part(entry)
         if not self.version.scene_classes or scene is None:
             return []
         header, sectors = scene["header"], scene["sectors"]
@@ -335,6 +369,51 @@ class WadDisc:
             end = starts[starts.index(sector) + 1]
             lumps.append(self.disc.sectors(scene["lba"] + sector, end - sector))
         return lumps
+
+    def mission_files(self, entry: dict) -> list[tuple[int, bytes, bytes]]:
+        """(mission, its instances, its moby classes) for each of a Deadlocked level's missions that
+        has either, as stored, empty for none (LATER_GAMES.md, section 2.11). The game reads the
+        mission's range of the level file (func_004FE9A0): two (offset, size) pairs, from the file's
+        start: instances and classes."""
+        part = entry[LEVEL]
+        result = []
+        for mission in range(MISSIONS):
+            sector, count = unpack("<2i", part["header"], MISSION_DATA + mission * 8)
+            if sector <= 0 or count <= 0:
+                continue
+            data = self.disc.sectors(part["lba"] + sector, count)
+            files = [span(data, start - sector * SECTOR, size) if start > 0 and size > 0 else b""
+                     for start, size in (unpack("<2i", data, at) for at in (0, 8))]
+            if any(files):
+                result.append((mission, *files))
+        return result
+
+    def global_file(self, base: int, at: int) -> bytes:
+        """The file of the (sector, sector count) pair at AT of the table of contents, from the sector at BASE."""
+        first, = unpack("<i", self.toc, base)
+        sector, count = unpack("<2i", self.toc, at)
+        return self.disc.sectors(first + sector, count)
+
+    def hero_classes(self) -> list[tuple[bytes, bytes]]:
+        """Deadlocked: (class blob, its pictures) of every class the hero can be."""
+        rows = [HERO_CLASSES + 4 + 16 * i for i in range(HERO_CLASS_ROOM)]
+        return [(self.global_file(HERO_CLASSES, at), self.global_file(HERO_CLASSES, at + 8))
+                for at in rows if unpack("<i", self.toc, at + 4)[0] > 0]
+
+    def ready_made_pictures(self) -> list[list[bytes]]:
+        """Deadlocked: the three sets of ready-made pictures, a file per choice."""
+        return [[self.global_file(HERO_CLASSES, at + 8 * i) for i in range(count)] for at, count in READY_MADE]
+
+    def online_skins(self) -> list[tuple[int, bytes, bytes]]:
+        """Deadlocked: (class, blob, pictures) of every online skin, as stored: the one its own player
+        sees, then the one the others do. The first record has another number in the class's place: it is 9500,
+        which every online level has itself, and is left out."""
+        data = self.global_file(ONLINE_FILES, ONLINE_FILES + 4)
+        result = []
+        for i in range(1, 2 * ONLINE_SKINS):
+            class_id, blob, blob_size, pictures, pictures_size = unpack("<5i", data, SKIN_TABLE + i * SKIN_RECORD)
+            result.append((class_id, span(data, blob, blob_size), span(data, pictures, pictures_size)))
+        return result
 
     def ship_body(self, number: int = 0) -> bytes:
         """His ship's hull as func_002925F0 reads it on every level's and flight's load: a class, of

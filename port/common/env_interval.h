@@ -9,7 +9,7 @@
 //
 // Why (session 55): OPENRAC_DK_COUNTERS was read as max(1, atoi(v)) when set, so "=0" logged every
 // frame, and the upload-shape count was on whenever the variable existed. Header-only, no
-// allocation: renderer/dkgl and the tests include it.
+// allocation: polaris/backends/dkgl and the tests include it.
 
 #pragma once
 

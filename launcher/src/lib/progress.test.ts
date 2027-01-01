@@ -3,11 +3,13 @@ import { describe, expect, it } from "vitest";
 import {
   backgroundStatus,
   isGame,
+  jobOutputLines,
   parseProgress,
   phaseLabel,
   PROGRESS_LINE,
   progressPercent,
   readProgress,
+  shortPhase,
   STARTING_MS,
   STEP_WORDS,
   tailLines,
@@ -30,7 +32,6 @@ describe("phaseLabel", () => {
   it("names each step in plain words", () => {
     expect(phaseLabel(job("install:rac1"))).toBe("Setting up from your disc");
     expect(phaseLabel(job("port-build"))).toBe("Building the game for this computer");
-    expect(phaseLabel(job("port-part"))).toBe("Building the game from your disc");
     expect(phaseLabel(job("port-levels"))).toBe("Reading the levels from your disc");
     expect(phaseLabel(job("port-levels-check"))).toBe("Checking the levels");
     expect(phaseLabel(job("probe-bake"))).toBe("Preparing the enhanced lighting");
@@ -73,6 +74,20 @@ describe("readProgress", () => {
     expect(p.percent).toBeCloseTo(42.5, 1);
     expect(p.left).toBe("about 12 minutes left");
     expect(readProgress("probe-bake", out("Lighting 0.0%")).left).toBeNull();
+  });
+
+  it("keeps aggregate bake progress ahead of per-level diagnostic percentages", () => {
+    const p = readProgress(
+      "probe-bake",
+      out(
+        "Lighting 42.5%",
+        "level_01 | Coverage 100%",
+        "[1/3] level_03: baked (18.2 s)",
+        "level_05 | Baking free GI | 12000 probes",
+      ),
+    );
+
+    expect(p.percent).toBe(42.5);
   });
 
   it("reads ninja's [n/m] counter", () => {
@@ -122,6 +137,31 @@ describe("tailLines", () => {
     expect(tailLines(lines)).toEqual(["l12", "l13", "l14", "l15", "l16", "l17", "l18", "l19"]);
     expect(tailLines(out("a"))).toEqual(["a"]);
   });
+
+  it("shows named bake milestones and failures without progress or protocol noise", () => {
+    const lines = out(
+      "Enhanced lighting | 3 levels",
+      'Probe build context: {"baker_version":"1.2.0"}',
+      "level_01 | Baking free GI | 7230 probes",
+      "Lighting 42.5%",
+      "[info] adaptive probe rays: 64=5",
+      "[1/3] level_03: baked (18.2 s)",
+      'openrac-bake-error: {"level":"level_05","detail":"Could not read texture"}',
+      "openrac-output: /cache",
+    );
+
+    expect(jobOutputLines(lines, "probe-bake", "rac1")).toEqual([
+      "Enhanced lighting · 3 levels",
+      "Novalis · Baking free GI · 7230 probes",
+      "✓ Kerwan · baked (18.2 s) [1/3]",
+      "Rilgar · Error: Could not read texture",
+    ]);
+    expect(tailLines(lines, 2, "probe-bake", "rac1")).toEqual([
+      "✓ Kerwan · baked (18.2 s) [1/3]",
+      "Rilgar · Error: Could not read texture",
+    ]);
+    expect(jobOutputLines(lines, "port-build")).toEqual(lines.map(({ line }) => line));
+  });
 });
 
 describe("backgroundStatus", () => {
@@ -148,6 +188,7 @@ describe("backgroundStatus", () => {
       percent: 45,
     });
     expect(backgroundStatus(job("play", "running"), 0, null)).toBeNull();
+    expect(backgroundStatus(job("overrides-stack", "running"), 0, null)).toBeNull();
   });
 
   it("stays between the steps of a chain and ends after the last", () => {
@@ -213,5 +254,14 @@ describe("the editor tools' progress lines (extractor/progress_line.py)", () => 
       "less than a minute left",
     );
     expect(timeLeft(first, { step: "carry", done: 3, at: 20_000 }, 18)).toBeNull();
+  });
+});
+
+describe("shortPhase", () => {
+  it("names the step in a word or two for the shelf's button", () => {
+    expect(shortPhase({ actionId: "port-levels", state: "running" })).toBe("Reading disc");
+    expect(shortPhase({ actionId: "install:rac1", state: "running" })).toBe("Setting up");
+    expect(shortPhase({ actionId: "port-build", state: "running" })).toBe("Building");
+    expect(shortPhase({ actionId: "port-levels", state: "queued" })).toBe("Waiting");
   });
 });

@@ -1,0 +1,597 @@
+{
+ "about": "What port/trespasser/translator/match/release_rac4.py needs of the PAL disc (SCES_532.85) besides rac4-decomp's tables and rac4-ntsc's port. By hand, each entry with its evidence.",
+ "hostgen": {
+  "about": "Keys over rac4-ntsc's hostgen.json (null takes one out, a dict goes into the one there).",
+  "id": "rac4-pal",
+  "title": "Ratchet: Deadlocked (PAL)",
+  "serial": "SCES_532.85",
+  "skip": [
+   "src/core/001315F8.c",
+   "src/core/001318E8.c",
+   "src/data",
+   "src/pal/data",
+   "src/libgcc",
+   "src/libm/er_gamma.c",
+   "src/libm/erf_gamma.c",
+   "src/libm/w_drem.c",
+   "src/libm/wf_drem.c",
+   "src/loader"
+  ],
+  "skip_table": "release/skip.txt",
+  "catalogues": [
+   "config/pal/executable.tsv"
+  ],
+  "executable_functions": "config/pal/executable.tsv",
+  "places": "config/pal/functions.tsv",
+  "places_in_release": true,
+  "relocate": [
+   2220544,
+   7864320
+  ],
+  "asm": {
+   "gp": "0x002259FF",
+   "retail": {
+    "image": "baserom/SCES_532.85.iso"
+   }
+  },
+  "release": {
+   "version": "pal",
+   "table": "release/release_names.json"
+  },
+  "derived": {
+   "table": "release/release_names.json"
+  },
+  "host_shared": [
+   "../rac4-ntsc/host"
+  ],
+  "profile_shared": "../rac4-ntsc/profile.cpp",
+  "hand_shared": {
+   "dir": "../rac4-ntsc/hand",
+   "names": "hand/names.tsv"
+  }
+ },
+ "twins": {
+  "about": "NTSC-U functions no field pairs, PAL's name, the evidence.",
+  "func_00161340": {"is": "func_00161350", "why": "Reads the byte func_00161330 sets; PAL's has it 0x10 later, as all around it (func_L00_00779AE8's jal)."},
+  "func_L01_005CDFC0": {"is": "func_L01_005D2928", "why": "Its first call skips the callee's opening test (0x005C2FC8 jumps past it); func_L00_006195F0 is func_L00_00616600, which does not."},
+  "func_L01_005CF8B8": {"is": "func_L01_005D4228", "why": "The same call; func_L00_0061AB40 is func_L00_00617B48."},
+  "func_00437DD0": {"is": "func_004382D0", "why": "Calls func_004454E0's twin, func_00445B08; func_004382F0 is func_00437DF0, the next one."},
+  "func_00437E10": {"is": "func_00438310", "why": "The first of two empty functions; func_00438318 is func_00437E18."},
+  "func_0047F538": {"is": "func_0047FE68", "why": "Sets the wait 0x0021F360; PAL's takes five sixths of it, for 50 Hz. func_0047FE90 is func_0047F548, which sets the next word."},
+  "func_004454E0": {"is": "func_00445B08", "why": "The same 13 calls and stores; func_00445BE0 is the function that undoes it, NTSC-U's func_004455A8 (func_L00_005975A8's jal)."}
+ },
+ "calls": {
+  "about": "Caller (NTSC-U's name), callee: PAL's name of the function its jal goes to, where that is another of several with equal code than the callee's twin.",
+  "func_L00_0058FCE0": {"func_L00_0058FCA0": {"is": "func_L01_00521440", "why": "The jals in 13 programs go to its copies; level_00's goes to 0x00590690, two words before what the decompilation has there (own_units)."}},
+  "func_L01_003C9930": {"func_L00_00710BD8": {"is": "func_L00_00714A30", "why": "The jal in level_01 goes to 0x0058A048."}},
+  "func_L01_004436F8": {"func_L00_005DEE50": {"is": "func_L00_005DD368", "why": "The jal in level_01 goes to 0x00444808."}},
+  "func_L01_0047DE90": {"func_L00_00507EA8": {"is": "func_L00_00508378", "why": "The jal in level_01 goes to 0x005923B8."}},
+  "func_L01_004D9120": {"func_L00_00710BD8": {"is": "func_L00_00714A30", "why": "The jal in level_01 goes to 0x0058A048."}},
+  "func_L01_004E4308": {"func_L00_00710BD8": {"is": "func_L00_00714A30", "why": "The jal in level_01 goes to 0x0058A048."}},
+  "func_L01_0052CE98": {"func_L00_00710950": {"is": "func_L00_00714930", "why": "The jal in level_01 goes to 0x00531BB0."}},
+  "func_L01_005A1B38": {"func_L00_00710C10": {"is": "func_L00_00714A58", "why": "The jal in level_01 goes to 0x005AC9A0."}, "func_L00_00710C08": {"is": "func_L00_00714A50", "why": "The jal in level_01 goes to 0x005AC998."}},
+  "func_L01_005C9898": {"func_L00_00508570": {"is": "func_L00_005083A8", "why": "The jal in level_01 goes to 0x005C2FC8."}},
+  "func_L01_005CDFC0": {"func_L00_00508570": {"is": "func_L00_005083A8", "why": "The jal in level_01 goes to 0x005C2FC8."}},
+  "func_L01_005CF8B8": {"func_L00_00508570": {"is": "func_L00_005083A8", "why": "The jal in level_01 goes to 0x005C2FC8."}},
+  "func_L01_006B31B0": {"func_L00_00710C10": {"is": "func_L00_00714A58", "why": "The jal in level_01 goes to 0x005AC9A0."}},
+  "func_L01_006B3270": {"func_L00_00710C08": {"is": "func_L00_00714A50", "why": "The jal in level_01 goes to 0x005AC998."}},
+  "func_L01_006BD448": {"func_L00_006587F8": {"is": "func_L00_0065BB60", "why": "The jal in level_01 goes to 0x005DC338."}},
+  "func_L02_00493F80": {"func_L00_006AB580": {"is": "func_L00_006D7268", "why": "The jal in level_02 goes to 0x0053C148."}},
+  "func_L02_004C8918": {"func_L00_0063D200": {"is": "func_L00_0064F368", "why": "The jal in level_02 goes to 0x004C9EA8."}},
+  "func_L04_00570E50": {"func_L00_00508570": {"is": "func_L00_005083A8", "why": "The jal in level_04 goes to 0x00573108."}},
+  "func_L05_004D06D8": {"func_L00_00680460": {"is": "func_L00_00685AC8", "why": "The jal in level_05 goes to 0x004D2CB0."}},
+  "func_L07_0053F738": {"func_L00_00507EA8": {"is": "func_L00_00508378", "why": "The jal in level_07 goes to 0x0052D660."}}
+ },
+ "result_allow": [
+  "func_L01_005DC0F8\tfunc_004ABEA0\ta wrapper, handing up what the call leaves in $v0; none of its callers in the level's program reads it",
+  "func_L02_0058C3D0\tfunc_004ABEA0\ta wrapper, handing up what the call leaves in $v0; none of its callers in the level's program reads it",
+  "func_L05_005B20C0\tfunc_004ABEA0\ta wrapper, handing up what the call leaves in $v0; none of its callers in the level's program reads it",
+  "func_L06_00584158\tfunc_004ABEA0\ta wrapper, handing up what the call leaves in $v0; none of its callers in the level's program reads it",
+  "func_L07_00577130\tfunc_004ABEA0\ta wrapper, handing up what the call leaves in $v0; none of its callers in the level's program reads it",
+  "func_L10_00599470\tfunc_004ABEA0\ta wrapper, handing up what the call leaves in $v0; none of its callers in the level's program reads it",
+  "func_L13_0059FAB8\tfunc_004ABEA0\ta wrapper, handing up what the call leaves in $v0; none of its callers in the level's program reads it",
+  "func_L15_005AA338\tfunc_004ABEA0\ta wrapper, handing up what the call leaves in $v0; none of its callers in the level's program reads it",
+  "func_L41_00543F88\tfunc_004ABEA0\ta wrapper, handing up what the call leaves in $v0; none of its callers in the level's program reads it"
+ ],
+ "wide": {
+  "about": "Functions of rac4-ntsc's mp/wide.json that no field pairs, PAL's name, the evidence.",
+  "func_00437EB0": {"is": "func_00438470", "why": "The title screen's loop, PAL's own C: the same count over D_003367B8's ten heroes."}
+ },
+ "addresses": {
+  "about": "PROGRAM:NTSC-U's address, PAL's, the evidence: what no field of a function both discs have proves.",
+  "level_02:00220A48": {
+   "is": "00220AF8",
+   "why": "The same words lie around both, and the run at 0x00220C80 has the same shift."
+  },
+  "level_04:0021EA64": {
+   "is": "0021EAE4",
+   "why": "func_L04_004797E8, PAL's twin of func_L04_004781E8, reads it in the same place."
+  },
+  "level_04:00288AE0": {
+   "is": "00288BE0",
+   "why": "func_L04_004797E8, PAL's twin of func_L04_004781E8, walks it in the same loop."
+  },
+  "level_01:003B0358": {
+   "is": "003B0398",
+   "why": "func_L01_00461818, PAL's twin of func_L01_00460530, takes the attack's row there."
+  },
+  "level_00:002204C4": {
+   "is": "00220574",
+   "why": "func_L00_006BE570, PAL's twin of func_L00_006BAC80, reads its bytes 2 and 7 in the same places."
+  },
+  "level_01:0043A9A0": {"is": "0043B970", "why": "Between 0043A7E0's neighbours and 0043AA40, as in the ten other levels; func_L01_00493410 is a copy of the older code."},
+  "level_07:0039D380": {
+   "is": "0039D2A0",
+   "why": "The pointer level 7 has at 0x00220E34, and PAL's at 0x00220EE4 beside the same words."
+  },
+  "main:0021FD40": {"is": "0021FDE0", "why": "func_00454170, PAL's twin of func_00453958, reads the console's constant there."},
+  "main:0021F2E0": {"is": "0021F360", "why": "The first wait setter stores at gp - 0x669F on both discs (0047F53C and 0047FE84). The next setter stores four bytes later."},
+  "level_06:002218B8": {"is": "00221968", "why": "func_L06_00480C30, PAL's twin of func_L06_0047F860, reads it in the same place."},
+  "level_06:002218C0": {"is": "00221970", "why": "func_L06_00480C30, PAL's twin of func_L06_0047F860, reads it in the same place."},
+  "level_08:00347A48": {"is": "003479C8", "why": "func_L08_005D4CD8, PAL's twin of func_L08_005D0618, reads it in the same place."},
+  "main:0021DC84": {
+   "is": "0021DD04",
+   "why": "func_00157C58 of both discs sets it in the same place."
+  },
+  "main:0021FCC0": {
+   "is": "0021FD70",
+   "why": "The pointer to the sound slots (0x001D24C0, PAL's 0x001D2540) after the same six words."
+  },
+  "level_41:00397F60": {
+   "is": "00398160",
+   "why": "The ten colour words occur together only here in PAL's level 41 data, at the same shift as the next five palettes."
+  },
+  "level_00:0021F6B0": {
+   "is": "0021F770",
+   "why": "The packet's template: the same words, after the same three numbers."
+  }
+ },
+ "host_levels": {
+  "about": "Addresses of the shared host C that are a level's own, file:address -> level (mp_wide.h's are the maps', from mp/wide.json).",
+  "mp_front.c:0x002209A4": 0,
+  "camera_latch.c:0x0022CAE0": 0,
+  "camera_latch.c:0x0022CBD0": 0,
+  "skin_model.c:0x00223240": 0,
+  "skin_model.c:0x00223250": 0,
+  "skin_model.c:0x00223260": 0,
+  "skin_model.c:0x003B1820": 0,
+  "skin_model.c:0x0022218C": 0,
+  "profile.cpp:0x00222DE0": 0,
+  "profile.cpp:0x00222D54": 0,
+  "profile.cpp:0x00222DD8": 0,
+  "profile.cpp:0x00222D4C": 0,
+  "profile.cpp:0x0032C400": 0,
+  "profile.cpp:0x00329960": 0,
+  "profile.cpp:0x0022218C": 0,
+  "mp_front.c:0x00220D14": 0
+ },
+ "host_addresses": {
+  "about": "Numbers of the shared host C: PAL's value, why.",
+  "0x0021E180": {
+   "is": "0x0021E200",
+   "why": "Where a level's program starts (config/<disc>/levels.tsv)."
+  },
+  "0x00780000": {
+   "is": "0x00780000",
+   "why": "The end of the memory the levels' programs are in, on both discs."
+  },
+  "0x01000000": {
+   "is": "0x01000000",
+   "why": "A bit, no address."
+  },
+  "0x01FFFFFF": {
+   "is": "0x01FFFFFF",
+   "why": "A mask of the machine's memory, no address."
+  },
+  "0x00100000": {
+   "is": "0x00100000",
+   "why": "Where the boot program's memory begins, and a size: no address of a function or a datum."
+  }
+ },
+ "own_c": [
+  {
+   "why": "The map also matches their US files to neighbouring functions. Use PAL's own calls, including the allocation entry that skips the opening test.",
+   "functions": [
+    "func_004382D0",
+    "func_00438310",
+    "func_L01_005D2928",
+    "func_L01_005D4228"
+   ]
+  },
+  {
+   "why": "PAL sends the packet's first part every time and has no flag for it (NTSC-U's 0x002209F4).",
+   "functions": [
+    "func_004FC8E0"
+   ]
+  },
+  {
+   "why": "The text numbers from 0x195 are one higher on PAL, and the online credits' and errors' differ.",
+   "functions": [
+    "func_0045E708",
+    "func_004A2880",
+    "func_0045A408",
+    "func_004CB038",
+    "func_004D4E08",
+    "func_00438C68",
+    "func_00445C70",
+    "func_004A3180"
+   ]
+  },
+  {
+   "why": "The title screen's card read (004A3180) polls this function. On a read error (+0x1D4), PAL clears 64 bytes before returning the first word. NTSC-U's 00469280 returns the stale word.",
+   "functions": [
+    "func_00469B10"
+   ]
+  },
+  {
+   "why": "PAL polls the first controller's status on each read. Its weapon switch checks the remapped held button at pad +0x1C0 before clearing hero +0x5F0 and +0x5F4.",
+   "functions": [
+    "func_00490EB8",
+    "func_00517D00"
+   ]
+  },
+  {
+   "why": "A second start after the first notices sets a word of PAL's own (0x0021DD08), which its boot (0x00438470, 0x00438C68) reads.",
+   "functions": [
+    "func_00157C58"
+   ]
+  },
+  {
+   "why": "Five languages: their choice, their sound, and what is laid out for longer words.",
+   "functions": [
+    "func_00460230",
+    "func_00438470",
+    "func_L99_004381F0",
+    "func_004A3388",
+    "func_004A3408",
+    "func_004A48D8",
+    "func_0045A210",
+    "func_00498618",
+    "func_004EE0D0",
+    "func_00503AF8",
+    "func_00542488",
+    "func_L00_005949D0",
+    "func_L00_00596148",
+    "func_L00_005D6880",
+    "func_L01_003FE118"
+   ]
+  },
+  {
+   "why": "The menus' pages: PAL's has other rows, sizes for longer words, or hides one of them.",
+   "functions": [
+    "func_004AAE28",
+    "func_004ABCE8",
+    "func_004ABDF8",
+    "func_004ABEA0",
+    "func_004B31D8",
+    "func_004B5210",
+    "func_004BB770",
+    "func_004BF1A0",
+    "func_004CAA48",
+    "func_004D1D48",
+    "func_004DC0F8",
+    "func_004DCDC0"
+   ]
+  },
+  {
+   "why": "The online menus: PAL's texts, sizes and record layouts. The times in these are PAL's still.",
+   "functions": [
+    "func_L00_0070E450",
+    "func_L00_0070E668",
+    "func_L00_0070ECB0",
+    "func_L00_00717858",
+    "func_L00_0071C758",
+    "func_L00_0071D280",
+    "func_L00_00720710",
+    "func_L00_00721148",
+    "func_L00_00721C50",
+    "func_L00_00724EC8",
+    "func_L00_00725FF8",
+    "func_L00_00726608",
+    "func_L00_00726B70",
+    "func_L00_00727EB8",
+    "func_L00_0072A398",
+    "func_L00_0072BF68",
+    "func_L00_0072C330",
+    "func_L00_0072E3F8",
+    "func_L00_00730048",
+    "func_L00_007308B0",
+    "func_L00_00731738",
+    "func_L00_00735618",
+    "func_L00_007359F0",
+    "func_L00_007369E0",
+    "func_L00_00736E50",
+    "func_L00_00737300",
+    "func_L00_00738F38",
+    "func_L00_00741530",
+    "func_L00_00742590",
+    "func_L00_00743098",
+    "func_L00_00745008",
+    "func_L00_00746150",
+    "func_L00_00747DD0",
+    "func_L00_00748860",
+    "func_L00_0074A5B0",
+    "func_L00_0074BC28",
+    "func_L00_0074D088",
+    "func_L00_0074D4C0",
+    "func_L00_00751D98",
+    "func_L00_00754C90",
+    "func_L00_00756998",
+    "func_L00_007572A0",
+    "func_L00_00757748",
+    "func_L00_00757CB0",
+    "func_L00_00758010",
+    "func_L00_007581D8",
+    "func_L00_00758EB8",
+    "func_L00_00759290",
+    "func_L00_00759C78",
+    "func_L00_0075A450",
+    "func_L00_0075ACB0",
+    "func_L00_0075AE20",
+    "func_L00_0075B8E8",
+    "func_L00_0075DB30",
+    "func_L00_00762BD8",
+    "func_L00_00777D90",
+    "func_L00_0077E658",
+    "func_L00_0070C5A8",
+    "func_L00_0070C718"
+   ]
+  },
+  {
+   "why": "Corrected on PAL, with no time in it.",
+   "functions": [
+    "func_004AE260",
+    "func_004A94E8",
+    "func_004DADC8",
+    "func_004DC628",
+    "func_L05_003E4678",
+    "func_L01_003C9288",
+    "func_L00_00596608"
+   ]
+  }
+ ],
+ "edits": {
+  "about": "PAL's own C with NTSC-U's times, from its twin: [text, replacement, how many].",
+  "func_00517D00": {
+   "why": "Use 00516C30's 60 Hz wait, press window and random timer while retaining PAL's held-button test.",
+   "edits": [
+    ["hero->item_switch_cooldown < 8", "hero->item_switch_cooldown < 0xA", 1],
+    ["hero->item_switch_cooldown = 8", "hero->item_switch_cooldown = 0xA", 1],
+    ["hero->item_switch_cooldown += 8", "hero->item_switch_cooldown += 0xA", 2],
+    [", 8, &pressed", ", 0xA, &pressed", 2],
+    ["func_00472E70(42, 75)", "func_00472E70(0x32, 0x5A)", 1]
+   ]
+  },
+  "func_00438C68": {
+   "why": "The start-up notices' times: NTSC-U's.",
+   "edits": [
+    [
+     "D_0021E274 < 0x7D",
+     "D_0021E274 < 0x96",
+     1
+    ],
+    [
+     "(D_0021E274 - 12) * 0xE0 / 50",
+     "(D_0021E274 - 15) * 0xE0 / 60",
+     1
+    ],
+    [
+     "(0xEE - D_0021E274) * 0xE0 / 50",
+     "(0x11D - D_0021E274) * 0xE0 / 60",
+     1
+    ],
+    [
+     "D_0021E274 >= 0x4C",
+     "D_0021E274 >= 0x5B",
+     1
+    ],
+    [
+     "D_0021E274 >= 0xFB",
+     "D_0021E274 >= 0x12D",
+     2
+    ]
+   ]
+  },
+  "func_00438470": {
+   "why": "Two minutes to the demonstration.",
+   "edits": [
+    [
+     "> 6000",
+     "> 7200",
+     1
+    ]
+   ]
+  },
+  "func_L99_004381F0": {
+   "why": "Two minutes to the demonstration.",
+   "edits": [
+    [
+     "> 6000",
+     "> 7200",
+     1
+    ]
+   ]
+  },
+  "func_0045A408": {
+   "why": "The saving message's fade and countdown.",
+   "edits": [
+    [
+     "/ 25.0f",
+     "/ 30.0f",
+     1
+    ],
+    [
+     "D_00239760.f5C / 50",
+     "D_00239760.f5C / 60",
+     1
+    ]
+   ]
+  },
+  "func_00445C70": {
+   "why": "The credits' speed: NTSC-U's.",
+   "edits": [
+    [
+     "D_001D3FC0[0] * 1.2f",
+     "D_001D3FC0[0]",
+     1
+    ],
+    [
+     "0.1305483f",
+     "0.10869565f",
+     1
+    ],
+    [
+     "base = 383",
+     "base = 460",
+     1
+    ],
+    [
+     "stride = 8",
+     "stride = 10",
+     1
+    ],
+    [
+     "0.080000006f",
+     "0.06666667f",
+     1
+    ]
+   ]
+  },
+  "func_L01_003FE118": {
+   "why": "A turn a frame.",
+   "edits": [
+    [
+     "0.06283186f",
+     "0.0523598827f",
+     2
+    ]
+   ]
+  },
+  "func_L00_00596148": {
+   "why": "The save picture's last half second.",
+   "edits": [
+    [
+     "D_0022218C = 25;",
+     "D_0022218C = 30;",
+     1
+    ]
+   ]
+  },
+  "func_004696E8": {
+   "why": "The options are saved whole, their first word the frame rate the game counts by (host/pal60.c): a console's save has 1, 50 Hz, and the port plays every disc at 60.",
+   "edits": [
+    [
+     "    total += 8;\n",
+     "    { extern s32 D_00171DB8; if (D_00171DB8 == 1) D_00171DB8 = 0; }\n    total += 8;\n",
+     1
+    ]
+   ]
+  },
+  "func_01EED598": {
+   "why": "An address written as a number.",
+   "edits": [
+    [
+     "0x21D9B0",
+     "0x21DA30",
+     1
+    ]
+   ]
+  },
+  "func_01EF587C": {
+   "why": "An address written as a number.",
+   "edits": [
+    [
+     "(0x16E4C8)",
+     "(0x16E548)",
+     1
+    ]
+   ]
+  },
+  "func_L01_0055B6A8": {
+   "why": "An address written as a number.",
+   "edits": [
+    [
+     "0x21DDB8",
+     "0x21DE40",
+     2
+    ]
+   ]
+  }
+ },
+ "libraries": [
+  "func_00464648\tscene\tscene_block_load\twrap\tunpacks a scene's block and hangs it on the scene: spread over 96 ticks (host/scene60.c)\tvoid (void)",
+  "func_0046F6B8\tmoby\tmoby_pose\twrap\tmakes a moby's matrices from its pose: a scene's moby at the pose of this tick (host/scene60.c)\tvoid (unsigned int)"
+ ],
+ "libraries_why": "Rows of libraries.tsv that only PAL's port has: its scenes are 50 frames a second.",
+ "variants": {
+  "func_L01_005E2EB0": "func_L01_005E7A28",
+  "func_L02_005C54B8": "func_L02_005C9BC8",
+  "func_L05_005B8B20": "func_L05_005BD0D8",
+  "func_L05_005B9420": "func_L05_005BD9D8",
+  "func_L07_005B0958": "func_L07_005B4928",
+  "func_L08_005C7C60": "func_L08_005CC330",
+  "func_L15_005B15B0": "func_L15_005B5C28"
+ },
+ "own_units": [
+  [
+   "func_L00_00590690",
+   "extern f32 func_L00_00590698(f32, f32); f32 func_L00_00590690(f32 a, f32 b) { return func_L00_00590698(a, b); }"
+  ],
+  [
+   "func_L00_00531840",
+   "#include \"../game/003FDB60.c\" func_003FDB60=func_L00_00531840 func_00403330=func_L00_00533820"
+  ],
+  [
+   "func_L00_00531930",
+   "#include \"../game/003FDC50.c\" func_003FDC50=func_L00_00531930 func_00403330=func_L00_00533820"
+  ],
+  [
+   "func_L00_00533700",
+   "#include \"../game/00403210.c\" func_00403210=func_L00_00533700 func_00403308=func_L00_005337F8"
+  ],
+  [
+   "func_L00_005CE430",
+   "#include \"../game/00461080.c\" func_004618C0=func_L00_005CE430 func_00460858=func_L00_005CD5E8"
+  ],
+  [
+   "func_L01_005787B0",
+   "#include \"../game/00461080.c\" func_004618C0=func_L01_005787B0 func_00460858=func_L00_007149A8"
+  ],
+  [
+   "func_L02_0052A8B0",
+   "#include \"../game/00461080.c\" func_004618C0=func_L02_0052A8B0 func_00460858=func_L00_006AED88"
+  ],
+  [
+   "func_L04_0052AAF8",
+   "#include \"../game/00461080.c\" func_004618C0=func_L04_0052AAF8 func_00460858=func_L00_006AE3B8"
+  ],
+  [
+   "func_L05_0054F1F0",
+   "#include \"../game/00461080.c\" func_004618C0=func_L05_0054F1F0 func_00460858=func_L00_006F9380"
+  ],
+  [
+   "func_L07_00513C98",
+   "#include \"../game/00461080.c\" func_004618C0=func_L07_00513C98 func_00460858=func_L00_0068B000"
+  ],
+  [
+   "func_L08_0052BB10",
+   "#include \"../game/00461080.c\" func_004618C0=func_L08_0052BB10 func_00460858=func_L00_006AEDA8"
+  ],
+  [
+   "func_L10_00536888",
+   "#include \"../game/00461080.c\" func_004618C0=func_L10_00536888 func_00460858=func_L00_006EE570"
+  ],
+  [
+   "func_L11_005235B8",
+   "#include \"../game/00461080.c\" func_004618C0=func_L11_005235B8 func_00460858=func_L00_006AE6E0"
+  ],
+  [
+   "func_L14_00535C90",
+   "#include \"../game/00461080.c\" func_004618C0=func_L14_00535C90 func_00460858=func_L00_006AEDB0"
+  ],
+  [
+   "func_L41_004E91A8",
+   "#include \"../game/00461080.c\" func_004618C0=func_L41_004E91A8 func_00460858=func_L00_006AE398"
+  ]
+ ]
+}

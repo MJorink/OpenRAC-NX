@@ -2,8 +2,8 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Where Going Commando is, as its keyboard and mouse sees it: the on-screen pad's context
-// (game/rac2/host/touch.c) as one of the keyboard and mouse's contexts (kbm.hpp), and the ship's
-// layout. Pure, for the tests.
+// (game/rac2/host/touch.c) as one of the keyboard and mouse's contexts (kbm.hpp), the ship's
+// layout and the mirrored levels' turn. Pure, for the tests.
 
 #pragma once
 
@@ -21,21 +21,11 @@ namespace kbm2 {
 // minigame Menu (Circle tries again, Triangle quits), anything else (a scene, a movie, a load)
 // Cutscene.
 inline kbm::Context context_of(const char* touch) {
-    const std::string_view c = touch != nullptr ? touch : "";
-    if (c == "foot" || c == "grind" || c == "swim" || c == "giant_clank" || c == "default"
-        || c == "ship" || c == "look_around") {
-        return kbm::Context::Play;
-    }
-    if (c == "front_end" || c == "menu" || c == "map" || c == "minigame") {
-        return kbm::Context::Menu;
-    }
-    if (c == "vendor") {
-        return kbm::Context::Vendor;
-    }
-    if (c == "dialog") {
-        return kbm::Context::Dialog;
-    }
-    return kbm::Context::Cutscene;
+    return kbm::touch_context(
+        touch,
+        {"foot", "grind", "swim", "giant_clank", "default", "ship", "look_around"},
+        {"front_end", "menu", "map", "minigame"}
+    );
 }
 
 // Whether confirming presses Start as well: only on the title's own screens (its movie's "Press
@@ -51,9 +41,11 @@ inline bool is_ship(const char* touch) {
     return touch != nullptr && std::string_view(touch) == "ship";
 }
 
+// Returns the buttons `b` with Square and Circle swapped, for the ship (is_ship).
 inline std::uint16_t ship_swap(std::uint16_t b) {
     const bool square = (b & kbm::kSquare) != 0;
     const bool circle = (b & kbm::kCircle) != 0;
+
     b = static_cast<std::uint16_t>(b & ~(kbm::kSquare | kbm::kCircle));
     return static_cast<std::uint16_t>(
         b | (square ? kbm::kCircle : 0) | (circle ? kbm::kSquare : 0)
@@ -64,10 +56,21 @@ inline std::uint16_t ship_swap(std::uint16_t b) {
 // and Circle.
 inline std::array<kbm::Action, 8> prompt_actions(const char* touch) {
     auto a = kbm::prompt_actions(context_of(touch), -1);
+
+    // The ship swaps Square and Circle, so its icons swap too.
     if (is_ship(touch)) {
         std::swap(a[1], a[3]);
     }
+
     return a;
+}
+
+// Returns the mouse's sideways motion `dx` as the cameras take it. The Mirrored Levels cheat
+// (`mirrored`) flips the picture but not the cameras' turn, so a mouse moved right would turn the
+// view left on screen: the motion is turned around (seen in game code: cam_update_state flips the
+// view's side row; the cameras' stick reads, as cam_aligned_update_from_input, never check it).
+inline float screen_turn(float dx, bool mirrored) {
+    return mirrored ? -dx : dx;
 }
 
 }  // namespace kbm2

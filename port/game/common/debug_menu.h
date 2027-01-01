@@ -32,13 +32,14 @@ void update(int loaded_overlay, std::uint64_t frame);
 // and the game sees none pressed (active low: 0xFFFF).
 void filter_pad(std::uint16_t& buttons, int loaded_overlay);
 
+// Returns whether the menu is open.
 bool is_open();
 
 // Draws the menu over the finished frame (`framebuffer`, `width` x `height` pixels: the game's
 // 512 x 448 picture scaled), if it is open.
 void draw(unsigned framebuffer, int width, int height);
 
-// GL objects, before the context goes.
+// GPU objects, before the context goes.
 void release();
 
 }  // namespace openrac::frontend::debug_menu

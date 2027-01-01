@@ -9,7 +9,7 @@ infers rooms and builds interior sources before GI in the same process. Generate
 `probe-interiors.json` stays beside the export for runtime fingerprint validation; reports stay
 with the bake. Sources refresh when inputs/tools change. Exported water remains non-walkable.
 
-For manual input preparation, `port/enhanced/tools/baker/prepare_interiors.py` reads the owned
+For manual input preparation, `port/polaris/enhanced/tools/baker/prepare_interiors.py` reads the owned
 disc through existing read-only editor readers. It exports deduplicated static collision,
 hero-light environment transitions, game/level identity and a SHA-256 over gameplay and the
 collision-containing core tail. Derived game data stays local in ignored storage.
@@ -40,7 +40,7 @@ Build with `OPENRAC_PROBE_BAKER=ON` and Embree:
 ```sh
 cmake --build port/build/release --target openrac-enhanced-baker interior_inference_test
 ctest --test-dir port/build/release -R '^interior_inference$' --output-on-failure
-python port/enhanced/tools/baker/prepare_interiors.py --disc /path/to/owned-disc.iso --level 1 --output build/probe-gi/novalis-interior-input.json
+python port/polaris/enhanced/tools/baker/prepare_interiors.py --disc /path/to/owned-disc.iso --level 1 --output build/probe-gi/novalis-interior-input.json
 port/build/release/openrac-enhanced-baker --infer-interiors build/probe-gi/novalis-interior-input.json build/probe-gi/novalis-interior-regions.json 1
 ```
 
@@ -67,6 +67,18 @@ The air cache has its own `Settings::max_cells` budget; overflow fails inference
 conservative enclosure checks can leave narrow/exposed routes unresolved. A label indicates mood,
 not exact runtime state, source coverage or sufficient illumination. Reports and overlays show
 actual placed rectangles.
+
+### Up Your Arsenal and Deadlocked
+
+Most of Up Your Arsenal's levels have no lighting transition (Starship Phoenix and Annihilation Nation
+among them) and Deadlocked's have none at all, so nothing above labels their rooms. Each placed moby carries the ambient colour and light set of
+its room instead. The baker spreads them through enclosed air as weaker evidence: they light a floor
+that no transition and no authored source reaches. These levels allow ceiling lights up to 48, not
+12, for their tall halls. A `lighting-environments.json` replaces that limit with its own settings.
+Deadlocked's missions lay most of
+their crates and characters over a level: the export writes every mission's mobys once
+(`bake-inputs/mission-mobys.json`), and they count as the level's own do, for the rooms and for the
+regions round the crates. The other games' bakes do not read placed mobys.
 
 ## Interior sources
 
@@ -107,7 +119,7 @@ existing atlases; changing/removing the sidecar invalidates the normal source fi
 `interior-lights-report.json` records rectangles, half-edges, radiance, reference receivers,
 target/existing irradiance, boost counts, rejected placements and limits. Optional controls live
 in the sidecar's `settings`; see `InteriorLightSettings` in
-`port/enhanced/lighting/interior_lights.h`.
+`port/polaris/enhanced/lighting/interior_lights.h`.
 
 Only labelled patches receive generated lighting; unresolved/conflicting components remain
 unchanged. The reference omits material-dependent colour conversion, and overlapping lights are
@@ -116,12 +128,13 @@ tests cover placement, enclosure, budgets, hue caps, one-sided emission and occl
 
 ## Showing generated sources
 
-Enhanced, **Ceiling area lights** reads rectangles from `interior-lights-report.json`. Frames use
+In Enhanced Developer Settings, **Area light gizmos** shows authored and generated rectangles
+from `interior-lights-report.json`. The same toggle is available under **Diagnostics**. Frames use
 normalised emission colour; cyan three-unit arrows mark the emitting hemisphere, not range.
 Hidden portions stay faint. The overlay changes neither depth nor lighting and is independent of
 **Probe spheres**.
 
-`ceiling_area_lights` is saved, defaults off and requires enhanced Vulkan with a verified active
+`ceiling_area_lights` defaults off and requires enhanced Vulkan with a verified active
 bake. Missing reports show nothing; malformed reports disable only this diagnostic. Level changes
 clear markers. `area_light_overlay` checks extents, direction and malformed inputs;
 `area_light_overlay_vulkan` checks visible/occluded lines in a hidden synthetic scene without game data.

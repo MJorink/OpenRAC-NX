@@ -19,7 +19,7 @@ writes, from what the SDK ships, so that the reference never drifts from it:
                      one (experimental)
 
 Each page says it is generated. --check writes nothing and fails when a page is not what the sources
-give (CI: .github/workflows/sdk.yml). Stdlib only.
+give (CI: .crow/sdk.yaml). Stdlib only.
 """
 from __future__ import annotations
 
@@ -414,7 +414,7 @@ def hooks_page(table_file: Path) -> str:
 
 # Each game's host play table (port/game/common/include/openrac/game_host.h, openrac_game_play).
 PLAY_TABLES = {"rac1": "port/game/rac1/host/play.c", "rac2": "port/game/rac2/host/play.c",
-               "rac3": "port/game/rac3-pal/host/play.c"}
+               "rac3": "port/game/rac3-pal/host/play.c", "rac4": "port/game/rac4-ntsc/host/play.c"}
 PORT_MOD_SOURCES = ("port/game/common/mods.cpp", "port/game/common/mod_play.cpp", "port/game/common/mod_api/*.cpp")
 
 

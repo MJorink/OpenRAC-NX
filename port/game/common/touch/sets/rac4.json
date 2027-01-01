@@ -1,0 +1,36 @@
+{
+  "contexts": {
+    "foot_strafe": {
+      "extends": "default",
+      "actions": [
+        { "id": "dash", "icon": "dash", "press": ["r2"], "then": ["cross"], "at": 3, "size": "small" },
+        { "id": "crouch", "icon": "crouch", "press": ["r2"], "at": 5, "size": "small" },
+        { "id": "look", "icon": "goggles", "press": ["l2"], "size": "small", "side": "left", "wide": true }
+      ]
+    },
+    "vehicle": {
+      "extends": "base",
+      "actions": [
+        { "id": "cross", "icon": "cross", "press": ["cross"], "at": 0, "size": "large" },
+        { "id": "fire", "icon": "fire", "press": ["circle"], "at": 1, "size": "large" },
+        { "id": "leave", "icon": "back", "press": ["triangle"], "at": 2, "size": "small" },
+        { "id": "square", "icon": "square", "press": ["square"], "at": 4 }
+      ]
+    },
+    "hoverbike": {
+      "extends": "base",
+      "actions": [
+        { "id": "jump", "icon": "jump", "press": ["cross"], "at": 0, "size": "large" },
+        { "id": "fire", "icon": "fire", "press": ["circle"], "at": 1, "size": "large" },
+        { "id": "leave", "icon": "back", "press": ["triangle"], "at": 2, "size": "small" }
+      ]
+    },
+    "gunner": {
+      "extends": "base",
+      "actions": [
+        { "id": "fire", "icon": "fire", "press": ["circle"], "at": 1, "size": "large" },
+        { "id": "leave", "icon": "back", "press": ["triangle"], "at": 2, "size": "small" }
+      ]
+    }
+  }
+}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Compare on-device conversion with a locally prepared PC export. No assets are bundled.
-#include "scene/disc_cache.h"
-#include "scene/switch_games.h"
+#include "polaris/features/scene/disc_cache.h"
+#include "polaris/features/scene/switch_games.h"
 #include "assets/disc/checksum.h"
 #include <iostream>
 #include <set>

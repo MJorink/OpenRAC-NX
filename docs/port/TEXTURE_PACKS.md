@@ -3,7 +3,7 @@
 A texture pack replaces the game's textures with your own pictures, at any
 size: an upscaled or repainted set. It works for the levels' textures (the
 world, the models, the sky) and for the 2D layer (the HUD, the menus, the
-font). Code: [`port/renderer/textures/texture_pack.cpp`](../../port/renderer/textures/texture_pack.cpp);
+font). Code: [`port/polaris/assets/textures/texture_pack.cpp`](../../port/polaris/assets/textures/texture_pack.cpp);
 the launcher's side: [`launcher/core/src/texture_packs.rs`](../../launcher/core/src/texture_packs.rs).
 
 ## Where it goes
@@ -19,6 +19,9 @@ gives the game (`--data`) and the game id is the port's:
 | Going Commando (USA v2.00) | `rac2-ntsc2` |
 | Going Commando (Europe) | `rac2-pal` |
 | Up Your Arsenal (Europe) | `rac3-pal` |
+| Up Your Arsenal (NTSC-U) | `rac3-ntsc` |
+| Deadlocked (NTSC-U), once it plays | `rac4-ntsc` |
+| Deadlocked (Europe), once it plays | `rac4-pal` |
 
 Every picture in it or in its sub-folders whose name is a texture's hash is
 used: a `.png`, `.ktx2` or `.svg` (see [Picture formats](#picture-formats)).
@@ -70,8 +73,9 @@ It works in two steps:
 2. **Export** rebuilds each texture from your disc and keeps it only if it
    matches. This takes about a second.
 
-Available for Ratchet & Clank NTSC-U and PAL, and Going Commando NTSC-U. The
-game must be set up and its levels ready. A run made by an older port shows as
+Available for Ratchet & Clank NTSC-U and PAL, Going Commando NTSC-U and Up Your
+Arsenal PAL (its HUD, menus and effects; not its font yet, whose text colours the
+game makes as it runs, so they are not on the disc). The game must be set up and its levels ready. A run made by an older port shows as
 out of date: make it again. Textures the game draws from code (a fade, a
 screen effect) are not on the disc, so they can't be exported.
 
@@ -115,14 +119,40 @@ Leave out the pictures you did not change: an unchanged copy only costs memory.
 keys. They are drawn into the font, but the font is still found by its file as
 the game made it, with the keys drawn over your picture.
 
-All key icons come from one picture: `Interface/727338c69845d62e.png`. It
-holds the letters, digits, signs, arrows and mouse icons, one per square. Each
-key is built from it, so it fits any bound key. The two boxes at the bottom
-are the dark key plates (wide and narrow). The dump shows the game's own
-plates there. Draw your own plate there and it takes the place of the game's
-plate. Make a box fully clear to keep the game's plate. A dump made before
-this has clear boxes: delete that file and dump again to see the plates.
-Alpha 128 is opaque. Any size with the same shape works.
+Letters, digits and the signs the font has (`- = + / \ ; , . '` and the
+backquote; `\` is `/` mirrored, `=` two `-`) come straight from your picture
+of the flat font (`ec5ea9d925c138f8.png` in rac1). Edit the font and the keys
+follow, colours included. A grey edge is added after each letter.
+
+The rest comes from one picture, `Interface/3df8f8168d0a7163.png` (224 x 64),
+at the font's own size: one square of 16 x 16 texels a glyph, a cell of the
+font.
+
+| Row | Glyphs |
+|---|---|
+| 1 | the signs the font has not, such as `[`, `]`, `#` and `*` |
+| 2 | return, shift, backspace, space, and the arrows (up, right, down, left) |
+| 3 | the mouse (alone, then left, right, middle and side button lit), and the wheel's ways (up, right, down, left) |
+| 4 | the key plates, 24 x 16 each: wide, then narrow |
+
+Any size with the same shape works. Alpha 128 is opaque. A square you leave
+fully clear, or as it was dumped, looks as it does without a pack. A plate you
+draw takes the place of the game's plate.
+
+A pack with the older picture of all key icons (`727338c69845d62e.png`,
+672 x 352, letters too) still works: it is used when the pack has no
+`3df8f8168d0a7163.png`.
+
+In UYA the letters and digits come from its narrower font picture (the one
+with the letters). Its signs are the port's, so row 1 of the dump holds them
+all. The narrow plate is the left 16 columns of its box.
+
+**The map.** The pause menu's map (rac1, rac2) shows the places you have been
+in yellow and the rest in gray. The game makes a new map picture each time you
+explore, so the dump does not write it. It writes the level's two full maps
+instead: one all gray, one all yellow, both in `Interface/`. Replace either or
+both. The game then takes each texel from your yellow map where you have been,
+and from your gray map elsewhere. Give both the same size.
 
 **Compare with the game.** The Texture pack switch in the menu's Developer tab, or its key (Ctrl+F2; change it in the same tab), hides and shows the pack. The HUD, menus
 and font change at once; world textures change at the next level.
@@ -156,15 +186,18 @@ UASTC looks best; ETC1S makes the smallest file. A KTX2 may be up to 8192
 texels a side and 4096 x 4096 in all. BC1-BC7, ASTC and ETC2 files are refused
 because only some GPUs read them.
 
-**SVG.** The game draws it at four times the texture's size (at most 4096 a
-side). Give it the texture's shape (the same `viewBox` ratio). Shapes, fills,
-strokes, gradients, blur, masks, text and pictures kept inside the file (PNG
-or JPEG, as Inkscape embeds them) are drawn. Hidden objects are not. Mesh
-gradients are not drawn: turn that
-object into a picture (Inkscape: Edit > Make a Bitmap Copy) and delete the
-mesh. Links to other files and scripts are not read, and the launcher refuses
-an SVG that has them. A group's or layer's opacity applies to all of it. Up to
-16 MB. Not for photos or painted textures.
+**SVG.** The game draws it at eight times the texture's size (four to six
+times for big textures, at most 4096 a side). Texels it leaves clear take the
+colour of the nearest drawn texel, so its edges blend without a dark fringe.
+In the HUD and menus, a picture bigger than its texture is averaged over each
+screen pixel. So an SVG looks as if it was drawn at the size you see. Give it
+the texture's shape (the same `viewBox` ratio). Shapes, fills, strokes,
+gradients, blur, masks, text and pictures kept inside the file (PNG or JPEG,
+as Inkscape embeds them) are drawn. Hidden objects are not. Mesh gradients are
+not drawn: turn that object into a picture (Inkscape: Edit > Make a Bitmap
+Copy) and delete the mesh. Links to other files and scripts are not read, and
+the launcher refuses an SVG that has them. A group's or layer's opacity
+applies to all of it. Up to 16 MB. Not for photos or painted textures.
 
 **SVG text.** Put the fonts your SVGs use in the pack's `fonts/` folder, as
 `.ttf` or `.otf` files. Name each file after the `font-family` the SVG uses:
@@ -247,18 +280,30 @@ For a game started outside the launcher, set `OPENRAC_PCSX2_TEXTURE_PACK` to
 the `replacements` folder. A PCSX2 pack is loaded only from an explicitly
 selected folder. Clearing the selection disables it from the next game start.
 
-OpenRAC looks up full 8-bit indexed textures using the PCSX2 texture and
-palette hashes. It also looks up cropped 8-bit interface textures whose
-legacy PCSX2 filenames contain the source rectangle (`-r<hex>`). Crops are
+OpenRAC works out the same names PCSX2 does: for 4-bit and 8-bit textures
+with a palette, and for 16, 24 and 32-bit textures without one. A 16 or 24-bit
+name also holds TEXA, so it must match the game's. Region names (`-rWxH`)
+match the part of a texture a draw limits itself to with CLAMP. The picture
+is put over that part, and the rest of the texture stays as it is.
+Old 8-bit names with the source rectangle (`-r<hex>`) are crops. Crops are
 placed back in the interface atlas, so a crop changes only its rectangle.
 OpenRAC loads PNG and DDS replacements (DXT1, DXT3, DXT5, and 32-bit RGB/RGBA).
 A picture the cache lacks is read on another thread, and the original shows until it is
-ready (setting `pcsx2_pack_background`, on by default). The cache holds 512 MB (256 MB on
-Android). `pcsx2_pack_precache` reads the pack at the start, smallest files first, into a
-bigger cache (2 GB; 512 MB on Android). Both switches are also in the Developer tab.
-Regular OpenRAC texture packs take priority. Region names containing only
-dimensions (`-rWxH`), dedicated mip levels, and other GS pixel formats still
-use the original textures. Some older level exports lost raw palette alpha values above
+ready (setting `pcsx2_pack_background`, on by default). The game remembers the pictures that
+showed while playing (HUD, menus, effects) in its cache folder, and reads them ahead at the
+next start, up to 1 GB (512 MB on Android), so they show at once. A frame sends up to 16 MB
+of new pictures to the GPU (4 MB on Android), or one bigger picture alone; the rest follow
+in the next frames. The cache gets the device's memory less 3 GB on Android (4 GB on
+desktop), at most a quarter of it (half on desktop). It shrinks when less than 2 GB of memory
+is available, down to 256 MB (512 MB on desktop). `pcsx2_pack_precache`
+fills it at the start, smallest files first. Both switches are also in the Developer tab.
+When the cache is full the log says so once: a DDS (DXT) pack takes 4 to 8 times less memory
+than PNG.
+On the GPU, pictures are added while less than three quarters of its memory budget is in use;
+past that the game's own textures are drawn, and the log says so once.
+Regular OpenRAC texture packs take priority. Mip level files (`-mip1`) are
+not needed: the game makes its own. A region that reaches past the texture's
+edge, depth formats, and movie frames keep the original textures. Some older level exports lost raw palette alpha values above
 `0x80`. If a matching level texture is skipped, re-export the levels to
 preserve those values.
 

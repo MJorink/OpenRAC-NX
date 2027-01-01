@@ -147,6 +147,51 @@ pub(crate) const PLATFORMS: [&str; 7] = [
     "android-arm64",
 ];
 
+/// A platform's name for a player (`Android`), from its key.
+fn platform_name(key: &str) -> &str {
+    match key {
+        "macos-arm64" => "Mac (Apple silicon)",
+        "macos-x86_64" => "Mac (Intel)",
+        "linux-x86_64" => "Linux",
+        "linux-aarch64" => "Linux (ARM)",
+        "windows-x86_64" => "Windows",
+        "windows-arm64" => "Windows (ARM)",
+        "android-arm64" => "Android",
+        other => other,
+    }
+}
+
+/// A disc's name for a player (`NTSC-U`), from a manifest's word for it.
+fn disc_name(version: &str) -> String {
+    match version {
+        "pal" => "PAL".into(),
+        "pal1" => "PAL v1.00".into(),
+        "ntsc" => "NTSC-U".into(),
+        "ntsc2" => "NTSC-U v2.00".into(),
+        "jp" => "Japan".into(),
+        other => other.to_uppercase(),
+    }
+}
+
+/// Said where no native mod runs at all.
+pub(crate) const NO_NATIVE_MODS: &str = "Mods that run code don't work on this system.";
+
+/// Said of a mod for another disc.
+pub(crate) fn wrong_disc(version: &str) -> String {
+    format!("This mod doesn't work with your disc ({}).", disc_name(version))
+}
+
+/// Said of a native mod with no build for `platform`: the platforms it `has` are named.
+pub(crate) fn not_built<'a>(platform: &str, has: impl IntoIterator<Item = &'a str>) -> String {
+    let names: Vec<&str> = has.into_iter().map(platform_name).collect();
+    let missing = format!("This mod has no {} version.", platform_name(platform));
+    if names.is_empty() {
+        missing
+    } else {
+        format!("{missing} It is made for: {}.", names.join(", "))
+    }
+}
+
 // ---- The manifest -------------------------------------------------------------------------------
 
 /// One of a choice setting's values.
@@ -314,6 +359,9 @@ pub struct Manifest {
     pub requires: Vec<Requirement>,
     #[serde(default)]
     pub conflicts: Vec<Conflict>,
+    /// The games whose data folders it reads (interface 1.33): ids (`rac2`), its own game's too.
+    #[serde(default)]
+    pub reads_games: Vec<String>,
     #[serde(default)]
     pub load: LoadHints,
     /// What the mod is to a multiplayer party (interface 1.14): `gameplay` (also when absent),
@@ -553,33 +601,49 @@ impl Manifest {
         Ok(())
     }
 
+    /// Whether it is for `game`'s disc `version` and this launcher's mod interface: why not.
+    pub(crate) fn fits(&self, game: &str, version: &str) -> Result<(), String> {
+        let discs = self.games.get(game).ok_or("This mod is for another game.")?;
+        if !discs.iter().any(|d| d == version) {
+            let names: Vec<String> = discs.iter().map(|d| disc_name(d)).collect();
+            return Err(format!("{} It needs: {}.", wrong_disc(version), names.join(", ")));
+        }
+        if self.api.is_none() && self.plugin.is_empty() && !self.is_script() {
+            return Ok(());
+        }
+        self.check_api_compatibility()
+    }
+
     /// Whether it runs on `game`'s disc `version`, and a library for this system: why not.
     pub fn runs_on(&self, game: &str, version: &str, platform: Option<&str>) -> Result<(), String> {
-        let discs = self.games.get(game).ok_or_else(|| "Not for this game.".to_string())?;
-        if !discs.iter().any(|d| d == version) {
-            return Err(format!("Not for this disc ({version}): it runs on {}.", discs.join(", ")));
-        }
+        self.fits(game, version)?;
         if self.plugin.is_empty() && !self.is_script() {
             return Ok(());
         }
-        self.check_api_compatibility()?;
         // A script runs wherever the port does, Android included.
         if self.is_script() {
             return Ok(());
         }
         match platform {
             Some(p) if self.plugin.contains_key(p) => Ok(()),
-            Some(p) => Err(format!("Not built for this computer ({p}).")),
-            None => Err("Native mods do not run on this system.".into()),
+            Some(p) => Err(not_built(p, self.plugin.keys().map(String::as_str))),
+            None => Err(NO_NATIVE_MODS.into()),
         }
     }
 
     pub(crate) fn check_api_compatibility(&self) -> Result<(), String> {
         let api = self.api.as_deref().ok_or("it has no \"api\"")?;
         let (major, minor) = parse_api(api).ok_or_else(|| format!("its api {api:?} is not MAJOR.MINOR"))?;
-        if major != API_MAJOR || minor > API_MINOR {
+        if major < API_MAJOR {
             return Err(format!(
-                "Needs OpenRAC with mod interface {major}.{minor}; this one has {API_MAJOR}.{API_MINOR}."
+                "This mod was made for an older OpenRAC. Its author has to update it \
+                 (it uses mod interface {major}.{minor}, yours is {API_MAJOR}.{API_MINOR})."
+            ));
+        }
+        if major > API_MAJOR || minor > API_MINOR {
+            return Err(format!(
+                "This mod needs a newer OpenRAC. Update the launcher \
+                 (it needs mod interface {major}.{minor}, yours is {API_MAJOR}.{API_MINOR})."
             ));
         }
         Ok(())
@@ -824,10 +888,32 @@ pub struct PluginView {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<String>>", optional)]
     pub missing: Vec<String>,
+    /// The other games it reads files of that are not installed, by id (`rac2`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub missing_games: Vec<String>,
     /// Its own page in the launcher, inside its folder (mod_tools.rs): the Open button shows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub tool: Option<String>,
+}
+
+/// The games `m` reads files of that are not installed beside `game`, whose mods are in `dir`. The
+/// port's rule (game_data_folder and holds_game_data, port/game/common/mods.cpp): a game is there
+/// when its data folder has `iso_data` or `port`. None when `dir` is not in the launcher's layout
+/// (`<install>/active/<game>/data/plugins`), where the other games' folders are not known.
+fn missing_games(dir: &Path, game: &str, m: &Manifest) -> Vec<String> {
+    let Some(install) = dir.ancestors().nth(4).filter(|install| self::dir(install, game) == dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = Vec::new();
+    for g in m.reads_games.iter().filter(|g| *g != game) {
+        let data = crate::install::data_dir(install, g);
+        if !data.join("iso_data").is_dir() && !data.join("port").is_dir() && !out.contains(g) {
+            out.push(g.clone());
+        }
+    }
+    out
 }
 
 /// The mods of a game, in load order, for its disc `version` ("pal").
@@ -929,13 +1015,12 @@ pub fn list(dir: &Path, game: &str, version: &str) -> Result<Vec<PluginView>, St
             kind: m.kind_name().into(),
             path: folder.display().to_string(),
             missing: m.requires.iter().filter(|r| !mods.iter().any(|e| e.id == r.id)).map(|r| r.id.clone()).collect(),
+            missing_games: missing_games(dir, game, &m),
             tool: m.tool.as_ref().map(|t| t.page.clone()),
         });
     }
-    // The old keyboard-mouse mod is built into the port now, which does not load a copy of it.
-    if crate::keyboard_mouse::supported(game, version) {
-        out.retain(|v| v.id != crate::keyboard_mouse::ID);
-    }
+    // The old keyboard-mouse mod is built into the port now, so a copy of it is never listed.
+    out.retain(|v| v.id != crate::keyboard_mouse::ID);
     // So is OpenRAC Editor's editor-runtime mod (the player of a map's cutscenes and behaviours).
     if game == "rac1" {
         out.retain(|v| v.id != EDITOR_RUNTIME);
@@ -1677,8 +1762,7 @@ pub fn install(dir: &Path, game: &str, version: &str, source: &Path) -> Result<I
     let m = read_manifest(&root)?;
     m.validate()?;
     if !m.games.contains_key(game) {
-        let games: Vec<&str> = m.games.keys().map(String::as_str).collect();
-        return Err(format!("{} is a mod for {}, not this game", m.name, games.join(", ")));
+        return Err("This mod is for another game.".into());
     }
     // A native mod's source folder (a checkout not yet built) names no library: the port would
     // refuse it at every start, so it is refused here, before it replaces a working copy.
@@ -1807,6 +1891,32 @@ mod tests {
     }
 
     #[test]
+    fn a_mod_names_the_games_it_reads_that_are_not_installed() {
+        let install = tempfile::tempdir().unwrap();
+        let mods = dir(install.path(), "rac1");
+        // As Giant Clank Unleashed: it reads its own game and Going Commando.
+        installed_mod(&mods, "giant-clank", json!({"api": "1.33", "reads_games": ["rac1", "rac2", "rac2"]}));
+        installed_mod(&mods, "plain", json!({}));
+        let missing = |id: &str| view(&list(&mods, "rac1", "pal").unwrap(), id).missing_games.clone();
+        assert_eq!(missing("giant-clank"), ["rac2"]);
+        assert!(missing("plain").is_empty());
+        // It can still be switched on: the manifest does not say the mod cannot run without it.
+        let (views, _) = turn_on(&mods, "rac1", "pal", "giant-clank").unwrap();
+        assert_eq!(view(&views, "giant-clank").state, "ready");
+        assert_eq!(view(&views, "giant-clank").missing_games, ["rac2"]);
+        // An empty data folder is no installed game; one with the disc's files is.
+        let rac2 = crate::install::data_dir(install.path(), "rac2");
+        std::fs::create_dir_all(&rac2).unwrap();
+        assert_eq!(missing("giant-clank"), ["rac2"]);
+        std::fs::create_dir(rac2.join("iso_data")).unwrap();
+        assert!(missing("giant-clank").is_empty());
+        // Outside the launcher's layout nothing is known of other games.
+        let loose = tempfile::tempdir().unwrap();
+        installed_mod(loose.path(), "giant-clank", json!({"reads_games": ["rac2"]}));
+        assert!(view(&list(loose.path(), "rac1", "pal").unwrap(), "giant-clank").missing_games.is_empty());
+    }
+
+    #[test]
     fn versions_and_requirements() {
         assert_eq!(parse_version("1.2.3"), Some((1, 2, 3, false)));
         assert_eq!(parse_version("1.2.3-beta"), Some((1, 2, 3, true)));
@@ -1925,10 +2035,10 @@ mod tests {
     fn where_a_mod_runs() {
         let m: Manifest = serde_json::from_value(manifest("a", json!({"games": {"rac1": ["pal"]}}))).unwrap();
         assert!(m.runs_on("rac1", "pal", Some(here())).is_ok());
-        assert!(m.runs_on("rac1", "ntsc", Some(here())).unwrap_err().contains("Not for this disc"));
-        assert_eq!(m.runs_on("rac2", "ntsc", Some(here())).unwrap_err(), "Not for this game.");
-        assert!(m.runs_on("rac1", "pal", Some("windows-arm64")).unwrap_err().contains("Not built"));
-        assert!(m.runs_on("rac1", "pal", None).unwrap_err().contains("do not run"));
+        assert!(m.runs_on("rac1", "ntsc", Some(here())).unwrap_err().contains("doesn't work with your disc"));
+        assert_eq!(m.runs_on("rac2", "ntsc", Some(here())).unwrap_err(), "This mod is for another game.");
+        assert!(m.runs_on("rac1", "pal", Some("windows-arm64")).unwrap_err().contains("no Windows (ARM) version"));
+        assert!(m.runs_on("rac1", "pal", None).unwrap_err().contains("don't work on this system"));
         let newer: Manifest = serde_json::from_value(manifest("a", json!({"api": "1.99"}))).unwrap();
         assert!(newer.runs_on("rac1", "pal", Some(here())).unwrap_err().contains("interface 1.99"));
         let other: Manifest = serde_json::from_value(manifest("a", json!({"api": "2.0"}))).unwrap();
@@ -2022,7 +2132,7 @@ mod tests {
         // A system with no platform key for native mods runs a script all the same.
         assert!(m.runs_on("rac1", "pal", None).is_ok());
         assert!(m.runs_on("rac1", "pal", Some("windows-arm64")).is_ok());
-        assert!(m.runs_on("rac1", "ntsc", None).unwrap_err().contains("Not for this disc"));
+        assert!(m.runs_on("rac1", "ntsc", None).unwrap_err().contains("doesn't work with your disc"));
         let newer: Manifest = serde_json::from_value(script("swap", json!({"api": "1.99"}))).unwrap();
         assert!(newer.runs_on("rac1", "pal", None).unwrap_err().contains("interface 1.99"));
     }
@@ -2243,6 +2353,19 @@ mod tests {
     }
 
     #[test]
+    fn the_old_keyboard_mouse_mod_is_never_listed() {
+        // Built into the port now: a copy of the old mod is hidden in every game, with or without
+        // the built-in keyboard and mouse.
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        installed_mod(dir, crate::keyboard_mouse::ID, json!({}));
+        installed_mod(dir, "a", json!({}));
+        for (game, version) in [("rac1", "pal"), ("rac4", "ntsc")] {
+            assert_eq!(ids(&list(dir, game, version).unwrap()), ["a"], "{game} {version}");
+        }
+    }
+
+    #[test]
     fn a_mod_for_several_games() {
         // One folder per game's plugins/, the same mod in each: each game shows its own settings
         // and shares only its own hook points (openrac-mods docs/MULTI_GAME.md).
@@ -2294,7 +2417,7 @@ mod tests {
         .unwrap();
         let views = list(dir, "rac1", "ntsc").unwrap();
         assert_eq!(view(&views, "pal-only").state, "refused");
-        assert!(view(&views, "pal-only").reason.contains("Not for this disc"));
+        assert!(view(&views, "pal-only").reason.contains("doesn't work with your disc"));
         assert_eq!(view(&views, "fine").state, "ready");
         assert!(view(&views, "newer-api").reason.contains("interface 1.99"));
         assert!(view(&views, "broken").reason.contains("Cannot be read"));
@@ -2627,7 +2750,7 @@ mod tests {
         let m = serde_json::to_vec(&manifest("other", json!({"games": {"rac2": ["ntsc"]}}))).unwrap();
         let lib = format!("lib/{}/libother.so", here());
         zip_of(&other, &[("openrac-mod.json", &m), (&lib, b"lib")]);
-        assert!(install(&dir, "rac1", "pal", &other).unwrap_err().contains("for rac2"));
+        assert!(install(&dir, "rac1", "pal", &other).unwrap_err().contains("for another game"));
 
         // A library it names but does not hold.
         let hollow = tmp.path().join("hollow.zip");

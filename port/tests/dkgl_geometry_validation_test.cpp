@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "renderer/dkgl/geometry_validation.h"
+#include "polaris/backends/dkgl/geometry_validation.h"
 #include <array>
 #include <cassert>
 #include <limits>

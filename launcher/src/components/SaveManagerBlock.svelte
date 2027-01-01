@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { slide } from "svelte/transition";
 
   // A game's saves: the memory card's used slots as rows (planet, bolts, when it was saved), the
@@ -12,21 +12,30 @@
     api,
     ask,
     type GameSaveStatus,
+    onAndroid,
+    pickFolder,
     pickMemoryCard,
     pickSavesFile,
     type SaveBackupInfo,
     type SaveCopySource,
     type VersionView,
   } from "$lib/api";
-  import { app, toast } from "$lib/app.svelte";
+  import { app, moveSaves, toast } from "$lib/app.svelte";
   import { supports } from "$lib/capabilities";
   import { grouped, size } from "$lib/format";
   import { hasRead, keepRead, lastRead } from "$lib/lastRead";
   import { fold } from "$lib/motion";
   import { holdSlide } from "$lib/motion";
   import { isPlaying } from "$lib/player.svelte";
-  import { when } from "$lib/reports";
-  import { backupLabel, emptySlots, savedWithMods, stampSeconds } from "$lib/saves";
+  import { day, when } from "$lib/reports";
+  import {
+    backupLabel,
+    deadlockedSaves,
+    emptySlots,
+    savedWithMods,
+    stampDay,
+    stampSeconds,
+  } from "$lib/saves";
   import { copyButtonText } from "$lib/saveTransfer";
 
   // VIEW: the whole block (Android), or one part of it (the desktop's tiles: GameTiles.svelte).
@@ -60,12 +69,10 @@
 
     watch.observe(node);
     for (const child of node.children) watch.observe(child);
-    check();
+    untrack(check);
 
-    return {
-      destroy: () => {
-        watch.disconnect();
-      },
+    return () => {
+      watch.disconnect();
     };
   }
 
@@ -78,7 +85,7 @@
   let restoringBackupName = $state<string | null>(null);
   let confirming = $state(false);
   /** The slot open in the save editor. */
-  let editing = $state<number | null>(null);
+  let editing = $state<{ slot: number; party: boolean } | null>(null);
   /** The backups are folded until asked for; their own view shows them open. */
   let foldOpen = $state(false);
   const showBackups = $derived(view === "backups" || foldOpen);
@@ -99,7 +106,10 @@
   function saved(stamp: string | null): string {
     const seconds = stampSeconds(stamp);
 
-    return seconds === null ? (stamp ?? "") : when(seconds);
+    if (seconds !== null) return when(seconds);
+    const onDay = stampDay(stamp);
+
+    return onDay === null ? (stamp ?? "") : day(onDay);
   }
 
   async function loadStatus() {
@@ -225,6 +235,35 @@
       : []),
   ]);
 
+  /** Move's menu: the folder every game's saves are kept in, say one the player syncs between
+   *  computers. The saves are copied there. Android keeps them in the app's own storage. */
+  const moveItems = $derived<MenuItem[]>(
+    onAndroid
+      ? []
+      : [
+          {
+            label: "Choose a folder…",
+            icon: "folder" as const,
+            run: () => void chooseSaveFolder(),
+          },
+          ...(app.config?.saveDir
+            ? [
+                {
+                  label: "Back to the default folder",
+                  icon: "reset" as const,
+                  run: () => void moveSaves(null),
+                },
+              ]
+            : []),
+        ],
+  );
+
+  async function chooseSaveFolder() {
+    const folder = await pickFolder("Keep every game's saves in this folder");
+
+    if (folder) await moveSaves(folder);
+  }
+
   $effect(() => {
     onstatus?.(status);
   });
@@ -240,12 +279,23 @@
   });
 </script>
 
+{#snippet editButton(slot: number, party: boolean)}
+  <button
+    class="small edit"
+    disabled={!supports(app.info, "saveEditing")}
+    onclick={() => (editing = { slot, party })}
+  >
+    <Icon name="edit" size={14} />Edit
+  </button>
+{/snippet}
+
 {#if editing !== null}
   <!-- The save editor loads the first time a slot is edited. -->
-  {#await version.game === "rac2" ? import("$components/SaveEditorRac2.svelte") : version.game === "rac3" ? import("$components/SaveEditorRac3.svelte") : import("$components/SaveEditor.svelte") then { default: SaveEditor }}
+  {#await version.game === "rac2" ? import("$components/SaveEditorRac2.svelte") : version.game === "rac3" ? import("$components/SaveEditorRac3.svelte") : version.game === "rac4" ? import("$components/SaveEditorRac4.svelte") : import("$components/SaveEditor.svelte") then { default: SaveEditor }}
     <SaveEditor
       serial={version.serial}
-      slot={editing}
+      slot={editing.slot}
+      {...version.game === "rac4" ? { party: editing.party } : {}}
       playing={isPlaying(version)}
       onclose={(changedCard) => {
         editing = null;
@@ -272,8 +322,7 @@
 {/if}
 
 <section
-  class="panel saves"
-  class:only-backups={view === "backups"}
+  class={["panel saves", { "only-backups": view === "backups" }]}
   aria-label={view === "backups" ? "Backups" : "Saves"}
 >
   {#if view === "backups"}
@@ -289,12 +338,12 @@
       </button>
     </div>
   {/if}
-  <div class="row top" class:icons={iconsOnly} use:fitRow hidden={view === "backups"}>
+  <div class={["row top", { icons: iconsOnly }]} {@attach fitRow} hidden={view === "backups"}>
     <h2>Saves</h2>
     {#if developer && status?.exists}
-      <span class="chip mono folder" title="The memory card's folder"
-        >{status.gameFolderName ?? version.serial}</span
-      >
+      <span class="chip mono folder" title="The memory card's folder">
+        {status.gameFolderName ?? version.serial}
+      </span>
     {/if}
     <div class="actions">
       {#if developer && status?.exists}
@@ -316,11 +365,15 @@
           disabled={!supports(app.info, "saveTransfer")}
           onclick={() => (transfer = { mode: "export", source: null })}
           title={iconsOnly ? "Export" : undefined}
-          ><Icon name="upload" size={14} /><span class="label">Export</span></button
         >
+          <Icon name="upload" size={14} /><span class="label">Export</span>
+        </button>
       {/if}
       {#if importItems.length}
         <Menu text="Import" icon="download" label="Import saves" compact items={importItems} />
+      {/if}
+      {#if moveItems.length}
+        <Menu text="Move" icon="folder" label="Move the save folder" compact items={moveItems} />
       {/if}
       {#if copySources.length}
         <!-- The same game's saves on another disc's card (PAL and US): their own card each. -->
@@ -329,9 +382,9 @@
           disabled={!supports(app.info, "saveTransfer")}
           onclick={() => (transfer = { mode: "copy", source: null })}
           title={iconsOnly ? copyButtonText(copySources) : undefined}
-          ><Icon name="copy" size={14} /><span class="label">{copyButtonText(copySources)}</span
-          ></button
         >
+          <Icon name="copy" size={14} /><span class="label">{copyButtonText(copySources)}</span>
+        </button>
       {/if}
     </div>
   </div>
@@ -350,13 +403,14 @@
             <span
               class="slot"
               title={developer ? `${slot.filename} · ${size(slot.size)}` : undefined}
-              >Slot {slot.slotIndex + 1}</span
             >
+              Slot {slot.slotIndex + 1}
+            </span>
             <span class="planet">{slot.planetName ?? "Unknown planet"}</span>
             <span class="bolts"><Icon name="bolt" size={14} />{grouped(slot.bolts ?? 0)}</span>
-            <span class="when" title={developer ? (slot.timestamp ?? undefined) : undefined}
-              >{saved(slot.timestamp)}</span
-            >
+            <span class="when" title={developer ? (slot.timestamp ?? undefined) : undefined}>
+              {saved(slot.timestamp)}
+            </span>
             {#if slot.mods?.length}
               <!-- Written while mods were loaded (the mark beside the save: port/game/common/lib/mc.c).
                    The names are in the tooltip; the row stays one line. -->
@@ -365,12 +419,7 @@
               <span></span>
             {/if}
             {#if slot.editable}
-              <button
-                class="small edit"
-                disabled={!supports(app.info, "saveEditing")}
-                onclick={() => (editing = slot.slotIndex)}
-                ><Icon name="edit" size={14} />Edit</button
-              >
+              {@render editButton(slot.slotIndex, false)}
             {:else}
               <span></span>
             {/if}
@@ -396,7 +445,11 @@
             <span class="bolts"><Icon name="bolt" size={14} />{grouped(slot.bolts ?? 0)}</span>
             <span class="when">{saved(slot.timestamp)}</span>
             <span class="modded" title="Whose party this was">{slot.host ?? ""}</span>
-            <span></span>
+            {#if deadlockedSaves(version.serial)}
+              {@render editButton(slot.slotIndex, true)}
+            {:else}
+              <span></span>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -405,8 +458,7 @@
     <div class="backups" hidden={view === "saves"}>
       <div class="row" hidden={view === "backups"}>
         <button
-          class="fold grow"
-          class:open={showBackups}
+          class={["fold grow", { open: showBackups }]}
           aria-expanded={showBackups}
           aria-controls="backups-list"
           onclick={() => (foldOpen = !foldOpen)}
@@ -440,9 +492,13 @@
               <button class="primary small" disabled={creatingBackup} onclick={createBackup}>
                 {#if creatingBackup}<span class="spinner"></span>{/if}Back up
               </button>
-              <button class="ghost small" disabled={creatingBackup} onclick={() => (naming = false)}
-                >Cancel</button
+              <button
+                class="ghost small"
+                disabled={creatingBackup}
+                onclick={() => (naming = false)}
               >
+                Cancel
+              </button>
             </div>
           {/if}
           {#if status.backups.length}

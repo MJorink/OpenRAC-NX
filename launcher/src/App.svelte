@@ -2,18 +2,22 @@
   import { cubicIn, cubicOut } from "svelte/easing";
   import { fade } from "svelte/transition";
 
+  import BareBar from "$components/BareBar.svelte";
   import DeepLinkInstall from "$components/DeepLinkInstall.svelte";
   import GameRunning from "$components/GameRunning.svelte";
   import Header from "$components/Header.svelte";
+  import InstallPlaceDialog from "$components/InstallPlaceDialog.svelte";
   import LaunchScreen from "$components/LaunchScreen.svelte";
   import ModSetReview from "$components/ModSetReview.svelte";
   import ModUpdateModal from "$components/ModUpdateModal.svelte";
+  import Snowfall from "$components/Snowfall.svelte";
   import Toasts from "$components/Toasts.svelte";
-  import UpdateModal from "$components/UpdateModal.svelte";
+  import UpdateScreen from "$components/UpdateScreen.svelte";
   import WaveBackdrop from "$components/WaveBackdrop.svelte";
   import { errorText, onAndroid } from "$lib/api";
   import {
     app,
+    lightRung,
     openDevelop,
     openVersion,
     type Page,
@@ -22,7 +26,7 @@
     start,
     updateDiscordPresence,
   } from "$lib/app.svelte";
-  import { startDeepLinks } from "$lib/deepLink.svelte";
+  import { changeSet, receive, startDeepLinks } from "$lib/deepLink.svelte";
   import { startGameRequests } from "$lib/gameRequest";
   import { preloadArt } from "$lib/media";
   import { startAutoUpdates } from "$lib/modAutoUpdate.svelte";
@@ -46,6 +50,27 @@
 
     return () => (loaded ??= load());
   };
+  // Wait for the current question, including a mod or update dialog, to close.
+  $effect(() => {
+    if (!app.config || !app.info || changeSet.link || !changeSet.queued) return;
+
+    const openNext = () => {
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]')) return;
+
+      const link = changeSet.queued;
+
+      changeSet.queued = null;
+      receive(link);
+    };
+    const observer = new MutationObserver(openNext);
+
+    observer.observe(document.body, { subtree: true, childList: true });
+    openNext();
+
+    return () => {
+      observer.disconnect();
+    };
+  });
   const modsPage = once(() => import("./pages/Mods.svelte"));
   const tasksPage = once(() => import("./pages/Tasks.svelte"));
   const developPage = once(() => import("./pages/Develop.svelte"));
@@ -58,7 +83,7 @@
     const later = setTimeout(() => {
       void modsPage();
       void tasksPage();
-      if (app.config?.developer) void developPage();
+      void developPage();
     }, 2000);
 
     return () => {
@@ -133,6 +158,13 @@
     if (slides) document.documentElement.dataset.motion = "slides";
   });
 
+  // The update screen (UpdateScreen.svelte) takes the whole window: the page fades out under it, and
+  // only the ground stays, with Games' wave in the launcher's own gold.
+  const updating = $derived(app.showUpdateModal && !!app.update);
+  $effect(() => {
+    document.documentElement.toggleAttribute("data-updating", updating);
+  });
+
   // Another page starts at its top, as it arrives (app.css: its sections rise in turn), and so does
   // a page inside it: a mod's own page (Enhanced graphics' Settings), Develop's tabs. Back from a
   // mod's page, the list is where it was left.
@@ -159,34 +191,26 @@
   });
 
   $effect(() => {
-    // With developer tools on, what the launcher ran is Develop's console (a game's menu still
-    // asks for Activity).
-    if (app.page === "tasks" && app.config?.developer) openDevelop("console");
-  });
-
-  $effect(() => {
     // Sync Discord Rich Presence when page or game changes
     updateDiscordPresence(app.page, app.version);
   });
 
   $effect(() => {
     // ?page=tasks (and ?version=rac1/pal) open a page directly: handy for screenshots.
-    // ?page=develop opens Develop on ?version, or on ?develop=checkout|console.
+    // ?page=develop opens Develop on ?version, or on ?develop=checkout.
     const params = new URLSearchParams(location.search);
+    const version = params.get("version");
+    const page = params.get("page") as Page | null;
+
+    // The game and the page now, before start() reads the settings (it keeps a game already
+    // named). Set once the start was over, they undid a disc picked or a page opened meanwhile.
+    if (version) app.version = version;
+    if (page && page !== "develop") app.page = page;
+    else if (version && !page) app.page = "game";
 
     void start()
       .then(() => {
-        const version = params.get("version");
-
-        if (version) {
-          app.version = version;
-          app.page = "game";
-        }
-
-        const page = params.get("page") as Page | null;
-
         if (page === "develop") openDevelop(params.get("develop") ?? version ?? undefined);
-        else if (page) app.page = page;
         // ?update&modal=update: the update window open on the preview's update (mock.ts).
         if (params.get("modal") === "update") app.showUpdateModal = true;
         // The installed mods are looked at once a day, where they came from a link: what is found
@@ -224,6 +248,8 @@
 </script>
 
 {#if !app.config}
+  <!-- Before the header: the launcher's title bar alone, so the window still moves and closes. -->
+  <BareBar />
   <div class="loading">
     {#if app.startError}
       <p>The launcher could not start: {app.startError}</p>
@@ -236,20 +262,36 @@
     {/if}
   </div>
 {:else}
-  <div class="shell">
-    <!-- Behind the rail and the page: Android Games' wave (shelfWave.svelte.ts). It fades in place as
-         the tab changes, inside the window's own picture of the slide. -->
-    {#if onAndroid && shelfWave.on}
+  <div class={["shell", { updating }]}>
+    <!-- The update screen's dark, over the window's own ground and its light. -->
+    {#if updating}
       <div
-        class="wave-ground"
+        class="dark-ground"
         aria-hidden="true"
-        style={shelfWave.glow ? `--glow: ${shelfWave.glow}` : undefined}
-        in:fade={{ duration: reduced ? 0 : 450, easing: cubicOut }}
-        out:fade={{ duration: reduced ? 0 : 200, easing: cubicIn }}
+        in:fade={{ duration: reduced ? 0 : 700, easing: cubicOut }}
+        out:fade={{ duration: reduced ? 0 : 450, easing: cubicIn }}
+      ></div>
+    {/if}
+    <!-- Behind the rail and the page: the wave of Android's Games (shelfWave.svelte.ts) and of the
+         update screen, on every system. It fades in place as the tab changes, inside the window's own
+         picture of the slide. One for both: opened over Games, the screen keeps the wave there is. -->
+    {#if updating || (onAndroid && shelfWave.on)}
+      <div
+        class={["wave-ground", { "launcher-gold": updating }]}
+        aria-hidden="true"
+        style={shelfWave.glow && !updating ? `--glow: ${shelfWave.glow}` : undefined}
+        in:fade={{ duration: reduced ? 0 : updating ? 900 : 450, easing: cubicOut }}
+        out:fade={{ duration: reduced ? 0 : onAndroid ? 200 : 450, easing: cubicIn }}
       >
-        <WaveBackdrop shift={shelfWave.shift} still={reduced} />
+        <WaveBackdrop shift={shelfWave.shift} still={reduced} alone={updating || !onAndroid} />
       </div>
     {/if}
+    <!-- The Christmas theme's snow, behind the pages and over the wave; none on the update screen (user decision). -->
+    {#if app.config.christmasTheme && !updating}<Snowfall
+        still={reduced}
+        shift={shelfWave.shift}
+        rung={lightRung}
+      />{/if}
     <!-- The first run has the bar with only the name (Android's rail is only its tabs). -->
     {#if app.config.setupComplete}<Header shown={page} />{:else if !onAndroid}<Header setup />{/if}
     <main bind:this={view}>
@@ -267,10 +309,11 @@
 <LaunchScreen />
 <GameRunning />
 <Toasts />
-<UpdateModal />
+<UpdateScreen />
 <ModUpdateModal />
 <ModSetReview />
 <DeepLinkInstall />
+<InstallPlaceDialog />
 
 <style>
   .loading {
@@ -291,9 +334,22 @@
 
   .shell {
     position: relative;
+    /* The wave's and the snow's z-index: -1 stay above the window's ground. */
+    isolation: isolate;
     height: 100%;
     display: flex;
     flex-direction: column;
+  }
+
+  .updating .wave-ground {
+    --deep-light: 5%;
+  }
+
+  .dark-ground {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--update-ground);
   }
 
   /* Under everything in the shell, over the window's ground. On under the rail, frosted there
@@ -308,9 +364,38 @@
     transition: --glow 900ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  /* A desktop's header lies over the window's top (Header.svelte); the page starts below it and
-     scrolls there, so nothing of the page ever passes under the header. */
+  /* Under the update screen the page and the bar step back and fade out, and come back after it.
+     Around the window's middle, so they move as one. */
+  .shell > :global(:is(main, .site-header)) {
+    transform-origin: 50% 50%;
+    transition:
+      opacity 0.45s cubic-bezier(0.4, 0, 0.2, 1),
+      transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .shell > :global(.site-header) {
+    transform-origin: 50vw 50vh;
+  }
+
+  .shell.updating > :global(:is(main, .site-header, .haze)) {
+    opacity: 0;
+    visibility: hidden;
+    transform: scale(0.965);
+    transition:
+      opacity 0.45s cubic-bezier(0.4, 0, 0.2, 1),
+      transform 0.7s cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s 0.7s;
+  }
+
+  /* A desktop's header lies over the page (Header.svelte): the page starts at the window's top and
+     scrolls under it, its first line kept below it. A tab with a list takes the room back for its
+     two columns (SideFrame.svelte). */
   :global(html:not([data-platform="android"])) main {
+    padding-top: var(--nav-top);
+  }
+
+  /* Its scroll bar starts under the header, clear of its buttons (Close in the corner). */
+  :global(html:not([data-platform="android"])) main::-webkit-scrollbar-track {
     margin-top: var(--nav-top);
   }
 
@@ -318,8 +403,6 @@
      (Header.svelte). */
   :global(html[data-platform="android"]) .shell {
     flex-direction: row;
-    /* The wave's z-index: -1 (above) stays above the window's ground. */
-    isolation: isolate;
     /* Nothing beside the page scrolls the window: no strip of the background under the rail. */
     overflow: hidden;
   }

@@ -1,7 +1,7 @@
 # openrac-rac1-pal: Ratchet & Clank, PAL v2.00
 
 The port's main program: Ratchet & Clank's PAL disc v2.00 (`SCES_509.16`), built by
-[hostgen](../../tools/hostgen/README.md) from [games/rac1](../../../games/rac1). The other rac1 discs
+[hostgen](../../trespasser/README.md) from [games/rac1](../../../games/rac1). The other rac1 discs
 are carried from it. Shared parts: [rac1](../rac1/README.md) and [common](../common).
 
 ```sh
@@ -14,7 +14,7 @@ port/build/release/openrac-rac1-pal --data <data> --window
 by; the image itself is never opened). Other options: `--cards DIR` (memory cards, default
 the launcher's save folder), `--levels DIR`, `--frames N`, `--keep-going` (log a function without C
 and carry on), `--mods DIR` (levels edited in OpenRAC Editor,
-[its guide](https://github.com/OpenRAC/OpenRAC-Editor/blob/main/docs/LEVEL_EDITOR.md#pack-your-edits)). `-DOPENRAC_RAC1_PAL_SOURCE=<dir>` builds
+[its guide](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/LEVEL_EDITOR.md#pack-your-edits)). `-DOPENRAC_RAC1_PAL_SOURCE=<dir>` builds
 another checkout of the decompilation.
 
 ## How it runs

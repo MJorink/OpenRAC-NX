@@ -126,7 +126,7 @@
         "requires": [
           "python"
         ],
-        "docs": "games/rac1/decomp/docs/WORKFLOW.md"
+        "docs": "games/rac1/decomp/docs/contributing/workflow.md"
       },
       {
         "id": "disc-files",
@@ -232,7 +232,7 @@
           "disc",
           "python"
         ],
-        "artifact": "assets/port/rac1/pal/levels-4.json",
+        "artifact": "assets/port/rac1/pal/levels-25.json",
         "docs": "extractor/README.md",
         "todo": "Run it from the desktop app. The same command from a shell on macOS wrote what the port draws from. --replace: run again, it puts a new export in the old one's place once the new one is whole."
       },
@@ -257,12 +257,12 @@
         "makes": "assets/port/rac1/pal/visibility-1.json",
         "needs": [
           {
-            "path": "assets/port/rac1/pal/levels-4.json",
+            "path": "assets/port/rac1/pal/levels-25.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
         "docs": "port/viewer/README.md",
-        "todo": "Run it from the desktop app. The Vulkan renderer culls with it (docs/port/RENDERER.md); OpenGL keeps its own visibility. extractor/extract.py port writes the stamp itself, so a fresh export needs nothing more (2026-10-22)."
+        "todo": "Run it from the desktop app. The renderer culls with it (docs/port/RENDERER.md). extractor/extract.py port writes the stamp itself, so a fresh export needs nothing more (2026-10-22)."
       },
       {
         "id": "port-levels-check",
@@ -292,10 +292,10 @@
           "artifact"
         ],
         "artifact": "port/build/release/openrac-rac1-pal.exe",
-        "makes": "assets/port/rac1/pal/verified-4.json",
+        "makes": "assets/port/rac1/pal/verified-25.json",
         "needs": [
           {
-            "path": "assets/port/rac1/pal/levels-4.json",
+            "path": "assets/port/rac1/pal/levels-25.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -334,11 +334,11 @@
         "artifact": "port/build/release/openrac-enhanced-baker.exe",
         "needs": [
           {
-            "path": "assets/port/rac1/pal/verified-4.json",
+            "path": "assets/port/rac1/pal/verified-25.json",
             "from": "a check of the levels (Check the levels)"
           }
         ],
-        "docs": "port/enhanced/lighting/README.md",
+        "docs": "port/polaris/enhanced/lighting/README.md",
         "todo": "The native baker decodes profile-driven source tables, schedules levels, verifies outputs and installs the bake without Python."
       },
       {
@@ -368,7 +368,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac1/pal/verified-4.json",
+            "path": "assets/port/rac1/pal/verified-25.json",
             "from": "a check of the levels (Check the levels)"
           }
         ]
@@ -407,7 +407,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac1/pal/levels-4.json",
+            "path": "assets/port/rac1/pal/levels-25.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -438,7 +438,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac1/pal/levels-4.json",
+            "path": "assets/port/rac1/pal/levels-25.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -543,7 +543,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac1/pal/verified-4.json",
+            "path": "assets/port/rac1/pal/verified-25.json",
             "from": "a check of the levels (Check the levels)"
           }
         ],
@@ -750,7 +750,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac1/pal/verified-4.json",
+            "path": "assets/port/rac1/pal/verified-25.json",
             "from": "a check of the levels (Check the levels)"
           }
         ]
@@ -963,7 +963,7 @@
           "disc",
           "python"
         ],
-        "artifact": "assets/port/rac1/ntsc/levels-4.json",
+        "artifact": "assets/port/rac1/ntsc/levels-25.json",
         "docs": "extractor/README.md",
         "todo": "Run it from the desktop app. The same command from a shell on macOS wrote all 21 levels from SCUS_971.99 (2026-10-16). --replace: run again, it puts a new export in the old one's place once the new one is whole."
       },
@@ -988,12 +988,12 @@
         "makes": "assets/port/rac1/ntsc/visibility-1.json",
         "needs": [
           {
-            "path": "assets/port/rac1/ntsc/levels-4.json",
+            "path": "assets/port/rac1/ntsc/levels-25.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
         "docs": "port/viewer/README.md",
-        "todo": "Run it from the desktop app. The Vulkan renderer culls with it (docs/port/RENDERER.md); OpenGL keeps its own visibility. extractor/extract.py port writes the stamp itself, so a fresh export needs nothing more (2026-10-22)."
+        "todo": "Run it from the desktop app. The renderer culls with it (docs/port/RENDERER.md). extractor/extract.py port writes the stamp itself, so a fresh export needs nothing more (2026-10-22)."
       },
       {
         "id": "port-levels-check",
@@ -1023,10 +1023,10 @@
           "artifact"
         ],
         "artifact": "port/build/release/openrac-rac1-ntsc.exe",
-        "makes": "assets/port/rac1/ntsc/verified-4.json",
+        "makes": "assets/port/rac1/ntsc/verified-25.json",
         "needs": [
           {
-            "path": "assets/port/rac1/ntsc/levels-4.json",
+            "path": "assets/port/rac1/ntsc/levels-25.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -1065,11 +1065,11 @@
         "artifact": "port/build/release/openrac-enhanced-baker.exe",
         "needs": [
           {
-            "path": "assets/port/rac1/ntsc/verified-4.json",
+            "path": "assets/port/rac1/ntsc/verified-25.json",
             "from": "a check of the levels (Check the levels)"
           }
         ],
-        "docs": "port/enhanced/lighting/README.md",
+        "docs": "port/polaris/enhanced/lighting/README.md",
         "todo": "The native baker decodes profile-driven source tables, schedules levels, verifies outputs and installs the bake without Python."
       },
       {
@@ -1099,7 +1099,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac1/ntsc/verified-4.json",
+            "path": "assets/port/rac1/ntsc/verified-25.json",
             "from": "a check of the levels (Check the levels)"
           }
         ]
@@ -1138,7 +1138,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac1/ntsc/levels-4.json",
+            "path": "assets/port/rac1/ntsc/levels-25.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -1169,7 +1169,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac1/ntsc/levels-4.json",
+            "path": "assets/port/rac1/ntsc/levels-25.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -1274,7 +1274,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac1/ntsc/verified-4.json",
+            "path": "assets/port/rac1/ntsc/verified-25.json",
             "from": "a check of the levels (Check the levels)"
           }
         ],
@@ -1481,7 +1481,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac1/ntsc/verified-4.json",
+            "path": "assets/port/rac1/ntsc/verified-25.json",
             "from": "a check of the levels (Check the levels)"
           }
         ]
@@ -1515,7 +1515,7 @@
           "disc",
           "python"
         ],
-        "artifact": "assets/port/rac1/pal1/levels-4.json",
+        "artifact": "assets/port/rac1/pal1/levels-25.json",
         "docs": "extractor/README.md"
       },
       {
@@ -1539,7 +1539,7 @@
         "makes": "assets/port/rac1/pal1/visibility-1.json",
         "needs": [
           {
-            "path": "assets/port/rac1/pal1/levels-4.json",
+            "path": "assets/port/rac1/pal1/levels-25.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -1573,10 +1573,10 @@
           "artifact"
         ],
         "artifact": "port/build/release/openrac-rac1-pal1.exe",
-        "makes": "assets/port/rac1/pal1/verified-4.json",
+        "makes": "assets/port/rac1/pal1/verified-25.json",
         "needs": [
           {
-            "path": "assets/port/rac1/pal1/levels-4.json",
+            "path": "assets/port/rac1/pal1/levels-25.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -1617,7 +1617,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac1/pal1/levels-4.json",
+            "path": "assets/port/rac1/pal1/levels-25.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -1647,7 +1647,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac1/pal1/levels-4.json",
+            "path": "assets/port/rac1/pal1/levels-25.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -1705,7 +1705,7 @@
         "docs": "extractor/MODDING.md",
         "needs": [
           {
-            "path": "assets/port/rac1/pal1/levels-4.json",
+            "path": "assets/port/rac1/pal1/levels-25.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -1820,11 +1820,11 @@
         "artifact": "port/build/release/openrac-enhanced-baker.exe",
         "needs": [
           {
-            "path": "assets/port/rac1/pal1/verified-4.json",
+            "path": "assets/port/rac1/pal1/verified-25.json",
             "from": "a check of the levels (Check the levels)"
           }
         ],
-        "docs": "port/enhanced/lighting/README.md",
+        "docs": "port/polaris/enhanced/lighting/README.md",
         "todo": "The native baker decodes profile-driven source tables, schedules levels, verifies outputs and installs the bake without Python."
       },
       {
@@ -1854,7 +1854,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac1/pal1/verified-4.json",
+            "path": "assets/port/rac1/pal1/verified-25.json",
             "from": "a check of the levels (Check the levels)"
           }
         ]
@@ -1888,7 +1888,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac1/pal1/verified-4.json",
+            "path": "assets/port/rac1/pal1/verified-25.json",
             "from": "a check of the levels (Check the levels)"
           }
         ]
@@ -1922,7 +1922,7 @@
           "disc",
           "python"
         ],
-        "artifact": "assets/port/rac1/jp/levels-4.json",
+        "artifact": "assets/port/rac1/jp/levels-25.json",
         "docs": "extractor/README.md"
       },
       {
@@ -1946,7 +1946,7 @@
         "makes": "assets/port/rac1/jp/visibility-1.json",
         "needs": [
           {
-            "path": "assets/port/rac1/jp/levels-4.json",
+            "path": "assets/port/rac1/jp/levels-25.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -1980,10 +1980,10 @@
           "artifact"
         ],
         "artifact": "port/build/release/openrac-rac1-jp.exe",
-        "makes": "assets/port/rac1/jp/verified-4.json",
+        "makes": "assets/port/rac1/jp/verified-25.json",
         "needs": [
           {
-            "path": "assets/port/rac1/jp/levels-4.json",
+            "path": "assets/port/rac1/jp/levels-25.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -2024,7 +2024,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac1/jp/levels-4.json",
+            "path": "assets/port/rac1/jp/levels-25.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -2054,7 +2054,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac1/jp/levels-4.json",
+            "path": "assets/port/rac1/jp/levels-25.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -2112,7 +2112,7 @@
         "docs": "extractor/MODDING.md",
         "needs": [
           {
-            "path": "assets/port/rac1/jp/levels-4.json",
+            "path": "assets/port/rac1/jp/levels-25.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -2227,11 +2227,11 @@
         "artifact": "port/build/release/openrac-enhanced-baker.exe",
         "needs": [
           {
-            "path": "assets/port/rac1/jp/verified-4.json",
+            "path": "assets/port/rac1/jp/verified-25.json",
             "from": "a check of the levels (Check the levels)"
           }
         ],
-        "docs": "port/enhanced/lighting/README.md",
+        "docs": "port/polaris/enhanced/lighting/README.md",
         "todo": "The native baker decodes profile-driven source tables, schedules levels, verifies outputs and installs the bake without Python."
       },
       {
@@ -2261,7 +2261,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac1/jp/verified-4.json",
+            "path": "assets/port/rac1/jp/verified-25.json",
             "from": "a check of the levels (Check the levels)"
           }
         ]
@@ -2295,7 +2295,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac1/jp/verified-4.json",
+            "path": "assets/port/rac1/jp/verified-25.json",
             "from": "a check of the levels (Check the levels)"
           }
         ]
@@ -2385,7 +2385,7 @@
           "disc",
           "python"
         ],
-        "artifact": "assets/port/rac2/ntsc/levels-22.json",
+        "artifact": "assets/port/rac2/ntsc/levels-27.json",
         "docs": "extractor/README.md",
         "todo": "Run it from the desktop app. From a shell on macOS (2026-10-20) the same command read every level of this disc (extractor/README.md, \"The later games\")."
       },
@@ -2423,7 +2423,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac2/ntsc/levels-22.json",
+            "path": "assets/port/rac2/ntsc/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -2454,7 +2454,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac2/ntsc/levels-22.json",
+            "path": "assets/port/rac2/ntsc/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -2559,7 +2559,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac2/ntsc/levels-22.json",
+            "path": "assets/port/rac2/ntsc/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -2613,7 +2613,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac2/ntsc/levels-22.json",
+            "path": "assets/port/rac2/ntsc/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -2710,12 +2710,12 @@
         "artifact": "port/build/release/openrac-enhanced-baker.exe",
         "needs": [
           {
-            "path": "assets/port/rac2/ntsc/levels-22.json",
+            "path": "assets/port/rac2/ntsc/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
-        "docs": "port/enhanced/lighting/README.md",
-        "todo": "The same baker as Ratchet & Clank's: Going Commando's exports carry their gameplay copy from format 18, whose environment transitions and moby placements seed the local lighting (port/enhanced/lighting/profiles/rac2)."
+        "docs": "port/polaris/enhanced/lighting/README.md",
+        "todo": "The same baker as Ratchet & Clank's: Going Commando's exports carry their gameplay copy from format 18, whose environment transitions and moby placements seed the local lighting (port/polaris/enhanced/lighting/profiles/rac2)."
       },
       {
         "id": "port-rebuild",
@@ -2749,7 +2749,7 @@
         "area": "port",
         "state": "unverified",
         "docs": "port/game/rac2-ntsc/README.md",
-        "todo": "Run it from the desktop app on each platform. From a shell on macOS, openrac-rac2-ntsc --data <set-up folder> --levels <the export> --window boots, plays a new game and loads saves, and its --level tour ran all 27 levels to control (2026-11-02, port/game/rac2-ntsc/README.md). There is no --check-levels for this game yet, so Play waits for the export's own stamp. On Android the APK carries it built without the disc, and port-part builds the rest from the player's disc first.",
+        "todo": "Run it from the desktop app on each platform. From a shell on macOS, openrac-rac2-ntsc --data <set-up folder> --levels <the export> --window boots, plays a new game and loads saves, and its --level tour ran all 27 levels to control (2026-11-02, port/game/rac2-ntsc/README.md). There is no --check-levels for this game yet, so Play waits for the export's own stamp.",
         "program": "{artifact}",
         "args": [
           "--data",
@@ -2774,7 +2774,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac2/ntsc/levels-22.json",
+            "path": "assets/port/rac2/ntsc/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ]
@@ -2814,7 +2814,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac2/ntsc/levels-22.json",
+            "path": "assets/port/rac2/ntsc/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ]
@@ -2908,7 +2908,7 @@
           "disc",
           "python"
         ],
-        "artifact": "assets/port/rac2/pal/levels-22.json",
+        "artifact": "assets/port/rac2/pal/levels-27.json",
         "docs": "extractor/README.md",
         "todo": "Run it from the desktop app. From a shell on macOS (2026-10-20) the same command read every level of this disc (extractor/README.md, \"The later games\")."
       },
@@ -2946,7 +2946,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac2/pal/levels-22.json",
+            "path": "assets/port/rac2/pal/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -2977,7 +2977,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac2/pal/levels-22.json",
+            "path": "assets/port/rac2/pal/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -3032,7 +3032,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac2/pal/levels-22.json",
+            "path": "assets/port/rac2/pal/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -3129,12 +3129,12 @@
         "artifact": "port/build/release/openrac-enhanced-baker.exe",
         "needs": [
           {
-            "path": "assets/port/rac2/pal/levels-22.json",
+            "path": "assets/port/rac2/pal/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
-        "docs": "port/enhanced/lighting/README.md",
-        "todo": "The same baker as Ratchet & Clank's: Going Commando's exports carry their gameplay copy from format 18, whose environment transitions and moby placements seed the local lighting (port/enhanced/lighting/profiles/rac2)."
+        "docs": "port/polaris/enhanced/lighting/README.md",
+        "todo": "The same baker as Ratchet & Clank's: Going Commando's exports carry their gameplay copy from format 18, whose environment transitions and moby placements seed the local lighting (port/polaris/enhanced/lighting/profiles/rac2)."
       },
       {
         "id": "port-rebuild",
@@ -3168,7 +3168,7 @@
         "area": "port",
         "state": "unverified",
         "docs": "port/game/rac2-ntsc/README.md",
-        "todo": "Run it from the desktop app on each platform. From a shell on macOS, openrac-rac2-pal --data <set-up folder> --levels <the export> --window boots, plays a new game and loads saves, and its --level tour ran all 27 levels to control (2026-11-02, port/game/rac2-ntsc/README.md). There is no --check-levels for this game yet, so Play waits for the export's own stamp. On Android the APK carries it built without the disc, and port-part builds the rest from the player's disc first.",
+        "todo": "Run it from the desktop app on each platform. From a shell on macOS, openrac-rac2-pal --data <set-up folder> --levels <the export> --window boots, plays a new game and loads saves, and its --level tour ran all 27 levels to control (2026-11-02, port/game/rac2-ntsc/README.md). There is no --check-levels for this game yet, so Play waits for the export's own stamp.",
         "program": "{artifact}",
         "args": [
           "--data",
@@ -3193,7 +3193,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac2/pal/levels-22.json",
+            "path": "assets/port/rac2/pal/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ]
@@ -3233,7 +3233,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac2/pal/levels-22.json",
+            "path": "assets/port/rac2/pal/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ]
@@ -3327,7 +3327,7 @@
           "disc",
           "python"
         ],
-        "artifact": "assets/port/rac2/ntsc2/levels-22.json",
+        "artifact": "assets/port/rac2/ntsc2/levels-27.json",
         "docs": "extractor/README.md",
         "todo": "Run it from the desktop app. From a shell on macOS (2026-10-20) the same command read every level of this disc (extractor/README.md, \"The later games\")."
       },
@@ -3365,7 +3365,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac2/ntsc2/levels-22.json",
+            "path": "assets/port/rac2/ntsc2/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -3396,7 +3396,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac2/ntsc2/levels-22.json",
+            "path": "assets/port/rac2/ntsc2/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -3451,7 +3451,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac2/ntsc2/levels-22.json",
+            "path": "assets/port/rac2/ntsc2/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -3548,12 +3548,12 @@
         "artifact": "port/build/release/openrac-enhanced-baker.exe",
         "needs": [
           {
-            "path": "assets/port/rac2/ntsc2/levels-22.json",
+            "path": "assets/port/rac2/ntsc2/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
-        "docs": "port/enhanced/lighting/README.md",
-        "todo": "The same baker as Ratchet & Clank's: Going Commando's exports carry their gameplay copy from format 18, whose environment transitions and moby placements seed the local lighting (port/enhanced/lighting/profiles/rac2)."
+        "docs": "port/polaris/enhanced/lighting/README.md",
+        "todo": "The same baker as Ratchet & Clank's: Going Commando's exports carry their gameplay copy from format 18, whose environment transitions and moby placements seed the local lighting (port/polaris/enhanced/lighting/profiles/rac2)."
       },
       {
         "id": "port-rebuild",
@@ -3587,7 +3587,7 @@
         "area": "port",
         "state": "unverified",
         "docs": "port/game/rac2-ntsc/README.md",
-        "todo": "Run it from the desktop app on each platform. From a shell on macOS, openrac-rac2-ntsc2 --data <set-up folder> --levels <the export> --window boots, plays a new game and loads saves, and its --level tour ran all 27 levels to control (2026-11-02, port/game/rac2-ntsc/README.md). There is no --check-levels for this game yet, so Play waits for the export's own stamp. On Android the APK carries it built without the disc, and port-part builds the rest from the player's disc first.",
+        "todo": "Run it from the desktop app on each platform. From a shell on macOS, openrac-rac2-ntsc2 --data <set-up folder> --levels <the export> --window boots, plays a new game and loads saves, and its --level tour ran all 27 levels to control (2026-11-02, port/game/rac2-ntsc/README.md). There is no --check-levels for this game yet, so Play waits for the export's own stamp.",
         "program": "{artifact}",
         "args": [
           "--data",
@@ -3612,7 +3612,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac2/ntsc2/levels-22.json",
+            "path": "assets/port/rac2/ntsc2/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ]
@@ -3652,7 +3652,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac2/ntsc2/levels-22.json",
+            "path": "assets/port/rac2/ntsc2/levels-27.json",
             "from": "the levels (Get the levels ready)"
           }
         ]
@@ -3662,20 +3662,50 @@
       {
         "id": "setup",
         "label": "Set up",
-        "description": "Unpacks frontbin.elf, boot_elf.elf and i5bootn.elf from your disc with Wrench, then splits them into assembly.",
+        "description": "Reads NTSC-U's programs from your disc (baserom/SCUS_973.53.iso), and PAL's from the PAL disc, in the rac3-build container. The first run builds the container's toolchains (about 20 minutes, once).",
         "kind": "setup",
-        "state": "planned",
-        "docs": "games/rac3/README.md",
-        "todo": "Needs Wrench and wibo (downloaded into build/rac3/ by the README's steps) and a venv with tools/requirements.txt: a launcher 'Download helpers' action could fetch both, pinned. Then tools/setup_asm.py --target all."
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/docker/run.py",
+          "--docker",
+          "{docker}",
+          "--",
+          "bash",
+          "tools/docker/build.sh",
+          "dump"
+        ],
+        "requires": [
+          "python",
+          "inputs",
+          "docker"
+        ],
+        "docs": "games/rac3/decomp/tools/docker/build.sh",
+        "todo": "Needs the PAL disc placed too (rac3/pal's Place inputs): NTSC-U is built from PAL's C. Run it from the desktop app with Docker running."
       },
       {
         "id": "build",
         "label": "Build the PS2 program",
-        "description": "Builds the three programs and checks them byte for byte (prints MATCH).",
+        "description": "Builds PAL, then carries its C to NTSC-U and builds NTSC-U's programs, in the rac3-build container, each checked byte for byte with retail.",
         "kind": "build",
-        "state": "planned",
-        "docs": "games/rac3/README.md",
-        "todo": "tools/build.py --target all --toolchain {root}/toolchains/eegcc_2.95.3_sn_v1.36 --runner <wibo>, with the venv's Python; needs the wibo setting."
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/docker/run.py",
+          "--docker",
+          "{docker}",
+          "--",
+          "bash",
+          "tools/docker/build.sh",
+          "us"
+        ],
+        "requires": [
+          "python",
+          "inputs",
+          "docker"
+        ],
+        "docs": "games/rac3/decomp/tools/docker/build.sh",
+        "todo": "Needs both discs placed. tools/carry_us.sh's steps with the image's toolchains."
       },
       {
         "id": "pr-check",
@@ -3713,7 +3743,7 @@
           "disc",
           "python"
         ],
-        "artifact": "assets/port/rac3/ntsc/levels-18.json",
+        "artifact": "assets/port/rac3/ntsc/levels-23.json",
         "docs": "extractor/README.md",
         "todo": "Run it from the desktop app. From a shell on macOS (2026-10-20) the same command read every level of this disc (extractor/README.md, \"The later games\")."
       },
@@ -3750,7 +3780,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac3/ntsc/levels-18.json",
+            "path": "assets/port/rac3/ntsc/levels-23.json",
             "from": "the levels (Read the levels for packs)"
           }
         ],
@@ -3781,7 +3811,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac3/ntsc/levels-18.json",
+            "path": "assets/port/rac3/ntsc/levels-23.json",
             "from": "the levels (Read the levels for packs)"
           }
         ],
@@ -3791,7 +3821,7 @@
       {
         "id": "overrides-add",
         "label": "Add an overrides pack",
-        "description": "Copies a pack for Up Your Arsenal (a .zip or a folder with openrac-mod.json) into the game's mods, after checking it. Its textures and models are kept for when the game can be played.",
+        "description": "Copies a pack for Up Your Arsenal (a .zip or a folder with openrac-mod.json) into the game's mods, after checking it. Its textures and models are used when you play with your mods.",
         "kind": "edit",
         "area": "editor",
         "state": "unverified",
@@ -3813,7 +3843,7 @@
       {
         "id": "overrides-stack",
         "label": "Put the mods together",
-        "description": "Puts the overrides packs that are on, in their order, into one folder, as the game will read them once it is playable. A pack for another game is left out and listed.",
+        "description": "Puts the overrides packs that are on, in their order, into the one folder the game reads its mods from. A pack for another game is left out and listed.",
         "kind": "edit",
         "area": "editor",
         "state": "unverified",
@@ -3834,7 +3864,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac3/ntsc/levels-18.json",
+            "path": "assets/port/rac3/ntsc/levels-23.json",
             "from": "the levels (Read the levels for packs)"
           }
         ],
@@ -3870,13 +3900,14 @@
         "platforms": [
           "linux",
           "macos",
-          "windows"
+          "windows",
+          "android"
         ]
       },
       {
         "id": "port-build",
         "label": "Build the game",
-        "description": "Compiles Up Your Arsenal's decompiled C for this computer (openrac-rac3-ntsc), with the code still in assembly translated from your disc. A few minutes the first time; later builds redo only what changed.",
+        "description": "Compiles Up Your Arsenal's decompiled C for this computer (openrac-rac3-ntsc). A few minutes the first time; later builds redo only what changed.",
         "kind": "build",
         "area": "port",
         "state": "unverified",
@@ -3884,8 +3915,6 @@
         "args": [
           "tools/build_port.py",
           "rac3-ntsc",
-          "--disc",
-          "{disc}",
           "--probe-baker"
         ],
         "cwd": ".",
@@ -3923,7 +3952,8 @@
         "platforms": [
           "linux",
           "macos",
-          "windows"
+          "windows",
+          "android"
         ],
         "requires": [
           "artifact"
@@ -3931,12 +3961,12 @@
         "artifact": "port/build/release/openrac-enhanced-baker.exe",
         "needs": [
           {
-            "path": "assets/port/rac3/ntsc/levels-18.json",
+            "path": "assets/port/rac3/ntsc/levels-23.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
-        "docs": "port/enhanced/lighting/README.md",
-        "todo": "The same baker as PAL's and Going Commando's: Up Your Arsenal's NTSC-U exports are written by the same extractor as PAL's (the same formats and gameplay copy, port/enhanced/lighting/profiles/rac3); NTSC-U has no profile of its own (profiles/rac3-ntsc: reviewed glowing textures, sun sets, liquids), so it bakes with the game's defaults."
+        "docs": "port/polaris/enhanced/lighting/README.md",
+        "todo": "The same baker as PAL's and Going Commando's: Up Your Arsenal's NTSC-U exports are written by the same extractor as PAL's (the same formats and gameplay copy, port/polaris/enhanced/lighting/profiles/rac3); NTSC-U has no profile of its own (profiles/rac3-ntsc: reviewed glowing textures, sun sets, liquids), so it bakes with the game's defaults."
       },
       {
         "id": "port-rebuild",
@@ -3949,8 +3979,6 @@
         "args": [
           "tools/build_port.py",
           "rac3-ntsc",
-          "--disc",
-          "{disc}",
           "--clean"
         ],
         "cwd": ".",
@@ -3967,11 +3995,10 @@
       {
         "id": "play",
         "label": "Play",
-        "description": "Up Your Arsenal as a native PC program: its decompiled C built for this computer, drawn by OpenRAC's own renderer, with the data from your disc. A new game or a save loads its level, which plays with the hero, the HUD, the pause menu and the game's own saving; the multiplayer maps do not play yet.",
+        "description": "Up Your Arsenal as a native PC program: its decompiled C built for this computer, drawn by OpenRAC's own renderer, with the data from your disc. A new game or a save loads its level, which plays with the hero, the HUD, the pause menu and the game's own saving. The multiplayer maps play online and in Local Play.",
         "kind": "play",
         "area": "port",
         "state": "unverified",
-        "warning": "Up Your Arsenal is an early port: its levels load and play, but parts are still missing or drawn wrong (some 2D effects, a few HUD pieces), and mods do not load into it yet. Keep a copy of your memory card folder somewhere else.",
         "docs": "port/game/rac3-ntsc/README.md",
         "todo": "Run it from the desktop app. From a shell, openrac-rac3-ntsc --data <set-up folder> --window boots to the main menu, which takes the pad (port/game/rac3-ntsc/README.md); --levels is where it reads the levels it draws.",
         "program": "{artifact}",
@@ -3985,7 +4012,8 @@
         "platforms": [
           "linux",
           "macos",
-          "windows"
+          "windows",
+          "android"
         ],
         "requires": [
           "artifact"
@@ -3997,7 +4025,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac3/ntsc/levels-18.json",
+            "path": "assets/port/rac3/ntsc/levels-23.json",
             "from": "the levels (Get the levels ready)"
           }
         ]
@@ -4005,7 +4033,7 @@
       {
         "id": "play-edited",
         "label": "Play with your edits",
-        "description": "The game with your mods: the overrides packs you switched on (textures, models, sounds) and the levels you packed, read in place of the disc's. Up Your Arsenal runs as far as its menus, so level edits show once a level loads. Without any mods it plays the disc's.",
+        "description": "The game with your mods: the overrides packs you switched on (textures, models, sounds) and the levels you packed, read in place of the disc's. Without any mods it plays the disc's.",
         "kind": "play",
         "area": "port",
         "state": "unverified",
@@ -4024,7 +4052,8 @@
         "platforms": [
           "linux",
           "macos",
-          "windows"
+          "windows",
+          "android"
         ],
         "requires": [
           "artifact"
@@ -4036,7 +4065,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac3/ntsc/levels-18.json",
+            "path": "assets/port/rac3/ntsc/levels-23.json",
             "from": "the levels (Get the levels ready)"
           }
         ]
@@ -4046,20 +4075,50 @@
       {
         "id": "setup",
         "label": "Set up",
-        "description": "Unpacks frontbin.elf, boot_elf.elf and i5bootn.elf from your disc with Wrench, then splits them into assembly.",
+        "description": "Reads the three core programs and the 49 level programs from your disc (baserom/SCES_524.56.iso), in the rac3-build container. The first run builds the container's toolchains (about 20 minutes, once).",
         "kind": "setup",
-        "state": "planned",
-        "docs": "games/rac3/README.md",
-        "todo": "Needs Wrench and wibo (downloaded into build/rac3/ by the README's steps) and a venv with tools/requirements.txt: a launcher 'Download helpers' action could fetch both, pinned. Then tools/setup_asm.py --target all."
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/docker/run.py",
+          "--docker",
+          "{docker}",
+          "--",
+          "bash",
+          "tools/docker/build.sh",
+          "dump"
+        ],
+        "requires": [
+          "python",
+          "inputs",
+          "docker"
+        ],
+        "docs": "games/rac3/decomp/tools/docker/build.sh",
+        "todo": "Run it from the desktop app with Docker running. Place inputs links your disc into baserom/ (a hard link, which the container sees)."
       },
       {
         "id": "build",
         "label": "Build the PS2 program",
-        "description": "Builds the three programs and checks them byte for byte (prints MATCH).",
+        "description": "Builds the three core programs and the 49 levels with the C linked in, in the rac3-build container, and checks each byte for byte with retail (prints MATCH).",
         "kind": "build",
-        "state": "planned",
-        "docs": "games/rac3/README.md",
-        "todo": "tools/build.py --target all --toolchain {root}/toolchains/eegcc_2.95.3_sn_v1.36 --runner <wibo>, with the venv's Python; needs the wibo setting."
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/docker/run.py",
+          "--docker",
+          "{docker}",
+          "--",
+          "bash",
+          "tools/docker/build.sh",
+          "pal"
+        ],
+        "requires": [
+          "python",
+          "inputs",
+          "docker"
+        ],
+        "docs": "games/rac3/decomp/tools/docker/build.sh",
+        "todo": "Run it from the desktop app with Docker running; CI's steps (.crow/scripts/ci.sh, job_build) with the image's toolchains."
       },
       {
         "id": "pr-check",
@@ -4097,7 +4156,7 @@
           "disc",
           "python"
         ],
-        "artifact": "assets/port/rac3/pal/levels-18.json",
+        "artifact": "assets/port/rac3/pal/levels-23.json",
         "docs": "extractor/README.md",
         "todo": "Run it from the desktop app. From a shell on macOS (2026-10-20) the same command read every level of this disc (extractor/README.md, \"The later games\")."
       },
@@ -4134,7 +4193,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac3/pal/levels-18.json",
+            "path": "assets/port/rac3/pal/levels-23.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -4165,7 +4224,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac3/pal/levels-18.json",
+            "path": "assets/port/rac3/pal/levels-23.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -4173,9 +4232,113 @@
         "todo": "Run it from the desktop app. The same command as Ratchet & Clank's, on this game's levels."
       },
       {
+        "id": "interface-export",
+        "label": "Export interface textures",
+        "description": "Rebuilds the textures of the HUD, the menus, the font and the effects from your disc, as the game makes them, into a folder named the way texture packs name them (Font, HUD and menus, Effects). Reads the run you made with Make a run. A few seconds.",
+        "kind": "edit",
+        "area": "editor",
+        "state": "unverified",
+        "program": "{artifact}",
+        "args": [
+          "--data",
+          "{data}",
+          "--interface-export",
+          "{data}/exports/interface-{option}",
+          "--interface-runs",
+          "{data}/interface_runs/rac3-pal.json",
+          "--only",
+          "{option}"
+        ],
+        "output": "{data}/exports",
+        "options": [
+          "font",
+          "interface",
+          "effects",
+          "font,interface",
+          "font,effects",
+          "interface,effects",
+          "font,interface,effects"
+        ],
+        "cwd": ".",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "requires": [
+          "artifact"
+        ],
+        "artifact": "port/build/release/openrac-rac3-pal.exe",
+        "needs": [
+          {
+            "path": "{data}/iso_data/rac3/sectors.tsv",
+            "from": "the disc's files (Unpack the disc's files)"
+          }
+        ],
+        "docs": "docs/port/TEXTURE_PACKS.md#export-without-playing"
+      },
+      {
+        "id": "interface-run",
+        "label": "Make an interface run",
+        "description": "Plays the game's test routes hidden (one a level, 27 levels) and notes which textures of the interface it draws, so that the export can make them. A kind at a time or all; a later run adds to the earlier one. About forty minutes for all; the computer can be used meanwhile.",
+        "kind": "edit",
+        "area": "editor",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "port/tools/interface_runs/run.py",
+          "run",
+          "--game",
+          "rac3-pal",
+          "--exe",
+          "{artifact}",
+          "--data",
+          "{data}",
+          "--levels",
+          "{root}/assets/port/rac3/pal",
+          "--out",
+          "{data}/interface_runs/rac3-pal.json",
+          "--kinds",
+          "{option}"
+        ],
+        "options": [
+          "font",
+          "interface",
+          "effects",
+          "font,interface",
+          "font,effects",
+          "interface,effects",
+          "font,interface,effects",
+          "fresh"
+        ],
+        "output": "{data}/interface_runs",
+        "cwd": ".",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "requires": [
+          "python",
+          "artifact"
+        ],
+        "artifact": "port/build/release/openrac-rac3-pal.exe",
+        "needs": [
+          {
+            "path": "{data}/iso_data/rac3/sectors.tsv",
+            "from": "the disc's files (Unpack the disc's files)"
+          },
+          {
+            "path": "assets/port/rac3/pal/levels-23.json",
+            "from": "the levels (Get the levels ready)"
+          }
+        ],
+        "docs": "docs/port/TEXTURE_PACKS.md#export-without-playing"
+      },
+      {
         "id": "overrides-add",
         "label": "Add an overrides pack",
-        "description": "Copies a pack for Up Your Arsenal (a .zip or a folder with openrac-mod.json) into the game's mods, after checking it. Its textures and models are kept for when the game draws its levels.",
+        "description": "Copies a pack for Up Your Arsenal (a .zip or a folder with openrac-mod.json) into the game's mods, after checking it. Its textures and models are used when you play with your mods.",
         "kind": "edit",
         "area": "editor",
         "state": "unverified",
@@ -4197,7 +4360,7 @@
       {
         "id": "overrides-stack",
         "label": "Put the mods together",
-        "description": "Puts the overrides packs that are on, in their order, into one folder, as the game will read them once it loads its levels. A pack for another game is left out and listed.",
+        "description": "Puts the overrides packs that are on, in their order, into the one folder the game reads its mods from. A pack for another game is left out and listed.",
         "kind": "edit",
         "area": "editor",
         "state": "unverified",
@@ -4218,7 +4381,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac3/pal/levels-18.json",
+            "path": "assets/port/rac3/pal/levels-23.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -4254,13 +4417,14 @@
         "platforms": [
           "linux",
           "macos",
-          "windows"
+          "windows",
+          "android"
         ]
       },
       {
         "id": "port-build",
         "label": "Build the game",
-        "description": "Compiles Up Your Arsenal's decompiled C for this computer (openrac-rac3-pal), with the code still in assembly translated from your disc. A few minutes the first time; later builds redo only what changed.",
+        "description": "Compiles Up Your Arsenal's decompiled C for this computer (openrac-rac3-pal). A few minutes the first time; later builds redo only what changed.",
         "kind": "build",
         "area": "port",
         "state": "unverified",
@@ -4268,8 +4432,6 @@
         "args": [
           "tools/build_port.py",
           "rac3-pal",
-          "--disc",
-          "{disc}",
           "--probe-baker"
         ],
         "cwd": ".",
@@ -4282,7 +4444,7 @@
           "python"
         ],
         "docs": "port/game/rac3-pal/README.md",
-        "todo": "Run it from the desktop app. --disc {disc}: the disc boots a loader (SCES_524.56) that carries the game WAD-compressed; hostgen unpacks it from the image (hostgen.json \"asm\" \"loader\", retail.py loader_parts) and translates the functions still in assembly from it, the same C as from the decompilation's unpacked boot_elf.elf (compared 2026-11-19). --probe-baker: the enhanced lighting's baker, as Going Commando's build makes it."
+        "todo": "Run it from the desktop app. --probe-baker: the enhanced lighting's baker, as Going Commando's build makes it."
       },
       {
         "id": "probe-bake",
@@ -4307,7 +4469,8 @@
         "platforms": [
           "linux",
           "macos",
-          "windows"
+          "windows",
+          "android"
         ],
         "requires": [
           "artifact"
@@ -4315,12 +4478,12 @@
         "artifact": "port/build/release/openrac-enhanced-baker.exe",
         "needs": [
           {
-            "path": "assets/port/rac3/pal/levels-18.json",
+            "path": "assets/port/rac3/pal/levels-23.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
-        "docs": "port/enhanced/lighting/README.md",
-        "todo": "The same baker as Going Commando's: Up Your Arsenal's PAL exports carry their gameplay copy from format 11 (its header is Going Commando's), whose environment transitions and moby placements seed the local lighting (port/enhanced/lighting/profiles/rac3), and from format 12 the reviewed glowing textures and the levels' sun sets (profiles/rac3-pal). From a shell on box1 (Linux, 2026-11-20) it baked Veldin, Florana, Marcadia and Aquatos, and Veldin played with them on Vulkan (port/game/rac3-pal/README.md)."
+        "docs": "port/polaris/enhanced/lighting/README.md",
+        "todo": "The same baker as Going Commando's: Up Your Arsenal's PAL exports carry their gameplay copy from format 11 (its header is Going Commando's), whose environment transitions and moby placements seed the local lighting (port/polaris/enhanced/lighting/profiles/rac3), and from format 12 the reviewed glowing textures and the levels' sun sets (profiles/rac3-pal). From a shell on box1 (Linux, 2026-11-20) it baked Veldin, Florana, Marcadia and Aquatos, and Veldin played with them on Vulkan (port/game/rac3-pal/README.md)."
       },
       {
         "id": "port-rebuild",
@@ -4333,8 +4496,6 @@
         "args": [
           "tools/build_port.py",
           "rac3-pal",
-          "--disc",
-          "{disc}",
           "--clean"
         ],
         "cwd": ".",
@@ -4351,11 +4512,10 @@
       {
         "id": "play",
         "label": "Play",
-        "description": "Up Your Arsenal as a native PC program: its decompiled C built for this computer, drawn by OpenRAC's own renderer, with the data from your disc. A new game or a save loads its level, which plays with the hero, the HUD, the pause menu and the game's own saving; the multiplayer maps do not play yet.",
+        "description": "Up Your Arsenal as a native PC program: its decompiled C built for this computer, drawn by OpenRAC's own renderer, with the data from your disc. A new game or a save loads its level, which plays with the hero, the HUD, the pause menu and the game's own saving. The multiplayer maps play online and in Local Play.",
         "kind": "play",
         "area": "port",
         "state": "unverified",
-        "warning": "Up Your Arsenal is an early port: its levels load and play, but parts are still missing or drawn wrong (some 2D effects, a few HUD pieces), and mods do not load into it yet. Keep a copy of your memory card folder somewhere else.",
         "docs": "port/game/rac3-pal/README.md",
         "todo": "Run it from the desktop app. From a shell on macOS, openrac-rac3-pal --data <set-up folder> --window boots to the main menu, which takes the pad (port/game/rac3-pal/README.md); --levels is where it reads the levels it draws, as for Going Commando.",
         "program": "{artifact}",
@@ -4369,7 +4529,8 @@
         "platforms": [
           "linux",
           "macos",
-          "windows"
+          "windows",
+          "android"
         ],
         "requires": [
           "artifact"
@@ -4381,7 +4542,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac3/pal/levels-18.json",
+            "path": "assets/port/rac3/pal/levels-23.json",
             "from": "the levels (Get the levels ready)"
           }
         ]
@@ -4389,7 +4550,7 @@
       {
         "id": "play-edited",
         "label": "Play with your edits",
-        "description": "The game with your mods: the overrides packs you switched on (textures, models, sounds) and the levels you packed, read in place of the disc's. Up Your Arsenal runs as far as its menus, so level edits show once a level loads. Without any mods it plays the disc's.",
+        "description": "The game with your mods: the overrides packs you switched on (textures, models, sounds) and the levels you packed, read in place of the disc's. Without any mods it plays the disc's.",
         "kind": "play",
         "area": "port",
         "state": "unverified",
@@ -4408,7 +4569,8 @@
         "platforms": [
           "linux",
           "macos",
-          "windows"
+          "windows",
+          "android"
         ],
         "requires": [
           "artifact"
@@ -4420,7 +4582,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac3/pal/levels-18.json",
+            "path": "assets/port/rac3/pal/levels-23.json",
             "from": "the levels (Get the levels ready)"
           }
         ]
@@ -4506,8 +4668,8 @@
       },
       {
         "id": "port-levels",
-        "label": "Read the levels for packs",
-        "description": "Reads its 47 levels (the campaign, the multiplayer maps and their split-screen copies) from your disc into the layout texture and model packs are made from, in assets/port/rac4/ntsc. A few minutes and a few GB, once. The game is not playable yet: this is for making packs.",
+        "label": "Get the levels ready",
+        "description": "Reads its 47 levels (the campaign, the multiplayer maps and their split-screen copies) from your disc into the form the game draws them in, and texture and model packs are made from, in assets/port/rac4/ntsc. A few minutes and a few GB, once.",
         "kind": "build",
         "area": "port",
         "state": "unverified",
@@ -4531,7 +4693,7 @@
           "disc",
           "python"
         ],
-        "artifact": "assets/port/rac4/ntsc/levels-4.json",
+        "artifact": "assets/port/rac4/ntsc/levels-8.json",
         "docs": "extractor/README.md",
         "todo": "Run it from the desktop app. From a shell on macOS (2026-10-20) the same command read every level of this disc (extractor/README.md, \"The later games\")."
       },
@@ -4568,8 +4730,8 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac4/ntsc/levels-4.json",
-            "from": "the levels (Read the levels for packs)"
+            "path": "assets/port/rac4/ntsc/levels-8.json",
+            "from": "the levels (Get the levels ready)"
           }
         ],
         "docs": "extractor/MODDING.md",
@@ -4599,17 +4761,123 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac4/ntsc/levels-4.json",
-            "from": "the levels (Read the levels for packs)"
+            "path": "assets/port/rac4/ntsc/levels-8.json",
+            "from": "the levels (Get the levels ready)"
           }
         ],
         "docs": "extractor/MODDING.md",
         "todo": "Run it from the desktop app. The same command as Ratchet & Clank's, on this game's levels."
       },
       {
+        "id": "interface-export",
+        "label": "Export interface textures",
+        "description": "Rebuilds the textures of the HUD, the menus, the font and the effects from your disc, as the game makes them, into a folder named the way texture packs name them (Font, HUD and menus, Effects). Reads the run you made with Make a run. A few seconds.",
+        "kind": "edit",
+        "area": "editor",
+        "state": "unverified",
+        "program": "{artifact}",
+        "args": [
+          "--data",
+          "{data}",
+          "--interface-export",
+          "{data}/exports/interface-{option}",
+          "--interface-runs",
+          "{data}/interface_runs/rac4-ntsc.json",
+          "--only",
+          "{option}"
+        ],
+        "output": "{data}/exports",
+        "options": [
+          "font",
+          "interface",
+          "effects",
+          "font,interface",
+          "font,effects",
+          "interface,effects",
+          "font,interface,effects"
+        ],
+        "cwd": ".",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "requires": [
+          "artifact"
+        ],
+        "artifact": "port/build/release/openrac-rac4-ntsc.exe",
+        "needs": [
+          {
+            "path": "{data}/iso_data/rac4/sectors.tsv",
+            "from": "the disc's files (Unpack the disc's files)"
+          }
+        ],
+        "docs": "docs/port/TEXTURE_PACKS.md#export-without-playing",
+        "todo": "The same command as Up Your Arsenal's; not run yet: it waits for the game to start."
+      },
+      {
+        "id": "interface-run",
+        "label": "Make an interface run",
+        "description": "Plays the game's test routes hidden and notes which textures of the interface it draws, so that the export can make them. A kind at a time or all; a later run adds to the earlier one. The computer can be used meanwhile.",
+        "kind": "edit",
+        "area": "editor",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "port/tools/interface_runs/run.py",
+          "run",
+          "--game",
+          "rac4-ntsc",
+          "--exe",
+          "{artifact}",
+          "--data",
+          "{data}",
+          "--levels",
+          "{root}/assets/port/rac4/ntsc",
+          "--out",
+          "{data}/interface_runs/rac4-ntsc.json",
+          "--kinds",
+          "{option}"
+        ],
+        "options": [
+          "font",
+          "interface",
+          "effects",
+          "font,interface",
+          "font,effects",
+          "interface,effects",
+          "font,interface,effects",
+          "fresh"
+        ],
+        "output": "{data}/interface_runs",
+        "cwd": ".",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "requires": [
+          "python",
+          "artifact"
+        ],
+        "artifact": "port/build/release/openrac-rac4-ntsc.exe",
+        "needs": [
+          {
+            "path": "{data}/iso_data/rac4/sectors.tsv",
+            "from": "the disc's files (Unpack the disc's files)"
+          },
+          {
+            "path": "assets/port/rac4/ntsc/levels-8.json",
+            "from": "the levels (Get the levels ready)"
+          }
+        ],
+        "docs": "docs/port/TEXTURE_PACKS.md#export-without-playing",
+        "todo": "The same command as Up Your Arsenal's; not run yet: it waits for the game to start."
+      },
+      {
         "id": "overrides-add",
         "label": "Add an overrides pack",
-        "description": "Copies a pack for Deadlocked (a .zip or a folder with openrac-mod.json) into the game's mods, after checking it. Its textures and models are kept for when the game can be played.",
+        "description": "Copies a pack for Deadlocked (a .zip or a folder with openrac-mod.json) into the game's mods, after checking it. Its textures and models show when the game draws its levels.",
         "kind": "edit",
         "area": "editor",
         "state": "unverified",
@@ -4631,7 +4899,7 @@
       {
         "id": "overrides-stack",
         "label": "Put the mods together",
-        "description": "Puts the overrides packs that are on, in their order, into one folder, as the game will read them once it is playable. A pack for another game is left out and listed.",
+        "description": "Puts the overrides packs that are on, in their order, into one folder, as the game reads them. A pack for another game is left out and listed.",
         "kind": "edit",
         "area": "editor",
         "state": "unverified",
@@ -4652,29 +4920,225 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac4/ntsc/levels-4.json",
-            "from": "the levels (Read the levels for packs)"
+            "path": "assets/port/rac4/ntsc/levels-8.json",
+            "from": "the levels (Get the levels ready)"
           }
         ],
         "docs": "extractor/MODDING.md",
-        "todo": "Run it from the desktop app. Nothing reads the stack until the game is playable."
+        "todo": "Run it from the desktop app."
+      },
+      {
+        "id": "disc-files",
+        "label": "Unpack the disc's files",
+        "description": "Writes your disc's data out as files, with the map the game reads them by: the game reads these files, never the disc image. A few minutes and about as much space as the disc, once.",
+        "kind": "build",
+        "area": "port",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/extractor.py",
+          "{disc}",
+          "--game",
+          "rac4",
+          "--extract",
+          "--validate",
+          "--proj-path",
+          "{data}"
+        ],
+        "cwd": ".",
+        "requires": [
+          "disc",
+          "python"
+        ],
+        "makes": "{data}/iso_data/rac4/sectors.tsv",
+        "docs": "port/assets/disc/README.md",
+        "todo": "Run it from the desktop app. Set-up writes the same files; this step is for a set-up that has only the image and the boot executable. The boot executable is a loader round the packed game: it is unpacked into programs/ (tools/openrac_common/disc_files.py).",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows",
+          "android"
+        ]
+      },
+      {
+        "id": "port-build",
+        "label": "Build the game",
+        "description": "Compiles Deadlocked's decompiled C for this computer (openrac-rac4-ntsc), with the code still in assembly translated from your disc. A few minutes the first time; later builds redo only what changed.",
+        "kind": "build",
+        "area": "port",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/build_port.py",
+          "rac4-ntsc",
+          "--disc",
+          "{disc}",
+          "--probe-baker"
+        ],
+        "cwd": ".",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "requires": [
+          "disc",
+          "python"
+        ],
+        "docs": "port/game/rac4-ntsc/README.md",
+        "todo": "Run it from the desktop app. --disc {disc}: hostgen translates the functions the decompilation has only as assembly from the disc's own program (hostgen.json \"from_assembly\"); drop it once all of them are C, as Up Your Arsenal's."
+      },
+      {
+        "id": "probe-bake",
+        "label": "Prepare the enhanced lighting",
+        "description": "Prepares interior lighting, bounced light and reflections from your extracted levels, for Enhanced graphics. Native workers share CPU and memory budgets; verified cached levels are reused.",
+        "kind": "build",
+        "area": "port",
+        "state": "unverified",
+        "program": "{artifact}",
+        "args": [
+          "--bake-all",
+          "--levels-dir",
+          "{root}/assets/port/rac4/ntsc",
+          "--output-dir",
+          "{data}/probes/ntsc",
+          "--jobs",
+          "0",
+          "--update"
+        ],
+        "output": "{data}/probes/ntsc",
+        "cwd": ".",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows",
+          "android"
+        ],
+        "requires": [
+          "artifact"
+        ],
+        "artifact": "port/build/release/openrac-enhanced-baker.exe",
+        "needs": [
+          {
+            "path": "assets/port/rac4/ntsc/levels-8.json",
+            "from": "the levels (Get the levels ready)"
+          }
+        ],
+        "docs": "port/polaris/enhanced/lighting/README.md",
+        "todo": "The same baker as Up Your Arsenal's. It needs Deadlocked's own lighting profiles (port/polaris/enhanced/lighting/profiles) before the launcher's Enhanced page offers it (launcher/core/src/enhanced.rs, supported)."
+      },
+      {
+        "id": "port-rebuild",
+        "label": "Rebuild the game from scratch",
+        "description": "Deletes everything built before and compiles Deadlocked again from the start, keeping the decompilation and disc it was built from. The launcher offers this when the game was built from an older checkout. A few minutes.",
+        "kind": "build",
+        "area": "port",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/build_port.py",
+          "rac4-ntsc",
+          "--disc",
+          "{disc}",
+          "--clean"
+        ],
+        "cwd": ".",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "requires": [
+          "disc",
+          "python"
+        ],
+        "docs": "port/game/rac4-ntsc/README.md"
       },
       {
         "id": "play",
         "label": "Play",
-        "description": "The game as a native PC program: its decompiled C built for this computer, drawn by OpenRAC's own renderer, with the assets from your disc.",
+        "description": "Deadlocked as a native PC program: its decompiled C built for this computer, drawn by OpenRAC's own renderer, with the data from your disc.",
         "kind": "play",
         "area": "port",
-        "state": "planned",
-        "docs": "port/game/README.md",
-        "todo": "openrac-rac4-ntsc builds from this version's decompilation (port/, cmake --preset release); before it runs it needs the game's main in port/game/rac4-ntsc/hostgen.json and its library table (port/game/README.md). rac1/pal is furthest along."
+        "state": "unverified",
+        "warning": "Deadlocked is an early port: parts can still be missing or drawn wrong. Keep a copy of your memory card folder somewhere else.",
+        "docs": "port/game/rac4-ntsc/README.md",
+        "todo": "Played on Windows only so far: run it from the desktop app on the other systems.",
+        "program": "{artifact}",
+        "args": [
+          "--data",
+          "{data}",
+          "--window",
+          "--levels",
+          "{root}/assets/port/rac4/ntsc"
+        ],
+        "platforms": [
+          "linux",
+          "macos",
+          "windows",
+          "android"
+        ],
+        "requires": [
+          "artifact"
+        ],
+        "artifact": "port/build/release/openrac-rac4-ntsc.exe",
+        "needs": [
+          {
+            "path": "{data}/iso_data/rac4/sectors.tsv",
+            "from": "the disc's files (Unpack the disc's files)"
+          },
+          {
+            "path": "assets/port/rac4/ntsc/levels-8.json",
+            "from": "the levels (Get the levels ready)"
+          }
+        ]
+      },
+      {
+        "id": "play-edited",
+        "label": "Play with your edits",
+        "description": "The game with your mods: the overrides packs you switched on (textures, models) and the levels you packed, read in place of the disc's. Without any mods it plays the disc's.",
+        "kind": "play",
+        "area": "port",
+        "state": "unverified",
+        "docs": "port/game/rac4-ntsc/README.md",
+        "todo": "Built like Play. The Mods page runs overrides-stack first, which writes {data}/mods/ntsc.",
+        "program": "{artifact}",
+        "args": [
+          "--data",
+          "{data}",
+          "--window",
+          "--levels",
+          "{root}/assets/port/rac4/ntsc",
+          "--mods",
+          "{data}/mods/ntsc"
+        ],
+        "platforms": [
+          "linux",
+          "macos",
+          "windows",
+          "android"
+        ],
+        "requires": [
+          "artifact"
+        ],
+        "artifact": "port/build/release/openrac-rac4-ntsc.exe",
+        "needs": [
+          {
+            "path": "{data}/iso_data/rac4/sectors.tsv",
+            "from": "the disc's files (Unpack the disc's files)"
+          },
+          {
+            "path": "assets/port/rac4/ntsc/levels-8.json",
+            "from": "the levels (Get the levels ready)"
+          }
+        ]
       }
     ],
     "rac4/pal": [
       {
         "id": "port-levels",
-        "label": "Read the levels for packs",
-        "description": "Reads its 47 levels (the campaign, the multiplayer maps and their split-screen copies) from your disc into the layout texture and model packs are made from, in assets/port/rac4/pal. A few minutes and a few GB, once. The game is not playable yet: this is for making packs.",
+        "label": "Get the levels ready",
+        "description": "Reads its 47 levels (the campaign, the multiplayer maps and their split-screen copies) from your disc into the form the game draws them in, and texture and model packs are made from, in assets/port/rac4/pal. A few minutes and a few GB, once.",
         "kind": "build",
         "area": "port",
         "state": "unverified",
@@ -4698,7 +5162,7 @@
           "disc",
           "python"
         ],
-        "artifact": "assets/port/rac4/pal/levels-4.json",
+        "artifact": "assets/port/rac4/pal/levels-8.json",
         "docs": "extractor/README.md",
         "todo": "Run it from the desktop app. From a shell on macOS (2026-10-20) the same command read every level of this disc (extractor/README.md, \"The later games\")."
       },
@@ -4735,8 +5199,8 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac4/pal/levels-4.json",
-            "from": "the levels (Read the levels for packs)"
+            "path": "assets/port/rac4/pal/levels-8.json",
+            "from": "the levels (Get the levels ready)"
           }
         ],
         "docs": "extractor/MODDING.md",
@@ -4766,8 +5230,8 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac4/pal/levels-4.json",
-            "from": "the levels (Read the levels for packs)"
+            "path": "assets/port/rac4/pal/levels-8.json",
+            "from": "the levels (Get the levels ready)"
           }
         ],
         "docs": "extractor/MODDING.md",
@@ -4776,7 +5240,7 @@
       {
         "id": "overrides-add",
         "label": "Add an overrides pack",
-        "description": "Copies a pack for Deadlocked (a .zip or a folder with openrac-mod.json) into the game's mods, after checking it. Its textures and models are kept for when the game can be played.",
+        "description": "Copies a pack for Deadlocked (a .zip or a folder with openrac-mod.json) into the game's mods, after checking it. Its textures and models show when the game draws its levels.",
         "kind": "edit",
         "area": "editor",
         "state": "unverified",
@@ -4798,7 +5262,7 @@
       {
         "id": "overrides-stack",
         "label": "Put the mods together",
-        "description": "Puts the overrides packs that are on, in their order, into one folder, as the game will read them once it is playable. A pack for another game is left out and listed.",
+        "description": "Puts the overrides packs that are on, in their order, into one folder, as the game reads them. A pack for another game is left out and listed.",
         "kind": "edit",
         "area": "editor",
         "state": "unverified",
@@ -4819,22 +5283,218 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac4/pal/levels-4.json",
-            "from": "the levels (Read the levels for packs)"
+            "path": "assets/port/rac4/pal/levels-8.json",
+            "from": "the levels (Get the levels ready)"
           }
         ],
         "docs": "extractor/MODDING.md",
-        "todo": "Run it from the desktop app. Nothing reads the stack until the game is playable."
+        "todo": "Run it from the desktop app."
+      },
+      {
+        "id": "disc-files",
+        "label": "Unpack the disc's files",
+        "description": "Writes your disc's data out as files, with the map the game reads them by: the game reads these files, never the disc image. A few minutes and about as much space as the disc, once.",
+        "kind": "build",
+        "area": "port",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/extractor.py",
+          "{disc}",
+          "--game",
+          "rac4",
+          "--extract",
+          "--validate",
+          "--proj-path",
+          "{data}"
+        ],
+        "cwd": ".",
+        "requires": [
+          "disc",
+          "python"
+        ],
+        "makes": "{data}/iso_data/rac4/sectors.tsv",
+        "docs": "port/assets/disc/README.md",
+        "todo": "Run it from the desktop app. Set-up writes the same files; this step is for a set-up that has only the image and the boot executable. The boot executable is a loader round the packed game: it is unpacked into programs/ (tools/openrac_common/disc_files.py).",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows",
+          "android"
+        ]
+      },
+      {
+        "id": "port-build",
+        "label": "Build the game",
+        "description": "Compiles Deadlocked's decompiled C for this computer (openrac-rac4-pal), with the code still in assembly translated from your disc. A few minutes the first time; later builds redo only what changed.",
+        "kind": "build",
+        "area": "port",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/build_port.py",
+          "rac4-pal",
+          "--disc",
+          "{disc}",
+          "--probe-baker"
+        ],
+        "cwd": ".",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "requires": [
+          "disc",
+          "python"
+        ],
+        "docs": "port/game/rac4-ntsc/README.md",
+        "todo": "Run it from the desktop app. --disc {disc}: hostgen translates the functions the decompilation has only as assembly from the disc's own program (hostgen.json \"from_assembly\"); drop it once all of them are C, as Up Your Arsenal's."
+      },
+      {
+        "id": "probe-bake",
+        "label": "Prepare the enhanced lighting",
+        "description": "Prepares interior lighting, bounced light and reflections from your extracted levels, for Enhanced graphics. Native workers share CPU and memory budgets; verified cached levels are reused.",
+        "kind": "build",
+        "area": "port",
+        "state": "unverified",
+        "program": "{artifact}",
+        "args": [
+          "--bake-all",
+          "--levels-dir",
+          "{root}/assets/port/rac4/pal",
+          "--output-dir",
+          "{data}/probes/pal",
+          "--jobs",
+          "0",
+          "--update"
+        ],
+        "output": "{data}/probes/pal",
+        "cwd": ".",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows",
+          "android"
+        ],
+        "requires": [
+          "artifact"
+        ],
+        "artifact": "port/build/release/openrac-enhanced-baker.exe",
+        "needs": [
+          {
+            "path": "assets/port/rac4/pal/levels-8.json",
+            "from": "the levels (Get the levels ready)"
+          }
+        ],
+        "docs": "port/polaris/enhanced/lighting/README.md",
+        "todo": "The same baker as Up Your Arsenal's. It needs Deadlocked's own lighting profiles (port/polaris/enhanced/lighting/profiles) before the launcher's Enhanced page offers it (launcher/core/src/enhanced.rs, supported)."
+      },
+      {
+        "id": "port-rebuild",
+        "label": "Rebuild the game from scratch",
+        "description": "Deletes everything built before and compiles Deadlocked again from the start, keeping the decompilation and disc it was built from. The launcher offers this when the game was built from an older checkout. A few minutes.",
+        "kind": "build",
+        "area": "port",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/build_port.py",
+          "rac4-pal",
+          "--disc",
+          "{disc}",
+          "--clean"
+        ],
+        "cwd": ".",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "requires": [
+          "disc",
+          "python"
+        ],
+        "docs": "port/game/rac4-ntsc/README.md"
       },
       {
         "id": "play",
         "label": "Play",
-        "description": "The game as a native PC program: its decompiled C built for this computer, drawn by OpenRAC's own renderer, with the assets from your disc.",
+        "description": "Deadlocked as a native PC program: its decompiled C built for this computer, drawn by OpenRAC's own renderer, with the data from your disc.",
         "kind": "play",
         "area": "port",
-        "state": "planned",
-        "docs": "port/game/README.md",
-        "todo": "openrac-rac4-pal builds from this version's decompilation (port/, cmake --preset release); before it runs it needs the game's main in port/game/rac4-pal/hostgen.json and its library table (port/game/README.md). rac1/pal is furthest along."
+        "state": "unverified",
+        "warning": "Deadlocked is an early port: parts can still be missing or drawn wrong. Keep a copy of your memory card folder somewhere else.",
+        "docs": "port/game/rac4-ntsc/README.md",
+        "todo": "Run it from the desktop app, then take \"unready\" out of games/rac4/game.json (launcher/docs/INTEGRATION.md, \"A game that is not ready yet\").",
+        "program": "{artifact}",
+        "args": [
+          "--data",
+          "{data}",
+          "--window",
+          "--levels",
+          "{root}/assets/port/rac4/pal"
+        ],
+        "platforms": [
+          "linux",
+          "macos",
+          "windows",
+          "android"
+        ],
+        "requires": [
+          "artifact"
+        ],
+        "artifact": "port/build/release/openrac-rac4-pal.exe",
+        "needs": [
+          {
+            "path": "{data}/iso_data/rac4/sectors.tsv",
+            "from": "the disc's files (Unpack the disc's files)"
+          },
+          {
+            "path": "assets/port/rac4/pal/levels-8.json",
+            "from": "the levels (Get the levels ready)"
+          }
+        ]
+      },
+      {
+        "id": "play-edited",
+        "label": "Play with your edits",
+        "description": "The game with your mods: the overrides packs you switched on (textures, models) and the levels you packed, read in place of the disc's. Without any mods it plays the disc's.",
+        "kind": "play",
+        "area": "port",
+        "state": "unverified",
+        "docs": "port/game/rac4-ntsc/README.md",
+        "todo": "Built like Play. The Mods page runs overrides-stack first, which writes {data}/mods/pal.",
+        "program": "{artifact}",
+        "args": [
+          "--data",
+          "{data}",
+          "--window",
+          "--levels",
+          "{root}/assets/port/rac4/pal",
+          "--mods",
+          "{data}/mods/pal"
+        ],
+        "platforms": [
+          "linux",
+          "macos",
+          "windows",
+          "android"
+        ],
+        "requires": [
+          "artifact"
+        ],
+        "artifact": "port/build/release/openrac-rac4-pal.exe",
+        "needs": [
+          {
+            "path": "{data}/iso_data/rac4/sectors.tsv",
+            "from": "the disc's files (Unpack the disc's files)"
+          },
+          {
+            "path": "assets/port/rac4/pal/levels-8.json",
+            "from": "the levels (Get the levels ready)"
+          }
+        ]
       }
     ],
     "rac5/ntsc": [
@@ -4892,14 +5552,295 @@
         "docs": "games/rac5/decomp/LEGAL.md"
       },
       {
+        "id": "disc-files",
+        "label": "Unpack the disc's files",
+        "description": "Writes your disc's data out as files, with the map the game reads them by. A minute and about as much space as the disc, once.",
+        "kind": "build",
+        "area": "port",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/extractor.py",
+          "{disc}",
+          "--game",
+          "rac5",
+          "--extract",
+          "--validate",
+          "--proj-path",
+          "{data}"
+        ],
+        "cwd": ".",
+        "requires": [
+          "disc",
+          "python"
+        ],
+        "makes": "{data}/iso_data/rac5/sectors.tsv",
+        "docs": "port/assets/disc/README.md",
+        "todo": "Run it from the desktop app. From a shell on Windows (2026-12-26) the same command wrote the files of this disc and their map.",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ]
+      },
+      {
+        "id": "port-build",
+        "label": "Build the game",
+        "description": "Compiles Size Matters' decompiled C for this computer (openrac-rac5-ntsc). Some minutes the first time; later builds redo only what changed.",
+        "kind": "build",
+        "area": "port",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/build_port.py",
+          "rac5-ntsc",
+          "--disc",
+          "{disc}"
+        ],
+        "cwd": ".",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "requires": [
+          "disc",
+          "python"
+        ],
+        "docs": "port/game/rac5-ntsc/README.md",
+        "todo": "Run it from the desktop app. A build without --disc plays the same."
+      },
+      {
+        "id": "port-rebuild",
+        "label": "Rebuild the game from scratch",
+        "description": "Deletes everything built before and compiles Size Matters again from the start, keeping the decompilation and disc it was built from. The launcher offers this when the game was built from an older checkout. Some minutes.",
+        "kind": "build",
+        "area": "port",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/build_port.py",
+          "rac5-ntsc",
+          "--disc",
+          "{disc}",
+          "--clean"
+        ],
+        "cwd": ".",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "requires": [
+          "disc",
+          "python"
+        ],
+        "docs": "port/game/rac5-ntsc/README.md"
+      },
+      {
         "id": "play",
         "label": "Play",
-        "description": "The game as a native PC program: its decompiled C built for this computer, drawn by OpenRAC's own renderer, with the assets from your disc.",
+        "description": "Size Matters as a native PC program: its decompiled C built for this computer, drawn by OpenRAC's own renderer, with the files read from your disc.",
         "kind": "play",
         "area": "port",
-        "state": "planned",
-        "docs": "port/game/README.md",
-        "todo": "There is no qualified compiler or game-wide decompilation yet (games/rac5/README.md); the port comes after."
+        "state": "unverified",
+        "docs": "port/game/rac5-ntsc/README.md",
+        "warning": "Size Matters is a new port. It is not released yet and may have bugs. Keep a copy of your memory card folder somewhere else.",
+        "todo": "Run it from the desktop app on each platform. From a shell on Windows, openrac-rac5-ntsc --data <set-up folder> --window plays from the title to the end of the game (port/game/rac5-ntsc/README.md).",
+        "program": "{artifact}",
+        "args": [
+          "--data",
+          "{data}",
+          "--window"
+        ],
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "requires": [
+          "artifact"
+        ],
+        "artifact": "port/build/release/openrac-rac5-ntsc.exe",
+        "needs": [
+          {
+            "path": "{data}/iso_data/rac5/sectors.tsv",
+            "from": "the disc's files (Unpack the disc's files)"
+          }
+        ]
+      }
+    ],
+    "rac5/pal": [
+      {
+        "id": "disc-verify",
+        "label": "Check your disc",
+        "description": "Checks your Size Matters image against the pinned European disc: its size, SHA-1 and SHA-256, and the boot executable's.",
+        "kind": "setup",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/disc.py",
+          "verify",
+          "baserom/SCES_550.19.iso"
+        ],
+        "requires": [
+          "python",
+          "inputs"
+        ],
+        "docs": "games/rac5/decomp/README.md",
+        "todo": "Runs from games/rac5/decomp with the image placed in its baserom/ (python3 tools/openrac.py setup rac5/pal)."
+      },
+      {
+        "id": "tests",
+        "label": "Test the project's tools",
+        "description": "The project's unit tests (no disc needed), as its CI runs them.",
+        "kind": "check",
+        "state": "connected",
+        "program": "{python}",
+        "args": [
+          "-m",
+          "unittest",
+          "discover",
+          "-s",
+          "tests"
+        ],
+        "requires": [
+          "python"
+        ],
+        "docs": "games/rac5/decomp/README.md"
+      },
+      {
+        "id": "repo-check",
+        "label": "Check the repository rules",
+        "description": "Makes sure no game data, build output or toolchain is in Git, as the project's CI does.",
+        "kind": "check",
+        "state": "connected",
+        "program": "{python}",
+        "args": [
+          "tools/check_repository.py"
+        ],
+        "requires": [
+          "python"
+        ],
+        "docs": "games/rac5/decomp/LEGAL.md"
+      },
+      {
+        "id": "disc-files",
+        "label": "Unpack the disc's files",
+        "description": "Writes your disc's data out as files, with the map the game reads them by. A minute and about as much space as the disc, once.",
+        "kind": "build",
+        "area": "port",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/extractor.py",
+          "{disc}",
+          "--game",
+          "rac5",
+          "--extract",
+          "--validate",
+          "--proj-path",
+          "{data}"
+        ],
+        "cwd": ".",
+        "requires": [
+          "disc",
+          "python"
+        ],
+        "makes": "{data}/iso_data/rac5/sectors.tsv",
+        "docs": "port/assets/disc/README.md",
+        "todo": "Run it from the desktop app. From a shell on Windows (2026-12-27) the same command wrote the files of this disc and their map.",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ]
+      },
+      {
+        "id": "port-build",
+        "label": "Build the game",
+        "description": "Compiles Size Matters' decompiled C, PAL's where the two releases differ, for this computer (openrac-rac5-pal). Some minutes the first time; later builds redo only what changed.",
+        "kind": "build",
+        "area": "port",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/build_port.py",
+          "rac5-pal",
+          "--disc",
+          "{disc}"
+        ],
+        "cwd": ".",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "requires": [
+          "disc",
+          "python"
+        ],
+        "docs": "port/game/rac5-pal/README.md",
+        "todo": "Run it from the desktop app. A build without --disc plays the same."
+      },
+      {
+        "id": "port-rebuild",
+        "label": "Rebuild the game from scratch",
+        "description": "Deletes everything built before and compiles Size Matters again from the start, keeping the decompilation and disc it was built from. The launcher offers this when the game was built from an older checkout. Some minutes.",
+        "kind": "build",
+        "area": "port",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/build_port.py",
+          "rac5-pal",
+          "--disc",
+          "{disc}",
+          "--clean"
+        ],
+        "cwd": ".",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "requires": [
+          "disc",
+          "python"
+        ],
+        "docs": "port/game/rac5-pal/README.md"
+      },
+      {
+        "id": "play",
+        "label": "Play",
+        "description": "Size Matters as a native PC program: its decompiled C built for this computer, drawn by OpenRAC's own renderer, with the files read from your disc.",
+        "kind": "play",
+        "area": "port",
+        "state": "unverified",
+        "docs": "port/game/rac5-pal/README.md",
+        "warning": "Size Matters is a new port. It is not released yet and may have bugs. Keep a copy of your memory card folder somewhere else.",
+        "todo": "Run it from the desktop app on each platform. From a shell on Windows, openrac-rac5-pal --data <set-up folder> --window plays from the title to the end of the game (port/game/rac5-pal/README.md).",
+        "program": "{artifact}",
+        "args": [
+          "--data",
+          "{data}",
+          "--window"
+        ],
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "requires": [
+          "artifact"
+        ],
+        "artifact": "port/build/release/openrac-rac5-pal.exe",
+        "needs": [
+          {
+            "path": "{data}/iso_data/rac5/sectors.tsv",
+            "from": "the disc's files (Unpack the disc's files)"
+          }
+        ]
       }
     ],
     "rac6/ntsc": [

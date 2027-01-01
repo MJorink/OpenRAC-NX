@@ -15,8 +15,11 @@
  * the single-player levels; the tint's four words, the add-back weight follow it), `twice` the
  * byte that blurs the largest copy once more, `list` the display list's write pointer. */
 typedef struct Rac3Glow {
+    /* The word the glow sets for the frame. */
     gaddr word;
+    /* The byte that blurs the largest copy once more. */
     gaddr twice;
+    /* The display list's write pointer. */
     gaddr list;
 } Rac3Glow;
 
@@ -24,17 +27,16 @@ typedef struct Rac3Glow {
 int rac3_screen_glow(const Rac3Glow* glow);
 /* The glow's second half: the word cleared (the add-back is part of the recorded pass). */
 int rac3_screen_glow_end(const Rac3Glow* glow);
-/* The second effect: the frame blurred and mixed back, at the list's place. */
-int rac3_screen_soften(gaddr list);
+/* The second effect: the frame blurred and mixed back with the distance, at the list's place;
+ * `view` is the program's view context, whose near and far planes the game's depth is made from. */
+int rac3_screen_soften(gaddr list, gaddr view);
 
-/* The port pictures the frame copies are kept as (GetEffectTex's handles -1 and -2). */
-#define RAC3_FRAME_COPY_LARGE 0x52330010u
-#define RAC3_FRAME_COPY_SMALL 0x52330011u
-
-/* GetEffectTex's handle -1 or -2: the frame as drawn so far kept as the picture
- * rac3_frame_copy_picture(handle) names, at the list's place, and the TEX0 the game's own code
- * gives (from its allocator, kept in `cache` for the frame). */
-long long rac3_frame_copy(int handle, gaddr cache, gaddr list);
-uint32_t rac3_frame_copy_picture(int handle);
+/* How many times wider than the game's the view being drawn is: the picture's own share
+ * (openrac_game_picture_wider), and more for one of two players' views, which is given the whole
+ * width the picture gained (mp_maps.c, widen_view). The view tests and the sea's grid open by it. */
+float rac3_view_wider(void);
+/* The left and right side of the view being drawn as the window shows it, in the whole screen's 2D
+ * pixels: past the game's screen in a wider picture (mp_maps.c). */
+void rac3_view_sides(float* left, float* right);
 
 #endif

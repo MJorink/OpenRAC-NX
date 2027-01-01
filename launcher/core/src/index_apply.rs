@@ -68,6 +68,8 @@ pub struct ApplyResult {
     /// The ids installed (or turned on), in order.
     pub done: Vec<String>,
     pub packs: Vec<AppliedPack>,
+    /// The overrides' packs made from maps.
+    pub maps: Vec<String>,
     /// The mod that failed and why; the rest were not tried.
     pub failed: Option<ModError>,
     /// Not tried after the failure.
@@ -185,7 +187,9 @@ pub fn apply(
             let installed =
                 remote::install_checked(ctx, &source_url(m), &m.id, m.asset.as_ref()).map_err(ModError::from)?;
             let version = match &installed {
-                RemoteInstalled::Plugin { version, .. } | RemoteInstalled::Pack { version, .. } => version,
+                RemoteInstalled::Plugin { version, .. }
+                | RemoteInstalled::Pack { version, .. }
+                | RemoteInstalled::Map { version, .. } => version,
             };
             if *version != m.version {
                 return Err(ModError::new(
@@ -200,12 +204,7 @@ pub fn apply(
             Err(e) => {
                 progress(ApplyProgress { id: m.id.clone(), step: "failed".into(), at, total });
                 let e = e.for_mod(&m.id);
-                // A bad hash or signature is never retried: it is reported.
-                let e = if e.kind == ModErrorKind::UpstreamBad || e.action.is_some() {
-                    e
-                } else {
-                    e.with(ModAction::Retry)
-                };
+                let e = if e.action.is_none() && e.kind.can_retry() { e.with(ModAction::Retry) } else { e };
                 crate::launcher_log::line(&format!("mod install {}: {:?} {}", m.id, e.kind, e.detail));
                 result.failed = Some(e);
                 result.skipped = plan.install[at + 1..].iter().map(|m| m.id.clone()).collect();
@@ -235,6 +234,8 @@ pub fn apply(
             }
             RemoteInstalled::Plugin { .. } => {}
             RemoteInstalled::Pack { id, version, path } => result.packs.push(AppliedPack { id, version, path }),
+            // A map is in the packs already (remote::install_map): the page only shows them again.
+            RemoteInstalled::Map { pack, .. } => result.maps.push(pack),
         }
         result.done.push(m.id.clone());
         progress(ApplyProgress { id: m.id.clone(), step: "done".into(), at, total });
@@ -305,8 +306,19 @@ type Settings = std::collections::BTreeMap<String, serde_json::Map<String, serde
 /// Puts back what an update set changed before it failed: each replaced mod rolled back to the
 /// version kept in `.previous`, each new one removed.
 fn undo(ctx: &remote::Context, had: &[String], result: &mut ApplyResult) {
+    let sources = remote::read_sources(ctx.dir);
     for id in result.done.iter().rev() {
-        let back = if had.contains(id) {
+        let map = sources.mods.get(id).filter(|s| s.kind == remote::MAP).and_then(|s| s.maps.get(ctx.version));
+        let back = if let (Some(map), false) = (map, had.contains(id)) {
+            // A new map: its pack goes, and the map is forgotten.
+            ctx.maps
+                .ok_or_else(|| "no overrides folder".to_string())
+                .and_then(|t| crate::overrides::remove(t.overrides, &map.pack))
+                .and_then(|_| remote::forget_map_pack(ctx.dir, &map.pack))
+        } else if map.is_some() {
+            // An updated map has no earlier copy kept: it stays at the new version.
+            Err("a map is not rolled back".to_string())
+        } else if had.contains(id) {
             plugins::roll_back(ctx.dir, ctx.game, ctx.version, id).map(|_| ())
         } else {
             plugins::remove(ctx.dir, ctx.game, ctx.version, id).and_then(|_| remote::forget(ctx.dir, id))
@@ -419,7 +431,7 @@ mod tests {
             repo: format!("https://github.com/{OWNER_REPO}"),
             path: id.into(),
             tag,
-            asset: Some(Asset { asset, sha256: sha(&zip), size: zip.len() as u64 }),
+            asset: Some(Asset { asset, sha256: sha(&zip), size: zip.len() as u64, ..Default::default() }),
             impact: vec![],
             hooks: vec![],
             enable: false,
@@ -435,6 +447,7 @@ mod tests {
             platform: Some("linux-x86_64"),
             fetch: hub,
             hosts: remote::Hosts { api: API.into(), raw: RAW.into(), ..Default::default() },
+            maps: None,
         }
     }
 

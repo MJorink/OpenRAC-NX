@@ -24,3 +24,5 @@
 -keep class dev.openrac.game.** { *; }
 # OpenRAC's Tauri plugin is found by name (src-tauri/src/android.rs).
 -keep class dev.openrac.launcher.OpenracPlugin { *; }
+# The player's profile is called from native code by name (src-tauri/src/player_service.rs).
+-keep class dev.openrac.launcher.LauncherLink { *; }

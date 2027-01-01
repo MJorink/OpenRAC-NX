@@ -1,0 +1,57 @@
+# Publish a dev release: after every release build and every check of a release/dev push, the
+# staging draft gets its latest.json and is published as launcher-dev-X.Y.Z-dev.N, the Development
+# channel (launcher-dev-develop) names it and the release pull request is merged. A failed build
+# or check skips it. .crow/scripts/ci.sh dev-publish.
+labels:
+  platform: linux/amd64
+
+when:
+  - event: push
+    branch: release/dev
+
+# The builds must all be there. A check left out of the pipeline (path filters) does not hold it.
+depends_on:
+  - dev-build-linux
+  - dev-build-linux-arm64
+  - dev-build-android
+  - windows-games
+  - dev-build-windows
+  - dev-build-macos
+  - name: lint-repo
+    optional: true
+  - name: repo-tests
+    optional: true
+  - name: lint-launcher
+    optional: true
+  - name: launcher-linux
+    optional: true
+  - name: launcher-pages
+    optional: true
+  - name: launcher-windows
+    optional: true
+  - name: port-linux
+    optional: true
+  - name: port-windows
+    optional: true
+  - name: enhanced-vulkan
+    optional: true
+  - name: sdk
+    optional: true
+
+clone:
+  - name: clone
+    image: codefloe.com/crow-plugins/clone:1.3.1@sha256:caaaeba9760cbe90fea2205eb1ce529642bf1edc57af82ec4e91fc93f4954b69
+    settings:
+      recursive: false
+      lfs: false
+      # Only the scripts and this commit are read.
+      depth: 1
+
+steps:
+  - name: publish
+    image: ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+    environment:
+      FORGEJO_REPO_TOKEN:
+        from_secret: forgejo_repo_token
+    commands:
+      - bash .crow/scripts/ci.sh dev-publish

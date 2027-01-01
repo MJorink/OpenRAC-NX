@@ -13,7 +13,7 @@ every level: state changes, the update in a scene. Rac1 has the same pattern. As
 with all its registers (`level_hooks_by_registers`): the stub's C declaration says nothing of what
 the level's function takes.
 
-`level_twins` (`tables/level_twins.tsv`, written by `port/tools/hostgen/copycalls.py --twins`): 27 such engine
+`level_twins` (`tables/level_twins.tsv`, written by `port/trespasser/translator/links/copycalls.py --twins`): 27 such engine
 functions are entered away from the address their name says (the ammo pickup's update `func_0031FC28`
 at `0x0031FC60`, after leftovers of the function before), so the level catalogue lists their copies
 under level names. Their entry is their address in the port, and their hook calls go through those
@@ -104,6 +104,12 @@ Measured from the programs, not assumed (release_carry.json has each):
   0x10 (the lift button's grey pulse and green, lamps, eyes). The export marks them light slot -2
   (`Format.moby_glow_tail`) and writes the gameplay file's 16 light sets the mobys are lit with
   (`Format.moby_lights`); format 9.
+- Fixed point lights: gameplay header word 0x80 (a count, 12 bytes, then the table the loader copies
+  to `g_circle_zones`). MobyProc (0x2A64B8) adds them to the moving point lights for the mobys with bit
+  0 of +0x7E: Aranos' green light on Ratchet. The table is 64 masks of 16 bytes for x and 64 for y, a
+  bit per light and a mask per 16 units, then 16 bytes a light: u16 position and reach x 64, colour
+  x 4096. Only levels 0, 1, 6 and 8 have any. The port reads the table from the game's memory
+  (`fixed_point_lights`, `game/common/moby_point_light.cpp`).
 - Tie colours: no 64 slot colours in the instance record. The gameplay file's header word 0x94
   holds one entry per instance (a base colour and shift, then 5:5:5:1 slot colours); the game lights
   the slots with the instance's directional set and spreads them over the vertices through the
@@ -163,10 +169,9 @@ drawn by `func_L00_002E2958`'s copies (`levels/shared/L00_002D7940-wipe.c`), lef
   nothing else clears the frame buffer: on the console the picture is what wipes the last frame's
   names. The port drew the picture only after a frame set-up (`func_0027B858`, the splash's and the
   title's), so in the credits it never showed, and the names piled up over the last frame
-  (host/picture.c). In a level's program the picture is now drawn where the transfer is, after the
-  world's marker (a level's tick without a world goes over the picture shown last, and only what
-  follows the marker is drawn over it), with the depth test set to pass (the last tick leaves it at
-  GREATER). A wider picture gets the blurred sides the title has. The names' short streaks while
+  (host/picture.c). In a level's program the picture is now drawn where the transfer is, after an
+  empty world (`openrac_frame_world(0)`): a level's tick without a world goes over the picture shown
+  last, and only what follows the world's place is drawn over it. A wider picture gets the blurred sides the title has. The names' short streaks while
   they slide in are the game's own (`func_L00_002E2C30` draws each moving name several times).
 - **Skipping, a PC addition.** On the console the update ends the credits on R2 pressed (the pad
   block's +0x1A4 & 2): the credits word goes to 1 if it was 0, as the ending's last page leaves it,
@@ -248,14 +253,14 @@ its two C callers in `0x002D5E98.c` still pass it on as an `int`.
 ## Enhanced graphics
 
 
-Ratchet & Clank's enhanced rendering (`port/enhanced`: probe GI and reflections, sun cascades and
+Ratchet & Clank's enhanced rendering (`port/polaris/enhanced`: probe GI and reflections, sun cascades and
 his shadow map, GTAO, AgX colour, texture upscaling, FSR/ASR, motion blur, volumetric fog, HDR
 output) draws this game too. It is opt-in as there: `enhanced_rendering = 1` (or `OPENRAC_ENHANCED=1`)
 with the Vulkan renderer and the bakes made from the player's own levels; off, the game draws as before.
 
 ```sh
 port/build/release/openrac-enhanced-baker --bake-all --levels-dir <levels> --output-dir <data>/probes/ntsc --jobs 0
-OPENRAC_GL_API=vulkan OPENRAC_ENHANCED=1 port/build/release/openrac-rac2-ntsc --data <data> \
+OPENRAC_ENHANCED=1 port/build/release/openrac-rac2-ntsc --data <data> \
   --levels <levels> --probes <data>/probes/ntsc --window
 ```
 
@@ -263,7 +268,7 @@ Play from the same `<levels>` the baker read: interior inference writes `probe-i
 each level, and the bake is checked against those files. From format 18 the export keeps the
 gameplay copy the planner reads (`bake-inputs/gameplay.bin`): the environment transitions (header
 word 0x84) and the light bank (0x04), `port/assets/world/gameplay.cpp`. Local grids grow from the
-transitions and from Ratchet, the vendor and the crates (`port/enhanced/lighting/profiles/rac2`);
+transitions and from Ratchet, the vendor and the crates (`port/polaris/enhanced/lighting/profiles/rac2`);
 the ship levels and the arenas (5, 10, 15, 22, 23, 25) bake one scene grid
 (`profiles/rac2-ntsc/level_NN`). From format 19 the export also resolves this game's catalog of
 glowing textures (`profiles/rac2-ntsc/emission-materials.json`: lamps, light panels, screens, a lava

@@ -18,7 +18,7 @@
  │ library: all of these for the UI; plan(scope, id) -> command line   │
  │ jobs: child processes, output lines, cancel     detect, config      │
  │ discord: Rich Presence over Discord's local socket                  │
- │ desktop: Linux menu entries, icons    progress_sync: bytematch.dev  │
+ │ desktop: Linux menu entries, icons    progress_sync: openrac.dev    │
  └──────────────────────────────┬──────────────────────────────────────┘
                                 ▼
        the checkout's own tools: tools/extractor.py, tools/openrac.py,
@@ -48,7 +48,7 @@
    data is written only by the extractor, into the install folder; the
    launcher's own files are `launcher.json` in the per-user config folder,
    the progress copy and the Linux desktop files (`core/src/desktop.rs`)
-   ([README.md](../README.md#what-it-writes-and-what-it-connects-to)).
+   ([README.md](../README.md)).
 6. **No emulation.** Nothing the launcher runs interprets the console's
    code or models its hardware; Play is the native port
    ([docs/port](../../docs/port/README.md)).
@@ -71,7 +71,10 @@ gets focus, and when settings change.
 - A _detached_ action (the game, OpenRAC Editor) is started at once through
   `run_action`, which returns id 0. The launcher does not follow it.
 - Anything else joins the queue (`lib/queue.ts`). Jobs run one at a time in
-  order, so two builds never share the build container or a folder. When it
+  order, so two builds never share the build container or a folder. A game is
+  the exception (`mayRunBeside`): it runs beside the jobs of other games, but
+  waits for its own game's jobs, for another game, and for a Rebuild, which
+  deletes the build folder all games share. When it
   is a job's turn, `run_action` starts it and returns its id; output arrives
   as `job-output` events and the end as `job-exit`. Events that arrive before
   `run_action` has returned are kept until the id is known.
@@ -102,6 +105,14 @@ and every game's end) marks the game in the list after a recent crash.
 Every command run and every exit is written to `launcher.log`
 (`core/src/launcher_log.rs`), which goes in the report's .zip.
 
+**The switch to the game.** Play gives the game `OPENRAC_SESSION`
+(`core/src/session.rs`). The game opens with the OpenRAC logo on black and
+writes `openrac-session: shown <id>` once its window draws: the launcher's
+window is minimised then (`src-tauri/src/play_window.rs`; on Wayland it stays
+open), so the player can open it for logs and settings. It comes back on
+`leaving <id>` (the player quit) or when the job ends (a crash).
+See [docs/port/LAUNCHER_SESSION.md](../../docs/port/LAUNCHER_SESSION.md).
+
 **Cancelling.** `cancel_job` stops the job's whole process tree (its own
 process group on Linux and macOS, `taskkill /T` on Windows): a build's
 container or compiler goes with it.
@@ -118,7 +129,12 @@ camelCase) and generated from there into `src/lib/generated/` (below).
 | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `app_info`                                                                                         |                                                                                    | `{version, platform, configFile}`                                                                                                                                           |
 | `relaunch_app`                                                                                     |                                                                                    | restarts the launcher (after an update installed)                                                                                                                           |
+| `title_bar_view`                                                                                   |                                                                                    | `TitleBarView`: the launcher's title bar or the system's, its buttons (title_bar.rs)                                                                                        |
+| `title_bar_apply`                                                                                  |                                                                                    | puts the saved title bar on the window; macOS says it needs a restart                                                                                                       |
+| `window_control`                                                                                   | `action, x?, y?`                                                                   | minimize, maximize, close, drag, double click, window menu, snap layouts                                                                                                    |
 | `launcher_update_check`                                                                            | `{channel}`                                                                        | a newer launcher on that channel, from Tauri's updater (desktop), or null                                                                                                   |
+| `forge_releases`                                                                                   | `{repository, tag?}`                                                               | a Forgejo repository's release by its tag (null: none), or its newest releases                                                                                              |
+| `launcher_python_busy`                                                                             |                                                                                    | whether a tool is using the bundled Python on Windows, checked before downloading and installing an update                                                                  |
 | `get_config` / `save_config`                                                                       | `{config}`                                                                         | `Config` (`core/src/config.rs`)                                                                                                                                             |
 | `detect`                                                                                           |                                                                                    | candidates for the checkout, Python, Docker                                                                                                                                 |
 | `check_root`                                                                                       | `{path}`                                                                           | `{ok, version, message}`: is it an OpenRAC checkout                                                                                                                         |
@@ -164,13 +180,16 @@ camelCase) and generated from there into `src/lib/generated/` (below).
 | `plugins_turn_on` / `plugins_dependents`                                                           | `{game, version, id}` / `{game, id}`                                               | on with its dependencies (`{views, alsoOn}`); the mods that are on and need it                                                                                              |
 | `plugins_orphans` / `plugins_remove_with`                                                          | `{game, id}` / `{game, version, id, also}`                                         | the dependencies only it needed (`Orphan`, `auto`); removes it (or a mod pack) and those                                                                                    |
 | `inspect_saves` / `backup_saves` / `restore_backup`                                                | `{serial}` / `{serial, note}` / `{serial, backupName}`                             | the card's slots and backups; a backup; a restore (refused while the game uses the card)                                                                                    |
-| `file_places` / `open_file_place`                                                                  | `{game?, version?}` / `{id, game?, version?}`                                      | Settings, Files: every folder of the player's files (core `files.rs`), and opens one by its id, made if missing; no other command opens a folder                            |
+| `game_discs` / `set_disc_image`                                                                    | `{game}` / `{game, image}`                                                         | Storage: a game's known discs by region with where each image is (core `disc_choice.rs`), and remembers a picked image as its region's                                      |
+| `file_places` / `open_file_place`                                                                  | `{game?, version?}` / `{id, game?, version?}`                                      | Storage, on a game's page: every folder of the player's files (core `files.rs`), and opens one by its id, made if missing; no other command opens a folder                  |
 | `shortcuts_view` / `shortcuts_set` / `shortcuts_reset`                                             | none / `{id, keys}` (null: the default) / none                                     | Settings, Controls: the game's keyboard shortcuts in the global controls file (core `key_shortcuts.rs`)                                                                     |
-| `export_saves`                                                                                     | `{serial, slot}` (null: all)                                                       | an OpenRAC saves file (`core/src/save_transfer.rs`) where the player chooses; `{saved, slots}`                                                                              |
+| `export_saves`                                                                                     | `{serial, slot, pcsx2?}` (null: all; pcsx2: complete Ratchet 1 or 2 folder ZIP)    | an OpenRAC saves file (`core/src/save_transfer.rs`) where the player chooses; `{saved, slots}`                                                                              |
 | `preview_save_import` / `import_saves`                                                             | `{serial, source}` / `{serial, source, choice}`                                    | what a saves file holds (`SaveImportPreview`); imports it after a backup, replacing or merging slots                                                                        |
 | `save_copy_sources` / `preview_save_copy` / `copy_saves`                                           | `{serial}` / `{from, serial}` / `{from, serial, choice}`                           | the game's other discs with saves (`SaveCopySource`); what copying one's saves would do (`SaveImportPreview`); the copy, after a backup                                     |
 | `read_save`                                                                                        | `{serial, slot}`                                                                   | one slot for the save editor (`core/src/save_edit.rs`, `SaveView`)                                                                                                          |
 | `write_save`                                                                                       | `{serial, slot, fingerprint, change}`                                              | writes the editor's fields or raw chunks, safely (below); the backup and the slot as it now is                                                                              |
+| `read_save_rac3` / `write_save_rac3`                                                               | `{serial, slot}` / add `fingerprint, fields`                                       | Up Your Arsenal slot or the backup and updated slot (`core/src/save_edit_rac3.rs`)                                                                                          |
+| `read_save_rac4` / `write_save_rac4` / `undo_save_rac4`                                            | `{serial, slot, party}` / add `fingerprint, fields` / add `fingerprint, backup`    | Deadlocked slot, backup and updated slot, or undo for just that slot (`core/src/save_edit_rac4.rs`)                                                                         |
 | `reports_list`                                                                                     | `{game}`                                                                           | the game's session logs and crash reports, newest first (`core/src/reports.rs`)                                                                                             |
 | `latest_crash`                                                                                     | `{game, since}`                                                                    | the newest crash report since a time: after the game stopped                                                                                                                |
 | `report_text` / `report_save`                                                                      | `{game, file}`                                                                     | the text to copy; the .zip saved in Downloads and shown (its path, home as `~`)                                                                                             |
@@ -179,25 +198,28 @@ camelCase) and generated from there into `src/lib/generated/` (below).
 | `cancel_job`                                                                                       | `{id}`                                                                             |                                                                                                                                                                             |
 | `open_path`                                                                                        | `{path}` relative to the checkout                                                  | opens it with the system; refuses paths outside the checkout                                                                                                                |
 | `open_url`                                                                                         | `{url}`                                                                            | opens an `https://` address in the browser                                                                                                                                  |
-| `sync_progress_from_web`                                                                           |                                                                                    | fetches bytematch.dev's progress (`core/src/progress_sync.rs`), keeps it in the launcher's progress copy (never the checkout's `progress/summary.json`), returns `Library`  |
+| `sync_progress_from_web`                                                                           |                                                                                    | fetches openrac.dev's progress (`core/src/progress_sync.rs`), keeps it in the launcher's progress copy (never the checkout's `progress/summary.json`), returns `Library`    |
 | `apply_progress_json`                                                                              | `{json}`                                                                           | the same from JSON the page fetched                                                                                                                                         |
 | `set_discord_status`                                                                               | `{status}`                                                                         | sets Discord Rich Presence (idle, viewing, playing)                                                                                                                         |
+| `profile_visibility` / `appear_online`                                                             | none                                                                               | the desk's `ProfileVisibility` / turns off Invisible with the same signed change as the game ([SOCIAL.md](SOCIAL.md#discord))                                               |
 | `pick_disc` (Android)                                                                              |                                                                                    | the system's picker; the image copied into the app (`disc-copy` events), its path or null                                                                                   |
 | `gpu_drivers` (Android)                                                                            |                                                                                    | the GPU driver packages, the one chosen, the device (`OpenracPlugin.kt`)                                                                                                    |
 | `gpu_driver_import` / `_select` / `_remove` (Android)                                              | - / `{id}` (null: the system's) / `{id}`                                           | adds a package's zip; chooses the one the game loads; removes one                                                                                                           |
-| `gpu_renderer_select` (Android)                                                                    | `{renderer}`                                                                       | what the game draws with from its next start: `"vulkan"` or `"gles"`                                                                                                        |
+| `choose_renderer`                                                                                  | `{game, renderer}`                                                                 | what a game draws with, `"vulkan"` or `"opengl"`; null: it picks by itself. Returns `Config`                                                                                |
+| `choose_gpu_driver` (Android)                                                                      | `{game, driver}`                                                                   | a game's GPU driver package, or `"system"`; null: the one picked before. Returns `Config`                                                                                   |
 | `background_status` (Android)                                                                      | `{title, text, percent}`                                                           | the set-up's notification while the launcher is in the background; nulls when the set-up is over                                                                            |
 | `tools_ready` (Android)                                                                            |                                                                                    | waits until the tools the launcher carries are unpacked; an error says why they could not be                                                                                |
 | `update_check` / `update_install` (Android)                                                        | `{channel}` / `{url, signature}`                                                   | a newer launcher on the releases (`core/src/update.rs`), or null; downloads its APK, checks the signature and hands it to Android's installer                               |
 | `game_status` / `game_window` (Android)                                                            | - / `{stop}`                                                                       | `{running, library}`: whether the game runs; brings it back in front, or ends it                                                                                            |
 
-| Event         | Payload                                                                   |
-| ------------- | ------------------------------------------------------------------------- |
-| `job-output`  | `{type: "output", id, stream: "stdout" \| "stderr", line}`                |
-| `job-exit`    | `{type: "exit", id, code, cancelled}`                                     |
-| `disc-copy`   | `{name, copied, total}` (Android: a picked disc's copy)                   |
-| `index-apply` | `{id, step, at, total}`: each mod of a change set being installed         |
-| `open-game`   | the version key: a `--play` start of the open launcher could not start it |
+| Event                | Payload                                                                   |
+| -------------------- | ------------------------------------------------------------------------- |
+| `job-output`         | `{type: "output", id, stream: "stdout" \| "stderr", line}`                |
+| `job-exit`           | `{type: "exit", id, code, cancelled}`                                     |
+| `disc-copy`          | `{name, copied, total}` (Android: a picked disc's copy)                   |
+| `index-apply`        | `{id, step, at, total}`: each mod of a change set being installed         |
+| `open-game`          | the version key: a `--play` start of the open launcher could not start it |
+| `profile-visibility` | the desk's new `ProfileVisibility`, also when the game changes it         |
 
 ### Adding a command
 
@@ -255,7 +277,7 @@ proposal, not a settled choice: the maintainers have not picked a generator
 
 ### The two views
 
-`Config.developer` (Settings, "Developer tools") chooses what the pages show.
+`Config.developer` (Develop, Environment, "Developer details") chooses what the pages show.
 Off, which is the default, a player's view. `lib/player.svelte.ts` answers
 one question, what can the player do with this game now (`playerState`), and
 does it (`playerAct`); `pages/GamePlayer.svelte` shows that answer as its main
@@ -272,8 +294,8 @@ beside it. Each is a button over actions found by id in `actions.json`:
 | Edit levels           | `editor-open`, after `editor-extract` and `editor-import` when the project is not there yet (`runChain` in `lib/app.svelte.ts`) |
 
 On, the game's page gains one row of chips that lead to the Develop tab
-(`pages/Develop.svelte`): a list of the checkout, every version and the
-console, and beside it `components/DeveloperPanel.svelte`: the version's actions as rows
+(`pages/Develop.svelte`): a list of the checkout and every
+version, and beside it `components/DeveloperPanel.svelte`: the version's actions as rows
 (`ActionRow.svelte`), grouped by the action's `area` in `actions.json` so the
 game's two builds are never side by side: "PC port" (`port`), "Decompilation"
 (`decomp`, the default, with the progress), "Level editor" (`editor`: its
@@ -281,7 +303,9 @@ checks; editing is under Mods), then the files and the facts of the version.
 Develop's list shows each version's progress, and "This checkout"
 (`components/DevCheckout.svelte`) the checkout's own actions. On Android,
 Develop has no list and no checkout: it shows the game picked in Games (named
-by a chip, as on Mods), with its versions and the console as tabs. Mods,
+by a chip, as on Mods), with the overview and its versions as tabs. What
+ran is in Activity (`pages/Tasks.svelte`), which can run it again with
+Developer details on. Mods,
 Activity, Develop and the save editor load the first time they are opened
 (`App.svelte`); motion is in `lib/motion.ts` and stops with the system's
 reduced-motion setting. A version whose `play` or `editor-extract` is `planned`
@@ -289,11 +313,13 @@ shows as "not playable yet" or "cannot open this game yet" to a player. A
 first start asks nothing when the checkout and a Python are found
 (`firstRun`).
 
-### A developer's two discs
+### Two discs of a game (the region)
 
-With developer tools on and two versions of a game among the games folder's
-discs, `scan_discs` returns a `DiscChoice` for it (`core/src/disc_choice.rs`)
-and the game's page shows `components/DiscSwitch.svelte` under Play.
+With two versions of a game among the discs the launcher knows (the games
+folder's, or set up before), `scan_discs` returns a `DiscChoice` for it
+(`core/src/disc_choice.rs`), for every player. The year and region over the
+game's name (`components/RegionChip.svelte`, desktop and Android) then opens
+a list of the discs.
 `playerVersion` then plays the chosen version (`lib/discChoice.ts`), so
 Play, the levels, Mods, the saves (the card is the version's serial) and the
 logs (`ReportsBlock` lists only that version's program) follow it. The
@@ -302,9 +328,8 @@ played, as for a player. The levels, the build and the mods already have a
 folder per version; the set-up (`iso_data/<game>`, which the port reads, and
 `decompiler_out`, `out`) is one per game, so `choose_disc` moves the one in
 place to `<game>@<version>` beside it and the chosen version's back, and a
-developer's set-up of the other disc keeps the first aside the same way
-(`before_set_up`). Nothing is extracted again or deleted. Off, or with one
-disc, none of this runs.
+set-up of the other disc keeps the first aside the same way (`before_set_up`).
+Nothing is extracted again or deleted. With one disc, none of this runs.
 
 ### Adding a page
 
@@ -315,8 +340,17 @@ that changes state.
 
 ## The save editor
 
-On the Play page, **Edit** beside a slot of the Save files list opens
-`components/SaveEditor.svelte` over that slot. The format and every field
+On the Play page, **Edit** beside a slot loads the game's editor from
+`components/SaveManagerBlock.svelte`. [Up Your Arsenal](RAC3_SAVE_FORMAT.md)
+and [Deadlocked and Gladiator](RAC4_SAVE_FORMAT.md) share `SaveEditorDialog.svelte`
+and the checked sections and backup write in `core/src/save_sections.rs`.
+`SaveEditorRac3.svelte` and `SaveEditorRac4.svelte` supply the tabs and
+commands with draft checks in `lib/saveEditRac3.ts` and `lib/saveEditRac4.ts`.
+Deadlocked can also edit a party save. Its Undo backs up and restores one
+slot because the regular card restore preserves existing party folders.
+
+For Ratchet & Clank, **Edit** opens `components/SaveEditor.svelte`.
+The format and every field
 are in `core/src/save_edit.rs`, with unit tests on saves built in code (no
 real save file is kept in the repository).
 
@@ -516,11 +550,15 @@ platform runs only if it is a `play` action (`runs_on`), and the others are not
 listed.
 
 **Steam.** Settings' Add to Steam (Linux, macOS, Windows) adds the launcher as one
-non-Steam game with its pictures (`core/src/steam.rs`). Steam reads
-`shortcuts.vdf` when it starts and may write over it, so nothing is written
-while Steam runs: the player closes it and clicks again. Other entries stay
-byte for byte, and the first write keeps `shortcuts.vdf.openrac-bak`. Flathub's
-Steam is refused: its sandbox has no way to start a program outside it.
+non-Steam game with its pictures (`core/src/steam.rs`). Steam keeps its own copy
+of `shortcuts.vdf` while it runs and writes it back when it closes, so an open
+Steam is closed (`-shutdown`), the list written, and Steam opened again. A
+Steam that started the launcher can't be closed: then nothing is added (Start
+OpenRAC outside Steam; Desktop Mode on a Steam Deck). Other entries stay byte
+for byte, and each write keeps a dated copy (the last three). A picture or icon
+the player chose stays; OpenRAC's own old pictures (`steam_retired.txt`) are
+replaced. Flathub's Steam is refused: its sandbox has no way to start a program
+outside it.
 
 **One game from a shortcut.** `openrac-launcher --play <id>` (`rac1-pal`, or the
 key `rac1/pal`), or `openrac-launcher --rac1` (a game by its name alone, for
@@ -541,8 +579,8 @@ it cannot start, the window opens on that game. An open launcher gets the
 argument through single instance and starts the game itself; otherwise the
 launcher hides its window and ends with the game. A game's page offers Add to
 Steam (its own entry: the launcher's stable path, `--play <id>`, the game's
-title, icon and library pictures, found again by name and launch options, never mistaken for the
-launcher's) and, on Linux, Create shortcut (a `.desktop` on the Desktop). Both
+title, icon and library pictures, found again by its launch options, so a
+name the player gives it in Steam stays, never mistaken for the launcher's) and, on Linux, Create shortcut (a `.desktop` on the Desktop). Both
 are hidden on Android and macOS, and the shortcut on Windows.
 
 ### What Linux gets
@@ -563,11 +601,13 @@ else.
 
 **The webview.** Two of WebKitGTK's settings draw nothing on some systems, and
 are turned off there, before GTK starts (`core/src/webkit.rs`): its DMA-BUF
-renderer under Wayland with NVIDIA's own driver, and its accelerated
+renderer under Wayland with an NVIDIA card, and its accelerated
 compositing mode there and on a Steam Deck, where the window opens empty unless the
 launcher is started with `WEBKIT_DISABLE_COMPOSITING_MODE=1`. A value the
 player set is left as it is.
-Elsewhere Settings' Safe rendering turns the same mode off. The launcher turns
+With that mode off, WebKitGTK 2.54 still paints on the GPU, so from there on
+`WEBKIT_DISABLE_DMABUF_RENDERER=1` goes with it, which paints on the CPU.
+Elsewhere Settings' Safe rendering turns the same things off. The launcher turns
 it on by itself when the last start crashed before its window drew a click: a
 `webview-check` file beside `launcher.json` holds the process id until then.
 

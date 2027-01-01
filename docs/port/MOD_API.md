@@ -33,7 +33,7 @@ the files:
 | The port's code, `api_<name>` | `port/game/common/mod_api/<area>.cpp` |
 | Its declaration | `port/game/common/mod_api/internal.h` |
 | `g_api.<name> = api_<name>;` | `fill_api()` in `port/game/common/mods.cpp` |
-| Game-specific code | a field of `openrac_game_play` (`port/game/common/include/openrac/game_host.h`), set in each game's `host/play.c` (rac3: `rac3-pal/host/play.c`) |
+| Game-specific code | a field of `openrac_game_play` (`port/game/common/include/openrac/game_host.h`), set in each game's `host/play.c` (rac3: `rac3-pal/host/play.c`, rac4: `rac4-ntsc/host/play.c`) |
 | The C++ wrapper | `sdk/include/openrac/mod.hpp`, in the area's class |
 | The Luau name | `port/game/common/mod_scripts.cpp` |
 
@@ -122,7 +122,7 @@ says `deprecated:<new member>`.
 - C++ wrapper: `sdk/tests/mod_hpp_test.cpp`. Also test `has_<name>()` with a
   shorter table, as an older port gives.
 - Luau name: `port/tests/mod_scripts_test.cpp`.
-- SDK checks (run by CI in `sdk.yml`): `python3 -m unittest discover -s
+- SDK checks (run by CI in `.crow/sdk.yaml`): `python3 -m unittest discover -s
   sdk/tools`, `gen_api_lock.py --check`, `gen_reference.py --check` and
   `bump_api.py --check`.
 

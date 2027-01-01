@@ -19,7 +19,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) first for how the parts fit.
 | The app: window, header, Games, game pages, Tasks, Settings, first run                        | done; `yarn tauri dev`                                                                                                                                                                                                            |
 | Browser preview with mock data                                                                | done; `yarn dev`                                                                                                                                                                                                                  |
 | Catalogue from `games/*/game.json` and `progress/summary.json`                                | done, tested against this checkout                                                                                                                                                                                                |
-| Disc and input status (names, sizes, links)                                                   | done; checksums are `openrac.py discs`'s, see [Disc verification](#disc-verification)                                                                                                                                             |
+| Disc and input status (names, sizes, links)                                                   | done; checksums are `openrac.py discs`'s, see [Disc verification](#1-disc-verification)                                                                                                                                           |
 | Detecting the checkout, Python, Docker                                                        | done                                                                                                                                                                                                                              |
 | Setting a game up from the player's disc (OpenGOAL's extract and validate)                    | done; the extractor is tested on synthetic images, not yet run on a real disc from the desktop app                                                                                                                                |
 | Play (the native port)                                                                        | **unverified** for rac1/pal on Windows: `port-build` builds the port (tools/build_port.py), `play` runs it; rac2/ntsc's for developers only (`developer`, with a `warning`: it reaches the main menu); **planned** for the others |
@@ -28,7 +28,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) first for how the parts fit.
 | `report-check` for rac1/pal and rac4                                                          | **connected**: the same command lines run from a shell on Linux (they need no disc)                                                                                                                                               |
 | Every other per-game action                                                                   | **unverified** or **planned**: the work below                                                                                                                                                                                     |
 
-After an update the game page offers to rebuild a game built by an older OpenRAC (`port-rebuild`, from scratch). With **Incremental builds (for developers)** on in Settings (`incrementalBuilds`, off by default, under Developer tools) it offers `port-build` instead, which builds only what changed; a build folder with no stamp from `tools/build_port.py` or one built by another OpenRAC version is still built from scratch, and the page says why (`port_build.rs`, `updateStep` in `player.svelte.ts`). The manual "Rebuild the game from scratch" action is unchanged.
+After an update the game page offers to rebuild a game built by an older OpenRAC (`port-rebuild`, from scratch). With **Incremental builds (for developers)** on in Develop, Environment (`incrementalBuilds`, off by default) it offers `port-build` instead, which builds only what changed; a build folder with no stamp from `tools/build_port.py` or one built by another OpenRAC version is still built from scratch, and the page says why (`port_build.rs`, `updateStep` in `player.svelte.ts`). The manual "Rebuild the game from scratch" action is unchanged.
 
 ## Action states
 
@@ -44,6 +44,37 @@ definition is met:
 When you connect an action: set `state`, narrow `platforms` to what you ran it
 on, delete its `todo` (or leave one for the platforms still unchecked), and
 say in the commit body what you ran, where, and what it printed at the end.
+
+### A game that is not ready yet
+
+A game whose port does not play yet says so in one place, `"unready"` in its
+`games/<game>/game.json`: a sentence on why. Its actions stay complete in
+`actions.json`. In one version's entry, the line holds back that disc alone. While
+it is there:
+
+- the launcher takes the port's steps out of the list (build, rebuild, the
+  disc's files, the lighting bake, playing with edits) and shows Play as
+  planned: "Not playable yet" (`core/src/actions.rs`, `hold_back`). Set-up, the
+  levels, exports and packs still work;
+- no installer or APK carries it, and CI does not build it on Windows
+  (`tools/openrac_common/games.py`, `shipped`; `tools/ci_scope.py`,
+  `ready_parts`).
+
+Deadlocked's PAL disc (`games/rac4/game.json`, `versions.pal`) is held back this
+way. To offer it, take the line out and run `python3 -m unittest discover -s tools`:
+`tools/test_shipped_games.py` names whatever the game still lacks.
+
+### A game that is there to be found
+
+`"locked": true` in a game's `game.json` holds its port back the same way, on the
+systems its `"ship"` names, until the player finds it: five clicks on the
+Christmas lights along the top, any of them in any order, or five quick clicks on
+the logo, which is there without the Christmas theme too (`src/lib/unlock.ts`).
+Until then it looks like any game that is not ready: no text hints at it.
+The settings then keep it unlocked (`gamesUnlocked`). Installers carry the game all
+the while. It is a surprise, not a protection: the code is public. Size Matters
+(`games/rac5/game.json`) is held back this way; taking the line out offers it to
+everyone.
 
 ## actions.json
 
@@ -77,7 +108,7 @@ One action:
 | `docs`        |                                                                       | the document for this step, relative to the checkout (`#anchor` allowed); the Docs button opens it                                                                                                               |
 | `todo`        | required while `planned`                                              | for contributors: what is left to do or check                                                                                                                                                                    |
 | `options`     | required with `{option}`                                              | the values `{option}` may take; the UI picks one, anything else is refused                                                                                                                                       |
-| `developer`   | default false                                                         | for developers only: listed and run only with Developer tools on (Settings); a player's launcher neither shows it nor starts it by its name (a game that reaches only its menus)                                 |
+| `developer`   | default false                                                         | for developers only: listed and run only with Developer details on (Develop); a player's launcher neither shows it nor starts it by its name (a game that reaches only its menus)                                |
 | `warning`     |                                                                       | said before the action starts, in a dialog the player must accept ("Play anyway"), and for a `play` action on its game's page: what to expect of a step far from finished                                        |
 
 Placeholders (anything else is rejected by the tests):
@@ -149,8 +180,8 @@ OpenRAC's are:
 | The player picks | "Install via ISO": their own disc image                                         | **Set up from your disc**: the same, `.iso` only                                                                                    |
 | Extract          | `extractor <iso> --extract --validate --proj-path <install>/active/<game>/data` | `tools/extractor.py <iso> --game <game> --extract --validate --proj-path <install>/active/<game>/data`                              |
 | Validate         | the boot executable's serial and hash against its database of known builds      | against `games/<game>/game.json` (serial, SHA-1 of the boot executable); file count and contents hash too once game.json lists them |
-| Decompile        | the assets into the port's formats                                              | **not available yet** ([docs/port/ROADMAP.md](../../docs/port/ROADMAP.md), P2)                                                      |
-| Compile          | build the game                                                                  | **not available yet** (P5)                                                                                                          |
+| Decompile        | the assets into the port's formats                                              | **not available yet**                                                                                                               |
+| Compile          | build the game                                                                  | **not available yet**                                                                                                               |
 | Play             | `gk -boot -fakeiso --proj-path …`                                               | the native port, when it exists: the `play` action (planned)                                                                        |
 | Uninstall        | removes `iso_data`, `decompiler_out` and `out` for the game                     | **Remove the set-up**: the same three folders                                                                                       |
 
@@ -188,15 +219,14 @@ decompile step, which is the port's asset pipeline.
 
 Every version has a `play` action: the native port, built from the
 decompiled C, drawn by OpenRAC's own renderer, from the assets the set-up
-prepared. [docs/port/ROADMAP.md](../../docs/port/ROADMAP.md) says what each
-needs and in which order. A version whose port can be started gets two
+prepared. A version whose port can be started gets two
 actions, as rac1/pal has on Windows:
 
 - `port-build`, "Build the game": `tools/build_port.py <id> --disc {disc}`, which
   configures `port/` the first time and then rebuilds only what changed. The
   disc is read for the functions the decompilation has only as assembly:
   hostgen writes their C from the disc's own executable and level programs
-  ([retail.py](../../port/tools/hostgen/retail.py)), which the player's
+  ([retail.py](../../port/trespasser/translator/disc/retail.py)), which the player's
   machine has where the decompilation's assembly files are not.
   On Windows it sets up Visual Studio's environment itself and finds Clang
   and Ninja, so a player never types a compiler's command. The game page
@@ -222,17 +252,16 @@ actions, as rac1/pal has on Windows:
 
 A `play` action also gets the environment Settings asks for
 (`core/src/actions.rs`, `Action::plan`): `OPENRAC_DEVELOPER=1` with developer
-tools on, `OPENRAC_LOG=verbose` with Detailed game logs, and, on Windows,
-Linux with Renderer set to Vulkan, or on macOS with Renderer set to Metal (Advanced, `Config.renderer`),
-`OPENRAC_GL_API=vulkan`: the port's Vulkan renderer (the default)
-(`port/renderer/vulkan`) in place of OpenGL 4.1. Where Vulkan 1.3 cannot
-start, or the build has no Vulkan renderer, the game logs why and draws with
-OpenGL (`port/platform/window.cpp`). It applies from the game's next start.
-On macOS it runs on MoltenVK, which each game's application bundle carries
-(`port/cmake/MacApp.cmake`). A saved `metal` value loads as `vulkan`.
-Enhanced graphics selects Vulkan regardless of the desktop setting. OpenGL sets
-no override. Android keeps its own choice under Graphics (`src-tauri/src/android.rs`).
-On iOS the launcher displays Metal as the renderer, and the game uses its bundled MoltenVK.
+tools on and `OPENRAC_LOG=verbose` with Detailed game logs. The game draws with
+Vulkan (`port/polaris/backends/vulkan`), or by itself with OpenGL where Vulkan 1.1 cannot
+start (`port/polaris/backends/opengl`). Mali and Xclipse phones start with OpenGL ES
+(`OpenracPlugin.kt`). The chip beside a game's year and region
+(`RendererChip.svelte`, `Config.gameRenderers`) picks one of them, sent as
+`OPENRAC_GL_API`: `vulkan`, `desktop`, or `es` on Android. Enhanced graphics needs
+Vulkan, so an OpenGL pick is not sent with it. On macOS and iOS the game runs on
+MoltenVK, which each game's application bundle carries (`port/cmake/MacApp.cmake`),
+and there is no choice. On Android with an Adreno GPU the same chip picks the GPU
+driver (`Config.gameGpuDrivers`, `OPENRAC_LAUNCHER_GPU_DRIVER`).
 
 Each version's levels have a folder of their own under one root, since the
 versions of a game share its data folder: `assets/port/<game>/<version>` in a
@@ -257,9 +286,9 @@ The per-version actions carry their own `todo`s; in short:
 - **rac1/pal**: `setup-asm` and `build` run `tools/setup_asm.sh` and
   `tools/build_sn.sh` directly (since 2026-10-09; they ran in the project's
   Docker image before). Check this against the project's own
-  [CONTAINERS.md](../../games/rac1/decomp/docs/CONTAINERS.md), which says every
+  [CONTAINERS.md](../../games/rac1/decomp/docs/build/containers.md), which says every
   build runs in the container on Linux and macOS, before marking them
-  connected. Confirm the artifact and how a mismatch shows (exit code). Mind [BUILD_FIDELITY.md](../../games/rac1/decomp/docs/BUILD_FIDELITY.md):
+  connected. Confirm the artifact and how a mismatch shows (exit code). Mind [BUILD_FIDELITY.md](../../games/rac1/decomp/docs/build/build-fidelity.md):
   the launcher runs the build; it never changes how it builds.
 - **rac1/ntsc**: `setup.sh` downloads and builds its toolchains (long; Linux,
   WSL, or Docker on macOS); `make elf`, `verify-baseline.sh`, `make iso`.
@@ -317,7 +346,7 @@ same way and no region is named; developer mode names the version.
 
 The level editor's own steps (`editor-extract`, `editor-reexport`, `editor-import`, `editor-open`,
 `editor-pack`, `editor-preview`, `editor-show-packs`, `editor-hide-packs`) are not in this file:
-[OpenRAC Editor](https://github.com/OpenRAC/OpenRAC-Editor) brings them in its
+[OpenRAC Editor](https://git.openrac.dev/OpenRAC/openrac-editor) brings them in its
 `openrac/editor.json`, in this file's form, and the launcher lists them beside each version's
 own once the player downloaded the editor from its releases (core `editor_install.rs`). An editor
 written against another `extractor/extractor_api.json` version is refused with what to update.
@@ -379,9 +408,8 @@ remote goes through the `Fetch` trait, which the tests answer from memory.
 
 ### 9. Release and CI
 
-CI runs the launcher's checks (the `launcher` job in
-`.github/workflows/checks.yml`). Building installers in CI, and where they are
-published, waits on package 7.
+CI runs the launcher's checks (`.crow/launcher-linux.yaml` and
+`.crow/launcher-windows.yaml`) and builds its installers (`.crow/dev-build-*.yaml`).
 
 ## Open decisions
 
@@ -407,6 +435,7 @@ These are not the launcher's to settle alone ([CONTRIBUTING.md](../../CONTRIBUTI
 | A game.json gains a version             | an entry in `actions.json` (the tests insist) and, for a new game, a theme in `src/lib/themes.ts` (the tests insist) |
 | A game's build commands or output paths | its actions' `args`, `artifact` and `docs`                                                                           |
 | A Rust command or type                  | `src/lib/api.ts` and `src/lib/mock.ts`; a type: also `src/lib/generated/` (regenerated, ARCHITECTURE.md)             |
+| A game gets its own picture on Discord  | its id in `game_image_url` (`core/src/discord.rs`), and an image of that name in the Discord application (see there) |
 | The website's colours or cards          | `src/app.css`, `src/lib/themes.ts` ([STYLE.md](STYLE.md))                                                            |
 
 ## Structured action input

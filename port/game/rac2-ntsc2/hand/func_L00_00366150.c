@@ -9,8 +9,8 @@ extern int openrac_read_part(int, int, int) __asm__("func_002B8A38");
 int func_L00_00366150(int index)
 {
     int j = index + 1;
-    int *d = D_L00_001BCA40;
-    int *b = D_0014B540;
+    int *d = (int *)&D_L00_001BCA40;
+    int *b = (int *)&D_0014B540;
     int *t = (int *)((char *)b + 16040);
     int n = d[12] * 332;
     int hold = d[28];

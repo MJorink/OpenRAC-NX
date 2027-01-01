@@ -1,10 +1,22 @@
 {
-  "about": "What the port of Going Commando does differently from the PS2 game. Read by the port's build (port/cmake/Differences.cmake: the Game fixes settings) and the launcher (launcher/core/src/differences.rs: a game's Differences from the original). docs/port/SETTINGS.md section 8 says how to add an entry.",
+  "about": "What the port of Going Commando does differently from the PS2 game. Read by the port's build (port/cmake/Differences.cmake: the game fixes' settings) and the launcher (launcher/core/src/differences.rs: a game's Fixes and changes). docs/port/SETTINGS.md section 7 says how to add an entry.",
   "game": "rac2",
   "differences": [
     {
+      "id": "fov-marks",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Aim rings on targets",
+      "discs": ["ntsc", "ntsc2", "pal"],
+      "original": "The game places the target ring and lens flare using its original field of view.",
+      "port": "The marks follow the player's Field of View so the ring stays on the enemy. At 100% nothing changes.",
+      "setting": {"key": "fix_fov_marks", "default": true},
+      "refs": ["port/game/rac2/host/screen_project.c"]
+    },
+    {
       "id": "planet-platinum-count",
       "kind": "fix",
+      "group": "hud",
       "name": "Planet platinum bolts",
       "discs": [
         "ntsc",
@@ -27,6 +39,7 @@
     {
       "id": "mining-reverse",
       "kind": "fix",
+      "group": "gameplay",
       "name": "Mining vehicle reverse",
       "discs": [
         "ntsc",
@@ -47,8 +60,49 @@
       ]
     },
     {
+      "id": "arena-boss-release",
+      "kind": "fix",
+      "group": "gameplay",
+      "name": "Arena boss on a loss",
+      "discs": [
+        "ntsc",
+        "ntsc2",
+        "pal"
+      ],
+      "original": "Maktar's arena keeps a lost round's boss: only the Gauntlet's loss lets go of it. After Wrench Expert is lost to its boss with Ratchet alive, the next attempt's first round shows the old boss's health bar and the arena camera turns to it until that round is won. A loss in which Ratchet dies reloads the level, which hides it.",
+      "port": "Every lost attempt lets go of the boss as the Gauntlet's loss does, so the next attempt starts with no boss bar and the usual camera. Original keeps the console's old boss.",
+      "setting": {
+        "key": "fix_arena_boss_release",
+        "default": true
+      },
+      "refs": [
+        "port/game/rac2/host/arena_boss.c"
+      ]
+    },
+    {
+      "id": "camera-water",
+      "kind": "fix",
+      "group": "gameplay",
+      "name": "Blue screen at walls",
+      "discs": [
+        "ntsc",
+        "ntsc2",
+        "pal"
+      ],
+      "original": "Two solid objects by the glass room in the first level are marked as water. When the camera goes through one, the picture turns blue and the sound goes dull as under water, and it stays so while there is no floor under the camera.",
+      "port": "The camera counts an object as water only when the game's own type for it says water. Real water does not change. Original keeps the console's blue picture.",
+      "setting": {
+        "key": "fix_camera_water",
+        "default": true
+      },
+      "refs": [
+        "port/game/rac2/host/camera_water.c"
+      ]
+    },
+    {
       "id": "pal-megaturret",
       "kind": "fix",
+      "group": "gameplay",
       "name": "PAL Mega Turret",
       "discs": [
         "pal"
@@ -70,7 +124,8 @@
     {
       "id": "wide-moby-effects",
       "kind": "fix",
-      "name": "Wide-screen effects",
+      "group": "widescreen",
+      "name": "Glows and particles",
       "discs": ["ntsc", "pal", "ntsc2"],
       "original": "A moby near the side of a picture wider than 4:3 counts as out of view for its effects.",
       "port": "MobyProc's drawn test runs against the wider picture. The game then runs differently with the picture's shape (a moby drawn makes its effects, which take random numbers and spawn), as it would on a wider console picture; it is the only thing that does: off, the game's memory at 16:9 and 21:9 is the same for 4,000 ticks of level 3, as at 4:3. Off, it runs against the 4:3 view, and mobys near the sides lose their effects.",
@@ -80,7 +135,8 @@
     {
       "id": "wide-electrolyzer",
       "kind": "fix",
-      "name": "Wide Electrolyzer",
+      "group": "widescreen",
+      "name": "Electrolyzer sides",
       "discs": ["ntsc", "pal", "ntsc2"],
       "original": "The Electrolyzer's board is framed for 4:3. Past its sides a wider picture shows black.",
       "port": "While the board is up, the sides show the middle of the picture, enlarged, blurred and darkened, as the main menu's. Only the picture changes. Off, the sides show what the camera sees.",
@@ -88,8 +144,42 @@
       "refs": ["port/game/rac2/host/wide_board.c"]
     },
     {
+      "id": "wide-gorn-mist",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Gorn's mist",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "Gorn's mist in the ship battle is four quads in front of the camera, as wide as a 4:3 picture. A wider picture, or a wider Field of View, shows their sides as two seams.",
+      "port": "The quads are drawn wider and taller by as much as the picture opens past the game's view, their texture spread with them, so the mist reaches the picture's sides. Off draws the console's 4:3 quads.",
+      "setting": {"key": "fix_wide_gorn_mist", "default": true},
+      "refs": ["port/game/rac2/host/gorn_mist.c", "port/game/rac2/host/render.c"]
+    },
+    {
+      "id": "wide-arena-glow",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Arena door glow",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "The door that opens Maktar's and Joba's arenas has a yellow glow along its edge, as wide as a 4:3 picture. In a wider picture it stops short of the sides, with the HUD in the centre as two hard edges.",
+      "port": "The glow is as wide as the picture. Off draws the console's 4:3 glow.",
+      "setting": {"key": "fix_wide_arena_glow", "default": true},
+      "refs": ["port/game/rac2/host/hud.c"]
+    },
+    {
+      "id": "full-fades",
+      "kind": "fix",
+      "group": "hud",
+      "name": "Fades fill the screen",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "A fade or a wipe of the whole screen, such as the one that opens Maktar's arena, ends a pixel short of the right and bottom edge. A thin line of the level stays visible there. A television's edge hid most of it.",
+      "port": "A fill of the whole screen reaches every edge of the picture. Original leaves the console's line.",
+      "setting": {"key": "fix_full_fades", "default": true},
+      "refs": ["port/game/common/frontend/scene_frame.cpp", "port/polaris/features/direct/direct.cpp"]
+    },
+    {
       "id": "electrolyzer-text",
       "kind": "fix",
+      "group": "hud",
       "name": "Electrolyzer text",
       "discs": ["ntsc", "pal", "ntsc2"],
       "original": "On the Electrolyzer's board the top line (Flip Connectors, Try Again) sits high in its banner. The bottom line is centred.",
@@ -98,9 +188,25 @@
       "refs": ["port/game/rac2/host/font.c"]
     },
     {
+      "id": "map-clip",
+      "kind": "fix",
+      "group": "hud",
+      "name": "Map icons and labels",
+      "discs": ["ntsc"],
+      "original": "On USA v1.01 the first label on the map ends the map's clip. Labels at the map's edge, the icons after them and Ratchet's arrow are drawn over the frame and past it. USA v2.00 and PAL keep them inside.",
+      "port": "Everything on the map is cut at the map's edge, as on USA v2.00 and PAL. Original lets it run over the frame.",
+      "bypassed": {
+        "ntsc2": "v2.00 prints the labels with the text window's flag 0x10, which keeps the clip: host/map_labels.c reads the key in v1.01's build alone (RAC2_PRIMARY)",
+        "pal": "PAL prints the labels with the text window's flag 0x10, which keeps the clip: host/map_labels.c reads the key in v1.01's build alone (RAC2_PRIMARY)"
+      },
+      "setting": {"key": "fix_map_clip", "default": true},
+      "refs": ["port/game/rac2/host/map_labels.c", "port/game/rac2/host/draw_settings.c"]
+    },
+    {
       "id": "wide-nanotech-orbs",
       "kind": "fix",
-      "name": "Wide-screen crate orbs",
+      "group": "widescreen",
+      "name": "Crate orbs",
       "discs": ["ntsc", "pal", "ntsc2"],
       "original": "The glowing orb on a nanotech crate draws itself only while its centre is inside the game's 4:3 view.",
       "port": "The orb's view test runs against the wider picture. Off, it runs against the 4:3 view, and orbs near the sides are missing.",
@@ -110,16 +216,29 @@
     {
       "id": "wide-liquids",
       "kind": "fix",
-      "name": "Wide-screen scenery",
+      "group": "widescreen",
+      "name": "Scenery at the sides",
       "discs": ["ntsc", "pal", "ntsc2"],
       "original": "The draw callbacks cull what they send against the 4:3 view.",
-      "port": "Each draw callback list runs with the view tests opened as far as the picture is wider. Off, they run against the 4:3 view, and what they draw is missing near the sides.",
+      "port": "Each draw callback list runs with the view tests opened as far as the picture is wider, and a little more for a camera that turns between two ticks. Off, they run against the 4:3 view, and what they draw is missing near the sides.",
       "setting": {"key": "fix_wide_liquids", "default": true},
-      "refs": ["port/game/rac2/host/wide_view.c"]
+      "refs": ["port/game/rac2/host/wide_view.c", "port/game/common/frontend/recorder.cpp"]
+    },
+    {
+      "id": "liquid-gaps",
+      "kind": "fix",
+      "group": "gameplay",
+      "name": "Gaps in ice and water",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "Some levels place their sheets of water and ice a little apart, and a thin dark line shows between them (Yeedil's ice).",
+      "port": "The sheets are drawn side by side, so no line shows. The game itself still has them where the level puts them. Off, the line is back.",
+      "setting": {"key": "fix_liquid_gaps", "default": true},
+      "refs": ["port/game/rac2/host/strips.c"]
     },
     {
       "id": "sheep-once",
       "kind": "always",
+      "group": "gameplay",
       "name": "Sheep turned once",
       "discs": ["ntsc"],
       "original": "On USA v1.01 the Sheepinator can turn a Joba arena security robot again in the frame it went back to sleep, which deletes it; once all 16 are gone, an Impossible Challenge round that wants one never ends.",
@@ -129,20 +248,42 @@
     {
       "id": "prison-wrench",
       "kind": "always",
+      "group": "gameplay",
       "name": "Prison wrench upgrade",
       "discs": ["ntsc"],
       "original": "On USA v1.01 the wrench upgrade in Aranos Prison counts challenge mode's wrench as already upgraded: the pickup hides itself and the OmniWrench 12000 is never given. USA v2.00 and PAL give it.",
       "port": "The upgrade is tested as USA v2.00 tests it: in challenge mode the pickup shows and gives the OmniWrench 12000 until the wrench has it.",
-      "refs": ["port/game/rac2-ntsc/hand/func_L14_003F4F98.c", "games/rac2/decomp src/us2/levels/14_aranos_prison/L14_003F64DC.c"]
+      "refs": ["port/game/rac2-ntsc/hand/func_L14_003F4F98.c", "games/rac2/decomp src/us2/levels/14_aranos_prison/help_prompt_update.c"]
+    },
+    {
+      "id": "tabora-arrival",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Tabora arrival",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "Arriving on Tabora with its desert spawn point saved but without its wrench upgrade (a challenge mode save whose wrench is back at its starting level), the hero is sent to the desert while the level loads the mines below it: he falls through empty space back to that point, without end.",
+      "port": "Until the wrench has Tabora's upgrade, the hero stays where he arrives, in the mines the level loads, where the upgrade is. A hero with the upgrade is sent to the desert as on the disc.",
+      "refs": ["port/game/rac2/host/tabora_arrival.c", "games/rac2/decomp src/levels/08_tabora/tabora_progress_update.c"]
     },
     {
       "id": "mapper-markers",
       "kind": "always",
+      "group": "gameplay",
       "name": "Mapper markers",
       "discs": ["ntsc", "pal"],
       "original": "USA v1.01's and PAL's Mapper only show the whole map: crystals on Tabora and moonstones on Grelbin are not marked. USA v2.00 added the markers.",
       "port": "With the Mapper, Tabora's crystals and Grelbin's moonstones pulse on the map as USA v2.00 marks them (its classes, colours and icon, drawn after the disc's own map).",
-      "refs": ["port/game/rac2/host/map_markers.c", "games/rac2/decomp src/us2/game/00298AA8-g16.c"]
+      "refs": ["port/game/rac2/host/map_markers.c", "games/rac2/decomp src/us2/game/ui/display/map_draw_class_markers.c"]
+    },
+    {
+      "id": "giant-clank-planets",
+      "kind": "always",
+      "group": "limits",
+      "name": "Giant Clank planets",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "In the two Giant Clank battles (Dobbo Orbit and Damosel Orbit) the ground and buildings get simpler with distance. Buildings past the horizon are taken away, and ground in view can go missing from a high jump.",
+      "port": "With Draw distance on Unlimited the whole planet is drawn, always at full detail. Destroyed buildings stay gone. The other steps of Draw distance keep the game's own choice.",
+      "refs": ["port/game/rac2/profile.cpp", "port/game/common/frontend/world.cpp", "games/rac2/decomp src/levels/shared/hero/player_slot_has_object.c"]
     },
     {
       "id": "frames-between-ticks",
@@ -205,7 +346,7 @@
       "discs": ["ntsc", "pal", "ntsc2"],
       "original": "The EE's integer divide never traps: by zero it gives -1 (or 1) and the dividend as the remainder, and the game's C relies on it (the HUD's column count for a type out of range is 0).",
       "port": "The port divides as the EE does, where a PC would stop the game with an arithmetic fault.",
-      "refs": ["port/runtime/include/openrac/guest.h (openrac_sdiv)", "port/tools/hostgen/lower.py (_int_divide)"]
+      "refs": ["port/runtime/include/openrac/guest.h (openrac_sdiv)", "port/trespasser/translator/lower/lower.py (_int_divide)"]
     },
     {
       "id": "active-distance",

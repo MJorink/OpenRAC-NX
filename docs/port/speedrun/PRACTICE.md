@@ -171,14 +171,14 @@ variables, not by a file the game reads while you play.
 The port reads any SDL3 gamepad: buttons by position (the bottom face button
 is Cross on a DualSense and A on an Xbox pad), both sticks, and both
 triggers. What the game does with the controller is the interesting part, and
-it is documented in [CONTROLLERS.md](../CONTROLLERS.md):
+it is documented in [CONTROLS.md](../CONTROLS.md), section 9:
 
 - **Ratchet & Clank 1 uses analog button pressure in exactly one place** — the
   hero's swimming turn rate, scaled by the **Cross** and **Square** buttons.
 - **The game has no rumble at all** — the retail executable links no motor
   command, so there is nothing to restore.
 - The **stick dead zone is the game's own** (a `0x30` threshold with a
-  `/0x4C` scale, `games/rac1/decomp/src/game/pad.c:346-362`); SDL3 applies none.
+  `/0x4C` scale, `games/rac1/decomp/src/game/system/pad.c:171-180`); SDL3 applies none.
 - The **touchpad click** and the **DualSense Edge's paddles** are two spare
   buttons the PlayStation 2 never had — useful for weapon switching once the
   port has its rebinding page.
@@ -198,6 +198,7 @@ work on both discs:
 | **`lock-strafe`** | UYA-style lock-strafe and GC-style strafe. A movement change, not a practice tool — but it is the closest thing to a movement option the port has. |
 | **`keyboard-mouse`** | WASD, mouse camera, click to fire, right-click for the Quick Select, number keys and wheel for weapons; every action rebindable. **The most comfortable option for a runner on a PC.** |
 | **`button-swap`** | Swaps Cross/Square, Circle/Triangle or L1/R1. |
+| **`save-states`** | Ten slots with the whole game in each, for all three games. See [SAVESTATES.md](SAVESTATES.md). |
 
 The strafe used to be a port setting and became a mod on 2026-10-21
 (`docs/port/SETTINGS.md`).
@@ -208,7 +209,6 @@ Ranked by how much they cost a practice session.
 
 | Missing | Why it matters | What it would take |
 |---|---|---|
-| **Save states** | The single biggest gap. See [SAVESTATES.md](SAVESTATES.md). | A new subsystem in the port: dump and restore the guest memory plus a handful of host-side values. The groundwork is already there — see that document. |
 | **A practice-route player** | The port can be *scripted* from the environment, but not from a file while you play. A route you can load, scrub to a timestamp, and replay would make segment practice repeatable. | The `OPENRAC_PRESS` and `OPENRAC_WRITE` parsers already exist (`frontend.cpp:3082-3126`, `main.cpp:610-637`). A mod could read the same format from a file and drive the pad through `on_pad` — the `keyboard-mouse` mod shows how. |
 | **A free camera** | The overlay's camera is read-only. `openrac-viewer` has one (`--camera x y z [rx ry]`), but it is a separate binary that draws a level, not the game. | A mod that rewrites the camera each tick. `FollowCamera_ApplyOverrides` (`rac1.camera.follow.apply_overrides`) is exactly the hook point for it — `keyboard-mouse` takes it. |
 | **An in-game overlay** | There is no drawing API for mods, so no in-game split list, no route display, no IGT counter in the picture. | A renderer hook point in the port, listed as *proposed* in `MODS.md`. A significant addition. |

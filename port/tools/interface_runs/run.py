@@ -43,7 +43,8 @@ CATEGORIES = ("font", "interface", "effects")
 # The renderer's passes of the 3D world (OPENRAC_HIDE_PASSES); its picture plays no part in the game.
 WORLD_PASSES = "sky,terrain,ties,shrubs,mobys,ratchet shadows"
 # Each game's route set: the most of its interface the routes show.
-ROUTE_SETS = {"rac1-pal": "wide", "rac1-ntsc": "wide", "rac2-ntsc": "rac2-tour"}
+ROUTE_SETS = {"rac1-pal": "wide", "rac1-ntsc": "wide", "rac2-ntsc": "rac2-tour", "rac3-pal": "rac3-tour",
+              "rac4-ntsc": "rac4-tour"}
 # For each kind, the routes that draw all of it (found by a run that kept each route's part: every
 # texture of the kind is in one of them). A game not listed, or a kind, plays every route.
 # Both rac1 versions play the same routes. Each kind's routes are the union of what draws all of
@@ -69,6 +70,7 @@ CARD_BOOT = [{"at": 100, "buttons": "cross"}, {"at": 600, "buttons": "start"}, {
 
 
 def say(event: str, **fields) -> None:
+    """Print one event as a JSON object on its own line."""
     print(json.dumps({"event": event, **fields}), flush=True)
 
 
@@ -129,6 +131,8 @@ def write(doc: dict, out: Path) -> None:
 
 
 def info(doc: dict) -> dict:
+    """What a run file holds: its game, converter, counts, missing textures, routes and finished
+    kinds."""
     counts = doc.get("counts") or {c: sum(1 for t in doc["textures"] if t.get("category") == c) for c in CATEGORIES}
     return {"game": doc.get("game"), "converter": doc.get("converter"), "made": doc.get("made"),
             "clean": bool(doc.get("clean")), "counts": counts,
@@ -138,6 +142,7 @@ def info(doc: dict) -> dict:
 
 
 def run(args) -> int:
+    """The "run" command: play the routes the kinds need and join their parts into the run file."""
     game = args.game
     if game not in ROUTE_SETS:
         say("error", message=f"{game} has no routes to run yet (known: {', '.join(ROUTE_SETS)})")
@@ -225,12 +230,18 @@ def run(args) -> int:
             chosen = [r for r in chosen if not r.card]
             count += len(left)
         from concurrent.futures import ThreadPoolExecutor, as_completed, wait
-        pool = ThreadPoolExecutor(max_workers=max(1, args.jobs))
-        futures = []
+        workers = max(1, args.jobs)
+        pool = ThreadPoolExecutor(max_workers=workers)
+        futures = set()
         try:
-            futures = [pool.submit(one, r) for r in chosen]
-            # In the order they end, so the launcher's count moves as routes finish.
-            for future in as_completed(futures):
+            # Submit the next route only after reporting one. A stop at that point
+            # must not let a fast worker start the rest of the queue.
+            remaining = iter(chosen)
+            for _ in range(min(workers, len(chosen))):
+                futures.add(pool.submit(one, next(remaining)))
+            while futures:
+                future = next(as_completed(futures))
+                futures.remove(future)
                 r, status = future.result()
                 part = read_part(work / r.key / "part.json")
                 # A route that did not play to its end still gave what it drew, if its part was written.
@@ -241,6 +252,9 @@ def run(args) -> int:
                 count += 1
                 say("route", key=r.key, name=r.name, status=status if part is not None else "no-part",
                     done=count, of=total)
+                more = next(remaining, None)
+                if more is not None:
+                    futures.add(pool.submit(one, more))
         except BaseException:
             # Stopped (SIGTERM, Ctrl+C): the routes waiting are not started, and those playing were
             # sent the same signal. Waiting for the pool here would play every route left.
@@ -364,6 +378,7 @@ def kinds_arg(text: str) -> list[str]:
 
 
 def env_pair(text: str) -> tuple[str, str]:
+    """Split a KEY=VALUE argument into its key and value (argparse type)."""
     key, sep, value = text.partition("=")
     if not sep or not key:
         raise argparse.ArgumentTypeError(f"{text!r} is not KEY=VALUE")
@@ -382,6 +397,7 @@ def stop_on_sigterm() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Parse the command line, run its command and return the exit code."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     r = commands.add_parser("run", help="play the routes and write a run file")

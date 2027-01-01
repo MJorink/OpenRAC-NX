@@ -3,7 +3,7 @@
  *
  * Between a game's program (main.cpp), the library replacements every game
  * shares (lib/) and what hostgen generates for each game (game_info.c,
- * libraries.c, port/tools/hostgen).
+ * libraries.c, port/trespasser).
  *
  * The replacements are C, written against guest.h like the translated game:
  * their arguments are the game's values and addresses. They implement the
@@ -20,6 +20,7 @@
 #include "openrac/guest.h"
 #include "openrac/material.h"
 #include "openrac/ui_item.h"
+#include "openrac/ui_state.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -34,8 +35,8 @@ typedef struct openrac_game_info {
     const char* serial; /* "SCES_509.16": its executable on the disc */
     int frame_rate;     /* 50 (PAL) or 60 */
     const char* entry;  /* the game's main, or NULL while it is not known */
-    int tick_rate; /* the ticks a second the port runs it at: 60, or 50 for a disc whose code has
-                           50 Hz built in (hostgen.json "tick_rate"; Going Commando's PAL) */
+    int tick_rate; /* the ticks in a second of its own time: 60 (59.94 in a real one), or 50 for a
+                           disc whose code has 50 Hz built in (hostgen.json "tick_rate"; Going Commando's PAL) */
 } openrac_game_info;
 
 extern const openrac_game_info openrac_game;
@@ -48,10 +49,40 @@ int openrac_game_run(void);
  * hostgen.json says the game provides it ("overlay_hook", in host/). */
 int openrac_game_loaded_overlay(void);
 
+/* The level the loaded program plays: what the world, the mobys, the menus and the mods go by. NULL,
+ * or an answer below 0, for the overlay's own number. Deadlocked's multiplayer maps share one. */
+extern int (*openrac_game_program_level)(void);
+
+static inline int openrac_game_loaded_level(void) {
+    const int overlay = openrac_game_loaded_overlay();
+
+    const int level = overlay != OPENRAC_OVERLAY_EXE && openrac_game_program_level != NULL
+                          ? openrac_game_program_level()
+                          : -1;
+
+    return level >= 0 ? level : overlay;
+}
+
 /* Sets the level program back to `overlay` when a warm save-state is restored (mods.cpp). The game
  * with "overlay_hook" provides it beside openrac_game_loaded_overlay; otherwise it is generated as
  * doing nothing. */
 void openrac_game_restore_overlay(int overlay);
+/* Returns whether a save-state may be taken now or, with `overlay` the program it was taken in,
+ * loaded now: the game's own C goes on from the loop it is in, so that has to be the loop of the
+ * same kind of program. Provided or generated as openrac_game_restore_overlay is. */
+int openrac_game_snapshot_fits(int overlay);
+/* A save-state has replaced game memory: what the game's host C keeps of the level that was there is
+ * of another one, as after a level load (a new count of loads). Provided or generated as
+ * openrac_game_restore_overlay is. */
+void openrac_game_snapshot_restored(void);
+/* What the game's host C keeps outside game memory and a save-state has to carry: writes it to
+ * `out` or takes it back from `in` (either may be NULL). Returns its size in bytes, always the
+ * same. Provided or generated as openrac_game_restore_overlay is. */
+size_t openrac_game_snapshot_state(void* out, const void* in);
+/* The library state a save-state keeps beside game memory (lib/kernel.c): the handlers, the IOP's
+ * memory, the RPC clients and the sound. Returns its size in bytes; saves it into `out`, which must
+ * hold exactly that many (0, or -1 when it does not or no copy could be made); loads it from `in`
+ * (0, or -1 when it is not one). Clears the level programs a cold save-state loads again. */
 size_t openrac_game_snapshot_extra_size(void);
 int openrac_game_snapshot_extra_save(void* out, size_t capacity);
 int openrac_game_snapshot_extra_load(const void* in, size_t size);
@@ -91,9 +122,7 @@ int openrac_game_special_available(int item);
 extern const char* openrac_game_mods_dir;
 
 /* An enabled map mod, or NULL for the campaign. The runtime checked map.json against this disc.
-
  * The map uses `level`'s program with its own data. Spawn is in game units, heading in radians.
-
  * Map sessions start a fresh game with memory cards disabled. */
 struct openrac_map_config {
     const char* name;
@@ -110,21 +139,48 @@ extern const struct openrac_map_config* openrac_game_destinations;
 extern unsigned openrac_game_destination_count;
 extern int
     openrac_game_active_destination; /* -1: the campaign; otherwise an index in that registry */
+/* Counts the times the destination changed, so a reader can tell its mods folder may have. */
 extern unsigned openrac_game_mods_generation;
+/* Makes destination `index` the active one (-1: the campaign), with its map and mods folder. An
+ * index outside the registry ends the program through openrac_game_crash. */
 void openrac_game_select_destination(int index);
+
+/* The folder of the custom online map being played, or NULL. Only the drawn level comes from it, as
+ * from openrac_game_mods_dir; the disc and the sounds stay the game's. */
+extern const char* openrac_game_scene_dir;
+/* Sets that folder to a copy of `dir` (NULL: none). The level is read again only when it changed. */
+void openrac_game_set_scene_dir(const char* dir);
 /* The folder destination `index`'s files are read from, or NULL for none. */
 const char* openrac_game_destination_dir(int index);
 
 /* The first memory card's folder (the second is beside it, <folder>.slot2). */
 extern const char* openrac_game_card_dir;
 
-/* The mods loaded for this run, as a JSON array for the save mark:
- * [{"id":"lock-strafe","version":"1.0.0"}]. "[]" when none loaded and in purist mode (--no-mods).
- * The mod loader sets it once, before the game runs (game/common/mods.cpp); never null after that,
- * and it does not change while the game runs. lib/mc.c writes it beside each save the game
- * writes, so the launcher and the game's own memory card page can say a save was played with mods
- * (launcher/core/src/saves.rs). */
+/* The loaded mods that make a save modded, as a JSON array for the save mark:
+ * [{"id":"randomizer","version":"1.0.0"}]. Only mods that can change the game or keep data with
+ * it count: no built-in, no input or cosmetic mod. "[]" for none and in purist mode (--no-mods).
+ * The mod loader sets it (game/common/mods.cpp) and rebuilds it when the mods' save data changes,
+ * on the game's thread; never null after that. lib/mc.c writes it beside each save the game writes
+ * (launcher/core/src/saves.rs reads it). */
 extern const char* openrac_game_loaded_mods;
+
+/* Borrowed until loader shutdown. Enumerate on the game thread from zero to the first null id.
+ * Online counts all external modules and data mounts, even ones that leave saves unmarked. */
+struct openrac_online_mod {
+    const char* id;
+    const char* name;
+};
+struct openrac_online_mod openrac_game_online_mod(unsigned index);
+
+/* Returns 1 when memory card slot `slot` holds a player's save that has mods in it: its mark names
+ * a mod that changed the game in progress, then or in a save it was continued from (lib/mc.c).
+ * 0 for a plain save, an empty slot and a slot out of range. Reads files: call it seldom. */
+int openrac_game_save_modded(int slot);
+
+/* Fills `marks[0..slots)` with openrac_game_save_modded's answers when `*draws_left` has run out,
+ * then sets it to wait about a second of draws again: a card page is drawn every frame and a save
+ * written far less often. A caller sets `*draws_left` to 0 to look again at its next draw. */
+void openrac_game_save_marks_follow(int* marks, int slots, int* draws_left);
 
 /* The memory card slot of the save the game last read whole (Load Game) or wrote (a save), and that
  * save's seconds played; -1 for none since the start. lib/mc.c keeps them; a game's
@@ -143,9 +199,273 @@ extern void (*openrac_game_save_read)(const char* path, int slot);
  * without it is still seen starting one once it plays with no save of its own (save_slot_current). */
 extern void (*openrac_game_new_game)(void);
 
+/* Online chat is installed by the game at login and removed when the game link closes.
+ * All access runs on the game/window thread. The frontend owns input and version. */
+struct openrac_player_card {
+    int visibility, platform, input, official;
+    char other[17], version[33], build[33], mods[5];
+};
+
+struct openrac_chat_member {
+    int32_t session;
+    uint64_t account;
+    int32_t game_id; /* Medius id shown in Players and Player Details. */
+    int client, team, muted;
+    int ping_ms_plus_one; /* Zero until the server has measured this session. */
+    unsigned ping_muted;  /* One bit per local player on this console. */
+    int voice, speaking;  /* 0 absent, 1 ineligible, 2 eligible. Speaking is local playout. */
+    char name[129];
+    struct openrac_player_card card;
+};
+
+struct openrac_chat_line {
+    int64_t time;
+    int64_t
+        shown; /* First match feed pass, or -1 while queued. Keep receipt time for other views. */
+    int32_t sender;
+    int32_t destination; /* Nonzero only for private lines. */
+    int team, channel, quick;
+    char name[129], text[129];
+    struct openrac_player_card card;
+};
+
+/* ROSTER is indexed by game slot. Session zero means empty, team -1 individual. */
+struct openrac_online_seat {
+    int32_t session;
+    int local, team;
+};
+
+/* Rendered camera and the first local character of each speaking console. The window
+ * consumes these values synchronously, before the next overlay can replace the map. */
+struct openrac_transport;
+
+struct openrac_voice_scene {
+    uint32_t revision;
+    int mode, spatial, admitted;
+    int team_places; /* A team match with places known below, for the effects on the sound alone. */
+    int64_t mute_until; /* Host milliseconds, -1 until lifted. The server may shorten this. */
+    int mute_received;  /* A negotiated deadline supersedes the explanatory notices. */
+    int game_muted;     /* A game-only notice from a server without deadline updates. */
+    int lobby, push;    /* Named rooms require push to talk; the menus hold `push` in every room. */
+    float eye[3], left[3];
+    float front[3], up[3]; /* The camera's other two rows. */
+
+    struct {
+        int valid;
+        float position[3];
+    } heroes[24];
+};
+
+/* Map controls use the same indices for pad navigation and hit testing. Only the
+ * window edits a draft. The map publishes the hit areas it actually drew, in
+ * fractions of the 4:3 picture including both players' views. */
+enum openrac_chat_action {
+    OPENRAC_CHAT_SHIFT = 45,
+    OPENRAC_CHAT_CAPS,
+    OPENRAC_CHAT_SPACE,
+    OPENRAC_CHAT_DONE,
+    OPENRAC_CHAT_DELETE,
+    OPENRAC_CHAT_CANCEL,
+    OPENRAC_CHAT_CHANNEL,
+    OPENRAC_CHAT_SWITCH,
+    OPENRAC_CHAT_OLDER,
+    OPENRAC_CHAT_NEWER,
+    OPENRAC_CHAT_PLAYERS,
+    OPENRAC_CHAT_MUTE,
+    OPENRAC_CHAT_MUTE_VOICE,
+    OPENRAC_CHAT_OPEN,
+    OPENRAC_CHAT_TALK,
+    OPENRAC_CHAT_ACTIONS
+};
+
+struct openrac_chat_editor {
+    int open, team, quick, wheel, rejected, page, caps, choice, offset;
+    int32_t player; /* The displayed session, independent of the roster's order. */
+    uint64_t account;
+    int order[8];
+    char text[129];
+    /* The window owns the byte selection. The HUD publishes the measured
+     * caret stops and the draft's row in the same picture as its buttons. */
+    int caret, anchor;
+    float edit_x[129], edit_y, edit_half_h;
+    /* A menu sound the map plays with its next picture: 3 a cursor move, 4 a choice. */
+    int sound;
+};
+
+/* A tap on the draft requests typing. A drag only moves the selection. */
+static inline int openrac_chat_keyboard_tap(
+    const struct openrac_chat_editor* editor, int touch, int selecting, int dragged
+) {
+    return touch && selecting && !dragged && editor->open && !editor->quick && !editor->player;
+}
+
+struct openrac_chat_hit {
+    float x, y, half_w, half_h;
+};
+
+struct openrac_match_hud {
+    int visible, touch, views;
+    int system_keyboard; /* The device can offer its own keyboard on a draft tap. */
+    int mic_off, udp_blocked;
+    float levels[64];     /* Playout by member index, before spatial gain. */
+    char phrases[8][129]; /* Empty slots use the mode's English preset. */
+    int scores[2];        /* Per-view visibility, also suppresses world markers. */
+    /* Live scoreboard, published only by the map's drawing callback. */
+    uint32_t score_tick;
+    int score_pages, score_step, page_turn;
+    int separate_pages, second_turn; /* A second view may turn its own board independently. */
+    int voice, talk, held, waiting;
+    int pressed;         /* Any talk control (key, pad button or finger) is down. */
+    int permission;      /* 1 requests microphone help, 2 already shown for this denial. */
+    const char* warning; /* Static status text published with the voice snapshot. */
+    const char* trouble; /* The same in the menus too, NULL while nothing is wrong. */
+    struct openrac_chat_editor editor[2];
+    struct openrac_chat_hit hit[2][OPENRAC_CHAT_ACTIONS];
+    /* Two players' views stand side by side, not one above the other. */
+    int beside;
+    /* Where each view's page is drawn: left, top, right, bottom in parts of the 4:3 picture. */
+    float page[2][4];
+    int pages;
+    char keys[4][45][4]; /* Each disc key as one UTF-8 character. */
+    uint16_t glyphs[256];
+};
+
+/* The devices of a player's card (openrac_online_session's `input`) that are no controller. */
+enum {
+    OPENRAC_INPUT_KEYS = 4, /* keyboard and mouse */
+    OPENRAC_INPUT_TOUCH = 5 /* the touch screen */
+};
+
+struct openrac_online_session {
+    int active, match, staging, extended, input;
+    /* The online menus read keys and clicks directly. Keep them off the first player's pad. */
+    int front_input;
+
+    /* What the room this console is in says of devices (lib/mp_talk.c). It holds while a lost link
+     * comes back. */
+    struct {
+        unsigned inputs;  /* a bit for each device it takes, 0 for all of them */
+        int play;         /* its match is on, so a device it does not take gives the game nothing */
+        unsigned refused; /* such a device was used in the match, a bit each; set by the window */
+    } room;
+
+    struct openrac_match_hud hud;
+    const struct openrac_mp_tab* tab; /* Optional online menu services for this game. */
+
+    int32_t session, host;
+    const char* version;
+    const char* quick[8];
+    int count, lines;
+    struct openrac_chat_member members[64];
+    struct openrac_online_seat seats[24];
+
+    /* The scoring slots stop changing when the match ends. */
+    struct {
+        int32_t session;
+        int local, team;
+        uint64_t account;
+    } results[24];
+    struct openrac_chat_line history[64];
+    /* A negative quick id sends text. Zero return means the line was refused. */
+    int (*send)(int team, int quick, const char* text);
+    void (*mute)(int32_t session);
+    int64_t (*now)(void);
+
+    /* Team markers. The frontend only selects a kind (1..4); the game owns the ray and HUD. */
+    struct {
+        unsigned players;
+        int selection[2], release[2], touch;
+    } ping;
+
+    /* Bit k: local player k is in plain play on a map, so the d-pad shortcuts take the d-pad and
+     * the game gets none (rac3: mp_fixes.c, once a frame). */
+    unsigned dpad;
+
+    void (*mute_ping)(int32_t session, int local);
+    struct openrac_voice_scene voice;
+    void (*voice_setup)(const struct openrac_transport* link, const uint8_t* body, size_t size);
+    void (*voice_tick)(int log);
+    int (*voice_mute)(const struct openrac_chat_member* player, int toggle);
+    /* Read a device label and return its key after a step, or -1 if there is no choice.
+     * Pass zero for by to leave the selection alone. Key zero uses the default device. */
+    int (*voice_device)(int input, int selected, int by, char label[128]);
+    void (*voice_close)(int logout);
+    /* The game thread owns relay framing. A failed send queues the same body on TCP. */
+    int (*state_send)(const uint8_t* body, size_t size);
+    /* Secure UDP setup, bind, state echo, state support and running bits, in that order. */
+    unsigned (*network)(uint64_t* received, uint64_t* expected);
+    size_t (*state_receive)(uint8_t* body, size_t capacity, unsigned* dropped);
+    /* The pads of a campaign online. Returns 0 while UDP may not work: the message then has to go over
+     * TCP, though it may have gone out. A received one has its sender's session in front. */
+    int (*input_send)(const uint8_t* body, size_t size);
+    size_t (*input_receive)(uint8_t* body, size_t capacity);
+
+    /* A negotiated game server supplies the available actions for each current session.
+     * `trusted`: host for trusted players only (the server checks scores; none go on the wire). */
+    struct {
+        int platform, available, voice, same_input, same_platform, hidden, actions;
+        int trusted;
+        int32_t selected;
+        int action;
+        const char* (*label)(int32_t session, int action);
+        int (*run)(int32_t session, int action);
+    } filters;
+};
+
+extern struct openrac_online_session openrac_online;
+
+/* Returns whether the room takes device `input` (0 to 5). Every device outside a room. */
+static inline int openrac_room_takes(int input) {
+    return !openrac_online.room.inputs || (openrac_online.room.inputs & (1u << input)) != 0;
+}
+
+/* Returns whether device `input` plays the game now. The port's own menus and the chat take every
+ * device all the same. */
+static inline int openrac_game_takes(int input) {
+    return !openrac_online.room.play || openrac_room_takes(input);
+}
+
+/* Seconds left on a server voice mute. Zero permits capture and -1 waits for the server. */
+static inline int openrac_voice_mute_seconds(int64_t now) {
+    const struct openrac_voice_scene* voice = &openrac_online.voice;
+
+    if (voice->game_muted || voice->mute_until < 0) {
+        return -1;
+    }
+
+    return voice->mute_until > now ? (int)((voice->mute_until - now + 999) / 1000) : 0;
+}
+
+/* The in-match Players panel's entries, in order. An entry that does not apply to the shown
+ * player is greyed and the cursor passes over it, as the pause menu's are (func_L39_005E4150). */
+enum {
+    OPENRAC_ROSTER_MUTE,
+    OPENRAC_ROSTER_MUTE_VOICE,
+    OPENRAC_ROSTER_CANCEL,
+    OPENRAC_ROSTER_ROWS
+};
+
+static inline int openrac_roster_row(const struct openrac_chat_member* player, int row) {
+    if (row == OPENRAC_ROSTER_CANCEL) {
+        return 1;
+    }
+
+    if (!player || player->session == openrac_online.session) {
+        return 0;
+    }
+
+    return row == OPENRAC_ROSTER_MUTE ? openrac_online.mute != 0
+                                      : player->voice == 2 && openrac_online.voice_mute != 0;
+}
+
 /* The console's language setting (sceScfGetLanguage): 1 English, 2 French,
  * 3 Spanish, 4 German, 5 Italian. */
 extern int openrac_game_language;
+
+/* The languages that are on the disc of a game whose own menus offer none: a bit for each, 1 << its
+ * number above. The port's menu then has a row for them, which only sets "game_language" below; the
+ * game's host C takes it from there. 0, as it starts, for every other game. */
+extern unsigned openrac_game_languages;
 
 /* An option the game keeps in its own memory, which a console forgets at power off (rac1: the
  * language and the Sound page), remembered between runs in the port's settings (key game_*): its
@@ -154,12 +474,35 @@ extern int openrac_game_language;
 int openrac_game_option(const char* key, int fallback);
 void openrac_game_set_option(const char* key, int value);
 
+/* Read a saved quick message by wire id, or replace it when text is non-null. An empty
+ * message restores the preset. The pointer lasts until that message changes. */
+const char* openrac_game_quick_phrase(int id, const char* text);
+
 /* ---- Provided by the program, called by the replacements ---- */
 
 /* The game finished a frame and waits for vsync (sceGsSyncV): present what
  * the renderer has, pump input, keep the frame rate. Returns the field the
  * console would report (0 or 1, alternating). */
 int openrac_game_vsync(void);
+
+/* Returns whether a menu can offer Quit. Mobile apps and runs without a window leave it out. */
+int openrac_game_can_quit(void);
+
+/* Asks the window's event loop to close the game after the player confirms. */
+void openrac_game_request_quit(void);
+
+/* About how long it takes from now until a picture that the game draws now is on the screen, in
+ * nanoseconds: for a game whose own movie player chooses the picture by the sound
+ * (openrac_movie_sound_heard). 0 without a window. */
+int64_t openrac_game_picture_delay_ns(void);
+
+/* Nonzero: from here on each tick mixes its own sound, and the player's device plays that. What the game
+ * asks the sound engine is then answered alike in every game played in step (rac4's campaign online),
+ * whatever the devices are. A sound is heard some 40 ms later. */
+void openrac_game_sound_by_ticks(int on);
+/* Set the next field of ticked audio and return the previous one. A negative field
+ * suspends the mix while a waiting game repeats its picture. */
+int64_t openrac_game_swap_audio_field(int64_t field);
 
 /* Called by the window's frame loop with the frame number, after each vertical blank, when a game
  * installs it (rac1: the direct start into a level, boot.c). */
@@ -168,6 +511,13 @@ extern void (*openrac_game_on_frame)(unsigned frame);
 /* The player's bolts, when a game installs it (rac1/pal: boot.c): logged while a level plays for
  * the launcher's Discord presence. */
 extern int (*openrac_game_bolts)(void);
+
+/* What the player does beyond a level, when a game installs it (rac3: mp_presence.c, its
+ * multiplayer): writes a line of at most `size` bytes to `out`, its end included, and returns 1;
+ * "" when there is nothing beyond the level. 0 when it cannot tell now: the last line stands. Asked
+ * once a frame and logged on a change for the launcher's Discord presence, so it holds no name,
+ * room code or address. */
+extern int (*openrac_game_presence)(char* out, int size);
 
 /* The buttons a pressed Start also presses while Skip cutscenes is on (settings skip_cutscenes), when
  * a game installs it: what the game's own skip of the scene playing now takes, as the window's pad
@@ -226,9 +576,20 @@ extern int (*openrac_game_camera_turn)(
     uint8_t right_x, float ticks, float* radians, float axis[3], unsigned* reads
 );
 
+/* For the picture, when a game installs it (rac1, rac2: class_scroll.c): how far the texture of the
+ * moby at `moby`'s class has scrolled since the level loaded it, in ST units (4096 = one texture
+ * width), into `st`. Returns 0, `st` untouched, for a class that never scrolled. Only reads the
+ * game's memory. */
+extern int (*openrac_game_moby_uv_scroll)(uint32_t moby, int16_t st[2]);
+
 /* Camera turn speed from right stick sensitivity above 100% (the stick byte stops at a full
  * push). 1 = normal. Games multiply their stick camera turn by it (rac1, rac2: camera_latch.c). */
 extern float openrac_game_camera_speed;
+
+/* How many times its own distance the game's follow camera stands from the hero, by the player's
+ * Camera distance: 1 for the game's own. For a game whose profile says that it follows it
+ * (GameProfile::has_camera_distance; rac5: camera_distance.c). */
+float openrac_game_camera_distance(void);
 
 /* How much longer than the game's rate a tick lasts while the game's host C wants it (1 = the
  * rate): a part the console played slower than its rate because the pass took more than a
@@ -250,6 +611,10 @@ void openrac_game_crash(const char* reason);
  * console shares, skipped). */
 void openrac_game_warn(const char* message);
 
+/* A notable event of the game's host C, as one Info line of the port's log (and of the session's
+ * file a player sends): what the game did online, a party joined. */
+void openrac_game_note(const char* message);
+
 /* Called while Start is held with skip_cutscenes on, when a game installs it: skips what the game
  * lets the port skip besides its own cutscenes (rac1/pal: the flight between planets, boot.c). */
 extern void (*openrac_game_skip)(void);
@@ -262,6 +627,9 @@ extern int (*openrac_game_flight)(void);
  * 0 while the screen playing draws no world of its own (a transition made of 2D alone), so its 2D is
  * drawn over the loading world's clear, not under it. NULL, or nonzero: the screen has its world. */
 extern int (*openrac_game_loading_draws_world)(void);
+
+/* The most class ranges openrac_front_end's ship_classes holds. */
+#define OPENRAC_SHIP_CLASS_RANGES 6
 
 /* What the window's own menus and drawing need of a game's front end, when a game installs it
  * (rac1: port/game/rac1/host/front_end.c, with each disc's addresses). NULL: the window adds
@@ -300,7 +668,7 @@ typedef struct openrac_front_end {
      * Returns the count written; zero or NULL means no readable shadow rig this frame. */
     unsigned (*hero_shadow_casters)(gaddr* addresses, unsigned capacity);
     /* A word: the game's language (rac1: 0 English, 2 French, 3 German, 4 Spanish, 5 Italian), for
-     * the port's own texts in its menus (options_menu.cpp); 0 for none. */
+     * the port's own texts in its menus (options_menu.cpp); 0: openrac_game_language's. */
     gaddr language;
     /* The mods' pages of the game's own menus (mod_ui.cpp, interface 1.7): the title's main menu
      * page, the Options page (whose frames a first-level page has), the memory card's prompt
@@ -322,6 +690,16 @@ typedef struct openrac_front_end {
     /* The game's occlusion mask this frame (0x80 bytes, rac1's UpdateOcclusion), whose fallbacks
      * outside the baked grid a level's code chooses (the fighter's octant masks); 0 for none. */
     gaddr occlusion;
+    /* Photo mode's Ratchet: Hidden. Writes every moby that is part of the hero to be hidden with
+     * him, up to capacity, and returns the count: his body and equipment, also a thrown item, and
+     * the small mobys the shadow rig leaves out (Clank's antenna lamp). NULL: the window goes by
+     * its own reading of the hero. */
+    unsigned (*hero_mobys)(gaddr* addresses, unsigned capacity);
+    /* Photo mode's Ship: Hidden: the classes of the ships, as inclusive ranges {first, last}; a
+     * range whose last is 0 ends them. None: the game has no such row. */
+    int16_t ship_classes[OPENRAC_SHIP_CLASS_RANGES][2];
+    /* Optional flight over a map behind a menu, with progress from 0 to 1 in game units. */
+    void (*backdrop_camera)(int level, float progress, float eye[3], float target[3]);
 } openrac_front_end;
 
 extern const openrac_front_end* openrac_game_front_end;
@@ -331,7 +709,8 @@ extern const openrac_front_end* openrac_game_front_end;
  * tools' switches do nothing. Every call on the game's thread, at a vertical blank; a member a game
  * has not got is NULL. */
 typedef struct openrac_game_tools {
-    /* Gives the hero what `what` names: all, weapons, gadgets, bolts:N, or an item's number.
+    /* Gives the hero what `what` names: everything (the debug loadout), all, weapons, gadgets,
+     * bolts:N, or an item's number.
      * Returns how many things changed, -1 when the word means nothing to this game. */
     int (*give)(const char* what);
     /* Puts the hero back at full health (each tick while OPENRAC_INVINCIBLE is on). */
@@ -343,6 +722,8 @@ typedef struct openrac_game_tools {
     /* The game's state as JSON members (no braces), at most `size` bytes with the end: what the
      * hero holds and where he is, for OPENRAC_STATE_DUMP. Returns the length written. */
     int (*state_json)(char* out, int size);
+    /* Loads an authored streamed scene chunk in the current level. 0 if unavailable. */
+    int (*load_scene_chunk)(int chunk);
 } openrac_game_tools;
 
 extern const openrac_game_tools* openrac_game_tools_host;
@@ -356,7 +737,8 @@ extern const openrac_game_tools* openrac_game_tools_host;
  * openrac_front_end) shows no page of a mod's. */
 typedef struct openrac_mod_pages_host {
     /* The item whose page is on the screen now, its switch over: a main-menu item's index (0 to
-     * openrac_mod_pages_items(0) - 1), OPENRAC_MOD_PAGES_PAUSE plus a pause item's index, or -1. */
+     * openrac_mod_pages_items(0) - 1), OPENRAC_MOD_PAGES_PAUSE plus a pause item's index,
+     * OPENRAC_MOD_PAGES_SPECIALS for the Specials row's, or -1. */
     int (*shown)(void);
     /* Whether the title's main menu itself is on the screen, settled. */
     int (*main_menu)(void);
@@ -369,13 +751,17 @@ typedef struct openrac_mod_pages_host {
 } openrac_mod_pages_host;
 
 #define OPENRAC_MOD_PAGES_PAUSE 0x100
+#define OPENRAC_MOD_PAGES_SPECIALS 0x200
 
 extern const openrac_mod_pages_host* openrac_game_mod_pages;
 
-/* The mods' items: of the title's main menu (`pause` 0) or of the pause menu (1). Their count, and
- * item `index`'s label in the game's letters (at most `size` bytes with the end), and for a
- * main-menu item the game's item it goes after (0 New Game, 1 Load Game, 2 Options). `pause` 2
- * gives a pause item's page title instead of its label (the label when the page has none). */
+/* The mods' items: of the title's main menu (`pause` 0), of the pause menu's Options page (1: its
+ * rows, at most OPENRAC_UI_PAUSE_ITEMS_MAX, the last for all the items that do not fit) or of its
+ * Specials page (3: one row for all of them, named by the item's label, or with several by
+ * the list of them it opens). Their count, and item `index`'s label in the game's letters (at most
+ * `size` bytes with the end), and for a main-menu item the game's item it goes after (0 New Game,
+ * 1 Load Game, 2 Options). `pause` 2 (4 for Specials) gives the item's page title instead of its
+ * label (the label when the page has none). */
 int openrac_mod_pages_items(int pause);
 int openrac_mod_pages_label(int pause, int index, char* out, int size);
 int openrac_mod_pages_after(int index);
@@ -393,7 +779,7 @@ int openrac_moby_platinum(gaddr moby);
 int openrac_moby_obsidian(gaddr moby, uint32_t* rgb);
 
 #define OPENRAC_MOD_PAGES_TEXT 64
-#define OPENRAC_MOD_PAGES_ROWS 12
+#define OPENRAC_MOD_PAGES_ROWS 256 /* OPENRAC_UI_LIST_ITEMS_MAX */
 #define OPENRAC_MOD_PAGES_FOOTER 3
 
 /* What the page on the screen shows, in the game's letters: its title, its rows (a label, a
@@ -414,6 +800,7 @@ typedef struct openrac_mod_pages_view {
     int rows;
     int cursor;
     openrac_mod_pages_row row[OPENRAC_MOD_PAGES_ROWS];
+    int list; /* 1 for a page made with OPENRAC_UI_LIST: a label on the left, a value on the right */
     int footer_lines;
     char footer[OPENRAC_MOD_PAGES_FOOTER][OPENRAC_MOD_PAGES_TEXT];
     int asking;
@@ -422,6 +809,30 @@ typedef struct openrac_mod_pages_view {
 
 /* Fills `out` with the page on the screen; 0 when none of a mod's is. */
 int openrac_mod_pages_view_of(openrac_mod_pages_view* out);
+
+/* Where a row OpenRAC draws is, in the game's 512 x 448 picture. */
+typedef struct openrac_menu_row_box {
+    float x;
+    float y;
+    float width;
+    float height;
+} openrac_menu_row_box;
+
+/* The rows a game's host C is about to draw, as the mods read them (openrac_mod.h, interface 1.43:
+ * menu_view, menu_row, menu_rows_take), said at each draw. Each returns 1 when a mod draws them in
+ * its place: the caller then leaves the rows' texts out, and draws the rest of the page. `boxes`
+ * has a box for each row on the screen, or is NULL where the game's own widgets place them.
+ *
+ * The Video page: `total` rows, of which `count` from `first` are on the screen, the cursor on
+ * `cursor`. Rows past openrac_game_option_rows() are the mods' main-menu items. */
+int openrac_menu_rows_options(
+    int first, int count, int total, int cursor, const openrac_menu_row_box* boxes
+);
+/* The mod's page openrac_mod_pages_view_of gives: the `count` items from `first` on the screen. */
+int openrac_menu_rows_mod_page(int first, int count, const openrac_menu_row_box* boxes);
+/* The "MODS" labels of the memory card page: one for each slot of `slots` whose mark is set, with
+ * its box in `boxes[slot]`. */
+int openrac_menu_rows_save_marks(const int* marks, int slots, const openrac_menu_row_box* boxes);
 
 /* What the mods' play calls need of a game (sdk/include/openrac/openrac_mod.h, interface 1.8:
  * multiplayer), when a game installs it (rac1: port/game/rac1/host/play.c, with each disc's
@@ -905,6 +1316,21 @@ typedef struct openrac_game_play {
     /* A placed moby's spawn id (the record's uid), -1 for none (openrac_api.moby_uid). NULL for a
      * game without it. */
     int32_t (*moby_uid)(int32_t slot);
+    /* Whether the world of this tick is one the game draws only to read its frame back (rac1: the
+     * vendor's screen as it comes up), which the console never shows: the window draws it for the
+     * read and keeps the picture before it on the screen. 1 or 0, asked on a tick that drew a
+     * world. NULL for a game without one. */
+    int (*world_read_back)(void);
+    /* 1 when the game never uses the memory the mods' blocks go in (guest.h, GUEST_MOD_BLOCKS), so
+     * openrac_api.guest_block gives them out; 0 for a game not checked for it, which has none. */
+    int mod_blocks;
+    /* The vendor's list (openrac_api vendor_paint_color_set, vendor_row_add): the icon colour of
+     * ship paint `paint` (0x00BBGGRR, UINT32_MAX clears it), and one more row after the game's own;
+     * 1 when taken, 0 otherwise. NULL for a game without them. */
+    int (*vendor_paint_color_set)(int paint, uint32_t color);
+    int (*vendor_row_add)(
+        uint32_t mask, uint32_t value, int price, int skill_points, const char* name
+    );
 } openrac_game_play;
 
 #define OPENRAC_GAME_CAMERA_END_EASED (-1)
@@ -952,12 +1378,17 @@ static inline int openrac_game_has_level(int level) {
 
 /* The active map's name, or the descriptor's label; no duplicate host name table. */
 static inline const char* openrac_game_level_name(int level) {
+    /* A level the game does not have is the boot program's. */
     if (!openrac_game_has_level(level)) {
         return "boot";
     }
+
+    /* A named map running this level's program goes by the map's name. */
     if (openrac_game_map != NULL && level == openrac_game_map->level) {
         return openrac_game_map->name;
     }
+
+    /* A descriptor without level names gives every level the same label. */
     return openrac_game_front_end->level_names != NULL ? openrac_game_front_end->level_names[level]
                                                        : "unnamed level";
 }
@@ -983,7 +1414,7 @@ void openrac_game_set_video_mode(int interlace, int mode, int field_mode);
 
 /* An image the game uploads to the GS's memory (sceGsExecLoadImage): its
  * destination and the game address of its pixels. The renderer turns it
- * into a texture (port/renderer, TexturePool); nothing models GS memory. */
+ * into a texture (port/polaris, TexturePool); nothing models GS memory. */
 typedef struct openrac_game_image {
     int base, width_units,
         psm; /* destination: base (64-word blocks), width (64-pixel units), format */
@@ -1029,7 +1460,8 @@ void openrac_game_list_call_uploads(
 
 /* The game reading a rectangle of the GS's memory back (sceGsExecStoreImage):
  * the source, and the game address the pixels go to. The renderer answers
- * reads of the frame buffer with the frame it drew. */
+ * reads of the frame buffer with the frame it drew, and of the depth with how
+ * much of the rectangle is sky (the games size the sun's flare by it). */
 void openrac_game_store_image(const openrac_game_image* image);
 
 /* The game's own renderers were asked to draw these layers this frame (bits: 1 sky, 2 terrain,
@@ -1075,27 +1507,37 @@ void openrac_game_moby_local_pose(gaddr moby);
 /* The game's moby renderer was asked to draw `count` mobys from `first` (0x100 bytes each; count
  * -1: the whole list, the world's draw). A list drawn on its own (the page menu's frame objects)
  * may be drawn with a camera of its own: the window draws those mobys as that camera saw them.
- * Nonzero: the caller puts a moby marker in the 2D list where the game's packets would have gone
- * (the renderer's kMobyMarker), so that mobys drawn into a texture are drawn there in order. */
+ * Nonzero: the caller records openrac_frame_mobys where the game's packets would have gone, so that
+ * mobys drawn into a texture are drawn there in order. */
 int openrac_game_mobys_drawn(gaddr first, int count);
 
-/* A textured quad the game draws in the world (rac1: func_001F7EF8, the draw callbacks' quad
- * routine): its corners in world space (x, y, z, w), the strip 0 1 2, 1 2 3; RGBA bytes and
- * normalised ST per corner; the GS registers CLAMP_1, TEX0_1, TEX1_1 and ALPHA_1 it draws with;
- * and, for an effect texture, where its pixels are.
- * The window draws the frame's quads after the mobys (renderer/effects/effects.h). */
+/* openrac_game_quad::flags: `image` is filled in; it samples the picture drawn so far, its texture
+ * coordinates a place in it. */
+#define OPENRAC_QUAD_IMAGE 1u
+#define OPENRAC_QUAD_FRAME_COPY 2u
+/* `fog` and `fog_colour` are filled in, as an openrac_frame_strip's with OPENRAC_STRIP_FOG. */
+#define OPENRAC_QUAD_FOG 4u
+/* The quad follows its `attachment` by position alone: it is not turned with it. */
+#define OPENRAC_QUAD_ATTACHED_PLACE 8u
+/* It samples port picture `picture`, a frame kept by openrac_frame_snapshot, as the last 2D layer
+ * drawn left it: ST 0, 0 is the top left of the game's picture and 1, 1 its bottom right. A picture
+ * that was never kept draws nothing. */
+#define OPENRAC_QUAD_PICTURE 16u
+
+/* A quad the game draws in the world (lib/world_quad.h): its corners in world space (x, y, z, w),
+ * the strip 0 1 2, 1 2 3; RGBA bytes and texture coordinates (parts of the image across and down)
+ * per corner; what it is drawn with. The window draws the frame's quads after the mobys
+ * (polaris/features/effects/effects.h). */
 typedef struct openrac_game_quad {
     float corner[4][4];
     uint32_t rgba[4];
     float st[4][2];
-    uint64_t clamp, tex0, tex1, alpha;
-    /* Where the texture's pixels (PSMT8) and CLUT (16 x 16 PSMCT32) are in the game's memory, as
-     * its effect texture paging sends them to TEX0's blocks; 0 when the texture is already in the
-     * GS's memory some other way. */
-    uint32_t pixels, clut;
-    /* Where those two were found: 1 this frame's paging records, 2 the sources the same TEX0 had
-     * when it was last paged in, 0 nowhere. */
-    uint32_t source;
+    openrac_material material;
+    uint32_t flags;
+    openrac_game_ui_image image;
+    /* The game's texture word. A quad without an image samples what the game drew or loaded where
+     * the word says. */
+    uint64_t texture;
     /* A stable identity for the thing the quad draws (a record or a pool slot), the same from one
      * tick to the next, or 0 for none. With GameProfile::interpolates_effect_quads, a quad drawn
      * between ticks is moved part way from the last tick's quad of the same id. */
@@ -1107,31 +1549,31 @@ typedef struct openrac_game_quad {
     /* A physical attachment whose current-tick geometry follows this moby's displayed transform;
      * 0 for world-space effects, including trails emitted by a moving callback owner. */
     uint32_t attachment;
+    /* The moby whose draw callback drew the quad, for hiding the quad with it (photo mode); 0:
+     * parent says it, or nothing does. Unlike parent it never moves the quad. */
+    uint32_t owner;
+    float fog[4];
+    uint32_t fog_colour;
+    uint32_t picture; /* The port picture's id, with OPENRAC_QUAD_PICTURE. */
 } openrac_game_quad;
 
+/* Draws `quad` with the frame's other world quads, in call order. Its image is read now and kept
+ * with the tick; nothing reads game memory for it later. */
 void openrac_game_effect_quad(const openrac_game_quad* quad);
 
-/* A quad the game draws in the world with a native material (openrac/material.h), for host C that
- * owns every part of the quad's draw state: corners, colours and texel coordinates (fractions of
- * the image across and down) as openrac_game_quad's; the material; the image as the game keeps it
- * (openrac/ui_item.h; not read with OPENRAC_MATERIAL_UNTEXTURED); id, parent and attachment as
- * openrac_game_quad's. No marker goes with it and the display list around it gives it nothing. */
-typedef struct openrac_game_material_quad {
-    float corner[4][4];
-    uint32_t rgba[4];
-    float st[4][2];
-    openrac_material material;
-    openrac_game_ui_image image;
-    uint32_t id;
-    uint32_t parent;
-    uint32_t attachment;
-} openrac_game_material_quad;
+/* One world-space streak in strip order. All corners have w = 1. */
+typedef struct openrac_weather_flake {
+    float corner[4][4];         /* This picture's corners. */
+    const float (*previous)[4]; /* The preceding picture's corners, or NULL for a new flake. */
+    uint8_t alpha;              /* The current alpha byte at all four corners. */
+} openrac_weather_flake;
 
-/* Draws `quad` with the frame's other effect quads, in call order. Its image is read now (or from
- * what openrac_game_image_keep kept there) and kept with the tick; nothing reads game memory for it
- * later. 1 when the window takes it; 0 when it does not (no window, a material out of range, an
- * image it cannot read): the caller then draws it its older way. */
-int openrac_game_material_effect_quad(const openrac_game_material_quad* quad);
+/* Draws one view's weather in call order. The unowned, translucent quad supplies the shared
+ * material, image, RGB and rectangular texture coordinates. The game owns both sets of corners
+ * until this call returns. The window drops motion across cuts and missing views. */
+void openrac_game_weather(
+    const openrac_game_quad* quad, const openrac_weather_flake* flakes, uint32_t count
+);
 
 /* The game is handing over the `bytes` bytes at `data` (an image's pixels or palette) and may not
  * keep them there: an image it sends once and draws from then on without sending it again (rac3's
@@ -1141,39 +1583,34 @@ int openrac_game_material_effect_quad(const openrac_game_material_quad* quad);
  * the game's own data; nothing about where the console kept it. */
 void openrac_game_image_keep(gaddr data, uint32_t bytes);
 
+/* The game is about to make a picture of two others: each of its `bytes` bytes is the byte of
+ * `set` where its bit of `mask` is on (lowest bit first), else the byte of `clear` (rac1's and
+ * rac2's map: explored parts from the yellow map, the rest from the gray one). A texture pack then
+ * dumps and replaces the two pictures, not each picture made of them, and the window puts the
+ * pack's two together by the mask. A copy of the game's data; nothing in game memory changes. */
+void openrac_game_masked_picture(gaddr set, gaddr clear, gaddr mask, uint32_t bytes);
+
 /* Another program has replaced the game's memory (a game that starts another executable over it):
  * every image openrac_game_image_keep kept was the old program's and is let go, so images are read
  * from game memory again until the new program hands its own over. Game thread only. */
 void openrac_game_images_forget(void);
 
-/* The marker of the quad just given to openrac_game_effect_quad, for the display list: the game
- * puts (OPENRAC_EFFECT_QUAD_MARKER << 48 | marker) in it with an A+D write to the NOP register
- * where the console's quad packet would have gone, and the window draws that quad with the TEST
- * and ZBUF the list left in effect there. 0 when there is none (no window, or no quad). */
-#define OPENRAC_EFFECT_QUAD_MARKER 0x4551u
-uint32_t openrac_game_effect_quad_marker(void);
+/* Another program has replaced the game's memory: the window lets go of what it kept from the old
+ * program's frames (its level, the last frame it drew a world in, the pictures it kept), as after a
+ * savestate, so the new program's screens without a world of their own are drawn over black, not
+ * over the old program's last world. Game thread only. */
+void openrac_game_program_replaced(void);
 
-/* A scoped attachment for strips in a display list delayed by one tick: write this tag in bits
- * 48-63 and the parent moby's address in bits 0-31 to NOP; address 0 ends the scope. The frontend
- * moves these vertices from the previous parent transform to its displayed transform; with
- * OPENRAC_PREVIOUS_EFFECT_PARENT_POSITION_ONLY set too, by the parent's move alone (its world
- * offsets kept, not turned with it: what is drawn on the hero, his weapon and his shield). */
-#define OPENRAC_PREVIOUS_EFFECT_PARENT_MARKER 0x4550u
-#define OPENRAC_PREVIOUS_EFFECT_PARENT_POSITION_ONLY (1ull << 32)
-
-/* Where the game's moby renderer draws the world's mobys, for the display list: the game puts
- * (OPENRAC_WORLD_MOBYS_MARKER << 48) in it with an A+D write to the NOP register where the world's
- * moby packets would have gone. The strips the game sent before it, after the world's marker (its
- * draw callback lists run between the ties and the mobys), are drawn before the shrubs and mobys,
- * as the console drew them (renderer::EffectStrip::before_mobys). */
-#define OPENRAC_WORLD_MOBYS_MARKER 0x4D57u
-
-/* Where the game's shrub renderer starts, for the display list. Its strips between the world
- * marker and this NOP tag belong before the shrubs, including both layers of Hoven's ice. */
-#define OPENRAC_WORLD_SHRUBS_MARKER 0x5357u
+/* Read the next world's files ahead during a program change. Called on the game thread. */
+void openrac_game_preload_level(int number);
 
 /* World-space explosion; optional visual water response, with no gameplay side effects. */
 void openrac_game_water_explosion(const float position[3], float radius, float strength);
+
+/* Tells the effects on the sound of a blast the game makes (program/sound_places.h): the game address
+ * of its place, three floats, and the `radius` it hurts in. One of a shot's or a swing's size is none.
+ * No gameplay side effects. */
+void openrac_game_sound_blast(gaddr position, float radius);
 
 /* A sky shell the game drew this frame (rac1: SkyDrawShell) and the matrix it was drawn with: 16
  * floats, the game's rows (x, y, z axes, then the translation, in the sky's own units), each row
@@ -1183,8 +1620,7 @@ void openrac_game_sky_shell(int shell, const float* matrix);
 /* A textured quad of the 2D layer (rac1: DrawTexturedQuad, the HUD's sprite routines): four corners
  * in strip order (0-1-2, 1-2-3) in the chip's 12.4 screen coordinates as the game computes them,
  * their texel coordinates (12.4 both ways), the depth, the colour (RGBAQ's low word) and the
- * texture (TEX0). The window draws it natively: the index to put in the display list's marker, or
- * -1 to send the game's own packet (no window, or the 2D layer replayed). */
+ * texture (TEX0). Recorded with openrac_frame_ui_quad (openrac/frame.h). */
 typedef struct openrac_game_ui_rect {
     uint32_t x[4], y[4];
     uint32_t u[4], v[4];
@@ -1194,14 +1630,16 @@ typedef struct openrac_game_ui_rect {
     /* 1: a glyph of text; 2: sent as a sprite (corners 0 and 3); 4: a colour for each corner
      * (`corners`; each triangle in its last corner's, as the GS draws unshaded); 8: no texture
      * (flat colour, TEX0 left as it was); 16: the texture's wrap (CLAMP_1) set to `clamp` first;
-     * 32: shaded between the corners' colours (Gouraud). Going Commando's gradients, boxes and
-     * rings use 4 to 32; a record that leaves them 0 draws as before. */
+     * 32: shaded between the corners' colours (Gouraud); 64: a glyph drawn as text's drop shadow
+     * (renderer::kUiShadow: the text drawn again in black at (+1, +1) before it); 128: not
+     * blended. Going Commando's gradients, boxes and rings use 4 to 32; a record that leaves them
+     * 0 draws as before. */
     uint32_t flags;
     uint32_t corners[4];
     uint64_t clamp;
+    /* What it is drawn with: openrac_ui_record fills it (game/common/lib/ui_quad.h). */
+    openrac_ui_state state;
 } openrac_game_ui_rect;
-
-int openrac_game_ui_quad(const openrac_game_ui_rect* quad);
 
 /* How far, in the game's screen pixels (512 across its 4:3 picture), the HUD's elements anchored to
  * a side of the screen are moved out past that side: the width a wider picture gained there when
@@ -1233,18 +1671,31 @@ int openrac_game_hud_hidden(void);
  * horizontal tangent is the game's times this. 1 for a 4:3 picture, and without a window. */
 float openrac_game_picture_wider(void);
 
-/* Whether the player asked for cutscenes in the console's own 16:9 framing (the
- * cutscene_widescreen setting) and the picture is wider than 4:3: 1 or 0. */
-int openrac_game_cutscene_widescreen(void);
+/* Whether cutscenes keep the frame they were made for (the expanded_cutscenes setting is off) and
+ * the picture is wider than 4:3: 1 or 0. */
+int openrac_game_cutscenes_framed(void);
 
-/* This tick's view is framed for a wide picture by the game itself (its 16:9 mode's tangents):
- * the frame fills the width with the game's horizontal tangent, not widened. */
-void openrac_game_full_width_view(void);
+/* Whether this tick wants the scene crop (a cutscene made for 16:9, wanted 1): the frame then cuts
+ * the top and bottom the game's bars would cover, easing in and out over a few ticks. The picture
+ * only. Called each tick; 0 eases back to the wide view. */
+void openrac_game_scene_crop(int wanted);
 
 /* How many times the player's Field of View opens the gameplay camera's tangents (both of them),
  * at least 1: the frame's view tests open by as much, so that what the wider view shows is not
  * culled. 1 at 100%, below it, and while the setting does not apply (cutscenes, the debug camera). */
 float openrac_game_view_opened(void);
+
+/* The gameplay camera's tangents as the window shows them over the game's own, both ways: above 1
+ * for a wider Field of View, below 1 for a narrower one, 1 where openrac_game_view_opened's setting
+ * does not apply. A place on the screen the game works out for a point of the world lies this many
+ * times too far from the view's middle. */
+float openrac_game_view_lens(void);
+
+/* Whether a free camera draws the picture: photo mode's, the freecam's, or the glide back from
+ * either. Then 1, with its eye and the way it looks (a unit vector) as last drawn, for what the
+ * game lays out round its own camera. Else 0, with neither written: always in a split screen's
+ * view, which keeps its player's camera. */
+int openrac_game_free_camera(float eye[3], float forward[3]);
 
 /* A game fix's flag, by its setting key (port/game/<game>/differences.json, kind "fix";
  * game/common/fixes.h): nonzero while the port's fix is on, 0 for the console's behaviour. The
@@ -1265,9 +1716,10 @@ const unsigned char* openrac_game_fix(const char* key);
  * line or ribbon; +0x10 position, +0x1C a ribbon's half width; +0x20 a line or ribbon's other end,
  * +0x2C its width factor) and where its texture is in the game's memory (PSMT8 pixels, 1 << log2_side a
  * side, 16 x 16 PSMCT32 CLUT; 0 for none). The window draws the frame's particles after the effect quads,
- * back to front (renderer/effects/effects.h). `id`: what the particle is from one tick to the next (its slot,
- * or for one the game makes anew each tick, what it is attached to), or 0 for none; with
- * GameProfile::interpolates_effect_quads a frame between ticks moves it from the last tick's. */
+ * back to front (polaris/features/effects/effects.h). `id`: what the particle is from one tick to the next (its slot,
+ * a number it got when made, or for one the game makes anew each tick, what it is attached to), or
+ * 0 for none; with GameProfile::interpolates_effect_quads a frame between ticks moves it from the
+ * last tick's. */
 void openrac_game_particle(
     const uint8_t* record, uint32_t pixels, uint32_t clut, int log2_side, uint32_t id
 );
@@ -1285,27 +1737,26 @@ int openrac_game_play_movie(uint32_t lsn, uint32_t bytes, int channel, int start
 
 /* openrac_game_play_movie as a game whose player draws each movie frame with a display list of its
  * own: on each of the movie's vertical blanks `overlay` gets the picture (RGBA, rows top to
- * bottom), puts it where the console's decoder leaves it in the GS's memory
- * (openrac_game_load_picture) and sends the list the console's player sends then, which the window
- * draws as a tick of the game (Going Commando's: the picture, then its title's "Press START" or the
- * movie's subtitles). NULL shows the picture alone. */
+ * bottom), records it (openrac_frame_picture_set, openrac_frame_picture) and sends the list the
+ * console's player sends then, which the window draws as a tick of the game (Going Commando's: the
+ * picture, then its title's "Press START" or the movie's subtitles). `blanks` is how many of the
+ * movie's blanks have passed since the last call, by the sound heard: what the game's own blank
+ * count goes up by, so that the subtitles keep to the sound when the window draws fewer frames.
+ * NULL shows the picture alone. */
 int openrac_game_play_movie_over(
     uint32_t lsn,
     uint32_t bytes,
     int channel,
     int start_skips,
-    void (*overlay)(const uint8_t* rgba, int width, int height)
+    void (*overlay)(const uint8_t* rgba, int width, int height, int blanks)
 );
 
-/* A picture the game's decoder leaves in a frame buffer's memory (a movie's frame), PSMCT32 at
- * image's base and width (x, y, psm and pixels are not read), its RGBA rows in the port's memory
- * (the native player decodes outside the game's). The list's draws from that block read it as a
- * texture, not as the frame drawn, until openrac_game_forget_picture. */
-void openrac_game_load_picture(const openrac_game_image* image, const uint8_t* pixels);
-
-/* Forgets the pictures openrac_game_load_picture put at block `base`: the GS's memory there is
- * what the game draws again (a movie's frames in the displayed buffer, once it is over). */
-void openrac_game_forget_picture(int base);
+/* As openrac_game_play_movie, keeping its 4:3 picture and closing fade. The player records the
+ * picture, then calls `captions` to draw over it. The count follows the sound as in
+ * openrac_game_play_movie_over, and is zero when the last frame is repeated during the fade. */
+int openrac_game_play_movie_captioned(
+    uint32_t lsn, uint32_t bytes, int channel, int start_skips, void (*captions)(int blanks)
+);
 
 /* The buttons of a pad, in the console's bit order (active low, as the pad
  * library reports them) and its analog values; false if none is connected. */
@@ -1323,6 +1774,14 @@ extern int openrac_game_no_card;
  * the library's state as on the console. Called by the game's host C at start-up (rac1/pal: boot.c,
  * the addresses in rac1_version.h); without a call they are lib/mc.c's own. */
 void openrac_game_mc_state(gaddr command, gaddr result);
+
+/* Answers of the console's card driver (the disc's MCMAN.IRX) that lib/mc.c gives only to a game whose
+ * host C asks for them at start-up. sceMcGetInfo's first answer about a card is -1, "another card than the
+ * last time", and 0 from then on, and without a card it is below -10; sceMcGetDir answers -4, "not found",
+ * for a folder that is not there, not a listing of no entries, and lists a folder by name. Size Matters shows
+ * its card as missing until it has the first, takes a port without a card for a card that fails, one with no
+ * save for a damaged one, and knows the three files of its save by their places in the listing. */
+void openrac_game_mc_strict(void);
 
 /* The card filter (lib/mc.c says how it works): what the game's writes to its saves do while a
  * party plays: 0 reach the card, 1 are dropped, 2 go to the card folder `folder`, into the slot
@@ -1349,6 +1808,41 @@ int openrac_game_pad(int port, uint16_t* buttons, uint8_t analog[4]);
  * pad library replacements each time the game reads the pad; the window plays them. */
 void openrac_game_set_motors(int port, int small_motor, int large_motor);
 
+/* How many players share the screen now: 1 (as at the start) or 2, up to 4 in a game with four pad
+ * ports (GameProfile::pad_ports); any other count is held to those. A game with split screen says it each frame, or when it changes: the same count again
+ * costs nothing. Say it from the moment the second player joins until they leave, through menus and
+ * loading too, and 1 before leaving for a program that does not say it.
+ *
+ * While it is 2 or more each player keeps what they play with: no controller changes ports, one that
+ * leaves comes back to its player, and with the default settings the keyboard is player 2's while
+ * they have no controller (docs/port/CONTROLS.md, section 5). */
+void openrac_game_local_players(int count);
+
+/* What `port`'s player (0 the first) plays with now, for the game's menus: 0 nothing, 1 a controller, 2
+ * the keyboard, 3 the touch screen. The controller's name goes to `name`, UTF-8, cut to `size`
+ * bytes with its end, and an empty text for the others; `name` may be null. 0 without a window.
+ * Player 2's keyboard counts only while openrac_game_local_players has said 2 or more, unless the player
+ * chose it. */
+int openrac_game_player_input(int port, char* name, int size);
+
+/* Opens the port's menu at its Multiplayer tab, as the player's menu button would: the game waits,
+ * and an online match goes on. Nothing happens without a window or while the menu is open. */
+void openrac_game_multiplayer_menu(void);
+
+/* Whether a controller is `port`'s player's (0 or 1) now, also while they play on the keyboard beside
+ * it. For a game that tells its player when one is pulled out. 0 without a window. */
+int openrac_game_controller(int port);
+
+/* The game's own text entry is up (an on-screen keyboard): nonzero, the player's keyboard types
+ * into it (each frame it is up), and no longer presses the pad; zero, it is the pad's again. Off
+ * holds back the keys still held, so the Return that ended the typing is not also Start. */
+void openrac_game_text_input(int on);
+
+/* Takes up to `max` codes typed since the last call while text input is on: a character's
+ * Unicode code point, or 8 Backspace, 9 Tab, 10 Return and 27 Escape. Returns how many; 0
+ * without a window. */
+int openrac_game_text_take(uint32_t* codes, int max);
+
 /* The mods' pad callbacks (game/common/mods.h, docs/port/MODS.md): each report scePad2Read fills,
  * `size` bytes at `report`, before the game reads it. Null while no mod asked for one. */
 extern void (*openrac_game_pad_report_hook)(int port, uint8_t* report, int size);
@@ -1367,6 +1861,20 @@ void openrac_game_free_png(unsigned char* pixels);
 /* The game's text lookup, asked for a text id: the game address of a string of the port's own (the
  * rows it adds to the game's options), or 0 when the id is the game's. */
 gaddr openrac_game_text(int id);
+
+/* What a mod's text is keyed by: openrac_mod.h's OPENRAC_TEXT_* values (mod_api/visuals.cpp checks
+ * they agree). */
+#define OPENRAC_GAME_TEXT_ID 0u
+#define OPENRAC_GAME_TEXT_LINE 1u
+#define OPENRAC_GAME_TEXT_CAPTION 2u
+
+/* The mods' text (openrac_api.text_table) of `kind` (OPENRAC_GAME_TEXT_*) and `key`:
+ * its game address, or 0 when no mod has it (the game's own text stays). */
+gaddr openrac_game_mod_text(uint32_t kind, uint32_t key);
+
+/* The key of a line the game has no id for (OPENRAC_GAME_TEXT_LINE): the 32-bit FNV-1a of `line`'s
+ * bytes up to its 0, in game memory. */
+uint32_t openrac_game_text_hash(gaddr line);
 
 /* The port's settings as rows (options_menu.h), for a game whose options page is its own host C
  * (Going Commando: rac2/host/options.c) rather than the front end's widgets: how many rows;

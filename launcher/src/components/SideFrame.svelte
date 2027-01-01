@@ -5,13 +5,14 @@
   import type { Snippet } from "svelte";
 
   import { onAndroid } from "$lib/api";
+  import { sideList } from "$lib/sideList.svelte";
 
   let { list, children }: { list: Snippet; children: Snippet } = $props();
 </script>
 
 <!-- A controller's moves between the two columns (pad.ts, steer): right from the list goes to the
      page's main button, left from the page to the entry open; up and down stay in their column. -->
-<div class="frame">
+<div class={["frame", { narrow: sideList.narrow && !onAndroid }]}>
   {#if onAndroid}
     <aside>{@render list()}</aside>
     <div class="content">{@render children()}</div>
@@ -49,15 +50,32 @@
     overflow: hidden auto;
   }
 
+  /* Each column starts at the window's top, under a desktop's header: up over <main>'s room for it
+     (App.svelte), its first line below the header. */
+  :global(html:not([data-platform="android"])) .frame {
+    height: calc(100% + var(--nav-top));
+    margin-top: calc(-1 * var(--nav-top));
+  }
+
+  :global(html:not([data-platform="android"])) aside,
+  :global(html:not([data-platform="android"])) .content {
+    padding-top: var(--nav-top);
+  }
+
+  /* Their scroll bars start under the header, clear of its buttons (Close in the corner). */
+  :global(html:not([data-platform="android"])) aside::-webkit-scrollbar-track,
+  :global(html:not([data-platform="android"])) .content::-webkit-scrollbar-track {
+    margin-top: var(--nav-top);
+  }
+
   /* The list stays put while the page beside it slides (app.css). */
   :global(html:not([data-platform="android"])) aside {
     view-transition-name: side;
   }
 
-  @media (max-width: 1000px) {
-    .frame {
-      grid-template-columns: 76px minmax(0, 1fr);
-    }
+  /* Discs only, when a game's name would not fit beside the whole list (sideList.svelte.ts). */
+  .frame.narrow {
+    grid-template-columns: 76px minmax(0, 1fr);
   }
 
   /* One column, and <main> scrolls the two together. */

@@ -1,0 +1,50 @@
+# Deadlocked's levels (sdk/tools/catalogue_rac4.py). program: the level whose program it runs; a
+# level's function is one hook point in all of them.
+# level	name	program
+0	Multiplayer Menu	0
+1	DreadZone Station	1
+2	Catacrom Graveyard	2
+4	Sarathos Swamp	4
+5	Dark Cathedral	5
+6	Temple of Shaar	6
+7	Valix Lighthouse	7
+8	Mining Facility	8
+10	Torval Ruins	10
+11	Tempus Station	11
+13	Maraxus Prison	13
+14	Ghost Station	14
+15	Control Level	15
+21	DreadZone Station (split screen)	1
+22	Catacrom Graveyard (split screen)	2
+24	Sarathos Swamp (split screen)	4
+25	Dark Cathedral (split screen)	5
+26	Temple of Shaar (split screen)	6
+27	Valix Lighthouse (split screen)	7
+28	Mining Facility (split screen)	8
+30	Torval Ruins (split screen)	10
+31	Tempus Station (split screen)	11
+33	Maraxus Prison (split screen)	13
+34	Ghost Station (split screen)	14
+35	Control Level (split screen)	15
+41	Battledome Tower	41
+42	Catacrom Graveyard (multiplayer)	41
+44	Sarathos Swamp (multiplayer)	41
+45	Dark Cathedral (multiplayer)	41
+46	Temple of Shaar (multiplayer)	41
+47	Valix Lighthouse (multiplayer)	41
+48	Mining Facility (multiplayer)	41
+50	Torval Ruins (multiplayer)	41
+51	Tempus Station (multiplayer)	41
+53	Maraxus Prison (multiplayer)	41
+54	Ghost Station (multiplayer)	41
+61	Battledome Tower (split screen)	41
+62	Catacrom Graveyard (multiplayer, split screen)	41
+64	Sarathos Swamp (multiplayer, split screen)	41
+65	Dark Cathedral (multiplayer, split screen)	41
+66	Temple of Shaar (multiplayer, split screen)	41
+67	Valix Lighthouse (multiplayer, split screen)	41
+68	Mining Facility (multiplayer, split screen)	41
+70	Torval Ruins (multiplayer, split screen)	41
+71	Tempus Station (multiplayer, split screen)	41
+73	Maraxus Prison (multiplayer, split screen)	41
+74	Ghost Station (multiplayer, split screen)	41

@@ -1,6 +1,6 @@
 # openrac-rac3-pal: Up Your Arsenal, PAL
 
-Up Your Arsenal's PAL disc (`SCES_524.56`), built by [hostgen](../../tools/hostgen/README.md) from
+Up Your Arsenal's PAL disc (`SCES_524.56`), built by [hostgen](../../trespasser/README.md) from
 [games/rac3](../../../games/rac3/decomp), whose C is PAL's own (`src/boot_elf`, `src/frontbin`,
 `src/levels`). The NTSC-U drafts are read only where PAL's code is the same; NTSC-U's own program is
 this one carried to that disc's addresses ([rac3-ntsc](../rac3-ntsc/README.md)). OpenRAC carries no
@@ -17,15 +17,12 @@ PAL disc (below).
 
 ## Running it
 
-The functions with no C are translated from the game's own instructions: from the player's disc
-image when the build is given one (`tools/build_port.py rac3-pal --disc IMAGE`, or
-`-DOPENRAC_RAC3_PAL_RETAIL_IMAGE=IMAGE`), else from `boot_elf.elf`, the unpacked game the
-decompilation's setup puts in `games/rac3/decomp/baserom/`. The disc's executable is the loader,
-which carries the game WAD-compressed at file offset `0x7080`; hostgen.json's `asm` `loader` says
-where, and which of its records are code (`core.text`, `.text`) and which to leave out (the VU
-microcode), and `retail.py` (`loader_parts`) unpacks it as `host/entry.c` does at run time. Both
-give the same C (compared 2026-11-19: every generated file equal but for the source's name in its
-comments).
+Both programs are C: hostgen stops when their code reaches a function that has none
+(`checks/assembly_allow.tsv`, `mp/checks/assembly_allow.tsv`), as rac1's and rac2's do, and the build needs no disc.
+The disc's executable is the loader, which carries the game WAD-compressed at file offset `0x7080`; hostgen.json's
+`asm` `loader` says where, and which of its records are code (`core.text`, `.text`) and which to leave out (the VU
+microcode). `host/entry.c` unpacks it at run time, and `retail.py` (`loader_parts`) does for the checks that compare
+the C with the disc ([discdiff.py](../../trespasser/README.md)).
 
 ```sh
 cmake --preset release && cmake --build --preset release --target openrac-rac3-pal
@@ -42,9 +39,43 @@ as lumps (`lumps/`), `sectors.tsv` (the map the game reads its sectors by), the 
 I5BOOTN.ELF's records unpacked (`programs/*.records`, which LoadExecPS2 copies in: `host/exec.c`),
 `buildinfo.json`, and the image, which only the level tools read;
 *Build the game* runs `tools/build_port.py rac3-pal --disc {disc}`; *Get the levels ready* reads
-the levels into `assets/port/rac3/pal` (`levels-17.json`), and *Play* runs
+the levels into `assets/port/rac3/pal` (`levels-20.json`), and *Play* runs
 `openrac-rac3-pal --data {data} --window --levels {root}/assets/port/rac3/pal` after a warning that
 the port is early. The game draws a level's world from them ([Drawing the levels](#drawing-the-levels)).
+
+### In an installed launcher
+
+An installer's copy (CI's `launcher.yml`, `tools/bundle_standalone.py`) and Android's APK carry both programs whole.
+
+The interfaces (`asm_interface.json`, `mp/asm_interface.json`) keep the parameters that the disc's code gives a
+function with C (`"extra"`), so that the build without the disc writes the same C. After a sync that changes what the
+asm stage sees, or a change to hostgen.json's `"asm"`, write both again with the disc (each hostgen.json in turn):
+
+```sh
+python3 port/trespasser/translate.py --game port/game/rac3-pal/mp/hostgen.json \
+    --source games/rac3/decomp --out <work> --retail-image <iso> \
+    --asm-interface-out port/game/rac3-pal/mp/asm_interface.json
+```
+
+Each interface holds a fingerprint of the program it was written from and of the `"asm"`
+settings (`"program"`): a build without the disc stops when either is no longer that one, so CI
+says when they are stale.
+
+During the transition to readable C names, the [address view](../../trespasser/README.md#preparing-the-sources)
+preserves local typedef names. These can differ even for two callers of the same function.
+To support both revisions, first run the command above with the older source and save
+its interface in a work directory. Run it again for the same disc and program with the
+new source, adding `--asm-interface-base <older-interface.json>`. The second run writes
+both fingerprints and the differing signatures. The build without the disc checks
+the full fingerprint.
+Use this procedure for the main and multiplayer programs on both discs. A single
+run without `--asm-interface-base` writes a single revision's interface.
+
+For a wrapped assembly function, an old-style declaration such as `int f()` does
+not describe the arguments of its `__game` body. When checking NTSC-U's interface,
+look for six arguments on `func_L01_004215C0` (SendImage) and five on
+`func_003D3CB0__frontbin` (coll_line). Calling SendImage without its
+arguments can crash the game while Veldin loads.
 
 `OPENRAC_RAC3_CHAINS=N` prints the VIF codes of the first N display lists and the front end's
 state words (mode, boot state, boot screen, the pad's held and pressed buttons) each frame.
@@ -127,12 +158,12 @@ libraries are the boot program's SDK build at other addresses, its own program a
 programs over `0x00241A00`: level 39 is the multiplayer menus, 40 to 55 the maps.
 
 The port builds both into one program. `mp/hostgen.json` (beside this file's, listed in its
-`executables`) translates the multiplayer game from the disc's own instructions, every C name with
-`mp_` before it (`"prefix"`): the executable read from the disc image (`asm` `retail` `executable`),
-its entries found by its calls and by the code addresses its data holds (`discover_entries`,
-`discover_pointers`), and level 39's program with it (`levels`, `discover_levels`), its functions
-named `func_L39_...` as the catalogue would. cmake/Games.cmake writes it into `gen/mp` and compiles
-it into the game's library with the boot program.
+`executables`) translates the multiplayer game from the decompilation's C, every C name with
+`mp_` before it (`"prefix"`): its executable (`src/mp_core`), level 39's program and the maps' own code. A function
+that it shares with the main game, at another address, runs the main game's C (`mp/game_copies.tsv`,
+`game_copies_rac3.py`), and what has no C in the decompilation has the port's (`mp/hand/`). `mp/never_run.tsv` lists
+the functions with no C that nothing runs, and why (`never_run.py`). cmake/Games.cmake writes it into `gen/mp` and
+compiles it into the game's library with the boot program.
 
 `mp/libraries.tsv` is the boot program's rows at the multiplayer addresses, each found by the
 instructions (the boot program's function against this one's, immediates and call targets masked;
@@ -153,7 +184,11 @@ The menus' level is the multiplayer program's own copy of the front end's routin
 (the catalogue's frontbin rows at level 39's places, frontbin's font print `func_0038E7E8` at
 `0x00592238`) is wrapped in `host/ui2d.c` (list cursor `0x0024CAD0`), its KickVif0Chain and WAD decompressor are the
 boot program's host C (`host/mp.c`), and the window draws its picture as the 2D path alone
-(`profile.cpp` `level_is_menus`). The menus run and take the pad: the network notice, LOCAL PLAY's
+(`profile.cpp` `level_is_menus`). The few mobys the menus draw (the profile editor's skin
+preview, `func_L39_006B7EB0`: the skin and the gun in its hand) go through level 39's MobyProc,
+which is the maps' (`host/mp_maps.c`, `mp/libraries.tsv`): drawn natively with the camera the menu
+set. Run as the game's, it built VU1 packets the port does not draw, and the preview's box stayed
+empty. The menus run and take the pad: the network notice, LOCAL PLAY's
 CREATE GAME page and its options, and EXIT MULTIPLAYER, which starts `SCES_524.56` again through
 its boot screens to the main menu (`menus.py`'s `multiplayer` route).
 
@@ -187,11 +222,17 @@ tables aside) are wrapped as the boot program's.
 
 The menus' music is the boot program's stereo stream (`openrac_stream_play_stereo`, 989snd
 command `0x2C`): it plays from the multiplayer menus' first frames. Command `0x30` (a stream query
-with a callback, `0x001948B8`, which the music player keeps at `+0x14`) answers 0.
+with a callback, `0x001948B8`, which the music player keeps at `+0x14`) answers how many tracks the
+stream holds, the playing one included. With fewer than two, and under three seconds left, the
+player queues another random song of the map's ten.
+
+The multiplayer program opens files through `openrac_lib_sceOpen`, like the boot
+program. Its variadic `sceOpen` needs an explicit binding in `host/mp.c`. The
+fallback would return zero, which the caller accepts as a file descriptor.
 
 The maps (levels 40 to 53 on PAL: 40 to 49 online and LAN, 50 to 53 their split-screen builds) are
 translated as level 39 is, each from its own program at its own addresses (`func_L40_...`):
-`mp/maps.py` writes them into `mp/hostgen.json` (`retail` `levels`, `discover_levels`, each map's
+`mp/maps.py` writes them into `mp/hostgen.json` (`retail` `levels`, each map's
 entry as a root, `level_copies`) and the rows at the end of
 `mp/libraries.tsv`, from rac3-decomp's catalogue. Every map carries a copy of the engine level 39
 carries too, so the port stands level 39's host C in for each map's copy (`host/mp_maps.c`, the 2D
@@ -201,8 +242,14 @@ globals level 39's relocated to the map's: the next-program hook (`mp.c`, `0x001
 overlay, and `level_copies` tells the runtime which of the map's functions are copies of which of
 level 39's (`openrac_guest_add_level_copies`), so `OPENRAC_LDATA(39, ...)` pairs them. The
 single-player levels' and level 39's `asm` `signatures` reach the maps' copies as
-`copy_signatures`. NTSC-U's are carried by `release_carry_rac3.py` (its maps 54 and 55, builds of
-44 and 45, are not yet).
+`copy_signatures`. When the decompilation gets C for one of those functions, its entry moves to
+`c_signatures`: hostgen takes the prototype from the C, and the copies keep the entry's. NTSC-U's are carried by `release_carry_rac3.py` (its maps 54 and 55, builds of
+44 and 45, included). A row of 64 bytes or less whose fingerprint another row shares gives its
+copies none: the catalogue folds a one-`jal` wrapper into one row whatever it calls (map 41's copy
+of `func_L01_0047E548` calls its own copy of `func_L39_00584568`, a float, where Veldin's calls a
+`void`), so hostgen types those copies from their own code. `asm` `relay_results` lets it: a
+function declared nowhere that writes neither `$v0` nor `$f0` and makes one call, straight on,
+returns a float when its callee does (without it, an `int`, and the float was dropped).
 
 The maps' stock bugs that online play meets are fixed in `host/mp_fixes.c`, around each map's copy
 of the game's functions (`mp/fixes.py` writes their rows and `host/mp_fixes.h` from the
@@ -212,13 +259,23 @@ light left lit, a remote sniper shot stopped by a thin wall the shooter's client
 Metropolis's base flag, and the net clock's stalls (turrets waiting on a remote state, a late
 player dropped, the local player stalled on a silent host, a remote shot run at the sender's
 time). The Horizon Private Server project fixed the same bugs for the console; we read its work
-for reference only (CREDITS.md). `OPENRAC_RAC3_MP_STOCK=1` runs the stock code,
+for reference only (CREDITS.md). The disc reads the console's own players' pads 5 ticks late, 2 with
+three or four players on the console: the pad's reader keeps seven samples and the player's constructor
+sets the delay. The port has no such delay: in Bakisi Isles a right-stick turn starts 2 ticks after the
+press, the scripted-press path's own, not 7. Two more are the player's game fixes (`differences.json`,
+on by default): `fix_mp_camera_ease` (the right-stick turn's steps three
+times as large: 5 ticks to full tilt's speed, 15 before) and `fix_mp_camera_profile` (a new
+profile in lock-strafe with the camera's movements normal, not third person and inverted; a
+camera setting changed in a match's pause menu written into the player's profile, where the next
+match's setup copies it from). `OPENRAC_RAC3_MP_STOCK=1` runs the stock code,
 `OPENRAC_RAC3_MP_FIXES_LOG=1` logs each fix as it acts.
 
 ### Online play
 
 ONLINE PLAY goes to the OpenRAC server (the OpenRAC/Server repository) instead of the retail
-Medius, DME and DNAS servers: `host/mp_net.c` and the rows of `mp/libraries.tsv` that name it.
+Medius, DME and DNAS servers: `host/mp_net.c` and its parts (`mp_link.c`, `mp_party.c`, `mp_cities.c`,
+`mp_lobby.c`, `mp_stats.c`, `mp_dme.c`, `mp_netobj.c`, `mp_packets.c`, `mp_standins.c`, with their shared
+`mp_net_internal.h`) and the rows of `mp/libraries.tsv` that name them.
 The retail stack (SCE-RT's rt_comm, rt_msg_client and rt_crypt, the Medius client 2.7.1 and DME
 2.7.10 in the executable's core, DNAS in level 39) talks to the IOP's network modules, which the
 port does not have, so it is cut at four places:
@@ -228,11 +285,11 @@ port does not have, so it is cut at four places:
 - DNAS (level 39's `0x004B3910`..`0x004B3F88`, the signature `0x0067BBE8`): passed at once; the
   resolver thread (`0x0067A7E0`) writes the server's address;
 - Medius at the message level: every request the library sends (`MediusSendLobbyMessage`
-  `0x0017DFA8`: class, type and the struct) is answered by a small lobby in `mp_net.c`, whose
+  `0x0017DFA8`: class, type and the struct) is answered by a small lobby in `mp_lobby.c`, whose
   replies go through the library's own dispatcher (`0x00152FB8`) in MediusUpdate
   (`0x0017E1A0`/`0x0017E208`/`0x0017E2D0`), so the library and the menus run as retail. Logging in
   says hello to the server under the account name; the game list is the server's party list of
-  this disc's family (`rac3-pal-1`); creating a game hosts a party and lists its settings as the
+  the family PAL and NTSC-U share (`rac3-60-1`); creating a game hosts a party and lists its settings as the
   party's advert (updated from each WorldReport0); joining one joins that party;
 - DME at the session level: connecting to a game's world (`0x0014ADD0`) gives a connection whose
   client indices are the party's order (the host 0, then the members as they joined), joining its
@@ -241,7 +298,13 @@ port does not have, so it is cut at four places:
   (the server's `RELAY`); what comes back goes to DME's receive path (`0x0014CE48`) in its update
   (`0x0014B118`), which runs the game's handlers.
 
-`OPENRAC_SERVER=host[:port]` (`[v6]:port` for IPv6; the launcher sets it) names the hub (`hub.openrac.dev:7177` when unset): the game's login is the hub's account login (a new name registers), its city list the hub's game servers, and the city picked the game server the lobby and the rooms run on (a second connection, proving the login with the hub's session token); a plain game server named there is played on directly, without accounts;
+`OPENRAC_SERVER=host[:port]` (or `[v6]:port` for IPv6) names the hub. The launcher sets it and
+the default is `hub.openrac.dev:7177`. A hub login gives the live list and account stats.
+The player chooses a game server and
+accepts its rules in the game ([rules](docs/MP_PROTOCOL.md#rules-the-player-accepts)). Each game
+server issues its own login challenge. Both routes use the [shared TLS client](../common/net/README.md).
+The port
+sends each tick's queued packets together at the vertical blank.
 `OPENRAC_RAC3_NET_LOG=1` logs every lobby message and room packet. The protocol analysis these
 cuts come from (every layer, message and struct, with addresses) is kept with the port's planning
 notes (`rac3-mp/protocol.md`). NTSC-U carries the rows rac3_mp_pairs.py pairs; its resolver thread
@@ -260,11 +323,52 @@ rac2-ntsc's): the end of the tick, where the window takes the frame, reads the c
 waits for the next tick's time, draws frames between ticks when it can, and runs the game's
 vertical blank callback (`func_0013D208`).
 
-- **Rate**: 50 ticks a second (`hostgen.json` `tick_rate`, as Going Commando's PAL). The PAL game
-  sets its settings word `0x00143950` to 1 at boot and never clears it: it always asks for PAL's
-  50 Hz mode (`func_00391708`) and times its passes in fiftieths (`D_001D9D0C`). The 60 Hz branch
-  is the US code's, which the PAL game never takes. Before, the port ticked it at 60 and its menus
-  ran 1.2 times too fast.
+- **Rate**: 60 ticks a second (`hostgen.json` `tick_rate`), the game's own 60 Hz mode, as
+  rac1-pal runs (docs/port/SETTINGS.md). The PAL game has the mode NTSC-U always runs in: with
+  its state word `0x00143950` at 0, each level load (`func_L01_00428098`) sets the speed scales to
+  NTSC-U's (`func_L01_0044DF00(0)`: `D_001D5308` 1.0 where 50 Hz has 1.2, 1/60 s a tick where it
+  has 1/50). The boot code sets the word to 1, so the port clears it there and after each frame,
+  and the level load always takes the 60 Hz branch (`host/pal60.c`; the multiplayer executable's
+  own switch, `func_L39_005BA0F8`, in `host/mp_pal60.c`).
+- **The 50 Hz numbers**: about 2,800 functions keep a 50 Hz number in their code whatever the
+  mode (the boot screens' 150 ticks where NTSC-U counts 180, a step of 1/50 s where NTSC-U's
+  takes 1/60). Multiplayer between the two versions needs the same timing, so each one becomes
+  NTSC-U's, and nothing else changes.
+  - `tables/pal60.tsv` holds the words ([`rac3_pal60.py`](../../trespasser/translator/match/rac3_pal60.py);
+    never by hand). hostgen puts them into the disc's code before it translates those functions
+    from it (`hostgen.json` `retail_patches`). The levels run their own copies of many of the
+    front end's functions, which have the same rows under the copy's name.
+  - `tables/pal60_c.tsv` lists the functions among them that keep their C: hostgen writes the
+    same new numbers into the C's literals ([`patched_c.py`](../../trespasser/translator/csource/patched_c.py)),
+    where it can show that every word of the code holding such a number comes from a literal of
+    the C and is changed alike (a float `0.02f` the code loads, `x = 150`, `x - 25`, `x <= 149`,
+    `/ 6`). The rest, and every row that changes an instruction ("x * 5 -> x"), are translated
+    from the patched code as before. A row holds a fingerprint of the function's literals: when
+    the C changes, the build stops and says to write the table again, with the disc:
+    `python3 port/trespasser/translate.py --game port/game/rac3-pal/hostgen.json --source
+    games/rac3/decomp --out <work> --retail-image <iso> --patched-c-out
+    port/game/rac3-pal/tables/pal60_c.tsv` (then the interfaces below).
+  - `retail_patches` `c_by_hand` lists the hand C (`hand/`) written with the new numbers already.
+  - `tables/pal60_by_hand.tsv` holds what the tool cannot prove by itself, with a reason a row.
+    Where PAL's code has a timing number and another one in one register, its rows move a few
+    instructions, so that each gets its own.
+  - `host/pal60_words.h` holds the numbers the game reads as data, which `host/pal60_data.c` sets
+    as a program or a level's moby settings are loaded.
+  - [`rac3_pal60_check.py`](../../trespasser/translator/match/rac3_pal60_check.py) follows each number to where
+    it is used and compares that with NTSC-U's disc, by none of the tool's rules. Its `KNOWN` lists
+    the two small numbers that stay PAL's and why.
+  - The in-game scenes are 50 frames a second on PAL's disc and 60 on NTSC-U's: 80 frames a block
+    where NTSC-U's has 96. `host/scene60.c` spreads a block's camera and its mobys' positions over
+    96 ticks when it is unpacked, and blends the poses as it plays. Against NTSC-U's own files the
+    camera is within 0.001 units on 99 of 100 ticks, and 1,045 of 1,065 cuts fall on the same tick.
+    A scene's length is worked out from PAL's, and is NTSC-U's but for a few scenes 2 to 4 frames off.
+  - Old saves load with the same level, bolts and play time (chunk 3 counts 60 a second on both
+    discs). A save also holds when some voice lines last played, in 50 Hz ticks in a save made
+    before this: such a line may come once a little early.
+  - After a sync of `games/rac3/decomp`, write the tables again and check them (both discs' dumps
+    in the decompilation's `baserom/`):
+    `python3 port/trespasser/translator/match/rac3_pal60.py --source games/rac3/decomp --write`, then the same
+    with `rac3_pal60_check.py` and without `--write`, then `tables/pal60_c.tsv` (above).
 - **Input**: read at the end of each tick (or just before the next one, with the player's
   Responsive controls, which reads the pads as the tick starts: `frontend::refresh_pads`). The
   game reads them early in its pass. Measured with `OPENRAC_INPUT_LATENCY` (a virtual pad
@@ -321,7 +425,8 @@ vertical blank callback (`func_0013D208`).
   images, and a tick's frame with images is never left out (`frame.cpp`, `retain_tick_uploads`;
   in a level the HUD keeps them). Without `OPENRAC_FOCUSED_PACING` a hidden window is never
   focused, and the window's background throttle holds it to a frame a tick (48 a second at
-  `unlimited`).
+  `unlimited` here, when the throttle counted each tick from the end of its last sleep; on
+  Windows at the port's 60, 52.7 ticks a second then and 59.8 with the throttle's own clock).
 - **Frames between ticks in a level**: the camera, the mobys and their poses move from one tick to
   the next as in the menus' description above. The effect quads and particles that carry an id
   (PartProc's pool slot, `host/render.c`) move with them (`interpolates_effect_quads`, as Going
@@ -361,15 +466,21 @@ vertical blank callback (`func_0013D208`).
   with the view tests opened as far as the picture is wider (the cull matrix at the camera block's
   +0x100, the clip constants at the view context's +0x2C0; game fix `fix_wide_liquids`); each list's
   count and tables are read from the loaded level's copy of its runner's instructions. MobyProc's
-  drawn test is opened the same way (`fix_wide_moby_effects`). Each callback's argument is the owner
+  drawn test is opened the same way (`fix_wide_moby_effects`), and the sphere test while the
+  nanotech cluster's update runs (`func_L01_00302118`, the orb on a nanotech crate, which registers
+  its draw only when in view: `fix_wide_nanotech_orbs`). Each callback's argument is the owner
   of the world quads it draws, and each quad has an id from its callback, owner and order, so a frame
-  between ticks moves it. `port/game/rac3/differences.json` lists the fixes.
+  between ticks moves it. The multiplayer maps' lists run the same way, on the maps' own blocks.
+  The guns of the turret Ratchet rides on Marcadia are drawn nearer the camera, so that the wider
+  picture's sides cut off their open rear ends as the 4:3 ones do (`profile.cpp`,
+  `fix_wide_turret_guns`). `port/game/rac3/differences.json` lists the fixes.
 
 ## What the port answers
 
 | | |
 |---|---|
 | `libraries.tsv` | 204 library entry points, found by their instructions against rac2-ntsc's and rac1-pal's tables, by shape where the SDK version differs, by RPC function number (libmc), and by the game's own calls (libpad) |
+| `hand/` | hostgen.json `hand`: C for 281 routines the decompilation keeps as hand-written assembly (ASM_FUNC), so the disc build no longer translates them: the frame-time scaling, countdown and memory routines of the boot program, frontbin and the levels, the matrix copies, libmpeg's motion compensation and an IPU interrupt handler. Each is checked with `port/trespasser/translator/proof/handdiff.py` against the translation of the retail routine (`hand/hand.tsv` says how) or, for the rows of `hand/checks.tsv`, with [discdiff.py](../../trespasser/README.md#checking-hand-c-against-the-disc) against the disc's own instructions; `hand/overrides.tsv` has the four that are C around inline assembly. What a routine leaves in a register for nobody (a `w`, a cache's second word) is 0 or the same leftover in the C; its row says so. The tie and shrub routines only the replaced draw passes call are host rows, not C (`host/render.c`). NTSC-U reads the same C for the routines its disc has too ([rac3-ntsc](../rac3-ntsc/README.md#one-tree-for-both-discs)) |
 | `host/rac3_version.h` | PAL's switch for the host C, which is both discs': NTSC-U ([rac3-ntsc](../rac3-ntsc/README.md)) compiles the same files with its own names and addresses. An address of the game's memory is written `RAC3_ADDR(0x...u)` (PAL's value); after adding one, or a library row, run `release_carry_rac3.py` (rac3-ntsc's README) |
 | `host/entry.c` | the loader's unpacking, crt0, InitSystemCallTableAddress (no kernel to scan) |
 | `host/dma.c` | sceDmaSend leaving CHCR as the DMAC does (the VIF1 handler retires the frame's wait mask from it), KickVif0Chain |
@@ -380,15 +491,19 @@ vertical blank callback (`func_0013D208`).
 | `headers/vu0.h` | the vector-library helpers of the decompilation's `include/vu0.h` (asm Clang refuses) in C, read in its place (hostgen.json `headers`) |
 | `host/trig.c`, `host/vu0.c` | VU0 cos/sin (the host's for now) and sceVu0UnitMatrix |
 | `host/ui2d.c` | the 2D layer's routines, wrapped as Going Commando's (rac2/host/ui2d.c): boxes, glyph quads, turned sprites, ring segments, the font's glyphs (drawn from its distance field) and the menus' Widget3D sprites become window records; the levels' copies of them too (below) |
-| `host/mp_ui.c` | the native multiplayer screens over level 39's lobby ([MULTIPLAYER_UI.md](../../../docs/port/MULTIPLAYER_UI.md)): the game lists, the staging room's players and the scoreboard (the port's room's), and the player's own dialog, drawn with the game's own print, colours, highlight bar and sounds; a game list's choice made through the game's own cursor and Cross |
-| `host/mp_room.c` | the online room, the port's own (up to 24 players): members from the server's party, each player's name, clan, team, skin and READY, the host's START, the countdown and the results; the host's room writes the settings object the map reads, and answers level 39's slot update and slot searches ([rac3-mp-wide-rooms.md](../../../docs/handoff/notes/rac3-mp-wide-rooms.md) section 9) |
+| `host/mp_front*.c` | the online menus: what they show, the options of a new game, what the player's choices do, the disc's fonts, shapes and pictures they draw with, and the made-up server of the demo ([MULTIPLAYER_UI.md](../../../docs/port/MULTIPLAYER_UI.md)) |
+| [`host/mp_front_parts.h`](host/mp_front_parts.h) | [Online records, ranking columns and settings](docs/MP_FRONT_RECORDS.md) shared with NTSC-U |
+| `host/mp_ui.c`, `host/mp_ui_*.c` | level 39's own screens under the port ([MULTIPLAYER_LOBBY.md](../../../docs/port/MULTIPLAYER_LOBBY.md)): where the lobby calls the online menus, the mouse, touch and keyboard on the game's screens, typing into its on-screen keyboard, messages in its message box, a server's texts and limits, the backdrop over a wide window |
+| `host/mp_live_scores.c` | the scoreboard shown during a match, for more than the disc's eight players |
+| `host/mp_keyboard.c` | the delete key of level 39's on-screen keyboard: the first letter is deleted alone, without the byte before the text |
+| `host/mp_room.c` | the online room, the port's own (up to 24 players): members from the server's party, each player's name, clan, team, skin and READY, the host's START, the countdown and the results; the host's room writes the settings object the map reads, and answers level 39's slot update and slot searches ([MP_ROOMS.md](docs/MP_ROOMS.md) section 3) |
 | `host/hud.c` | the level HUD's sprites as records, and its slots out at the picture's sides with "HUD: Edges" (Going Commando's rac2/host/hud.c) |
 | `host/chain_census.c` | `OPENRAC_RAC3_CHAINS` (a rough census: it reads image data inside DIRECT as VIF codes) |
 | `host/menu_log.c` | `OPENRAC_RAC3_MENU_LOG`: the front end's state and printed strings a frame, for `menus.py` |
 | `profile.cpp` | draws the display list the game sends (as rac4-ntsc), the records at their markers in it; the camera, view, fog and live mobys of each program; the levels extracted (`has_levels`), the title drawn without a world (`has_title_world`) |
 | `host/render.c` | the game's hand-written renderers the port does not run: each level's DrawFrame passes (terrain, ties, shrubs, sky shells, MobyProc) tell the window what to draw from the extracted level, as Going Commando's (below) |
 | `host/picture.c` | the main menu's background: the picture to the window as a texture and a full-screen 2D record |
-| `host/options.c` | the title's Options: the port's Video page in the 16:9 row's place, the game's 16:9 kept off, the subtitles, the sound mode and the language remembered between runs (below) |
+| `host/options.c` | the Video page in place of the title and pause menus' 16:9 switch, with the game's 16:9 kept off. The title's Options remember subtitles, sound mode and language between runs (below). |
 | `host/picture.c` | the main menu's background: the picture to the window as a texture and a full-screen 2D record; in a picture wider than 4:3, its blurred edges out to the window's sides, as Going Commando's title |
 | `host/view.c` | the game's own 16:9 option kept off, so that the window's Picture setting alone shapes the view (as Going Commando's) |
 | `IDENTIFIED.tsv` | every function and global worked out on the way, for the backfill |
@@ -398,26 +513,33 @@ and input. It covers one sample/mod report per ready update, quiet setup and rec
 disconnects, unopened slots, game callback/reader ordering, and motor forwarding. It does not run
 the game or decode input through its retail reader. `rac3_pad_ntsc` carries that real host source
 and fixture to NTSC-U's names and checks its boot-only initialization and retained overlay state
-([native pad lifecycle](../../../docs/port/NATIVE_PADS.md)). The MP library path remains in use;
+([pads](docs/PROGRAMS.md#single-player-pads)). The MP library path remains in use;
 full game generation and runtime behavior are unverified.
 
 `rac3_program` and `rac3_program_ntsc` test the real loader dispatch wrapper with synthetic
 records. Frontbin's program entry is release-specific metadata, not the boot front-end function's
-address ([program lifecycle](../../../docs/port/PROGRAM_LIFECYCLE.md)); the tests do not run
+address ([program entry](docs/PROGRAMS.md)); the tests do not run
 LoadExec or the real function registry.
 
-`hostgen.json` also lists `from_assembly` (C that forwards registers or has VU0 inline assembly,
-translated from its instructions), `candidate_folders_left_out` (the NTSC-U drafts of boot_elf and
-frontbin give way to the programs' own instructions, which the build reads from the disc: some
-drafts were far from PAL's code and crashed frontbin's start-up and the level loading screen), `executable_extents` (names the C only declares inside another
-function start nothing) and `unpassed_registers` (a K&R call's missing arguments are the
-caller's registers).
-translated from its instructions), `executable_extents` (names the C only declares inside another
+`hostgen.json` also lists `executable_extents` (names the C only declares inside another
 function start nothing), `unpassed_registers` (a K&R call's missing arguments are the
-caller's registers), `candidate_scopes` (frontbin's drafts are for frontbin only: its functions
+caller's registers), `fallen_results` (a function that ends without a return gives its last call's
+result, as `$v0` does), `candidate_scopes` (frontbin's drafts are for frontbin only: its functions
 share the boot program's addresses but not their code) and `asm.signatures` (a translated
 function's arguments and result the decompilation's declarations do not give: the text widget's
 draw hands its second argument on, and the font's width wrappers return the width they forward).
+
+C that hostgen cannot translate, or a name no code is at, becomes a stub that returns 0 and does nothing. The
+build stops when the program's code calls one that has neither C of the port's own (a host row) nor a row with its
+reason in `checks/stub_allow.tsv` (hostgen's `stub_allow` guard; `mp/checks/stub_allow.tsv` for the multiplayer
+program), and when it reaches a function with no C at all (the `assembly_allow` guard, as Ratchet & Clank's and
+Going Commando's builds do). The multiplayer levels' calls (39 to 55, which this program's sources hold
+too) are set apart (`stub_callers_left_out`): the multiplayer executable runs that code, where
+its calls into the engine core reach its own functions. The kernel's start-up and cache routines
+are bound to the port's (`libraries.tsv`), sbrk and printf are `host/kernel.c`'s and
+`host/print.c`'s, and the outline about two circles (VU0 microprogram 0xF10, an arc sine) is
+`host/trig.c`'s, in the boot program and in level 39's and each map's copies.
+NTSC-U's build runs both guards too, with PAL's reasons.
 
 ## Signatures of the code from assembly
 
@@ -428,6 +550,10 @@ temporary, so it was inferred `int` while it returns its result in $f0, and the 
 pitch read 0 from it. `hostgen.json` `asm` `signature_check` (asmc.py) checks every translated
 function against its code and fails the build on:
 
+- **Marks on points of the world** (the green ring on the enemy a weapon aims at, the lock-on reticle,
+  lens flares, the names over players) take their place from world_to_screen, which knows only the
+  game's own lens. `host/wide_view.c` moves the place by the player's Field of View (game fix
+  `fix_fov_marks`); a split screen's views, which it does not change, are left alone.
 - an argument register its code reads on some path from its entry that its signature does not
   take (liveness over the flow, so a parameter read only past an early return counts);
 - a call after which the translated code reads $v0 or $f0 that the callee's signature does not
@@ -483,7 +609,7 @@ parameters with the ones it finds through them, none is left, and the zero-fille
 went from 1,041 to 853. Many reads come from a callee whose prototype the declarations widened
 (the GUI table builders, `func_L01_004903F0` and its twins, call `func_L01_00518D40`, which takes
 two integers and two floats, with one): the registers then hand on whatever the caller held, as
-on the EE, where before they were 0. `tools/hostgen/dropped_args.py <gen>` ranks
+on the EE, where before they were 0. `trespasser/translator/checks/dropped_args.py <gen>` ranks
 what is left: a call whose callee's code reads the register the C leaves out is a value the caller
 held for something else (a leftover); the rest are prototypes wider than their code.
 `asm` `stack_arguments` counts the integer arguments past the eighth too, which the caller passes
@@ -558,8 +684,7 @@ draws it so, in every Picture shape.
 The darkening over it (`func_0038B200`: a colour, 0x60 of black, over the picture as sixteen
 32-pixel sprites of the fixed packet at `0x00141850`) is one flat 2D record, and the four corner
 ornaments (`func_00397680`, a HUD texture turned about its centre with a colour a corner) are
-records too: the main menu, its pages and Options draw nothing from the game's packets but the
-frame's own clear and hand-over (`OPENRAC_UI_RESIDUAL=1` lists what is left).
+records too: the main menu, its pages and Options draw nothing from the game's packets.
 
 ## The options
 
@@ -604,13 +729,13 @@ the console sets them, `+0x31`; the window draws the live mobys the profile read
 (the draw callbacks' quads, their textures from GetEffectTex's upload records). The per-frame
 lighting and texture-packet passes do nothing: the extracted level carries what they computed. The
 window draws the world natively from the extracted level (`--levels`, the scene module's level
-renderer: `port/scene`), with the camera, view, fog and mobys the profile reads.
+renderer: `port/polaris/features/scene`), with the camera, view, fog and mobys the profile reads.
 
 The game's own screen glow (Going Commando has none) is left out: DrawFrame references two
 prebuilt GS packets while `0x001DBCA0` is set, the frame copied into a 256 x 256 buffer (FBP 0x198)
 and shrunk (`0x004DE670`), then blurred and added back over the frame (`0x004DE6F0`, ALPHA 0x221).
 Replayed over the native world they drew a ghost of the picture and a copy of it in its top left
-corner; the enhanced renderer's bloom (`port/enhanced/docs/bloom.md`) is the port's glow. A second
+corner; the enhanced renderer's bloom (`port/polaris/enhanced/docs/bloom.md`) is the port's glow. A second
 effect of the same family (`0x004DF310`, while `0x001DBCBC` is set: the frame blurred twice, tinted
 and added back) is left out the same way.
 
@@ -632,7 +757,8 @@ level's own program, not the loader the disc boots (`lighting.program_normal_tab
 Commando's format 20 it has every input of the enhanced renderer's bake.
 (7) adds his wrench (pack 31, class 71), the banks of what he holds and his
 ship's three hulls and 32 paint jobs (class 3412), where Veldin's copies of Going Commando's
-loaders read them (`wads.RAC3_PAL`). (8) adds the chrome and glass maps the metal packets are drawn
+loaders read them (`wads.RAC3_PAL`); the profile draws the hull whose number the game keeps at
+`0x0016C598` (`profile.cpp` `ship_class`), hulls 1 and 2 as classes 6031 and 6032. (8) adds the chrome and glass maps the metal packets are drawn
 with, from the GS RAM lump's stash as Going Commando's (`games.py` `maps_in_textures`: the core
 index's offsets are its, 0 and 0x4000, CLUTs 0 and 0x400). (9) adds the mobys' glow vertices, their
 light sets and their bangles as classes of their own (`moby_glow_tail`, `moby_lights`,
@@ -645,12 +771,27 @@ his slot holds its packet table. (11) adds the gameplay copy the probe baker
 plans enhanced lighting from (`bake-inputs/gameplay.bin`), as Going Commando's 18. (12) adds the
 reviewed glowing textures and the levels' sun sets, as Going Commando's 19. (13) adds level 97, the loading
 screen's ship scene (below). (14) adds the liquid surfaces the baker lights from
-(`bake-inputs/liquids.json`), as Going Commando's 20. (17) adds level 97's sky, the loading screen's
+(`bake-inputs/liquids.json`), as Going Commando's 20. (15) adds the ship's paint jobs and Clank's two
+skins (manifest `"ship_paints"`, `"clank_skins"`), which the window binds by the number the game keeps
+(`profile.cpp` `texture_variants`): skin 1 is the secret agent's suit. (17) adds level 97's sky, the loading screen's
 stars and galaxy (below). (18) marks the tie materials the game blends opaque whatever their texels'
 alpha (ALPHA_1 0x20, Cs; glTF extras `"opaque"`, `extractor/ties.py`), which the window draws solid
 where a picture below full alpha would make a material part-transparent: the Galactic Rangers'
 dropship on Veldin is three ties (6759, 6760 and 6762, moved with it by the game and drawn with the
-mobys) whose hull pictures are at alpha 0x0B to 0x1E, and it was see-through.
+mobys) whose hull pictures are at alpha 0x0B to 0x1E, and it was see-through. (19) adds the moby
+classes' other palettes (manifest `"moby_palettes"`, `extractor/moby_class.py` `class_palettes`):
+a class's header byte 0xB counts its textures and the palettes of each, and a moby with +0x7E bit 7
+set is drawn with palette (+0x7E >> 4) & 7, which MobyProc uploads over the textures' CLUTs. The
+multiplayer troopers (class 4255 and its part 4254) pick their team's each frame: 0 blue, 1 red,
+2 grey (unclaimed). The window draws such a moby with a copy of its class's model wearing that
+palette's pictures (`polaris/features/scene/level.cpp` `read_moby_palettes`, `profile.cpp` `moby_palette`); the
+export had palette 0 alone, and every trooper was blue. (20) adds the bangles of the classes he
+holds (`level.items`, from the item banks), as the level classes' (9): a gun draws parts by its
+level through its bangle word (+0x7C), which `profile.cpp` `add_drawn_parts` draws as classes
+100000 + class * 16 + bangle. The Shock Blaster (class 6243) sets it to 2 at V2 and 3 at V3 and V4
+(`shock_blaster_update`, Veldin's `func_L01_0036B670`), and the export had no such classes for the
+held guns, so from V2 its front prongs were missing; twelve other guns' classes have bangles too.
+(22) adds levels 92 to 96, the other trips' loading scenes (below).
 
 ## The loading screen
 
@@ -666,6 +807,15 @@ core (`extractor/level.py` `load_wad_loading`: GS RAM at word 1, data base at wo
 and writes it as level 97, with Ratchet's pack. The profile names that level the loading screen's
 world (`loading_world`), and `0x003CB6B8` puts the world's and the mobys' markers in the list, so the
 window draws those mobys natively with the boot program's camera.
+
+The ship's is one of six such scenes. The trip's row (below) names its own with its `value`
+(`0x0016C580 + 0x2E`), which is the pack 6 + `value`: 0 the submarine to and from Aquatos's
+sewers (levels 27 and 28), 1 the trip from 27 to 28, 2 to 4 the flights of levels 29, 26 and 20,
+5 the ship. The export writes each as level 92 + `value`, and `loading_world` asks `host/tools.c`
+(`rac3_loading_scene`) for the one playing. The first two have a terrain, the sea floor (bit 1 of
+the pack's word 0; the tfrags at word 6, their textures at 7 and 8), which DrawTfrag's copy
+(`0x003CF4A8`) draws, and their bubbles are particles, which PartProc's copy (`0x003CD790`) draws:
+both are native (`host/render.c`), in frontbin's copies too.
 
 The stars and the galaxy are a sky of the scene's own: the pack's word 0 holds the parts it has
 (`0x003BBDC0` keeps it at `0x001D8CD4`), and with bit 0 its word 9 is a sky, at the data base itself
@@ -686,7 +836,8 @@ loading screen (the catalogue's frontbin rows `func_003BD4B8`, the loop, and `fu
 level_load; Veldin's `0x004D7AE0` and `0x004D7658`), which runs before the next program is copied
 in. level_load sets level_current (`0x001D545C`) to the level asked for as the loop starts, so
 `host/tools.c` (`openrac_game_flight`) names the loading world while it differs from the level
-loaded: the window draws level 97 then too, not the planet being left (whose sky, and terrain, the
+loaded, and, for a save of the same planet, from level_switch until the next program is copied in
+(`host/program.c`): the window draws the trip's scene then too, not the planet being left (whose sky, and terrain, the
 flight's DrawTfrag copy marks, were drawn round the ship). The boot program's wrap of the hold is
 at its own addresses; the levels' copy of the ship's glass is wrapped too (`func_L01_004B04D8`, the
 catalogue's frontbin row `func_003A7AF8`), and their planet quads go through the levels'
@@ -717,10 +868,11 @@ smoothly moving ship. The flames are now owned by the ship (as the glass, levels
 frames between ticks move both. The sky's shells, which turn about 0.04 degrees a tick there, are
 turned part way too (`Kept::prev_sky_shells`).
 
-Not drawn yet: the planet (class 7683, a picture on a quad the ship flies towards, past its draw
-distance until the scene's last part, which the port's quicker loading never reaches) and the
-level's name ("Veldin" at `0x002D2018`, which `0x003C1890` prints through FontPrint fading in with
-the timer at `0x00225734` once `0x002D2008 + 0x51` is set; no string is printed in our runs).
+The last lap is the approach: the planet (class 7683) and the level's name ("Veldin" at `0x002D2018`),
+which `0x003C1890` prints through FontPrint, fading in over the lap's last 75 ticks. The name goes over
+the stars because the moby pass's draw side marks the world's place before it: `0x003CB6B8` in the boot
+program, `func_L01_00441A98` in a planet's own flight. The files count as read only after the console's
+load time (`host/loading.c`), in a planet's own flight too.
 
 To look at a level without the game (no game code runs; the viewer's own camera):
 
@@ -740,7 +892,7 @@ and animated) draw natively with the game's camera, but
 
 Water and other liquids reach the window as Going Commando's do. The game's own draw callbacks
 build them as effect strips, and the strips sent before the world's mobys are drawn with the liquids,
-after the ties (`renderer/effects`). Up Your Arsenal's surfaces are mobys of class 6576, whose draw
+after the ties (`polaris/features/effects`). Up Your Arsenal's surfaces are mobys of class 6576, whose draw
 (level 14's `0x003B24C8`, in the draw callback list run after the ties) strips a path of the
 gameplay file (`IDENTIFIED.tsv`). Level 14's square pool draws so: the 23 points of path 121 make
 its strips (115 vertices in the frame's five liquid strips: ALPHA 0x44 TEST 0x5310B, as Dobbo's
@@ -773,11 +925,30 @@ routine (Veldin's `0x00408AAC` after its setup `0x00407588`):
   percent at +0x44 (`func_L02_00310368`), not the level's fog: the strip program's fog line (VU
   `0x3AC`..`0x3AF`) is uploaded with the water's for its strips and put back after them.
 
+In a picture wider than 4:3 the grid is laid over the view the window shows: the view block's
+tangents (`+0xB0`, `+0xB4`) are the game's 4:3 ones, so read as they are every row stopped at the 4:3
+sides and the water ended in two straight lines there. They are opened as the draw callback lists'
+view tests are (game fix `fix_wide_liquids`), by the picture's width and the Field of View.
+
 The program's mipmapped surface texture (TEX1 MMIN 5, MXL 6) gets a mip chain the window makes from the
 picture (`TexturePool::ensure_mipmaps`, asked for by the effect strip's TEX1: `Tex1::mipmapped`), so
 distant water does not shimmer; the reflection and the UI's and quads' effect textures keep one level.
 The levels with such water (class
 2871, one plane each but Tyhrranosis's two): 2, 4, 5, 9, 12, 14, 17, 18, 19, 20, 22 and 29.
+
+The sea or river round ten multiplayer maps is the same class: Bakisi Isles, Hoven Gorge, Outpost
+X12, Korgon Outpost, Blackwater City, Blackwater Docks (40 to 43, 45, 47) and the split-screen
+builds 50 to 53; NTSC-U's 55 too. Each map has its own copy of the callback, which `host/mp_maps.c`
+hands to the same host C (`rac3_water_plane_map`). The multiplayer executable has no table that
+pairs its functions with Florana's, so the globals are read from the map's copy of the callback, at
+the instruction where Florana's forms each (`openrac_data_in_copy`), and the images from level 39's
+effect table. The row step is a constant beside `$gp`, whose value differs there: 1, as in every
+program.
+
+The strips the maps build by hand (a second water on Bakisi Isles, the sewers' water, the shield's
+sphere) go the way the single-player levels' do: each map's DrawFrame, `VU1_addGSregister`, effect
+texture getter, strip routine and its setup are wrapped (`mp/maps.py` `CARRIED_DRAW`), and its five
+draw callback lists and their sphere test run opened as wide as the picture (`CARRIED_LISTS`).
 
 ### Shadows, enhanced graphics and texture packs
 
@@ -791,11 +962,11 @@ Enhanced graphics (probe GI, sun cascades, his shadow map, GTAO, AgX, volumetric
 Going Commando's (`docs/port/RAC2_NOTES.md`, Enhanced graphics): format 11 keeps the gameplay copy
 the baker plans from (`bake-inputs/gameplay.bin`, tag `rac3-v1`; the gameplay header is Going
 Commando's, `assets/world/gameplay.cpp`), and local grids grow from Ratchet, the vendor and the
-crates (`port/enhanced/lighting/profiles/rac3`, the same class numbers as Going Commando's).
+crates (`port/polaris/enhanced/lighting/profiles/rac3`, the same class numbers as Going Commando's).
 
 ```sh
 port/build/enhanced/openrac-enhanced-baker --bake-all --levels-dir <levels> --output-dir <data>/probes/pal --jobs 0
-OPENRAC_GL_API=vulkan OPENRAC_ENHANCED=1 port/build/enhanced/openrac-rac3-pal --data <data> \
+OPENRAC_ENHANCED=1 port/build/enhanced/openrac-rac3-pal --data <data> \
   --levels <levels> --probes <data>/probes/pal --window
 ```
 
@@ -871,6 +1042,18 @@ messages, the pause menu), by `func_L01_00478B10` once a frame: Going Commando's
 around that draw, so the bolts' panel goes out to the right while the weapon's panel in the top
 middle, the messages and the pause menu stay.
 
+To check the counter itself, start Veldin with `OPENRAC_DIRECT=1`, `--level 1` and
+`OPENRAC_GIVE=bolts:12345`. Capture frame 300 with `OPENRAC_SHOT=300:bolts-`.
+The top-right panel should read **12345** while it is on screen. The panel hides
+after a short time. On Windows PAL the digits show with both OpenGL and Vulkan.
+
+**Pause → Options → Audio / Visual → Video** opens the port's Video rows in
+the game's list. This replaces the console's 16:9 switch, which the port keeps off.
+Cross or Right steps a setting forward, Left goes back, and Triangle returns to
+Audio / Visual with Video selected. The two volume sliders return with it.
+On PAL, `port/tools/game_checks/rac3/pause_video.py` exercises this path from Veldin,
+including the HUD row that appears in widescreen.
+
 The pause menu draws over the world it paused on, as Going Commando's (rac2/host/picture.c): when
 it opens the game reads the frame buffer back to main memory in 64 x 64 tiles
 (`func_L01_004C5F70`, func_002FC8D0's instructions) and each frame writes them back as image
@@ -878,24 +1061,23 @@ transfers (`func_L01_004C6030`, func_002FC990's) before darkening them and drawi
 window keeps the frame it drew instead (whole, at its own resolution and shape) and a marker draws
 it where the transfers were (`host/picture.c`): nothing of the game's transfers is sent.
 
+## The EE's floats
+
+Every function computes its floats as the console does (`"ps2_float": "every"` in `hostgen.json` and
+`mp/hostgen.json`; [HARDWARE_SEMANTICS.md](../../../docs/port/HARDWARE_SEMANTICS.md) §1, §2, §5). So
+does the translated assembly. The port's C for the VU0 programs (`host/trig.c`) has their
+instructions' order of factors and sums, read from the disc.
+
 ## What is missing
 
-- **The level's 2D still sent as the game's packets**: the screen fade DrawFrame draws while its
-  counters run (`func_L01_004054F0`, boot func_0038AD28), `func_L01_00407588` (boot func_0038CB30)
-  and `func_L01_00415788` (boot func_00392B28), the screen glow's copies and the second screen
-  effect (above); `OPENRAC_UI_RESIDUAL=1` lists their kinds. The HUD textures' uploads
-  (`func_L01_004045B8`, `func_L01_004046F0`) are uploads, not draws.
-- **Holostar's blue box** (levels 13 and 14, while Ratchet is down): a solid dark blue rectangle of
-  about 256 x 224 in the middle of the picture. Not the level's picture routine
-  (`func_L01_004C61A0`, wrapped as the boot program's, never called there) nor any wrapped 2D
-  routine; the residual kinds there include a sprite textured from the frame buffer (block 0x1E00).
-- **The bolts count** is printed (its text widget, "0" at the start) but does not show in its panel,
-  with the game's own packets too (`OPENRAC_UI_REPLAY=1`): not yet found.
+- **Reported blue rectangle** when Ratchet is down at Holostar (13): an earlier report described
+  a dark blue area of about 256 × 224 in the middle of the picture. The previous trace included a
+  sprite reading the frame buffer (block 0x1E00). The Windows PAL tour did not reproduce it in
+  captures of Ratchet at zero health with OpenGL or Vulkan. Level 14 is Koros. Clank's visit to
+  Holostar is level 23.
 - **Other levels' HUD**: the wrappers are written with Veldin's places, and every level's copy that
   the catalogue folds with them runs through them; levels whose HUD has routines of its own (the
   multiplayer maps' and the arena's) are not checked.
-- **The pause menu's Options** have no Video row (Going Commando's copy of its Camera page,
-  rac2/host/options.c): the port's settings window (the menu key) has the same rows in a level.
 - **The mods**: no hook points, script binding or mods' pages in rac3's menus yet (Going
   Commando's rac2/host/mod_pages.c, sdk/bindings); so no save states either, which the SDK gives
   only to Ratchet & Clank's mods.
@@ -903,8 +1085,8 @@ it where the transfers were (`host/picture.c`): nothing of the game's transfers 
   version 3 block, which the shared bank reader reads), but the boot front end asks for no music:
   its stream table (the level table LoadLevelToc fills, `0x00160C40 + 0x7A04`) is never loaded and
   the music channel stays at track -1. A level's music plays (two-part VAG streams, command 0x2C).
-  Command 0x30 (a stream query whose answer the level's stream code stores at its record's +0x14,
-  `0x00460170`, which nothing in Veldin's stream code reads) is not known to the ring and answers 0.
+  Command 0x30 (the tracks a stream holds, which the level's stream code stores at its record's
+  +0x14, `0x00460170`) is read by the multiplayer program's music only.
   `OPENRAC_AUDIO_TICKED=1 OPENRAC_AUDIO_DUMP=out.wav OPENRAC_SOUND_LOG=1` captures and logs it.
 - **OPENRAC_GIVE** gives the twenty guns (`all`, `weapons`), an item by its number and `bolts:N`;
   the gadgets' item numbers are not known yet, so `gadgets` means nothing here.

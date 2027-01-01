@@ -43,12 +43,12 @@ access, gameplay mods only, or not moddable yet.
 
 ## The page per kind of game
 
-| Game                                      | What shows                                                 |
-| ----------------------------------------- | ---------------------------------------------------------- |
-| Playable with the editor (rac1, checkout) | Play with mods and all tabs                                |
-| Playable, no editor (installed launcher)  | Add a mod, Gameplay mods, packs; no tabs; the texture fold |
-| Early access (rac2, rac3, rac4)           | the tabs, a dashed early-access line, add by file only     |
-| Neither                                   | `T.PAGE.noneTitle`, `noneLine` and a link to openrac.dev   |
+| Game                                     | What shows                                                 |
+| ---------------------------------------- | ---------------------------------------------------------- |
+| Playable with the editor (rac1 to rac3)  | Play with mods and all tabs                                |
+| Playable, no editor (installed launcher) | Add a mod, Gameplay mods, packs; no tabs; the texture fold |
+| Early access (rac4)                      | the tabs, a dashed early-access line, add by file only     |
+| Neither                                  | `T.PAGE.noneTitle`, `noneLine` and a link to openrac.dev   |
 
 Play with mods is the one orange button. When it can't start, the line under
 it says why (`T.PAGE.playEarly`, `playMissing`, `playBuild`).

@@ -282,7 +282,7 @@ export function close(): void {
   const next = changeSet.queued;
 
   Object.assign(changeSet, empty());
-  if (next) void openLink(next);
+  if (next) receive(next);
 }
 
 /** Where links come from: the plugin, or the tests' stand-in. */
@@ -318,10 +318,10 @@ export async function startDeepLinks(source?: LinkSource): Promise<() => void> {
   }
 
   const stop = await source.onOpenUrl((urls) => {
-    receive(urls[0]);
+    urls.forEach(receive);
   });
 
-  receive((await source.getCurrent().catch(() => null))?.[0]);
+  (await source.getCurrent().catch(() => null))?.forEach(receive);
 
   return stop;
 }

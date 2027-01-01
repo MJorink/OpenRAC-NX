@@ -438,13 +438,13 @@
         <p>{failure.line}</p>
         <div class="row">
           {#if failure.next !== "none" && NEXT_LABEL[failure.next]}
-            <button class="small primary" onclick={() => void take(failure.next)}
-              >{NEXT_LABEL[failure.next]}</button
-            >
+            <button class="small primary" onclick={() => void take(failure.next)}>
+              {NEXT_LABEL[failure.next]}
+            </button>
           {/if}
-          <button class="small ghost" aria-expanded={details} onclick={() => (details = !details)}
-            >{details ? "Hide details" : "Show details"}</button
-          >
+          <button class="small ghost" aria-expanded={details} onclick={() => (details = !details)}>
+            {details ? "Hide details" : "Show details"}
+          </button>
           <button class="small ghost" onclick={() => (dismissed = failed.key)}>Dismiss</button>
         </div>
         {#if details}<pre class="details">{failure.details || "It printed nothing."}</pre>{/if}
@@ -464,9 +464,9 @@
               onchange={(e) => (picked = Number(e.currentTarget.value))}
               disabled={!!busy || !!extracting}
             >
-              {#each levelsOf(version.game) as l (l.number)}<option value={l.number}
-                  >{l.name}</option
-                >{/each}
+              {#each levelsOf(version.game) as l (l.number)}<option value={l.number}>
+                  {l.name}
+                </option>{/each}
             </select>
           {/if}
           <button
@@ -504,7 +504,7 @@
 
   <section class="levels" aria-labelledby="levels-title">
     <h3 id="levels-title" tabindex="-1" bind:this={levelsHeading}>{LEVELS_SECTION}</h3>
-    <p class="muted">Your disc, saves and gameplay mods are never touched here.</p>
+    <p class="muted">Your disc and saves are never touched.</p>
     {#if backup}
       <p class="muted">
         Older copies of your levels, kept by updates, are in the backup folder ({found?.backups
@@ -536,9 +536,9 @@
                   onchange={(e) => (planetPicked = Number(e.currentTarget.value))}
                   disabled={toolDisabled(tool)}
                 >
-                  {#each planetLevels as n (n)}<option value={n}
-                      >{levelName(version.game, n)}</option
-                    >{/each}
+                  {#each planetLevels as n (n)}<option value={n}>
+                      {levelName(version.game, n)}
+                    </option>{/each}
                 </select>
               {/if}
               <button class="small" disabled={toolDisabled(tool)} onclick={() => takeTool(tool)}>
@@ -759,6 +759,12 @@
     margin: 4px 0 0;
     font-size: 0.8125rem;
     color: var(--warn);
+  }
+
+  /* Every row's button the same width, so they stand in one column. */
+  .tool button {
+    min-width: 124px;
+    justify-content: center;
   }
 
   .tool select {

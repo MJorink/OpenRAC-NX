@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "renderer/dkgl/diagnostics.h"
+#include "polaris/backends/dkgl/diagnostics.h"
 #include <array>
 #include <cassert>
 #include <cstdio>
@@ -18,15 +18,15 @@ int main() {
     assert(parse_diagnostic("no-shadows")==Diagnostic::NoShadows);
     assert(parse_diagnostic("bind-pose")==Diagnostic::BindPose);
     assert(parse_diagnostic("typo")==Diagnostic::Invalid);
-    const auto direct=read("port/renderer/shaders/direct.vert");
-    const auto fragment=read("port/renderer/shaders/direct.frag");
+    const auto direct=read("port/polaris/shaders/direct.vert");
+    const auto fragment=read("port/polaris/shaders/direct.frag");
     assert(program_role(direct,fragment)==ProgramRole::Other);
-    assert(program_role(read("port/renderer/shaders/effect.vert"),fragment)==ProgramRole::Effect);
-    const auto shadow=read("port/renderer/shaders/shadow.frag");
-    assert(program_role(read("port/renderer/shaders/shadow.vert"),shadow)==ProgramRole::Shadow);
-    assert(program_role(read("port/renderer/shaders/shadow_composite.vert"),shadow)==ProgramRole::Shadow);
-    assert(program_role(read("port/viewer/shaders/mesh.vert"),read("port/viewer/shaders/mesh.frag"))==ProgramRole::SkinnedMesh);
-    assert(program_role(read("port/viewer/shaders/mesh_depth.vert"),read("port/viewer/shaders/mesh_depth.frag"))==ProgramRole::SkinnedMesh);
+    assert(program_role(read("port/polaris/shaders/effect.vert"),fragment)==ProgramRole::Effect);
+    const auto shadow=read("port/polaris/shaders/shadow.frag");
+    assert(program_role(read("port/polaris/shaders/shadow.vert"),shadow)==ProgramRole::Shadow);
+    assert(program_role(read("port/polaris/shaders/shadow_composite.vert"),shadow)==ProgramRole::Shadow);
+    assert(program_role(read("port/polaris/shaders/viewer/mesh.vert"),read("port/polaris/shaders/viewer/mesh.frag"))==ProgramRole::SkinnedMesh);
+    assert(program_role(read("port/polaris/shaders/viewer/mesh_depth.vert"),read("port/polaris/shaders/viewer/mesh_depth.frag"))==ProgramRole::SkinnedMesh);
     for(auto role:{ProgramRole::Other,ProgramRole::Effect,ProgramRole::Shadow,ProgramRole::SkinnedMesh}) {
         assert(!omit_program(Diagnostic::None,role));
         assert(!omit_program(Diagnostic::BindPose,role));

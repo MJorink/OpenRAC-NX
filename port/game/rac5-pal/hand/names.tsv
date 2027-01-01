@@ -1,0 +1,11 @@
+# Written by port/trespasser/translator/match/release_carry_rac5.py; do not edit.
+# What each file of the primary's hand C names, where this release has it under another name.
+# file	the primary's	the release's
+heap.c	func_L01_00D821A0	func_L01_00D80EC0
+heap.c	func_L01_00D822D8	func_L01_00D80FF8
+matched_bink_audio.c	func_01EB2BD0	func_01EB29C0
+matched_bink_audio.c	func_01EB2F30	func_01EB2D20
+matched_find_fde.c	func_01E98C20	func_01E989C8
+matched_find_fde.c	func_01E98D60	func_01E98B08
+matched_sscanf.c	func_01EC7450	func_01EC7240
+matrix_products.c	func_L01_00E704A8	func_L01_00E70378

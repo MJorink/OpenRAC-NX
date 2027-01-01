@@ -24,7 +24,7 @@
 # and LSSupportsGameMode, macOS 26). The viewer has neither.
 #
 # With the Vulkan renderer, Contents/Frameworks/libMoltenVK.dylib (cmake/Dependencies.cmake) and
-# its license in Contents/Resources: OPENRAC_GL_API=vulkan needs nothing installed.
+# its license in Contents/Resources: the games need nothing installed.
 #
 # <build>/openrac-rac1-pal stays as a link to the program, for a shell and the scripts that start
 # it there: started through the link the program works the same, but macOS names it after the link.
@@ -43,6 +43,12 @@ function(openrac_macos_app target)
 \t<string>public.app-category.games</string>
 \t<key>LSSupportsGameMode</key>
 \t<true/>
+")
+  endif()
+
+  if(app_GAME AND target MATCHES "^openrac-rac3-")
+    string(APPEND game_keys "\t<key>NSMicrophoneUsageDescription</key>
+\t<string>Use the microphone for party voice chat and local microphone tests.</string>
 ")
   endif()
 
@@ -111,12 +117,27 @@ ${game_keys}	<key>NSHighResolutionCapable</key>
   add_custom_target(${target}_icon DEPENDS "${icns}")
   add_dependencies(${target} ${target}_icon)
 
-  if(OPENRAC_VULKAN AND OPENRAC_MOLTENVK_LIBRARY MATCHES "\\.dylib$")
+  if(OPENRAC_MOLTENVK_LIBRARY MATCHES "\\.dylib$")
+    # Apple's own tools, not a toolchain's of the same name: pixi's (cctools-port) install_name_tool
+    # runs its signer through sh with the path unquoted, which breaks on the bundle's spaces.
+    find_program(OPENRAC_APPLE_INSTALL_NAME_TOOL install_name_tool PATHS /usr/bin NO_DEFAULT_PATH)
+    find_program(OPENRAC_APPLE_CODESIGN codesign PATHS /usr/bin NO_DEFAULT_PATH)
+    if(NOT OPENRAC_APPLE_INSTALL_NAME_TOOL OR NOT OPENRAC_APPLE_CODESIGN)
+      message(FATAL_ERROR "macOS app bundles need Apple's install_name_tool and codesign in /usr/bin")
+    endif()
     # Homebrew's file is read-only, and so is its copy: removed before it is copied again.
     set(carry COMMAND "${CMAKE_COMMAND}" -E make_directory "${bundle}/Contents/Frameworks" "${bundle}/Contents/Resources"
               COMMAND "${CMAKE_COMMAND}" -E rm -f "${bundle}/Contents/Frameworks/libMoltenVK.dylib"
               COMMAND "${CMAKE_COMMAND}" -E copy "${OPENRAC_MOLTENVK_LIBRARY}"
-                      "${bundle}/Contents/Frameworks/libMoltenVK.dylib")
+                      "${bundle}/Contents/Frameworks/libMoltenVK.dylib"
+              # pixi's (conda-forge) asks for its own @rpath/libc++: the system's serves it, as it
+              # does Homebrew's. The signature goes first (the change would void it), and it is
+              # signed again after (ad hoc).
+              COMMAND chmod u+w "${bundle}/Contents/Frameworks/libMoltenVK.dylib"
+              COMMAND "${OPENRAC_APPLE_CODESIGN}" --remove-signature "${bundle}/Contents/Frameworks/libMoltenVK.dylib"
+              COMMAND "${OPENRAC_APPLE_INSTALL_NAME_TOOL}" -change @rpath/libc++.1.dylib /usr/lib/libc++.1.dylib
+                      "${bundle}/Contents/Frameworks/libMoltenVK.dylib"
+              COMMAND "${OPENRAC_APPLE_CODESIGN}" --force --sign - "${bundle}/Contents/Frameworks/libMoltenVK.dylib")
     if(OPENRAC_MOLTENVK_LICENSE)
       list(APPEND carry COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${OPENRAC_MOLTENVK_LICENSE}"
                                 "${bundle}/Contents/Resources/MoltenVK-LICENSE.txt")

@@ -8,7 +8,7 @@
 
 #include "openrac/script_binding.h"
 
-static const openrac_script_point k_points[17];
+static const openrac_script_point k_points[22];
 
 /* Shape S0: void(i32) (amount). */
 typedef void (*S0_fn)(int32_t);
@@ -228,24 +228,99 @@ static void S10_call(void* original, const openrac_script_value* v, openrac_scri
 }
 #define S10_POINT(N, I) static openrac_script_link k_##N##_links[OPENRAC_SCRIPT_LINKS]; S10_THUNK(N, I, 0) S10_THUNK(N, I, 1) S10_THUNK(N, I, 2) S10_THUNK(N, I, 3) S10_THUNK(N, I, 4) S10_THUNK(N, I, 5) S10_THUNK(N, I, 6) S10_THUNK(N, I, 7) static void* const k_##N##_thunks[OPENRAC_SCRIPT_LINKS] = {(void*)N##_0, (void*)N##_1, (void*)N##_2, (void*)N##_3, (void*)N##_4, (void*)N##_5, (void*)N##_6, (void*)N##_7};
 
-/* Shape S11: void() (no parameters). */
-typedef void (*S11_fn)(void);
-static const uint8_t k_S11_kinds[] = {OPENRAC_SV_VOID};
-static const char* const k_S11_names[] = {NULL};
+/* Shape S11: void(u32) (panel). */
+typedef void (*S11_fn)(uint32_t);
+static const uint8_t k_S11_kinds[] = {OPENRAC_SV_U32};
+static const char* const k_S11_names[] = {"panel"};
 static void S11_call(void* original, const openrac_script_value* v, openrac_script_value* r) {
-    (void)v;
     (void)r;
-    ((S11_fn)original)();
+    ((S11_fn)original)((uint32_t)v[0].i);
 }
-#define S11_THUNK(N, I, K) static void N##_##K(void) { \
+#define S11_THUNK(N, I, K) static void N##_##K(uint32_t panel) { \
     openrac_script_value v[1] = {{0, 0.0}}; \
+    v[0].i = (int64_t)panel; \
     openrac_script_value r = {0, 0.0}; \
     if (!openrac_script_dispatch(&k_points[I], &k_##N##_links[K], v, &r)) { \
-        ((S11_fn)k_##N##_links[K].original)(); \
+        ((S11_fn)k_##N##_links[K].original)(panel); \
         return; \
     } \
 }
 #define S11_POINT(N, I) static openrac_script_link k_##N##_links[OPENRAC_SCRIPT_LINKS]; S11_THUNK(N, I, 0) S11_THUNK(N, I, 1) S11_THUNK(N, I, 2) S11_THUNK(N, I, 3) S11_THUNK(N, I, 4) S11_THUNK(N, I, 5) S11_THUNK(N, I, 6) S11_THUNK(N, I, 7) static void* const k_##N##_thunks[OPENRAC_SCRIPT_LINKS] = {(void*)N##_0, (void*)N##_1, (void*)N##_2, (void*)N##_3, (void*)N##_4, (void*)N##_5, (void*)N##_6, (void*)N##_7};
+
+/* Shape S12: void(u32) (selector). */
+typedef void (*S12_fn)(uint32_t);
+static const uint8_t k_S12_kinds[] = {OPENRAC_SV_U32};
+static const char* const k_S12_names[] = {"selector"};
+static void S12_call(void* original, const openrac_script_value* v, openrac_script_value* r) {
+    (void)r;
+    ((S12_fn)original)((uint32_t)v[0].i);
+}
+#define S12_THUNK(N, I, K) static void N##_##K(uint32_t selector) { \
+    openrac_script_value v[1] = {{0, 0.0}}; \
+    v[0].i = (int64_t)selector; \
+    openrac_script_value r = {0, 0.0}; \
+    if (!openrac_script_dispatch(&k_points[I], &k_##N##_links[K], v, &r)) { \
+        ((S12_fn)k_##N##_links[K].original)(selector); \
+        return; \
+    } \
+}
+#define S12_POINT(N, I) static openrac_script_link k_##N##_links[OPENRAC_SCRIPT_LINKS]; S12_THUNK(N, I, 0) S12_THUNK(N, I, 1) S12_THUNK(N, I, 2) S12_THUNK(N, I, 3) S12_THUNK(N, I, 4) S12_THUNK(N, I, 5) S12_THUNK(N, I, 6) S12_THUNK(N, I, 7) static void* const k_##N##_thunks[OPENRAC_SCRIPT_LINKS] = {(void*)N##_0, (void*)N##_1, (void*)N##_2, (void*)N##_3, (void*)N##_4, (void*)N##_5, (void*)N##_6, (void*)N##_7};
+
+/* Shape S13: i32(u32) (panel). */
+typedef int32_t (*S13_fn)(uint32_t);
+static const uint8_t k_S13_kinds[] = {OPENRAC_SV_U32};
+static const char* const k_S13_names[] = {"panel"};
+static void S13_call(void* original, const openrac_script_value* v, openrac_script_value* r) {
+    r->i = ((S13_fn)original)((uint32_t)v[0].i);
+}
+#define S13_THUNK(N, I, K) static int32_t N##_##K(uint32_t panel) { \
+    openrac_script_value v[1] = {{0, 0.0}}; \
+    v[0].i = (int64_t)panel; \
+    openrac_script_value r = {0, 0.0}; \
+    if (!openrac_script_dispatch(&k_points[I], &k_##N##_links[K], v, &r)) { \
+        return ((S13_fn)k_##N##_links[K].original)(panel); \
+    } \
+    return (int32_t)r.i; \
+}
+#define S13_POINT(N, I) static openrac_script_link k_##N##_links[OPENRAC_SCRIPT_LINKS]; S13_THUNK(N, I, 0) S13_THUNK(N, I, 1) S13_THUNK(N, I, 2) S13_THUNK(N, I, 3) S13_THUNK(N, I, 4) S13_THUNK(N, I, 5) S13_THUNK(N, I, 6) S13_THUNK(N, I, 7) static void* const k_##N##_thunks[OPENRAC_SCRIPT_LINKS] = {(void*)N##_0, (void*)N##_1, (void*)N##_2, (void*)N##_3, (void*)N##_4, (void*)N##_5, (void*)N##_6, (void*)N##_7};
+
+/* Shape S14: void() (no parameters). */
+typedef void (*S14_fn)(void);
+static const uint8_t k_S14_kinds[] = {OPENRAC_SV_VOID};
+static const char* const k_S14_names[] = {NULL};
+static void S14_call(void* original, const openrac_script_value* v, openrac_script_value* r) {
+    (void)v;
+    (void)r;
+    ((S14_fn)original)();
+}
+#define S14_THUNK(N, I, K) static void N##_##K(void) { \
+    openrac_script_value v[1] = {{0, 0.0}}; \
+    openrac_script_value r = {0, 0.0}; \
+    if (!openrac_script_dispatch(&k_points[I], &k_##N##_links[K], v, &r)) { \
+        ((S14_fn)k_##N##_links[K].original)(); \
+        return; \
+    } \
+}
+#define S14_POINT(N, I) static openrac_script_link k_##N##_links[OPENRAC_SCRIPT_LINKS]; S14_THUNK(N, I, 0) S14_THUNK(N, I, 1) S14_THUNK(N, I, 2) S14_THUNK(N, I, 3) S14_THUNK(N, I, 4) S14_THUNK(N, I, 5) S14_THUNK(N, I, 6) S14_THUNK(N, I, 7) static void* const k_##N##_thunks[OPENRAC_SCRIPT_LINKS] = {(void*)N##_0, (void*)N##_1, (void*)N##_2, (void*)N##_3, (void*)N##_4, (void*)N##_5, (void*)N##_6, (void*)N##_7};
+
+/* Shape S15: i32(i32,i32) (state, force). */
+typedef int32_t (*S15_fn)(int32_t, int32_t);
+static const uint8_t k_S15_kinds[] = {OPENRAC_SV_I32, OPENRAC_SV_I32};
+static const char* const k_S15_names[] = {"state", "force"};
+static void S15_call(void* original, const openrac_script_value* v, openrac_script_value* r) {
+    r->i = ((S15_fn)original)((int32_t)v[0].i, (int32_t)v[1].i);
+}
+#define S15_THUNK(N, I, K) static int32_t N##_##K(int32_t state, int32_t force) { \
+    openrac_script_value v[2] = {{0, 0.0}}; \
+    v[0].i = (int64_t)state; \
+    v[1].i = (int64_t)force; \
+    openrac_script_value r = {0, 0.0}; \
+    if (!openrac_script_dispatch(&k_points[I], &k_##N##_links[K], v, &r)) { \
+        return ((S15_fn)k_##N##_links[K].original)(state, force); \
+    } \
+    return (int32_t)r.i; \
+}
+#define S15_POINT(N, I) static openrac_script_link k_##N##_links[OPENRAC_SCRIPT_LINKS]; S15_THUNK(N, I, 0) S15_THUNK(N, I, 1) S15_THUNK(N, I, 2) S15_THUNK(N, I, 3) S15_THUNK(N, I, 4) S15_THUNK(N, I, 5) S15_THUNK(N, I, 6) S15_THUNK(N, I, 7) static void* const k_##N##_thunks[OPENRAC_SCRIPT_LINKS] = {(void*)N##_0, (void*)N##_1, (void*)N##_2, (void*)N##_3, (void*)N##_4, (void*)N##_5, (void*)N##_6, (void*)N##_7};
 
 S0_POINT(Hero_TakeDamage, 0) /* rac3.player.take_damage */
 S1_POINT(Item_Give, 1) /* rac3.item.give */
@@ -261,11 +336,16 @@ S7_POINT(Moby_PostHit, 10) /* rac3.combat.post_hit */
 S8_POINT(Bolt_SpawnPickups, 11) /* rac3.bolt.spawn_pickups */
 S9_POINT(Bolt_SpawnPickup, 12) /* rac3.bolt.spawn_pickup */
 S10_POINT(Bolt_Collect, 13) /* rac3.bolt.collect */
-S4_POINT(Level_Load, 14) /* rac3.level.load */
-S11_POINT(Level_GiveItems, 15) /* rac3.level.give_items */
-S11_POINT(Hero_DeathDone, 16) /* rac3.player.death_done */
+S11_POINT(Hud_QuickSelect_Init, 14) /* rac3.hud.quick_select.init */
+S12_POINT(Hud_QuickSelect_Update, 15) /* rac3.hud.quick_select.update */
+S13_POINT(Hud_QuickSelect_Draw, 16) /* rac3.hud.quick_select.draw */
+S4_POINT(Level_Load, 17) /* rac3.level.load */
+S14_POINT(Level_GiveItems, 18) /* rac3.level.give_items */
+S14_POINT(Hero_DeathDone, 19) /* rac3.player.death_done */
+S14_POINT(Hero_Update, 20) /* rac3.player.update */
+S15_POINT(Hero_EnterMoveState, 21) /* rac3.player.enter_move_state */
 
-static const openrac_script_point k_points[17] = {
+static const openrac_script_point k_points[22] = {
     {"rac3.player.take_damage", "void(i32)", 1, k_S0_kinds, k_S0_names, OPENRAC_SV_VOID, k_Hero_TakeDamage_links, k_Hero_TakeDamage_thunks, S0_call},
     {"rac3.item.give", "void(i32)", 1, k_S1_kinds, k_S1_names, OPENRAC_SV_VOID, k_Item_Give_links, k_Item_Give_thunks, S1_call},
     {"rac3.item.upgrade", "i32(i32)", 1, k_S2_kinds, k_S2_names, OPENRAC_SV_I32, k_Item_Upgrade_links, k_Item_Upgrade_thunks, S2_call},
@@ -280,17 +360,27 @@ static const openrac_script_point k_points[17] = {
     {"rac3.bolt.spawn_pickups", "void(u32,i32,i32,i32,i32,i32,f32)", 7, k_S8_kinds, k_S8_names, OPENRAC_SV_VOID, k_Bolt_SpawnPickups_links, k_Bolt_SpawnPickups_thunks, S8_call},
     {"rac3.bolt.spawn_pickup", "i32(i32,i32,i32,i32,i32,i32)", 6, k_S9_kinds, k_S9_names, OPENRAC_SV_I32, k_Bolt_SpawnPickup_links, k_Bolt_SpawnPickup_thunks, S9_call},
     {"rac3.bolt.collect", "i32(i32)", 1, k_S10_kinds, k_S10_names, OPENRAC_SV_I32, k_Bolt_Collect_links, k_Bolt_Collect_thunks, S10_call},
+    {"rac3.hud.quick_select.init", "void(u32)", 1, k_S11_kinds, k_S11_names, OPENRAC_SV_VOID, k_Hud_QuickSelect_Init_links, k_Hud_QuickSelect_Init_thunks, S11_call},
+    {"rac3.hud.quick_select.update", "void(u32)", 1, k_S12_kinds, k_S12_names, OPENRAC_SV_VOID, k_Hud_QuickSelect_Update_links, k_Hud_QuickSelect_Update_thunks, S12_call},
+    {"rac3.hud.quick_select.draw", "i32(u32)", 1, k_S13_kinds, k_S13_names, OPENRAC_SV_I32, k_Hud_QuickSelect_Draw_links, k_Hud_QuickSelect_Draw_thunks, S13_call},
     {"rac3.level.load", "i32()", 0, k_S4_kinds, k_S4_names, OPENRAC_SV_I32, k_Level_Load_links, k_Level_Load_thunks, S4_call},
-    {"rac3.level.give_items", "void()", 0, k_S11_kinds, k_S11_names, OPENRAC_SV_VOID, k_Level_GiveItems_links, k_Level_GiveItems_thunks, S11_call},
-    {"rac3.player.death_done", "void()", 0, k_S11_kinds, k_S11_names, OPENRAC_SV_VOID, k_Hero_DeathDone_links, k_Hero_DeathDone_thunks, S11_call},
+    {"rac3.level.give_items", "void()", 0, k_S14_kinds, k_S14_names, OPENRAC_SV_VOID, k_Level_GiveItems_links, k_Level_GiveItems_thunks, S14_call},
+    {"rac3.player.death_done", "void()", 0, k_S14_kinds, k_S14_names, OPENRAC_SV_VOID, k_Hero_DeathDone_links, k_Hero_DeathDone_thunks, S14_call},
+    {"rac3.player.update", "void()", 0, k_S14_kinds, k_S14_names, OPENRAC_SV_VOID, k_Hero_Update_links, k_Hero_Update_thunks, S14_call},
+    {"rac3.player.enter_move_state", "i32(i32,i32)", 2, k_S15_kinds, k_S15_names, OPENRAC_SV_I32, k_Hero_EnterMoveState_links, k_Hero_EnterMoveState_thunks, S15_call},
 };
 
-static const openrac_script_alias k_aliases[51] = {
+static const openrac_script_alias k_aliases[86] = {
     {"Bolt_Collect", "rac3.bolt.collect"},
     {"Bolt_SpawnPickup", "rac3.bolt.spawn_pickup"},
     {"Bolt_SpawnPickups", "rac3.bolt.spawn_pickups"},
     {"Hero_DeathDone", "rac3.player.death_done"},
+    {"Hero_EnterMoveState", "rac3.player.enter_move_state"},
     {"Hero_TakeDamage", "rac3.player.take_damage"},
+    {"Hero_Update", "rac3.player.update"},
+    {"Hud_QuickSelect_Draw", "rac3.hud.quick_select.draw"},
+    {"Hud_QuickSelect_Init", "rac3.hud.quick_select.init"},
+    {"Hud_QuickSelect_Update", "rac3.hud.quick_select.update"},
     {"Item_Give", "rac3.item.give"},
     {"Item_Upgrade", "rac3.item.upgrade"},
     {"Level_GiveItems", "rac3.level.give_items"},
@@ -315,6 +405,12 @@ static const openrac_script_alias k_aliases[51] = {
     {"func_L01_00419188", "rac3.item.give"},
     {"func_L01_00419248", "rac3.vendor.stock_add"},
     {"func_L01_00419D48", "rac3.item.upgrade"},
+    {"func_L01_0041AAC8", "rac3.hud.quick_select.init"},
+    {"func_L01_0041AB20", "rac3.hud.quick_select.update"},
+    {"func_L01_0041B4E8", "rac3.hud.quick_select.draw"},
+    {"func_L01_0041D1E0", "rac3.hud.quick_select.init"},
+    {"func_L01_0041D238", "rac3.hud.quick_select.update"},
+    {"func_L01_0041DC18", "rac3.hud.quick_select.draw"},
     {"func_L01_004200A8", "rac3.level.give_items"},
     {"func_L01_004227D8", "rac3.level.give_items"},
     {"func_L01_004412D0", "rac3.moby.record_death"},
@@ -330,13 +426,37 @@ static const openrac_script_alias k_aliases[51] = {
     {"func_L01_004D3998", "rac3.level.load"},
     {"func_L01_004D7658", "rac3.level.load"},
     {"func_L01_004DC1C0", "rac3.player.take_damage"},
+    {"func_L01_004DE348", "rac3.player.update"},
     {"func_L01_004DFEA0", "rac3.player.take_damage"},
+    {"func_L01_004E20E8", "rac3.player.update"},
     {"func_L01_004EA040", "rac3.player.death_done"},
     {"func_L01_004EDE10", "rac3.player.death_done"},
+    {"func_L01_004FC518", "rac3.player.enter_move_state"},
+    {"func_L01_005003D0", "rac3.player.enter_move_state"},
     {"func_L01_0050D8F8", "rac3.weapon.take_ammo"},
     {"func_L01_0050D980", "rac3.weapon.add_ammo"},
     {"func_L01_005118D0", "rac3.weapon.take_ammo"},
     {"func_L01_00511958", "rac3.weapon.add_ammo"},
+    {"func_L02_004B3DE0", "rac3.player.update"},
+    {"func_L02_004B8000", "rac3.player.update"},
+    {"func_L02_004CF3B8", "rac3.player.enter_move_state"},
+    {"func_L02_004D36C0", "rac3.player.enter_move_state"},
+    {"func_L04_004EE108", "rac3.player.update"},
+    {"func_L04_004F21E8", "rac3.player.update"},
+    {"func_L04_00508950", "rac3.player.enter_move_state"},
+    {"func_L04_0050CB28", "rac3.player.enter_move_state"},
+    {"func_L08_004D8D78", "rac3.player.enter_move_state"},
+    {"func_L08_004DD0C0", "rac3.player.enter_move_state"},
+    {"func_L09_00512408", "rac3.player.enter_move_state"},
+    {"func_L09_005164C0", "rac3.player.enter_move_state"},
+    {"func_L19_004EECE0", "rac3.player.enter_move_state"},
+    {"func_L19_004F32A0", "rac3.player.enter_move_state"},
+    {"func_L23_004DF5A8", "rac3.player.enter_move_state"},
+    {"func_L23_004E3428", "rac3.player.enter_move_state"},
+    {"func_L27_004CD958", "rac3.player.enter_move_state"},
+    {"func_L27_004D1568", "rac3.player.enter_move_state"},
+    {"func_L30_004CB6E0", "rac3.player.enter_move_state"},
+    {"func_L30_004CF4B0", "rac3.player.enter_move_state"},
 };
 
 static const char* const k_discs[] = {"pal", "ntsc"};
@@ -345,8 +465,8 @@ static const openrac_script_field k_fields[1] = {
 };
 
 static const openrac_script_binding k_binding = {
-    "rac3", 2, k_discs, 17, k_points, 0, k_fields, NULL,
-    51, k_aliases,
+    "rac3", 2, k_discs, 22, k_points, 0, k_fields, NULL,
+    86, k_aliases,
 };
 
 const openrac_script_binding* openrac_game_script_binding(void) {

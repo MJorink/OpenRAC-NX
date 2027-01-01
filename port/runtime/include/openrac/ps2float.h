@@ -2,19 +2,20 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * The EE FPU's single-precision arithmetic in software, for C that has to compute as the console
- * does: functions hostgen translates this way (hostgen.json "ps2_float";
- * port/tools/hostgen/lower.py) and the port's own C (host/, hand/). The model is
+ * does: the functions hostgen translates (hostgen.json "ps2_float";
+ * port/trespasser/translator/lower/lower.py) and the port's own C (host/, hand/). The model is
  * port/common/ps2_float.h's: no infinities, NaNs or denormals (an exponent of 0 is zero, one of
- * 255 an ordinary number), every result cut toward zero to 24 bits, the adder drops the smaller
- * operand's bits more than one place below the larger one's last bit before it adds, an overflow
- * saturates to +-0x7FFFFFFF and an underflow is zero.
+ * 255 an ordinary number), sums cut toward zero to 24 bits, the adder drops the smaller operand's
+ * bits more than one place below the larger one's last bit before it adds, a product, a quotient
+ * and a root have the last bit the console's circuits give them (a * b is not always b * a), an
+ * overflow saturates to +-0x7FFFFFFF and an underflow is zero.
  *
- * The rest of the port computes in the host's floats with the thread rounding toward zero and
- * denormals as zero (openrac_ee_float_mode, ee.h), and openrac_fdiv's saturating divide
- * (guest.h). That is the EE's arithmetic for most of what the game computes, but not all of it:
- * the adder above, and a result past the largest float (+-0x7FFFFFFF here, an infinity or
- * FLT_MAX on the host). A function whose result is cut to an integer, or compared, where one
- * last place decides, computes through these functions instead.
+ * With OPENRAC_PS2FLOAT_FAST defined, the names are ps2float_fast.h's inline functions: the same
+ * bits, faster, but only on a thread in the EE's float mode. The games' translated C is built so
+ * (cmake/Games.cmake).
+ *
+ * The rest of the port computes in the host's floats, with the thread rounding toward zero and
+ * denormals as zero (openrac_ee_float_mode, ee.h). That is close, but not the console's last bits.
  *
  * The values travel as floats holding the console's bit patterns: a pattern the host reads as a
  * NaN or an infinity (a divide by zero's 0x7FFFFFFF) is an ordinary number here, so code built
@@ -36,8 +37,8 @@ float openrac_ps2_sub(float a, float b);
 float openrac_ps2_mul(float a, float b);
 float openrac_ps2_div(float a, float b);
 
-/* sqrt.s: the root of |x|, cut (a zero for an exponent of 0). rsqrt.s: a over the cut root of
-   |b|, cut again; b with exponent 0 gives +-0x7FFFFFFF by a's sign. */
+/* sqrt.s: the root of |x| (a zero for an exponent of 0). rsqrt.s: a over sqrt.s of b;
+   b with exponent 0 gives +-0x7FFFFFFF by a's sign. */
 float openrac_ps2_sqrt(float x);
 float openrac_ps2_rsqrt(float a, float b);
 
@@ -58,9 +59,11 @@ int32_t openrac_ps2_ftoi(float x);
 /* add.s, sub.s and mul.s once more, inline and in the host's floats, for code that runs with the
  * thread rounding toward zero and denormals as zero (openrac_ee_float_mode, ee.h) and does enough
  * arithmetic for the calls above to count (rac1's collision queries: 5% of the Switch's game thread,
- * Dec 2026). In that mode the host's product is the EE's, and so is its sum once the smaller
+ * Dec 2026). In that mode the host's product is mostly the EE's, and so is its sum once the smaller
  * operand's low bits are dropped, but for results at the top of the range (exponent 254 and 255:
  * the host saturates otherwise, or read an infinity or a NaN): those go to the functions above.
+ * The console's product can also be one place below the host's (ps2float_fast.h's rule, which
+ * openrac_ps2_differs_ tests): that one is the functions' too, and a * b is not always b * a.
  * In any other mode the answers are wrong. ps2float_test holds the two to the same bits. */
 static inline uint32_t openrac_ps2_bits_(float x) {
     uint32_t u;
@@ -81,8 +84,18 @@ static inline int openrac_ps2_plain_(float r) {
     return __builtin_expect(twice - 0x01000000u < 0xFD000000u, 1) || twice == 0;
 }
 
+/* Whether the console's product of two numbers, neither a zero, may be one place below the cut one:
+ * bits 15 to 22 of the exact product are zero and the second factor has a bit below its bit 16. */
+static inline int openrac_ps2_differs_(uint32_t x, uint32_t y) {
+    const uint32_t product = ((x & 0x7FFFFFu) | 0x800000u) * ((y & 0x7FFFFFu) | 0x800000u);
+    return (product & 0x7F8000u) == 0 && (y & 0xFFFFu) != 0;
+}
+
 static inline float openrac_ps2_mul_ee(float a, float b) {
     const float r = a * b;
+    if (__builtin_expect(openrac_ps2_differs_(openrac_ps2_bits_(a), openrac_ps2_bits_(b)), 0)
+        && openrac_ps2_bits_(r) << 1 != 0)
+        return openrac_ps2_mul(a, b);
     return openrac_ps2_plain_(r) ? r : openrac_ps2_mul(a, b);
 }
 
@@ -127,8 +140,34 @@ static inline float openrac_ps2_mul_any(float a, float b) {
 #include "openrac/guest_hot.h"
 #endif
 
+/* Doubles, which the console works out in software (libgcc's dp-bit.c): IEEE's, rounded to nearest
+   with denormals kept, whatever the thread's float mode. dtof is the conversion to a float. */
+double openrac_ps2_dadd(double a, double b);
+double openrac_ps2_dsub(double a, double b);
+double openrac_ps2_dmul(double a, double b);
+double openrac_ps2_ddiv(double a, double b);
+float openrac_ps2_dtof(double x);
+
 #ifdef __cplusplus
 }
+#endif
+
+#ifdef OPENRAC_PS2FLOAT_FAST
+#include "openrac/ps2float_fast.h"
+
+#define openrac_ps2_add openrac_ps2_fast_add
+#define openrac_ps2_sub openrac_ps2_fast_sub
+#define openrac_ps2_mul openrac_ps2_fast_mul
+#define openrac_ps2_div openrac_ps2_fast_div
+#define openrac_ps2_sqrt openrac_ps2_fast_sqrt
+#define openrac_ps2_rsqrt openrac_ps2_fast_rsqrt
+#define openrac_ps2_lt openrac_ps2_fast_lt
+#define openrac_ps2_le openrac_ps2_fast_le
+#define openrac_ps2_gt openrac_ps2_fast_gt
+#define openrac_ps2_ge openrac_ps2_fast_ge
+#define openrac_ps2_eq openrac_ps2_fast_eq
+#define openrac_ps2_itof openrac_ps2_fast_itof
+#define openrac_ps2_ftoi openrac_ps2_fast_ftoi
 #endif
 
 #endif /* OPENRAC_PS2FLOAT_H */

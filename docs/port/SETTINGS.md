@@ -3,9 +3,8 @@
 What the port adds to a game's own options for a PC's display: the settings,
 their keys in the settings file, how the window paces its frames against the
 game's tick, what was found about the PAL game's 50/60 Hz option, the graphics
-card checks, and where a frame's time goes. Section 6 compares the
-settings with what OpenGOAL and ReRAC give their players; section 8 the game
-fixes, which switch the port's changes back to the console's behaviour.
+card checks, and where a frame's time goes. Section 7 is the game fixes, which
+switch the port's changes back to the console's behaviour.
 
 Code: [settings.h](../../port/game/common/settings.h) (the settings and the
 file), [options_menu.cpp](../../port/game/common/options_menu.cpp) (the rows
@@ -32,13 +31,14 @@ game copies that folder's cards and settings over once and renames it
 install folder; the launcher moves those to `<data home>/openrac/migrated/`,
 beside the ones in use.
 
-Every setting is in the in-game menu (the desktop's menu window, the drawer on
+Every setting but the game fixes is in the in-game menu (the desktop's menu window, the drawer on
 a touch screen). The game's own **Options, Video** page (Ratchet & Clank and
 Going Commando, title and pause menu) shows a short list of the same entries,
 like a console's: Display mode (desktop only), Picture, Field of View, HUD
 (with a picture wider than 4:3), Render scale, Anti-aliasing, Anisotropic
 filtering, Draw distance, Frame rate, VSync, Frame counter, HDR and Enhanced
-graphics (when it can be used). The game fixes are in the in-game menu only.
+graphics (when it can be used). The game fixes are not in the game's menus:
+they are switched in the launcher (section 7).
 Both read one list ([menu_catalog.cpp](../../port/game/common/menu_catalog.cpp),
 the entries marked `kGamePage`), so a row shows the same value and steps the
 same way in both. The page scrolls with the cursor. **Cross** or **Right**
@@ -50,6 +50,10 @@ for standard graphics.
 Probe lighting is required by enhanced graphics and follows its master switch.
 The legacy `probe_lighting` key is accepted but ignored and is omitted when saving.
 
+Edits made in Enhanced Developer Settings apply only to the current level visit. They are discarded
+on level travel and excluded from settings saves. The normal Enhanced menu and settings file retain
+the player's preferences.
+
 | Row | Key | Values (default first) | What it does |
 |---|---|---|---|
 | Display mode | `display_mode` | `windowed`, `borderless` | A window, or a window covering the desktop at the desktop's own mode (borderless full screen, as DX12 games do: the display never changes mode, Alt+Tab is instant; on Windows a Vulkan swapchain tells the driver not to take exclusive full screen either). There is no exclusive full screen: an older file's `fullscreen` is read as `borderless`. F11 and Alt+Return go between the window and borderless. A first start (a file with no `display_mode`, nor the older `fullscreen`) is `borderless`; a file that has either keeps what it says, and a hidden window or an offscreen video driver (checks, tools) keeps the window |
@@ -57,13 +61,19 @@ The legacy `probe_lighting` key is accepted but ignored and is omitted when savi
 | (the window) | `window_size` | `WIDTHxHEIGHT` | The window's size when last sized, kept for the next start. Absent: 1280 x 960, or as wide as `aspect` makes it |
 | Picture | `aspect` | `4:3`, `16:10`, `16:9`, `21:9`, `32:9`, `window`, `custom` | The picture's shape. A wider one keeps the game's vertical field of view and shows more of the world to the sides; the seas, lava and sand the game's draw callbacks send are culled against the wider view too ([rac1/host/wide_view.c](../../port/game/rac1/host/wide_view.c)). `window`: whatever the window's shape is (never narrower than 4:3). `custom`: `aspect_custom` |
 | | `aspect_custom` | `16:9`, any `X:Y` | The shape `aspect = custom` uses, `64:27` for one; a shape narrower than 4:3 is held to 4:3 |
-| Field of View | `gameplay_fov` | `100` (default), `80` to `120` in steps of 5 | Under **Graphics > Picture**, adjusts the gameplay camera relative to its original field of view. Drag the slider, tap its arrows or use D-pad left and right. The world under the pause menu keeps it; cutscenes keep their original framing. The game's view tests (moby effects, liquids, fires, air traffic) open with it, sideways and up and down, as they do sideways for a wider picture. |
-| HUD | `hud` | `centre`, `edges` | In a picture wider than 4:3: the HUD where the game put it, in the 4:3 middle, or the elements the game anchors to the left or right of the screen (the weapon, the bolts, the side meters) out at the picture's sides. Menus and text stay in the middle either way |
+| Field of View | `gameplay_fov` | `100` (default), `80` to `120` in steps of 5 (Size Matters: to `165`) | Under **Graphics > Picture**, adjusts the gameplay camera relative to its original field of view. Drag the slider, tap its arrows or use D-pad left and right. The world under the pause menu keeps it; cutscenes keep their original framing. The game's view tests (moby effects, liquids, fires, air traffic) open with it, sideways and up and down, as they do sideways for a wider picture. Size Matters' own view is much narrower than the first four games' (31.5 degrees from top to bottom, theirs about 52), so its slider goes to 165 %, which is as wide as theirs |
+| Camera distance | `camera_distance` | `100` (default), `50` to `200` in steps of 10 | Under **Graphics > Picture**, Size Matters only: how far the camera that follows the hero stands from him, by the same angle. The game still brings it nearer at a wall. With Field of View at 165 % and this at 60 %, the hero is as large as before and the world around him as in the first four games. In a game with another computer it stays at 100 % ([camera_distance.c](../../port/game/rac5-ntsc/host/camera_distance.c)) |
+| HUD | `hud_place` | `centre`, `edges` (default) | In a picture wider than 4:3: the HUD where the game put it, in the 4:3 middle, or the elements the game anchors to the left or right of the screen (the weapon, the bolts, the side meters) out at the picture's sides. Menus and text stay in the middle either way |
+| Split screen | `game_split_screen` | `0` (default), `1` | Under **Multiplayer**. Up Your Arsenal's multiplayer with two players on one screen: one view above the other, or side by side. Each view has its full share of the picture, whatever its shape. It can be changed during a match |
+| (none yet) | `game_coop_heroes` | `2` (default), `3`, `4` | Deadlocked: how many heroes the campaign's co-op levels are played with on one screen, each with a pad of his own. Taken when a level starts. Online the room's players count instead |
 | Render scale | `render_scale` | `100`, `50`, `75`, `125`, `150`, `200` (a file may hold 25 to 400) | The frame's resolution as a percentage of the picture's pixels in the window. Over 100 is supersampling; enhanced rendering caps the effective scale at 100 without changing the saved value. Under 100 is for a slow graphics card. The frame is never larger than 8192 pixels a side |
-| Anti-aliasing | `msaa` | `1` (`off`), `2`, `4`, `8`, `16` | Samples per pixel in standard graphics, up to the device limit (`GL_MAX_SAMPLES`). Enhanced Graphics always uses one sample. Default `4` |
-| Enhanced rendering (experimental) | `enhanced_rendering` | `0` (default), `1` | Whether the game makes the enhanced renderer at all (probe lighting, modern sun/Ratchet shadows, GTAO; [port/enhanced](../../port/enhanced/README.md)). Read at start; Vulkan only. Ratchet & Clank (PAL, NTSC-U) and Going Commando (its three discs). Off, none of it is made and the game draws exactly as a build without it. The launcher's Mods tab writes it (**Enhanced graphics**, a built-in entry with the keys below on its page) and then plays with Vulkan (`OPENRAC_GL_API=vulkan`) and the player's probe bakes (`--probes <data>/probes/<version>`), which it makes from their own extracted levels. From a shell, `OPENRAC_ENHANCED=1` does the same as the key; `OPENRAC_ENHANCED=0` keeps it off |
+| Anti-aliasing | `msaa` | `1` (`off`), `2`, `4`, `8`, `16` | Samples per pixel in standard graphics, up to the device limit. Enhanced Graphics always uses one sample. Default `4`; `1` on a weak GPU (below) |
+| Enhanced rendering (experimental) | `enhanced_rendering` | `0` (default), `1` | Whether the game makes the enhanced renderer at all (probe lighting, modern sun/Ratchet shadows, GTAO; [port/polaris/enhanced](../../port/polaris/enhanced/README.md)). Read at start. Ratchet & Clank (PAL, NTSC-U) and Going Commando (its three discs). Off, none of it is made and the game draws exactly as a build without it. The launcher's Mods tab writes it (**Enhanced graphics**, a built-in entry with the keys below on its page) and then plays with the player's probe bakes (`--probes <data>/probes/<version>`), which it makes from their own extracted levels. From a shell, `OPENRAC_ENHANCED=1` does the same as the key; `OPENRAC_ENHANCED=0` keeps it off |
 | Enhanced graphics (F4) | `enhanced_graphics` | `1` (default), `0` | With enhanced rendering on: the in-game master switch for probe lighting, modern sun/Ratchet shadows, GTAO and FSR. Turning it off restores original lighting/stencil shadows and native rendering without changing individual preferences |
-| Preset | (no key) | `Low`, `Medium`, `High`, `Custom` | Enhanced menu only. Sets the costly options together and saves each under its own key. Low uses 75% render scale, Performance upscaling, Low shadow quality, Fast shadow filtering, Low occlusion, motion blur off and Normal texture upscaling. Medium uses 100% render scale, Balanced upscaling and Medium shadow quality, with the other options as High. High uses 100% render scale, Quality upscaling, High shadow quality, Soft shadow filtering, Performance occlusion, motion blur on and Edge-aware texture upscaling. A manual change to one of these options can make the preset Custom. A new settings file starts at Medium on Android and Apple Silicon, at High elsewhere |
+| Preset | (no key) | `Classic`, `Balanced`, `Cinematic`, `Custom` | Enhanced menu only. Sets the costly options together and saves each under its own key. Classic keeps the game's own light with modern shadows and needs no lighting bake: bounced light off, colour correction off, 100% render scale, no upscaling, Medium shadow quality, Soft shadow filtering, Low ambient occlusion (drawn over the world), modern water off, motion blur off and Normal texture upscaling and Original (1x) draw distance. Balanced, Cinematic and bounced light need the level's lighting prepared in the launcher; without it they are greyed out. Balanced uses bounced light, 100% render scale, Balanced upscaling and Medium shadow quality, with the other options as Cinematic. Cinematic uses bounced light, ambient occlusion, modern water, 100% render scale, Quality upscaling, High shadow quality, Soft shadow filtering, Performance occlusion, motion blur on, colour correction on and Edge-aware texture upscaling. A manual change to one of these options can make the preset Custom. A new settings file starts at Balanced on Android and Apple Silicon, at Cinematic elsewhere |
+| Bounced light | `bounced_light` | `1` (default), `0` | Enhanced menu, Advanced. Light from the baked probes that bounces off walls and floors. Off keeps the game's own light; a sun shadow then takes only the sun's part of it. Needs the level's lighting prepared in the launcher |
+| Reflections | `reflection_probes` | `1` (default; `0` on Android and Apple Silicon), `0` | Enhanced menu, Advanced. Chrome and glass mirror the level from the baked captures. Off keeps the game's own chrome. Needs bounced light. On in the Cinematic preset |
+| Modern water | `modern_water` | `1` (default), `0` | Enhanced menu, Advanced. Water with waves and ripples where a level has it. Off keeps the game's own water |
 | Temporal upscaling | `temporal_quality` | `off`, `native-aa`, `quality` (default; `balanced` on Android and Apple Silicon), `balanced`, `performance` | Enhanced Vulkan only, with compatible probe data. Reconstructs the world before the full-resolution HUD, with Arm ASR on a Snapdragon (Qualcomm) GPU and AMD FSR 3.1 elsewhere (`OPENRAC_TEMPORAL_UPSCALER`); no frame generation. Quality uses a 1.5x display-to-render ratio, Balanced 1.7x and Performance 2x. Native AA uses the existing render resolution. Requires a build with `OPENRAC_FSR3`; unsupported backends keep native rendering |
 | Upscaling sharpening | `temporal_sharpness` | `0.0` to `1.0` (default `0.2`) | RCAS sharpening after temporal reconstruction; zero disables sharpening |
 | Probe spheres | `probe_spheres` | `0` (default), `1` | Enhanced Settings placement overlay: cyan sparse, green dense, gold relocated. The session-only **Show invalid probe slots** option adds magenta markers. Spheres follow camera and region selection |
@@ -95,13 +105,13 @@ The legacy `probe_lighting` key is accepted but ignored and is omitted when savi
 | GTAO hierarchical depth | `gtao_hi_z` | `0` (default), `1` | Optional min/max depth hierarchy for distant taps; close contacts, refinement and discontinuities use full-resolution depth |
 | GTAO radius | `gtao_radius` | `0.05` to `8.0` (default `1.25`) | Occlusion radius in scene units |
 | GTAO strength | `gtao_strength` | `0.0` to `3.0` (default `1.0`) | Multiplies indirect-light occlusion; zero leaves the picture unchanged |
-| Texture filtering | `texture_filter` | `normal`, `edge-aware` (default with Enhanced Graphics) | In Graphics > Enhanced Settings, enabled by the Enhanced graphics master switch. Enlarged world textures (meshes, reflections, sky and world effects): original sampling or cached 2x edge-aware colour reconstruction with directional debanding (Vulkan compute only; OpenGL supports Normal only; other saved values use Normal there). The cache is limited to 64 MiB per texture pool and falls back to Normal when full. Alpha/cutout coverage, shadow/depth sampling, HUD text and distant mip/anisotropic filtering are unchanged |
-| Anisotropic filtering | `anisotropy` | `auto` (default), `1` (`off`: trilinear), `2`, `4`, `8`, `16` | Auto uses 4x with Enhanced Graphics and Off with OpenGL or original graphics. Explicit choices are preserved across modes; the menus offer Auto first. The anisotropic filter of the world's textures is held to what the driver offers |
+| Texture filtering | `texture_filter` | `normal`, `edge-aware` (default with Enhanced Graphics) | In Graphics > Enhanced Settings, enabled by the Enhanced graphics master switch. Enlarged world textures (meshes, reflections, sky and world effects): original sampling or cached 2x edge-aware colour reconstruction with directional debanding. The cache is limited to 64 MiB per texture pool and falls back to Normal when full. Alpha/cutout coverage, shadow/depth sampling, HUD text and distant mip/anisotropic filtering are unchanged |
+| Anisotropic filtering | `anisotropy` | `auto` (default), `1` (`off`: trilinear), `2`, `4`, `8`, `16` | Auto uses 4x with Enhanced Graphics and Off with original graphics. Explicit choices are preserved across modes; the menus offer Auto first. The anisotropic filter of the world's textures is held to what the driver offers |
 | Texture pack | `texture_pack` | `0`, `1` (default `1`) | Reads a texture pack from `<data>/texture_packs/<game id>/` (`rac1-pal`, `rac1-ntsc`, `rac2-ntsc`), PNGs named by the textures they replace, at any size ([TEXTURE_PACKS.md](TEXTURE_PACKS.md)). No folder, no change. Turns every texture pack on or off (the launcher's Textures switch); `--no-mods` leaves it on. Counts from the next start |
 | Own texture pack | `own_texture_pack` | `0`, `1` (default `1`) | Your own pack in that folder alone. Off leaves the PCSX2 pack and mods. Counts from the next start |
 | PCSX2 pack in background | `pcsx2_pack_background` | `0`, `1` (default `1`) | Reads a PCSX2 pack's pictures on another thread. The original picture shows until the new one is ready, so the game never waits for the disk. Off reads each picture when the texture first shows. Counts from the next start |
 | PCSX2 pack precache | `pcsx2_pack_precache` | `0` (default), `1` | Reads a PCSX2 pack's pictures in the background at the start, smallest files first, until the cache is full (2 GB, 512 MB on Android). Uses more memory. Needs the background switch. Counts from the next start |
-| Draw distance | `draw_distance` | `100` (Original), `150`, `200`, `400` (default), `0` (Unlimited) | How far mobys, ties, shrubs (and Going Commando's terrain) are drawn, in percent of the game's own distances. Original draws as far as the console, with its fades and shrub billboards. Larger steps draw farther. Unlimited draws all in view. It changes only the picture: the game still runs its mobys at the console's distances (see Active distance). What the game hides (occlusion, hidden records, other level chunks) stays hidden. Some mobys keep the game's distance at every step, because the game hides them only by distance; each game lists them with the reason in `port/game/<game>/draw_distance.tsv`. Ratchet & Clank's shrub limits need the levels exported again |
+| Draw distance | `draw_distance` | `100` (Original), `150`, `200`, `400` (default), `0` (Unlimited) | How far mobys, ties, shrubs (and Going Commando's terrain) are drawn, in percent of the game's own distances. Original draws as far as the console, with its fades and shrub billboards. Larger steps draw farther. Unlimited draws all in view. It changes only the picture: the game still runs its mobys at the console's distances (see Active distance). What the game hides (occlusion, hidden records, other level chunks) stays hidden, except that Unlimited draws Going Commando's two small planets (the Giant Clank battles) whole and at full detail, where the game leaves out ground in view and hides far buildings. Some mobys and ties keep the game's distance at every step, because the game hides them only by distance; each game lists them with the reason in `port/game/<game>/draw_distance.tsv` (ties: `draw_distance_ties.tsv`; enemies that wait for their first update: `draw_distance_waiting.tsv`). Ratchet & Clank's shrub limits need the levels exported again. On a weak GPU the default is `100` (below) |
 | Active distance | `active_distance` | `match` (default), `original` | What far mobys do in the picture. The game runs mobys only near the camera, as on the console. Match plays the looping animation of the far, sleeping ones in the picture only; the game never sees it. They do not move from their place, and an animation played once (coming out of something, opening) is not played. Original shows them still |
 | HDR output | `hdr` | `off` (default), `on` | Shows the game on an HDR screen without the dim, washed-out look, and lets glows and explosions go brighter than white ([HDR.md](HDR.md)). `on`: HDR whenever the screen offers it (on Android, when the system says the display is in HDR mode). Vulkan, and Metal on macOS (EDR). Turning it on from `off` needs a restart, except on Metal. Off, the picture is exactly as before |
 | HDR paper white | `hdr_paper_white` | `0` (the system's SDR white, else 203), `80` to `1000` nits | How bright the game's white is in HDR. By default, the system's SDR brightness |
@@ -113,26 +123,42 @@ The legacy `probe_lighting` key is accepted but ignored and is omitted when savi
 | Menu size | `menu_size` | `100` (Auto, default); the menu offers `60` to `200` percent, a file may hold `50` to `250` | How large the in-game menu (desktop window and Android drawer) and its text are, in percent of the size fitted to the screen (its scale and, on a desktop, its height over 1080). Takes effect at once |
 | VSync | `vsync` | `on`, `off`, `adaptive` | Whether a frame waits for the display's refresh. `adaptive` waits, but shows a frame that comes late at once (it tears) rather than a refresh later; a driver without it gives `on` |
 | Frame rate | `frame_rate` | `display`, `original`, a number, `unlimited` | How many frames are drawn (section 2). The page offers 30, 60, 75, 90, 120, 144, 165, 240 and 360; a file may hold any number from 20 to 1000 |
-| Frame cap | `frame_rate` | | The same key from another side: turns the cap on and moves it five frames a second at a time, for a rate the list does not have |
-| Steady frame timing (Switch) | `switch_steady_frames` | `1` (default), `0` | Once a picture was not done by its tick, `1` keeps showing every picture after the next tick's game code; `0` goes back after a second of pictures in time, which moves the frames by 5 to 9 ms once at every change. Steadier frame times in scenes near the limit, for up to one frame more input delay. Takes effect at once |
 | Frame counter (F2) | `show_fps` | `0` (off), `1` (FPS and whole-frame time), `2` (FPS, CPU and GPU milliseconds), `3` (FPS and whole-frame time over a graph of the last 240 frame times) | F2 cycles all four modes. Whole-frame time measures completed presentation intervals, including swap and pacing waits, and agrees with FPS. CPU uses those same intervals with swap-call time removed: all intervening simulation ticks, preparation, rendering and other waits count, even when rendering is skipped. This is elapsed CPU-side time, not processor utilisation. GPU remains the sum of asynchronously measured passes; missing samples show `--`. Updates four times a second, in the game's accent colour, as the launcher and the options menu wear it |
 | Frame counter place | `fps_place` | `top_left`, `top_right`, `bottom_left`, `bottom_right` | The corner of the picture the frame counter sits in. Default `top_left` |
-| Low-latency frames | `low_latency_frames` | `0` (default), `1` | Draws the frames between game ticks sooner and keeps fewer finished frames waiting for the display, so the picture reacts faster. Only the timing of the picture changes, never the game's ticks. On OpenGL it can cost frames on a slow graphics card. Off by default. Drawer: Latency |
+| Low-latency frames | `low_latency_frames` | `0` (default), `1` | Draws the frames between game ticks sooner and keeps fewer finished frames waiting for the display, so the picture reacts faster. Only the timing of the picture changes, never the game's ticks. Off by default. Drawer: Latency |
 | Responsive controls | `responsive_controls` | `0` (default), `1` | Reads the pads again just before each tick, so a press reaches the game up to a tick sooner. Also turns the camera in the frames between ticks with the right stick as it is now, so a turn shows at once (see "The camera between ticks"; not at the `original` frame rate). The game's logic is unchanged, but a trick timed by feel lands about a frame earlier, so it is off by default. Replaces Responsive pad (`fresh_input`) and Responsive camera (`camera_latch`); those keys are ignored, so it starts off. Drawer: Latency |
 | (Controls tab, Menu) | `menu_bar_key` | `` ` ``, `Alt`, any SDL scancode name (`F4`, `M`) | The key that opens and closes the menu, by its place on the keyboard (`` ` `` is the key under Escape on any layout); the menu says it at its foot. `Alt` counts pressed by itself (Alt+Return stays fullscreen; an Alt held through Alt+Tab does not count) |
 | (none) | `texture_pack_key` | `Ctrl+F2`, any SDL scancode name, with `Ctrl+` before it when Ctrl is held | The key that shows and hides the texture pack while the controls file names no `shortcut_texture_pack`. It is changed in Controls, Hotkeys ([CONTROLS.md](CONTROLS.md#8-shortcuts)) |
 | (Controls tab, Menu) | `menu_button` | `start+back` (Start and Select together), `paddle1`, `none`, any SDL gamepad button name (`misc1`) | The controller button that opens and closes it. Start+Select never reaches the game. An old `menu_bar_button = leftstick` (L3) becomes Start+Select. `paddle1` is the Steam Controller's R4 |
 | Mute in background | `mute_unfocused` | `0`, `1` | Silence while another window has the keyboard |
-| Cutscenes in 16:9 | `cutscene_widescreen` | `0` (default), `1` | Going Commando, with a picture wider than 4:3: its cutscenes framed as the console's own 16:9 mode frames them, with no bars and the 4:3 view across. `0` keeps the 4:3 bars with the wider view. The game's own 16:9 option stays off for everything else ([cutscene_wide.c](../../port/game/rac2/host/cutscene_wide.c)) |
-| Game fixes: one row each | `fix_...` | `1` (the port's fix), `0` (the console's behaviour) | What the port changes from the console that a player may switch back (section 8). Ratchet & Clank: `fix_wide_moby_effects`, `fix_wide_nanotech_orbs`, `fix_wide_liquids` |
+| (Photo mode, Scene, Photo details) | `photo_metadata` | `1` (default), `0` | Each photo says how it was made: game, level, camera and settings ([PHOTO_MODE.md](PHOTO_MODE.md#photo-details)) |
+| (Photo mode, Resolution) | `photo_size` | `Window` (default), `SD`, `HD`, `Full HD`, `QHD`, `4K`, `5K`, `8K` | The photo's size, by its short side ([PHOTO_MODE.md](PHOTO_MODE.md#what-enter-saves)) |
+| (Photo mode, Shape) | `photo_shape` | `Picture` (default), `16:9`, `16:10`, `4:3`, `3:2`, `1:1`, `4:5`, `9:16`, `21:9`, `32:9` | The photo's shape |
+| (Photo mode, File) | `photo_file` | `PNG` (default), `JPG`, `BMP`, `TGA` | The photo's file type |
+| Expanded cutscenes | `expanded_cutscenes` | `0` (default), `1` | With a picture wider than 4:3. `0`: cutscenes keep the frame they were made for: 4:3 in Ratchet & Clank, 16:9 with no letterbox bars in the later games (and in Going Commando's flight between planets). `1`: they use the whole picture, with the later games' letterbox bars. The picture only ([WIDE_SCENES.md](WIDE_SCENES.md)) |
+| Borders | `picture_bars` | `black` (default), `blurred` | What fills the window around a picture of another shape (4:3 in a 16:9 window, movies): black, or the picture itself, blurred and dark. The blur runs on a copy 64 pixels wide, at most 30 times a second. Bars a game draws itself stay black |
+| (launcher only) Game fixes: one row each | `fix_...` | `1` (the port's fix), `0` (the console's behaviour) | What the port changes from the console that a player may switch back (section 7). Ratchet & Clank: `fix_wide_moby_effects`, `fix_wide_nanotech_orbs`, `fix_wide_liquids` |
 | (F9, F10) | `volume` | `100`, `0` to `100` | How loud everything the port plays is |
+| Game, Sound: Effects, Music, Speech; Movies, Menu, Chat under More sound settings | `volume_effects`, `volume_music`, `volume_speech`, `volume_movies`, `volume_menu`, `volume_chat` | `100`, `0` to `100` | How loud each kind of sound is, under `volume` and on top of the game's own options, which are not changed. A cutscene's recording has speech, music and background in one: it follows `volume_speech`. The mods' sounds follow `volume_effects`; `volume_chat` is on top of the voice chat's own volume. Written only when changed |
+| Game, Sound, More sound settings: Music filter | `sound_filter` | `clean` (default), `original` | How music, speech and the other recordings are read between their samples: clean, or as the console did it, darker. The game's own sounds are always read as on the console: many have a low rate, and clean they sound muffled. `OPENRAC_AUDIO_FILTER` ([DEBUGGING.md](DEBUGGING.md)) goes over it. Written only when changed |
+| Game, Sound: Sound output | `audio_output` | `stereo` (default), `headphones`, `surround51`, `surround71` | What the sound is made for. `stereo`: as the game pans it. `headphones`: the game's sounds, and players' voices with a place, around the head, by a dummy head's measurements ([port/taunter/spatial/](../../port/taunter/README.md)); music, speech and menus stay as they are. `surround51`, `surround71`: those sounds from the loudspeakers next to them, the rest from the front left and right, the low frequencies' silent. How loud each sound is stays the game's. Where the device has too few loudspeakers, and with two players on one screen, the sound is stereo and the menu says so. Written only when changed |
+| Game, Sound: Extra effects (all of them); one row each under More sound settings | `sound_effects` | empty, or names with commas between them | What the port adds to the game's sound, all of it off until it is named here: the names and what each does are in [port/taunter/](../../port/taunter/README.md). In a match those that could give an advantage are off for everyone. `OPENRAC_AUDIO_EFFECTS` goes over it |
+| Game, Sound, More sound settings: Audio delay | `audio_delay` | `0`, `0` to `500` ms, by device | What the sound takes to be heard beyond what the system says, as with some headphones and TVs; a scene's recording is kept with the picture by it. A line a device, `audio_delay = 120 Name of the device`; none for 0. Audio delay test under it shows a light and plays a click, which come together when the delay is right. |
 | Keyboard and mouse | `kbm_<key>` | the manifest's defaults | Ratchet & Clank and Going Commando: the built-in Keyboard and mouse's binds and settings ([KEYBOARD_MOUSE.md](KEYBOARD_MOUSE.md)), `kbm_mouse_sensitivity = 1.5`, `kbm_jump = Space,MouseRight`. Written by the game's menu (Controls, Keyboard and mouse) and the launcher's Mods tab (its entry under Built in); used at once, also while the game runs. A value that cannot be read is its default |
 | Touch controls: Action buttons | `touch_style` | `0` (on), `1` (off) | On: the touch pad shows action buttons with icons that follow what the game is doing (on foot, Clank, swimming, a menu; [touch_controls.h](../../port/game/common/frontend/touch_controls.h)). Off: the DualShock's buttons |
 | Touch controls: Button size | `touch_scale` | `75`, `50` to `150` (percent) | The on-screen pad's size against its own ([touch_pad.h](../../port/platform/touch_pad.h)). Smaller controls sit nearer the screen's edges as well |
 | Touch controls: Camera speed | `touch_camera` | `100`, `25` to `300` (percent) | How short a push of the finger on the right of the screen, from where it landed, turns the camera at full speed: 200 halves the push. Above 100%, a full sideways swipe also turns the camera faster (rac1, rac2) |
-| Touch controls: Edit layout | `touch_layout` | empty, `GROUP DX DY [SIZE], ...` | How far the player moved each group, in screen heights, and its size if changed (`0.6` to `1.6`, the edit bar's "This button"): `dpad 0.0200 -0.0500 1.20, face ...`. Groups: `stick`, `dpad`, `face`, `l1`, `l2`, `r1`, `r2`, `select`, `start`, `menu`, and the action button slots `arc0` to `arc7`, `left0` to `left2`, `top0`, `top1`, `hint0` to `hint2`. Empty: nothing moved |
+| Touch controls: Edit layout | `touch_layout` | empty, `GROUP DX DY [SIZE], ...` | How far the player moved each group, in screen heights, and its size if changed (`0.6` to `1.6`, the edit panel's "This button"): `dpad 0.0200 -0.0500 1.20, face ...`. Groups: `stick`, `dpad`, `face`, `l1`, `l2`, `r1`, `r2`, `select`, `start`, `menu`, and the action button slots `arc0` to `arc7`, `left0` to `left2`, `top0`, `top1`, `hint0` to `hint2`. Empty: nothing moved |
 | (the launcher's Detailed logs) | `verbose_log` | `0`, `1` | The detailed log, as `OPENRAC_LOG=verbose` ([DEBUGGING.md](DEBUGGING.md#logs-and-traces)). Written only when on |
-| (the game's own options) | `game_language`, `game_playback`, `game_music_volume`, `game_sound_volume` | the game's values | Options the game keeps in its own memory, which a console forgets at power off: Ratchet & Clank's language and its **Options, Sound** page (the playback mode, and the music and sound volumes, `0` to `1024`). Written as the game changes them, put back at the next start, and kept when a save is loaded ([rac1/host/options.c](../../port/game/rac1/host/options.c)). The language starts the game as the console's setting would (`1` English, `2` French, `3` Spanish, `4` German, `5` Italian). A file may hold any whole number from -1000000 to 1000000; a program without a window keeps none |
+| (the game's own options) | `game_language`, `game_playback`, `game_music_volume`, `game_sound_volume` | the game's values | Options the game keeps in its own memory, which a console forgets at power off: Ratchet & Clank's language and its **Options, Sound** page (the playback mode, and the music and sound volumes, `0` to `1024`). Written as the game changes them, put back at the next start, and kept when a save is loaded ([rac1/host/options.c](../../port/game/rac1/host/options.c)). The language starts the game as the console's setting would (`1` English, `2` French, `3` Spanish, `4` German, `5` Italian). For a game whose disc has languages but whose own menus offer none (Size Matters, NTSC-U) the menu has a row for it, **Game > Language** ([rac5-ntsc/host/options.c](../../port/game/rac5-ntsc/host/options.c)). A file may hold any whole number from -1000000 to 1000000; a program without a window keeps none |
+
+**Weak GPUs.** On an Adreno below 640, a Mali-G below G71, a Mali-T or
+Mali-400, a PowerVR, Intel HD, UHD or Iris graphics, AMD's older integrated
+Radeon (Vega 3 to 11, R2 to R7, a plain "Radeon Graphics"), or a GeForce MX or
+GT, a file with no `msaa` or `draw_distance` starts with
+`msaa = 1` and `draw_distance = 100`, as the console draws. A file that has the
+key keeps it. Checks and tools (a hidden window, an offscreen driver) keep the
+defaults. The next save writes both keys.
 
 **Old files.** A file from before these keys loads as it did: `fullscreen = 1`
 is `display_mode = borderless`; `frame_rate = 60` (and 120, 144, 240) is that
@@ -146,11 +172,29 @@ the system on Linux. For development: `OPENRAC_PACING=1` logs every frame
 shown, `OPENRAC_FRAME_COST=N` where a frame's time goes (section 5),
 `OPENRAC_SLOW_FRAME=MS` makes every frame that much slower.
 
+### Multiplayer settings
+
+`match_server` is the server of the page **Two computers** in the Multiplayer tab, which games have that two computers
+play in step ([Size Matters](../../port/game/rac5-ntsc/docs/MULTIPLAYER.md#starting-a-match)): `HOST` or `HOST:PORT` of a
+hub or a game server. It is written only for a server of the player's own; without it the port asks the hub that online
+play uses. `OPENRAC_SERVER` names another for one run.
+
+The [Multiplayer tab](MATCH_OVERLAYS.md) and the touch drawer share the same settings.
+`game_phrase_0` through `game_phrase_7` hold one line of up to 128 UTF-8 bytes each.
+A missing or empty value uses the preset, which depends on the mode. The eight direction settings
+(`game_quick_n` through `game_quick_nw`) store the order separately.
+
+`game_quiet_<account>` saves a chat mute in bit 0 and the two ping mutes in bits 1 and 2.
+`game_volume_<account>` saves 0 to 200 percent in the low byte and a voice mute in bit 8.
+A linked profile can supply its own voice settings. Guest mutes and volume end when
+the connection closes. `game_card_visible` changes what other players can see.
+
 ## 2. The tick and the frames
 
 The game's logic counts ticks, not time: a tick is one field of the
 television it was written for. Since 2026-10-15 the port runs every disc in the
-game's own 60 Hz mode, PAL too, so both discs tick alike (`tick_rate()`,
+game's own 60 Hz mode, PAL too, so both discs tick alike, 59.94 times a second
+as an NTSC console does (`field_rate()`,
 [speedrun/TIMING.md](speedrun/TIMING.md)); the 50 Hz figures in this section and
 section 3 are from before that. What it draws is its own business:
 
@@ -306,47 +350,33 @@ setting of the port's own, not the television's. It is not offered.
 At start the log says what draws the game:
 
 ```
-graphics: Apple M5 Max (Apple), OpenGL 4.1 Metal - 91.7, GLSL 4.10
-graphics: hardware context through SDL's cocoa driver; the window's buffer 8 bits a channel, depth 32, stencil 8, 0 samples, double buffered
-graphics: up to 8 samples a pixel, anisotropy up to 16; the swap waits for the display
+graphics: AMD Radeon RX 6700 XT (radv 26.0), Vulkan 1.4
 ```
 
-- **The request** is the same on every system: OpenGL 4.1, core profile,
-  forward compatible (macOS gives a core context only so, and 4.1 is its
-  most; Mesa and Windows' drivers give 4.1 or a later version that runs it),
-  double buffered, 8 bits a channel with alpha, 24 bits of depth and 8 of
-  stencil, no multisampling and no sRGB on the window's own buffer. The game
-  is drawn into a frame of the port's own (which holds the samples and the
-  depth) and scaled to the window. sRGB conversion is asked off and
-  `GL_FRAMEBUFFER_SRGB` disabled: the renderer blends in the console's own
-  colour space, as the console did.
-- **Hardware first.** The context is first asked for with
-  `SDL_GL_ACCELERATED_VISUAL` (WGL's full acceleration, macOS's accelerated
-  pixel formats), and without the condition only if that fails.
-- **A software rasteriser is refused.** If `GL_RENDERER` or `GL_VENDOR` names
-  llvmpipe, softpipe, swrast, SwiftShader, Apple's software renderer, GDI
-  Generic or Microsoft's basic render driver, the game's window does not
-  open: the log and a message box say that OpenGL is being drawn on the CPU
-  and what to do about it. `OPENRAC_SOFTWARE_GL=1` runs anyway. The headless
-  checks, which draw through llvmpipe on purpose, are not held to it
-  (`SoftwareRenderer::Allow`).
-- **Two graphics cards.** On Windows the program exports
-  `NvOptimusEnablement` and `AmdPowerXpressRequestHighPerformance`, which
-  NVIDIA's and AMD's drivers read to run a program on the fast card. On Linux
-  `prefer_discrete_gpu()` sets `DRI_PRIME=1` (Mesa), and NVIDIA's offload
+- **The request** is the same on every system: Vulkan 1.1 or later with dynamic
+  rendering ([renderer/vulkan](../../port/polaris/backends/vulkan/README.md)). On macOS and
+  iOS it is MoltenVK, Vulkan on Metal. The game is drawn into a frame of the port's
+  own (which holds the samples and the depth) and scaled to the window. The renderer
+  blends in the console's own colour space, as the console did, so nothing is
+  converted to sRGB.
+- **No Vulkan: OpenGL.** When Vulkan cannot start, the game draws with OpenGL 4.1, or OpenGL
+  ES 3.2 on Android ([renderer/opengl](../../port/polaris/backends/opengl/README.md)). The picture is the
+  original graphics; Enhanced Graphics and HDR need Vulkan. The launcher can pick either
+  (`OPENRAC_GL_API`). When neither starts, the log and a message box say why.
+- **A software rasteriser is refused.** If the only device draws on the CPU
+  (Mesa's lavapipe, SwiftShader), the log and a message box say so.
+  `OPENRAC_SOFTWARE_GL=1` runs anyway. The headless checks, which draw on the CPU on
+  purpose, are not held to it (`SoftwareRenderer::Allow`).
+- **Two graphics cards.** The renderer picks the fast one. On Linux
+  `prefer_discrete_gpu()` also sets `DRI_PRIME=1` (Mesa), and NVIDIA's offload
   variables when its kernel driver is loaded, before SDL starts and only when
-  the player has not set them. macOS gives an OpenGL program the discrete
-  card already, and Apple silicon has one.
-
-Checked on an Apple silicon Mac only. The Windows exports, the Linux
-variables, the retry without the acceleration condition and the refusal of a
-software rasteriser were not run on a machine that needs them.
+  the player has not set them.
 
 ## 5. Where a frame's time goes
 
 `OPENRAC_FRAME_COST=N` logs, every N frames, what a frame cost and where:
 `scene` (the tick's mobys and poses moved between ticks and sent to their
-buffers, CPU), `submit` (the renderers' OpenGL calls, CPU), `gpu` (the wait
+buffers, CPU), `submit` (the renderers' calls, CPU), `gpu` (the wait
 for the card to finish them; the switch calls `glFinish` so that the card's
 time is not counted into a later call) and `show` (the scale to the window
 and the swap).
@@ -396,86 +426,13 @@ Left, with what it costs:
 | What | Cost | Why it is left |
 |---|---|---|
 | The terrain is 1,269 of the 2,010 draw calls for 28,000 triangles: one model whose primitives are a few triangles each, by material and tfrag | about 2 ms of the 3.3 ms `submit` on Apple's OpenGL (1.6 ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµs a call) | Joining them means ordering a model's primitives by material, which changes the order coplanar faces and translucent texels are drawn in. It wants a check of every level's picture, not a blind change |
-| No culling: every tie, shrub and terrain part of the level is drawn every frame, 1.1 million triangles | most of the 3 ms `gpu` at this size | The game's own visibility is not carried over yet; the world renderers in `renderer/world` replay it and are not the ones drawing |
+| No culling: every tie, shrub and terrain part of the level is drawn every frame, 1.1 million triangles | most of the 3 ms `gpu` at this size | The game's own visibility is not carried over yet; the world renderers in `polaris/features/world` replay it and are not the ones drawing |
 | The mobys are drawn in three passes (solid, glow, translucent) and every part is sent in the first two | 81 draw calls here | The glow faces are told apart in the shader, not on the CPU |
 | The frame is read back with `glReadPixels` when the game reads its draw buffer (a page menu opening) and scaled on the CPU | one full frame, once as a menu opens | Not per frame |
 | The direct renderer sets four texture parameters before every 2D draw | not measured apart from `submit` | A sampler object per state would do it; it is in a file another branch is changing |
 | `Kept`'s instance and palette vectors are copied every frame between ticks | inside `scene`, 0.07 ms | Small |
 
-## 6. OpenGOAL and ReRAC beside OpenRAC
-
-OpenGOAL: `goal_src/jak1/pc/pckernel-h.gc`, `pckernel-common.gc`,
-`progress-pc.gc`, `goal_src/jak2/pc/progress/progress-static-pc.gc`,
-`game/system/hid/display_manager.cpp`, `game/graphics/pipelines/opengl.cpp`,
-`game/settings/settings.cpp`, as of its commit efb21c3e8. ReRAC:
-`crates/rc-engine/src/graphics.rs`, `display.rs`, `render_settings.rs`,
-`frame_pace.rs`, `crates/rc-game/src/menus/pause/port.rs`, as of a46d260.
-Both are ISC licensed. Nothing of either is copied here; the HUD placement
-follows ReRAC's idea and says so in
-[rac1/host/hud.c](../../port/game/rac1/host/hud.c).
-
-"Now" is this work. "Had" was there before it.
-
-### Display
-
-| Setting | OpenGOAL | ReRAC | OpenRAC | |
-|---|---|---|---|---|
-| Windowed / borderless / exclusive fullscreen | all three | borderless only | windowed and borderless | exclusive dropped again: borderless as DX12 games do it |
-| Monitor | yes (not while windowed) | no | yes | **now**; with one display here, a second was not tried |
-| Fullscreen resolution | the display's modes at its refresh rate | no | the desktop's (render scale sets the game's) | dropped with exclusive fullscreen |
-| Game (internal) resolution | a resolution list in fullscreen | 416p to 2160p, or the window's | a scale of the window's, 50% to 200% | **now**, as a scale: one setting that stays right when the window or display changes |
-| Window size remembered | yes, and its position | no | size | **now**; position **later** (SDL's own placement is kept; it needs a check that the saved place is still on a display) |
-| VSync | on / off (off by itself when the display is slower than the frame rate) | always (Bevy's default) | off / on / adaptive | **now**, apart from the frame rate |
-| Frame rate | 60 to 150 (Jak 1), 60 to 240 (Jak 2); the game's tick changes with it | none: 60 ticks, one a frame | original, display, 30 to 360, any number, unlimited; the tick never changes | **had** in part; **now** any number and unlimited beside vsync |
-| Frame-rate counter | in its debug overlay | a line in the log | yes | **now** |
-| Aspect ratio | fit, 4:3, 16:9, 16:10, 21:9, 64:27, custom | 4:3, 16:10, 16:9 | 4:3, 16:10, 16:9, 21:9, 32:9, window, custom | **had**; 32:9 and custom **now** |
-| Letterbox on or off | in the file | always | always: the picture keeps its shape with bars | **never** as a switch: stretching the picture is `aspect = window` done wrong |
-| HUD placement in a wide picture | pulled toward the middle by the aspect | side-anchored slots out to the frame's sides | centre or edges | **now** |
-| HUD scale, sharp or smooth HUD | no | original / sharp pixels | no: the 2D layer is drawn at the frame's resolution, glyphs from a distance field | **never** (nothing to choose between) |
-| Brightness, contrast | Jak 3 | no | no | **later**: a pass over the frame as it is shown |
-| Auto-hide the cursor | yes | no | no | **later**, with mouse input |
-
-### Graphics
-
-| Setting | OpenGOAL | ReRAC | OpenRAC | |
-|---|---|---|---|---|
-| MSAA | 2, 4, 8, 16 | 2, 4, 8, and the game's own softening | 2, 4, 8, 16 | **now** |
-| The game's own anti-aliasing blits | not applicable | "Original" | no | **later**: the port does not draw the console's two soft blits at all yet |
-| Texture filtering | no (keys parsed, unused) | original / smooth / sharp (anisotropic) | trilinear, anisotropic 2 to 16 | **now**; the console's own mip rule **later**, with the world renderers that replay it |
-| Level of detail | high / low / PS2, background and foreground | original / far / farther / maximum | no | **now** for ties and shrubs: Draw distance (Original: the game's tie and shrub distances; larger steps farther; Unlimited every model however far), every model at full detail |
-| Shadows | Jak 2: normal / extended | on / off | no | **later**: the port has no shadow renderer yet |
-| Presets | no | original / enhanced / custom | no | **later**, when there are enough graphics settings to group |
-| PS2 parity switches (particles, actor visibility, envmap, hi-res sky) | yes | no | no | **never** as such: they undo OpenGOAL's own enhancements, which the port does not have |
-| Renderer choice | parsed, unused | `WGPU_BACKEND` | the launcher's Settings, Advanced: Vulkan (the default), OpenGL 4.1, and on macOS Metal (`OPENRAC_GL_API`, [DEBUGGING.md](DEBUGGING.md)); not in the game's own menus | **had**, in the launcher |
-
-### Input
-
-| Setting | OpenGOAL | ReRAC | OpenRAC | |
-|---|---|---|---|---|
-| Choose the controller, port mapping | yes | first pad only | each player's controller by its id, or the next free one ([CONTROLS.md](CONTROLS.md)) | **now** |
-| Rebind controller, keyboard, mouse | yes | no | the controller's buttons and sticks, chords, every game's and each game's own, in their own files and a window in the game ([CONTROLS.md](CONTROLS.md)); keys and mouse buttons for every action of the built-in Keyboard and mouse ([KEYBOARD_MOUSE.md](KEYBOARD_MOUSE.md)) | **now** |
-| Stick deadzone, sensitivity | yes | fixed scale 1.33 | the game's own, and the port's per stick if set, with inversion | **now** |
-| Vibration on or off | yes | no rumble | rumble as the game drives it, no switch | **later**: a row on the game's own options |
-| Camera inverted, speed | its own page | the game's Camera page | the game's Camera page | **never** in the port: the game has it |
-| Keyboard, mouse camera and movement | yes | mouse as right stick | raw mouse camera (rac1), mouse as right stick (rac2), WASD with walk ([KEYBOARD_MOUSE.md](KEYBOARD_MOUSE.md)) | **now** |
-| Ignore the controller while unfocused | yes | no | `pad_background = 0` ([CONTROLS.md](CONTROLS.md)) | **now** |
-| Controller LED, trigger effects, pressure | yes | no | no | **never** for the LED and triggers (nothing in the game drives them); pressure **later** |
-
-### Other
-
-| Setting | OpenGOAL | ReRAC | OpenRAC | |
-|---|---|---|---|---|
-| Music, effects and speech volume, mono | its own | the game's Sound page | the game's Sound page, and `volume` over everything | **had** |
-| Mute in the background | no | no | yes | **now** |
-| Subtitles, languages | its own pages | the game's | the game's Language page | **never** in the port: the game has it |
-| Discord presence | on / off | no | the launcher's | **never** here: it is the launcher's setting |
-| Speedrunner mode, cutscene skips, fast elevators | yes | no | `--skip-movies` for development | **later**, if wanted: they change the game, not the display |
-| Territory | Jak 2 | no | the version built | **never** |
-| The game's 50 Hz / 60 Hz mode | `video-mode` follows the frame rate | none (NTSC only) | removed (section 3) | **now** |
-| Graphics card: prefer the discrete one | Windows exports | no | Windows exports, Linux variables | **now** |
-| Graphics card: refuse a software rasteriser | no (the strings are logged) | no | yes | **now** |
-
-## 7. Strafe (Ratchet & Clank)
+## 6. Strafe (Ratchet & Clank)
 
 The strafe of the later games (Going Commando's Hold L2-R2, Up Your
 Arsenal's lock-strafe), which was a row of this page until 2026-10-21, is
@@ -500,7 +457,7 @@ report into its state (`Pad_ProcessReport`), the hero's motion input
 (`Hero_AdvanceAnimation`). Without the mod the game strafes only as the
 console does.
 
-## 8. Game fixes and the differences from the original
+## 7. Game fixes and the differences from the original
 
 Players see everything the port does otherwise than the PS2 game, and a
 purist can switch some of it back. One list per game holds it:
@@ -517,7 +474,8 @@ Each entry:
 |---|---|
 | `id` | lower-case words joined by hyphens: `wide-liquids` |
 | `kind` | `fix`: the player may switch it back. `guard`: keeps the game from crashing where the console carried on unnoticed; shown, never switched (off would only mean the crash). `always`: a fix that is always on (a soft lock, a feature one disc lacks); listed with the game fixes, never switched. `port`: a difference that comes with being a PC program, for the record |
-| `name` | a few words. A fix's is its row on the game's Options page: 22 letters at most |
+| `group` | a fix or an `always` only: what it is about, and the launcher's group for it. `widescreen` (Widescreen fixes: what a wide picture would lose at its sides), `hud` (HUD and menu fixes), `gameplay` (Gameplay fixes: bugs and soft locks), `limits` (Engine limits) |
+| `name` | a few words. A fix's is its row in the launcher, under its group: 22 letters at most. No need to repeat the group (not "Wide-screen fires", just "Fires and smoke") |
 | `discs` | the game's versions it applies to: `pal`, `ntsc`, Ratchet & Clank's `pal1` (PAL v1.00) and `jp` (NTSC-J), and Going Commando's `ntsc2` (USA v2.00). List every version whose program runs the code: the configure stops when host C reads a fix key a version it compiles into does not list |
 | `original` | what the PS2 game does |
 | `port` | what the port does, and why; for a fix, what off brings back |
@@ -529,10 +487,9 @@ Write only what the code shows. A fix is:
 
 - **a setting**: `fix_... = 1` or `0` in the settings file (section 1),
   written with the others, read at start;
-- **a row** of the in-game menu's **Game fixes** card: On, or Original;
-- **a switch** in the launcher, under the game's **Differences from the
-  original**, which edits that one line of the file (it counts from the
-  game's next start);
+- **a switch** in the launcher, under the game's **Fixes and changes**, in
+  its group (closed until opened). It edits that one line of the file (it counts
+  from the game's next start). The game's own menus do not list the fixes;
 - **a flag** the code reads. The build writes the disc's fixes into a table
   ([fixes.h](../../port/game/common/fixes.h)); host C asks for its flag once
   and reads it through the pointer from then on, so the test costs a load:
@@ -546,9 +503,9 @@ Write only what the code shows. A fix is:
 To add one: the entry in the file, the flag at the code it changes (off
 must give the console's behaviour, exactly), and its key in
 `tests/game_fixes_test.cpp` if the test should hold it to its code. The
-configure refuses a file that breaks a rule (a fix without a setting, a
-setting on anything else, a key twice, a name too long), the launcher's
-tests the same, and one whose `discs` leave out a version that compiles host
+configure refuses a file that breaks a rule (a fix without a setting or a
+group, a setting on anything else, a key twice, a name too long), the
+launcher's tests the same, and one whose `discs` leave out a version that compiles host
 C naming its key (unless `bypassed` names that version). `game_fixes` checks that every key the rac1 host C asks
 for is in the table.
 
@@ -571,7 +528,7 @@ so Ratchet's jump does not impose his full vertical movement on the scenery. Rea
 cutscenes use normal camera-relative blur. Both modes share the controls and keep the HUD sharp.
 The saved keys are `motion_blur` (default `1`) and `motion_blur_strength` (0â€“1,
 default `0.5`). With FSR off it uses Native AA to obtain motion vectors; this temporarily
-uses single-sample rendering. See [camera-target-relative motion blur](../../port/enhanced/fsr3/README.md#camera-target-relative-motion-blur).
+uses single-sample rendering. See [camera-target-relative motion blur](../../port/polaris/enhanced/fsr3/README.md#camera-target-relative-motion-blur).
 
 
 Motion Blur tuning is saved with the graphics settings:

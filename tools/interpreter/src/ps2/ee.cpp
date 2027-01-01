@@ -136,8 +136,13 @@ void Ee::reset() {
 u8* Ee::pointer(u32 address) {
     // The scratchpad is the region whose top four address bits are 7 (documented).
     if ((address >> 28) == 7) {
+        mirrored += address >= 0x70004000u;
         return memory_.scratchpad(address);
     }
+
+    // Below the game is the console's kernel, above the memory and the hardware are only other views
+    // of both: no game pointer goes there.
+    mirrored += address < 0x00100000u || address >= 0x20000000u;
 
     // The top three bits only choose how the same physical memory is cached (documented).
     u32 physical = address & 0x1FFFFFFFu;
@@ -704,6 +709,7 @@ void Ee::step() {
         case 0x1E: {  // LQ
             // A quadword access ignores the low four address bits (documented).
             u32 a = address & ~15u;
+            rounded += a != address;
 
             // Register 0 is never written.
             if (rt) {
@@ -717,6 +723,7 @@ void Ee::step() {
         case 0x1F: {  // SQ
             // A quadword access ignores the low four address bits (documented).
             u32 a = address & ~15u;
+            rounded += a != address;
 
             // Memory takes two doublewords; hardware that has a quadword callback gets it whole.
             if (pointer(a) || !on_write128) {
@@ -864,6 +871,7 @@ void Ee::step() {
         case 0x36: {  // LQC2
             // A quadword access ignores the low four address bits (documented).
             u32 a = address & ~15u;
+            rounded += a != address;
 
             // VU0 must be up to date before its registers change.
             vu0_sync();
@@ -879,6 +887,7 @@ void Ee::step() {
         case 0x3E: {  // SQC2
             // A quadword access ignores the low four address bits (documented).
             u32 a = address & ~15u;
+            rounded += a != address;
 
             // VU0 must be up to date before its registers are read.
             vu0_sync();

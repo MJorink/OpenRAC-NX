@@ -28,27 +28,32 @@ search	../sdk/include
 
 # Build trees are not the port's source; a game's hand C is the game's C on its way into games/
 # (docs/LAYOUT.md), not host code. The tests that include hand C are still read.
+# cmake/ holds the build's files; its one header stands in for a compiler's (cmake/MacSdk.cmake).
 skip	build/
+skip	cmake/
 skip	game/*/hand/
 
-# The modules (CODING_CONVENTIONS.md, section 9.1). enhanced/tests/ holds test programs, so it is
-# read as tests; enhanced/tools/ (the probe baker) stays with enhanced, whose code it drives.
+# The modules (CODING_CONVENTIONS.md, section 9.1). polaris/enhanced/tests/ holds test programs, so it is
+# read as tests; polaris/enhanced/tools/ (the probe baker) stays with enhanced, whose code it drives.
 module	../sdk/include/	sdk
 module	common/	common
 module	runtime/	runtime
 module	platform/	platform
 module	assets/	assets
-module	audio/	audio
+module	taunter/formats/	taunter/formats
+module	taunter/	taunter
 module	media/	media
 module	mpui/	mpui
-module	renderer/vulkan/	renderer/vulkan
-module	renderer/world/	renderer/world
-module	renderer/	renderer
+module	polaris/backends/vulkan/	polaris/backends/vulkan
+module	polaris/features/world/	polaris/features/world
+module	polaris/core/	renderer
 module	materials/	materials
-module	scene/	scene
-module	enhanced/tests/	tests
-module	enhanced/	enhanced
+module	polaris/features/scene/	scene
+module	polaris/enhanced/tests/	tests
+module	polaris/enhanced/	enhanced
+module	polaris/	renderer
 module	game/common/	game/common
+module	voice/	voice
 module	ui/	ui
 module	game/*/	game/*
 module	viewer/	viewer
@@ -56,6 +61,7 @@ module	extract/	extract
 module	android/	android
 module	ios/	ios
 module	tools/	tools
+module	trespasser/	tools
 module	tests/	tests
 
 # The layers, lowest first. sdk is the mod SDK's C ABI (sdk/include/openrac), a contract that
@@ -63,26 +69,39 @@ module	tests/	tests
 # android and ios (the apps' glue) and tests are the programs.
 layer	0	sdk common
 layer	1	runtime
-layer	2	platform assets audio media mpui
-layer	3	renderer renderer/vulkan renderer/world materials
+layer	2	platform assets taunter taunter/formats media mpui
+layer	3	renderer polaris/backends/vulkan polaris/features/world materials
 layer	4	scene
 layer	5	enhanced
-layer	6	game/common ui
+layer	6	game/common ui voice
 layer	7	game/*
 layer	8	viewer extract tools android ios tests
 
-# Edges within a layer. audio plays the sound formats assets reads; media's movies carry PSS audio
-# that assets decodes. The world renderers and the Vulkan backend build on renderer's GL-shaped
-# interface, and the Vulkan backend carries out the world renderers' GL calls too (gl_world.h).
+# Edges within a layer. Taunter's formats read bytes as assets does, and its engine plays them; a PSS
+# movie (assets/sound/pss) carries ADPCM, which Taunter's formats decode, and media plays it. The
+# world renderers and the Vulkan backend build on renderer.
 # The tests cover the programs' code.
-allow	audio	assets
-allow	media	assets
-allow	renderer/world	renderer
-allow	renderer/vulkan	renderer renderer/world
+allow	taunter/formats	assets
+allow	taunter	taunter/formats assets
+allow	assets	taunter/formats
+allow	media	assets taunter/formats
+allow	polaris/features/world	renderer
+allow	polaris/backends/vulkan	renderer
 allow	tests	viewer extract ios tools
 # The 2D layer every game shares records through the host program's recorder (openrac/frame.h).
 allow	ui	game/common
+# The host drives the secure datagram session. It supplies the peer address via openrac/transport.h.
+allow	game/common	voice
+allow	voice	game/common
+# Up Your Arsenal's built-ins (game/rac3) hook the host C, which lives in rac3-pal for both discs.
+allow	game/rac3	game/rac3-pal
+# Deadlocked's built-ins (game/rac4) hook the host C, which lives in rac4-ntsc.
+allow	game/rac4	game/rac4-ntsc
+# Size Matters' built-ins (game/rac5) ask the host C, which lives in rac5-ntsc for both discs.
+allow	game/rac5	game/rac5-ntsc
 
 # Known violations (docs/restructure/PROGRESS.md names the packages).
-# platform -> renderer/vulkan: the window opens the Vulkan backend itself; no package yet.
-except	platform/window.cpp:27	renderer/vulkan/vkgl.h	no package yet: the renderer should open its backend on the platform's window
+# platform -> renderer: the window opens the backend itself, Vulkan or OpenGL; no package yet.
+except	platform/opengl_context.cpp:18	polaris/backends/opengl/opengl.h	no package yet: the renderer should open its backend on the platform's window
+except	platform/window.cpp:36	polaris/gpu/device.h	no package yet: the renderer should open its backend on the platform's window
+except	platform/window.cpp:35	polaris/backends/vulkan/vk.h	no package yet: the renderer should open its backend on the platform's window

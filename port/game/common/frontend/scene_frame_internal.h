@@ -20,18 +20,18 @@ struct SceneFrame {
     const settings::Settings& graphics;  // Settings copied with that job.
     FramePresentation& output;           // Shared result, published by the worker handoff mutex.
     renderer::FrameInput input{};        // Views into scene and the shadow storage below.
+    assets::EnvTransitionView review_environment{};  // Selected at a saved review camera pose.
     std::vector<renderer::ShadowCapsule> shadows{};  // Interpolated capsule storage for input.
     std::vector<renderer::ShadowSet> shadow_sets{};  // Interpolated further casters for input.
     bool temporal = false;    // Temporal reconstruction is active for this scene.
     float picture_scale = 1;  // Width of the original picture inside the wider frame.
     bool has_camera = false;  // The world is drawn: the tick has a camera and set_camera kept one.
-    std::vector<renderer::EffectQuad> effects{};  // Effect quads moved between ticks, for input.
     // Attached strip vertices moved from the display list's tick to the displayed parent.
     std::vector<renderer::EffectVertex> strip_vertices{};
+    std::vector<renderer::UiItem> hud_items{};  // Moved split HUD, leaving the recording intact.
     // The moby layer as uploaded when split-screen views draw mobys of their own (Kept::live_views):
     // each view's world takes its own, then this one goes back (split_views.cpp).
     std::optional<std::vector<scene::Instance>> mobys{};
-    float pose_alpha = 1;     // Shared time for camera, instances and skeletons.
 };
 
 // The camera part way from the last tick's to this one's (a cut is not blended). `pace`: the eye's
@@ -46,6 +46,7 @@ host::GameState blend_camera(
 // The move the moby at `address` made the tick before the last, when known (Kept::prev_paces).
 inline const renderer::Vec3* moby_pace(const Kept& scene, std::uint32_t address) {
     const auto it = scene.prev_paces.find(address);
+
     return it == scene.prev_paces.end() ? nullptr : &it->second;
 }
 
@@ -53,6 +54,10 @@ inline const renderer::Vec3* moby_pace(const Kept& scene, std::uint32_t address)
 inline const renderer::Vec3* camera_pace(const Kept& scene) {
     return scene.camera_pace ? &*scene.camera_pace : nullptr;
 }
+
+// Whether the shot seen in view `view` (a player's number plus one; 0 for the whole screen) goes on
+// from the last picture: what moves in the world may then be drawn part way from there.
+bool shot_goes_on(const Kept& scene, std::uint32_t view);
 
 // Uploads the interpolated transforms and poses used by world and motion rendering.
 void upload_instances(SceneFrame& frame);

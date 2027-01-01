@@ -1,0 +1,6 @@
+# Written by port/trespasser/translator/match/release_carry_rac5.py; do not edit.
+# The primary release's, in this one's names.
+# Functions this program may leave to their assembly although translated code reaches them
+# (hostgen.json "assembly_allow"; hostgen.py assembly_guard). Every other one fails the build.
+# name	reason
+func_L00_00FF7880	not a function: FRONTEND.REL + 0x020000, from which func_L00_00FD7FD0 counts to a byte of the module's data

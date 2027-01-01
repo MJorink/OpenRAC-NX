@@ -3,20 +3,15 @@
 //
 // What the game draws of its world, gathered for the next frame, a slice of frontend/state.h: the
 // level's geometry and the renderers that draw it (use_level), the world effect quads
-// (effect_quad), the sky's shells and sprites (sky_shell, sky_sprite, sky_sprite_quads), the
-// particles (particle, particle_quads), the mobys' scripted colours (moby_colour) and the 2D
-// layer's quads drawn natively (ui_quad); and what the game asks of the picture's shape while it
-// draws (hud_side, picture_wider). frontend.cpp's frame() turns what is gathered here into the
-// frame. The light bank's address is the game's C table's (openrac_front_end, light_bank_address);
-// what else the frame reads of the game's memory, the game's profile names (game/common/profile.h).
+// (effect_quad), the sky's shells (sky_shell), the mobys' scripted colours (moby_colour) and the 2D
+// layer's quads drawn natively (ui_quad). frontend.cpp's frame() turns what is gathered here into
+// the frame. The light bank's address is the game's C table's (openrac_front_end,
+// light_bank_address); what else the frame reads of the game's memory, the game's profile names
+// (game/common/profile.h). The particles are in particles.cpp.
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <chrono>
-#include <cmath>
-#include <chrono>
-#include <cstdlib>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -24,105 +19,127 @@
 #include <future>
 #include <memory>
 #include <optional>
-#include <set>
 #include <span>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
-#include <SDL3/SDL_init.h>
-
 #include "assets/disc/disc.h"
-#include "assets/disc/level.h"
 #include "assets/disc/scene.h"
 #include "assets/disc/wad.h"
-#include "assets/geometry/moby.h"
 #include "assets/geometry/moby_animation.h"
-#include "assets/sound/adpcm.h"
-#include "assets/sound/vag.h"
-#include "audio/ui_sounds.h"
 #include "common/breadcrumbs.h"
 #include "common/c_boundary.h"
 #include "common/env.h"
 #include "common/log.h"
 #include "common/stats.h"
 #include "debug_overlay.h"
-#include "enhanced/renderer/atmosphere.h"
-#include "enhanced/renderer/gtao.h"
-#include "enhanced/renderer/texture_upscale.h"
-#include "enhanced/renderer/water.h"
-#include "enhanced/viewer/scene_lighting.h"
 #include "frontend.h"
-#include "game/common/frontend/draw_coverage.h"
 #include "game/common/frontend/effect_material.h"
-#include "game/common/frontend/effects_dump.h"
-#include "game/common/frontend/energy_effects.h"
 #include "game/common/frontend/geometry.h"
+#include "game/common/frontend/image_uploads.h"
 #include "game/common/frontend/state.h"
+#include "game/common/frontend/tick_picture.h"
+#include "game/common/frontend/weather.h"
 #include "game/common/mods.h"
-#include "game/common/particle_texture_cache.h"
-#include "game/common/particle_rotation.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "options_menu.h"
 #include "platform/pump.h"
-#include "program/program.h"
-#include "renderer/direct/direct.h"
-#include "renderer/effects/effects.h"
-#include "renderer/effects/shadows.h"
-#include "renderer/gl/gl.h"
-#include "renderer/gl/gl_warmup.h"
-#include "renderer/renderer.h"
-#include "renderer/textures/interface_run.h"
-#include "renderer/textures/pcsx2_pack.h"
-#include "renderer/textures/texture.h"
-#include "renderer/textures/texture_pack.h"
-#include "renderer/textures/texture_pool.h"
-#include "scene/camera_walls.h"
-#include "scene/gold_case_preview.h"
-#include "scene/level.h"
-#include "scene/level_renderer.h"
-#include "scene/pickup_preview.h"
+#include "polaris/assets/textures/interface_run.h"
+#include "polaris/assets/textures/original_texture_cache.h"
+#include "polaris/assets/textures/pcsx2_pack.h"
+#include "polaris/assets/textures/texture.h"
+#include "polaris/assets/textures/texture_pool.h"
+#include "polaris/core/renderer.h"
+#include "polaris/core/settings/enhanced_rendering.h"
+#include "polaris/enhanced/renderer/atmosphere.h"
+#include "polaris/enhanced/renderer/gtao.h"
+#include "polaris/enhanced/renderer/texture_upscale.h"
+#include "polaris/enhanced/renderer/water.h"
+#include "polaris/enhanced/viewer/scene_lighting.h"
+#include "polaris/features/direct/direct.h"
+#include "polaris/features/effects/effects.h"
+#include "polaris/features/effects/shadows.h"
+#include "polaris/features/scene/camera_walls.h"
+#include "polaris/features/scene/layer_renderer.h"
+#include "polaris/features/scene/level.h"
+#include "polaris/features/scene/level_renderer.h"
+#include "polaris/features/scene/vendor_preview.h"
+#include "polaris/features/scene/visual_model.h"
 #include "settings.h"
-#if defined(OPENRAC_VULKAN)
-#include "renderer/vulkan/vkgl.h"
+#include "taunter/formats/adpcm.h"
+#include "taunter/formats/vag.h"
+#include "taunter/library/ui_sounds.h"
+
+#if defined(__GLIBC__)
+#include <malloc.h>
 #endif
 
 namespace openrac::frontend {
 
 namespace {
 
+// Gives what the last level's load and the level before it left free back to the system. glibc keeps
+// it: Deadlocked, going back and forth between two levels, held 1.4 GB it no longer used after five
+// changes. The other systems' allocators return it by themselves.
+void return_freed_memory() {
+#if defined(__GLIBC__)
+    malloc_trim(0);
+#endif
+}
+
 #include "special_acquisition.inc"
 
+// Gives the Portable Infobot preview `model` the screen's motion from the disc's Eudora scene, and
+// the Infobot sound its audio. False when the disc, the scene or the actor cannot be read.
+// NOLINTNEXTLINE(readability-function-size): rac1's scene, class and region branch, owned by P3-02
 bool infobot_screen_motion(scene::Model& model) {
+    // A disc or scene the readers cannot parse throws; the model then stays still.
     try {
         namespace disc = assets::disc;
         namespace anim = assets::rac1;
+
+        // The motion comes from the player's disc and poses the model's own bones.
         if (!openrac_game_disc_files || model.bones.empty()) {
             return false;
         }
+
         const auto image = disc::Disc::open(openrac_game_disc_files, disc::rac1_layout());
+
+        // Level 3 (Eudora), scene 10: the Infobot's message (assumed); its speech is the sound.
         if (const auto bytes = image.scene_speech(3, 10, 0)) {
             const auto vag = assets::parse_vag(assets::ByteView(*bytes));
             const auto pcm = assets::decode_adpcm(vag.body);
+
             audio::ui_sounds::set_infobot_audio(pcm, vag.header.sample_rate);
             log::info(
                 "Portable Infobot: Eudora mechanical audio, {:.2f} seconds",
                 double(pcm.size()) / vag.header.sample_rate
             );
         }
+
         const bool pal = g->render.game.ends_with("-pal");
         const auto bytes = image.scene_region(3, 10, pal);
+
+        // A disc without the scene leaves the model still.
         if (!bytes) {
             return false;
         }
+
         const auto level =
             std::find_if(image.levels().begin(), image.levels().end(), [](const auto& entry) {
                 return entry.header.id == 3;
             });
+
+        // The scene needs its level's header to be read.
         if (level == image.levels().end()) {
             return false;
         }
+
+        // Scene 10 again, in the disc's region.
         const auto scene = disc::Scene::load(
             level->header,
             assets::ByteView(*bytes),
@@ -130,58 +147,87 @@ bool infobot_screen_motion(scene::Model& model) {
             pal ? disc::SceneRegion::Pal : disc::SceneRegion::Ntsc
         );
         const auto& chunk = scene.chunks.front();
+
+        // Class 750 is the Infobot's screen in the scene (assumed).
         const auto actor =
             std::find_if(chunk.actors.begin(), chunk.actors.end(), [](const auto& entry) {
                 return entry.klass == 750;
             });
+
+        // A scene without that actor has no motion for it.
         if (actor == chunk.actors.end()) {
             return false;
         }
+
         auto data = chunk.sequence(*actor);
         std::vector<std::uint8_t> sequence(data.data(), data.data() + data.size());
+
         sequence[0x12] = 0;  // scene streams have no class sound-trigger table
         anim::MobyAnimClass rig;
+
         rig.joint_count = model.bones.size();
+
+        // The model's bones as the game's joints: game units are 1/1024 of the model's (assumed).
         for (const auto& bone : model.bones) {
             const auto inverse = renderer::inverse_affine(bone.bind).value_or(renderer::identity());
             anim::JointMatrix bind{};
+
+            // Each of the 4 by 4 elements; only the translation (column 3) is scaled.
             for (int col = 0; col < 4; ++col) {
+                // Each row of the column.
                 for (int row = 0; row < 4; ++row) {
                     bind[col][row] =
                         inverse[col * 4 + row] * (col == 3 && row < 3 ? 1024.0f : 1.0f);
                 }
             }
+
             rig.skeleton.push_back(bind);
+            // A root bone's parent is the identity.
             const auto parent = bone.parent >= 0
                                     ? renderer::inverse_affine(model.bones[bone.parent].bind)
                                           .value_or(renderer::identity())
                                     : renderer::identity();
             const auto local = renderer::multiply(parent, bone.bind);
+
             rig.rest.push_back({local[12] * 1024, local[13] * 1024, local[14] * 1024});
+            // A child names its parent's joint matrix: 0x40 bytes each from 0x70000000 (assumed).
             rig.parent_word.push_back(
                 bone.parent >= 0 ? 0x70000000u + 0x40u * unsigned(bone.parent) : 0
             );
         }
+
         rig.sequences.emplace_back(anim::parse_sequence(assets::ByteView(sequence), 0));
         model.preview_poses.clear();
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): emplaced from a MobySequence above, so it holds one
         const auto frames = rig.sequences[0]->frames.size();
+
+        // One preview pose for each frame of the sequence.
         for (std::size_t frame = 0; frame < frames; ++frame) {
             anim::AnimState state;
+
             state.frame_a = state.frame_b = std::uint8_t(frame);
             const auto source = anim::evaluate(rig, state);
             std::vector<renderer::Mat4> pose;
+
+            // Each joint back in the model's units.
             for (const auto& joint : source) {
                 auto matrix = renderer::identity();
+
+                // Each of the 4 by 4 elements; only the translation is scaled back.
                 for (int col = 0; col < 4; ++col) {
+                    // Each row of the column.
                     for (int row = 0; row < 4; ++row) {
                         matrix[col * 4 + row] =
                             joint[col][row] / (col == 3 && row < 3 ? 1024.0f : 1.0f);
                     }
                 }
+
                 pose.push_back(matrix);
             }
+
             model.preview_poses.push_back(std::move(pose));
         }
+
         log::info("Portable Infobot screen motion: {} poses", model.preview_poses.size());
         return !model.preview_poses.empty();
     } catch (const std::exception& error) {
@@ -190,6 +236,7 @@ bool infobot_screen_motion(scene::Model& model) {
     }
 }
 
+// Whether level `level` of `game` has the water the enhanced water draws.
 bool supports_enhanced_water(std::string_view game, int level) {
     // Novalis, Pokitaru's ocean and Fleet's pools: every rac1 disc tags them (rac1 host C).
     return game.starts_with("rac1-") && (level == 1 || level == 11 || level == 17);
@@ -197,67 +244,104 @@ bool supports_enhanced_water(std::string_view game, int level) {
 
 // The extracted level the title world is written as (extractor/level.py load_title).
 constexpr int kTitleWorld = 99;
+
 // The flight between planets' sky, written as a level of its own (extractor/level.py load_flight).
 constexpr int kFlightWorld = 98;
-// Where the sky's textures are placed in the texture pool, past the GS's 14-bit blocks.
-constexpr std::uint32_t kSkyTextureKey = 0x20000;
-// Where the effect quads' textures are placed (effect_textures), past the particles' (0x30000).
-constexpr std::uint32_t kEffectTextureKey = 0x40000;
 
 // A level's files read on another thread before the level comes (preload_level), for use_level
 // to take instead of reading them itself.
 struct Preload {
+    // What the read gave: the level's data, or why it failed.
     struct Read {
-        bool ok = false;
-        scene::LevelData level;
-        std::string error;
+        bool ok = false;         // True when the files were read.
+        scene::LevelData level;  // The level's data.
+        std::string error;       // Why the read failed.
     };
 
-    int level = -1;
-    unsigned generation = 0;
-    std::future<Read> read;
+    int level = -1;           // The level being read; -1 for none.
+    unsigned generation = 0;  // The mods' generation the read was made for.
+    std::future<Read> read;   // The read, on its own thread.
 };
 
+// The level being read ahead. Only the game thread touches it; the read's thread has its own copy.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): preload_level and use_level carry no state pointer (11.4)
 Preload g_preload;
 
 // Where a level's files are read from: its folder, a mod's edited placements, the mods' assets.
 struct LevelSources {
-    std::filesystem::path dir;
-    std::filesystem::path edited;
-    std::vector<std::filesystem::path> mod_roots;
-    void (*prepare_geometry)(scene::LevelData&) = nullptr;
+    std::filesystem::path dir;                     // The level's extracted folder.
+    std::filesystem::path edited;                  // A mod's edited placements; empty for none.
+    std::vector<std::filesystem::path> mod_roots;  // The loaded mods' folders for the level.
+    std::filesystem::path original_texture_cache;
+    void (*prepare_geometry)(scene::LevelData&) = nullptr;  // The profile's geometry step, or none.
+    bool glow_marks = false;  // The game's glow goes by its textures' alpha.
 };
 
+// Returns where level `wanted`'s files are read from.
 LevelSources level_sources(int wanted) {
     LevelSources sources;
+
     sources.dir = g->levels / std::format("level_{:02d}", wanted);
-    if (gl::enhanced_rendering_available()) {
+#if defined(__ANDROID__)
+    // Enhanced keeps the original textures beside the level's lighting probes.
+    if (renderer::enhanced_rendering_available() && !lighting::probe_root().empty()) {
+        sources.original_texture_cache = lighting::probe_root() / sources.dir.filename()
+                                         / renderer::original_texture_cache::kDirectory;
+    }
+#endif
+
+    sources.glow_marks = g->render.profile->marked_glow();
+
+    // The profile prepares the geometry for the enhanced renderer, or for all.
+    if (renderer::enhanced_rendering_available() || g->render.profile->prepares_every_renderer()) {
         sources.prepare_geometry = g->render.profile->level_geometry_preparer();
     }
-    // An edited level's scenery (--mods): the editor's pack writes it beside its gameplay file.
-    if (openrac_game_mods_dir != nullptr) {
-        sources.edited = std::filesystem::path(openrac_game_mods_dir)
-                         / std::format("level_{:02d}", wanted) / "placements.json";
+
+    // A custom online map's scenery, else an edited level's (--mods): the editor's pack writes it
+    // beside its gameplay file.
+    const char* edits =
+        openrac_game_scene_dir != nullptr ? openrac_game_scene_dir : openrac_game_mods_dir;
+
+    // Without an edit folder the level uses its own placements.
+    if (edits != nullptr) {
+        sources.edited =
+            std::filesystem::path(edits) / std::format("level_{:02d}", wanted) / "placements.json";
     }
+
     // The loaded mods' assets for this level (MODS.md, section 3), searched before its own files.
     for (const std::filesystem::path& root : mods::asset_roots()) {
         sources.mod_roots.push_back(root / std::format("level_{:02d}", wanted));
     }
+
     return sources;
 }
 
 // Reads level `wanted` into g->render.level: the files read ahead for it (preload_level), waited for if
 // they are still being read, or else read now.
 bool read_level(int wanted, const LevelSources& sources, std::string& error) {
+    // Only a successful menu read reaches the upload, with the old picture already dark.
+    if (g->backdrop.drawing && g->backdrop.next && g->backdrop.next->level == wanted) {
+        g->render.level = std::move(*g->backdrop.next);
+        g->backdrop.next.reset();
+        return true;
+    }
+
+    // A read ahead for this level, with the same mods, is taken instead of reading again.
     if (g_preload.read.valid() && g_preload.level == wanted
         && g_preload.generation == openrac_game_mods_generation) {
         crash::level_breadcrumb("level data wait", wanted);
+
+        // The window keeps answering while the read finishes: events are pumped every 50 ms.
         while (g_preload.read.wait_for(std::chrono::milliseconds(50))
                == std::future_status::timeout) {
             platform::pump_events();
         }
+
         Preload::Read read = g_preload.read.get();
+
         g_preload.level = -1;
+
+        // A read of another folder (the sources changed since) is dropped and read again.
         if (read.level.dir == sources.dir) {
             g->render.level = std::move(read.level);
             error = std::move(read.error);
@@ -265,40 +349,109 @@ bool read_level(int wanted, const LevelSources& sources, std::string& error) {
             return read.ok;
         }
     }
+
     crash::level_breadcrumb("level data read", wanted);
     const bool read = scene::load_level(
         sources.dir,
         g->render.level,
         error,
-        sources.edited,
-        sources.mod_roots,
-        sources.prepare_geometry
+        {sources.edited,
+         sources.mod_roots,
+         sources.prepare_geometry,
+         false,
+         true,
+         sources.original_texture_cache,
+         sources.glow_marks}
     );
     crash::level_breadcrumb(read ? "level data ready" : "level data failed", wanted);
+
     return read;
 }
 
-// Marks renderer initialisation without changing the existing caller's fallback handling.
-void init_level_renderer(int level, std::string& error) {
+// Starts a new renderer while it is still empty, so that each renderer added after this starts in
+// add(), as on every later level: one that fails is left out and its caller says why.
+void start_level_renderer(int level, std::string& error) {
     crash::level_breadcrumb("level renderer init", level);
-    const bool ready = g->render.renderer->init(error);
+
+    // An empty renderer has nothing that can fail.
+    if (!g->render.renderer->init(error)) {
+        throw std::runtime_error(error);
+    }
+}
+
+// Adds the 2D layer; false, with the reason in `error`, when it cannot start.
+bool add_hud(std::unique_ptr<renderer::DirectRenderer> hud, int level, std::string& error) {
+    const bool ready = g->render.renderer->add(std::move(hud), error) != nullptr;
+
     crash::level_breadcrumb(ready ? "level renderer ready" : "level renderer init failed", level);
+
+    return ready;
+}
+
+// Ends the game with the reason when the 2D layer could not start: it draws the menus and the text,
+// and the part before the world points at it. Not called on the graphics thread, which cannot end
+// the program.
+void require_hud(bool ready, const std::string& error) {
+    // Nothing is wrong on nearly every device.
+    if (!ready) {
+        log::fatal(std::format("the 2D layer could not start: {}", error));
+    }
+}
+
+// Adds the sky's renderers in the game's order: the shells it draws before the sky's sprites, the
+// sprites, then the other shells. A sprite renderer that cannot be made leaves the sprites out.
+void add_sky_renderers(std::string& error) {
+    renderer::Renderer& passes = *g->render.renderer;
+
+    passes.add(
+        std::make_unique<scene::LayerRenderer>(
+            g->render.scene, scene::Layer::Sky, scene::SkyShells::UnderSprites
+        ),
+        error
+    );
+
+    // The sprites take the effects' fog as the world's effects do.
+    if (passes.add(
+            std::make_unique<renderer::EffectRenderer>(
+                "sky sprites",
+                renderer::EffectPart::Sky,
+                renderer::Bucket::Sky,
+                enhanced::atmosphere_material(g->render.scene)
+            ),
+            error
+        )
+        == nullptr) {
+        log::error("sky sprite renderer: {}", error);
+    }
+
+    passes.add(
+        std::make_unique<scene::LayerRenderer>(
+            g->render.scene, scene::Layer::Sky, scene::SkyShells::OverSprites
+        ),
+        error
+    );
 }
 
 }  // namespace
 
-// Sets up modern shadow passes once the level has validated probe lighting.
+// Sets up the modern shadow passes for the level, with or without its probe lighting.
 void configure_level_shadows(SceneRenderState& owner, int level) {
     std::string error;
+
+    // A stats switch, read once: the hero's own shadow map without the sun's.
     static const bool& hero_pixel_shadow = stats::probe(
         "OPENRAC_HERO_SHADOW",
         "Ratchet-only shadow map: sun direction grounded, downward platforming cue airborne"
     );
     const bool sun_shadow = enhanced_graphics_available() && openrac_game_has_level(level)
                             && env::flag(env::Var::SunShadows);
+
+    // A device that cannot make the cascades draws the level without them.
     if (!owner.scene.enable_sun_shadow(sun_shadow, error)) {
         log::warn("Cascaded sun shadows unavailable: {}", error);
     }
+
+    // The hero's map comes with the sun's, or alone through the switch; without it, none.
     if (!owner.scene.enable_hero_shadow(
             enhanced_graphics_available()
                 && (hero_pixel_shadow || owner.scene.sun_shadow_enabled()),
@@ -308,30 +461,65 @@ void configure_level_shadows(SceneRenderState& owner, int level) {
     }
 }
 
+std::future<BackdropRead> start_backdrop_read(int number) {
+    const auto sources = level_sources(number);
+
+    scene::LevelLoadOptions options{
+        sources.edited,
+        sources.mod_roots,
+        sources.prepare_geometry,
+        false,
+        true,
+        sources.original_texture_cache,
+        sources.glow_marks
+    };
+    return std::async(
+        std::launch::async,
+        read_backdrop,
+        sources.dir,
+        std::move(options),
+        g->render.profile->backdrop_geometry_preparer()
+    );
+}
+
 // Starts reading level `number`'s files on another thread, for when the game goes there (the
 // flight between planets, whose few seconds would otherwise be followed by the whole read, the
 // game stopped and its sound running ahead). Nothing for a level drawn or read ahead already.
 void preload_level(int number) {
+    // No program, no level, the level up now, or a game with no extracted levels.
     if (!g || number < 0 || number == g->loaded || !g->render.profile->has_levels()) {
         return;
     }
+
+    // The same level with the same mods is read ahead already.
     if (g_preload.level == number && g_preload.generation == openrac_game_mods_generation) {
         return;
     }
-    // A read of another level still under way is waited for here (its future ends with it).
+
+    // Replacing the last future of a running read would join its worker on the window thread.
+    if (g_preload.read.valid()
+        && g_preload.read.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        return;
+    }
+
     crash::level_breadcrumb("level preload requested", number);
     g_preload.level = number;
     g_preload.generation = openrac_game_mods_generation;
     log::info("reading level {} ahead", number);
+    // The read's own thread: it gets a copy of the sources and returns the data to read_level.
     g_preload.read = std::async(std::launch::async, [sources = level_sources(number)] {
         Preload::Read read;
         read.ok = scene::load_level(
             sources.dir,
             read.level,
             read.error,
-            sources.edited,
-            sources.mod_roots,
-            sources.prepare_geometry
+            {sources.edited,
+             sources.mod_roots,
+             sources.prepare_geometry,
+             false,
+             true,
+             sources.original_texture_cache,
+             sources.glow_marks}
         );
         return read;
     });
@@ -339,53 +527,70 @@ void preload_level(int number) {
 }
 
 std::shared_ptr<const scene::CameraWalls> camera_walls(int level) {
+    // The walls of one level: being read, or read.
     struct Walls {
-        int level = -1;
-        std::future<std::shared_ptr<const scene::CameraWalls>> reading;
-        std::shared_ptr<const scene::CameraWalls> ready;
+        int level = -1;                                                  // The level asked for.
+        std::future<std::shared_ptr<const scene::CameraWalls>> reading;  // The read under way.
+        std::shared_ptr<const scene::CameraWalls> ready;                 // The walls once read.
     };
 
+    // The last level's walls; only the game thread asks.
     static Walls walls;
+
+    // No program or no level: no walls.
     if (!g || level < 0) {
         return nullptr;
     }
+
+    // A new level drops the old walls and starts reading its own.
     if (level != walls.level) {
         walls.level = level;
         walls.ready.reset();
         const auto path = g->levels / std::format("level_{:02d}", level) / "collision.glb";
+
         // A read still under way for another level is waited for here (its future ends with it).
         walls.reading = std::async(std::launch::async, [path, level] {
             std::string error;
             auto read = scene::load_camera_walls(path, error);
+
+            // A level without a collision export glides back without walls.
             if (!read) {
                 log::info("freecam: level {} has no walls for the glide back: {}", level, error);
             }
             return read;
         });
     }
+
+    // A finished read is taken; one still under way leaves the walls null for now.
     if (walls.reading.valid()
         && walls.reading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         walls.ready = walls.reading.get();
     }
+
     return walls.ready;
 }
 
 // The directional light bank, in the executable's terms (relocated to the loaded program's copy).
 gaddr light_bank_address() {
+    // A game with no front end table has no light bank.
     return openrac_game_front_end != nullptr ? openrac_game_front_end->light_bank : 0;
 }
 
 // The light bank in the loaded program: the profile's, for a game whose programs each carry their
 // own (GameProfile::light_bank), else the front end's relocated as data; 0 for none.
 gaddr light_bank_in_ram() {
+    // A program that carries its own light bank names it in the profile.
     if (const gaddr own = g->render.profile->light_bank(); own != 0) {
         return own;
     }
+
+    // No bank in the executable: none to relocate.
     return light_bank_address() != 0 ? openrac_relocate_data(light_bank_address()) : 0;
 }
 
 // The game's occlusion mask (0x80 bytes), in the executable's terms; 0 when the game has none.
 gaddr occlusion_address() {
+    // A game with no front end table has no occlusion mask.
     return openrac_game_front_end != nullptr ? openrac_game_front_end->occlusion : 0;
 }
 
@@ -393,27 +598,82 @@ gaddr occlusion_address() {
 // own (GameProfile::occlusion_mask), else from the executable's address, or, for a game whose level
 // programs carry the engine (GameProfile::scenery_matrices_level), from that level's.
 gaddr occlusion_in_ram() {
+    // A program that keeps its own mask names it in the profile.
     if (const gaddr own = g->render.profile->occlusion_mask(); own != 0) {
         return own;
     }
+
     const int level = g->render.profile->scenery_matrices_level();
+
+    // A level program that carries the engine holds the mask; else the executable does.
     return level >= 0 ? openrac_relocate_level_data(level, occlusion_address())
                       : openrac_relocate_data(occlusion_address());
 }
 
+// Whether the whole level is drawn, all at full detail: a small planet at Unlimited draw distance
+// (GameProfile::small_planet).
+bool whole_planet_drawn() {
+    return settings::get().draw_distance == 0 && g->render.profile->small_planet(g->loaded);
+}
+
+// The occlusion mask the scene is culled by: the game's, or one that shows everything where the
+// whole planet is drawn. Empty for a game without a mask.
+std::optional<scene::Pvs::Mask> scene_occlusion(std::span<const std::uint8_t> ram) {
+    // The game names no mask.
+    if (occlusion_address() == 0) {
+        return std::nullopt;
+    }
+
+    // The planet's masks leave out ground that is in view.
+    if (whole_planet_drawn()) {
+        return scene::Pvs::all_visible();
+    }
+
+    const gaddr at = occlusion_in_ram();
+
+    // A mask past the end of the game's memory is not read.
+    if (at + sizeof(scene::Pvs::Mask) > ram.size()) {
+        return std::nullopt;
+    }
+
+    scene::Pvs::Mask mask;
+
+    std::memcpy(mask.data(), ram.data() + at, mask.size());
+
+    return mask;
+}
+
+// Installs an imported model after applying its mod-owned options to its private scene copy.
+void install_visual_model(scene::LevelData& level, int id, std::uint32_t model) {
+    // A mod can supply a mesh alone or give it a style and pixels too.
+    if (const auto definition = mods::visual_definition(id)) {
+        // The mesh is still usable when the options cannot be applied.
+        if (!scene::visual_model::apply(level, model, definition->style, definition->pixels)) {
+            log::warn("cannot apply visual definition {}", id);
+        }
+    }
+
+    level.moby_classes[id] = {model, false};
+}
+
 // Uploads a level's geometry; while the boot program runs (the title and the main menu), the title
 // world's, or level 0's when the title world was not extracted.
+// NOLINTNEXTLINE(readability-function-size): its steps hold rac1's game-id branches, owned by P3-02
 void use_level(int number) {
+    // The mods' generations the loaded level was read with; only the game thread loads levels.
     static unsigned loaded_generation;
     static unsigned loaded_visuals;
+    static bool loaded_backdrop;  // A match on this same map needs its own geometry.
     int wanted = number;
 
+    // Numbers -2 and below are the flight's skies, written as levels 98 and down; -1 the title.
     if (number <= -2
         && std::filesystem::exists(
             g->levels / std::format("level_{:02d}", kFlightWorld + 2 + number)
         )) {
         wanted = kFlightWorld + 2 + number;
     } else if (number < 0) {
+        // The title world, or level 0 when it was not extracted.
         wanted = std::filesystem::exists(g->levels / std::format("level_{:02d}", kTitleWorld))
                      ? kTitleWorld
                      : 0;
@@ -422,49 +682,45 @@ void use_level(int number) {
     // A prop of a mesh the level was read without (interface 1.12) does not read the level again:
     // load_prop_meshes adds the mesh to the scene that is up. A render-only replacement class the
     // level was read without does.
-    if (wanted == g->loaded && loaded_generation == openrac_game_mods_generation
+    if (wanted == g->loaded && loaded_backdrop == g->backdrop.drawing
+        && loaded_generation == openrac_game_mods_generation
         && loaded_visuals == mods::visual_classes_generation()) {
         return;
     }
+
     crash::level_breadcrumb("level load started", wanted);
+
+    // A new level starts with the player's normal preferences and its own lighting defaults.
+    if (wanted != g->loaded) {
+        debug_overlay::reset_enhanced_level_session();
+    }
+
+    loaded_backdrop = g->backdrop.drawing;
     loaded_generation = openrac_game_mods_generation;
     loaded_visuals = mods::visual_classes_generation();
-    struct LoadTrace {
-        int level;
-        bool enabled;
-        std::chrono::steady_clock::time_point started;
-        ~LoadTrace() {
-            if(enabled) {
-                const auto now=std::chrono::steady_clock::now();
-                log::info("audio trace level {}: load end at {:.3f} ms; load span {:.3f} ms",
-                    level,std::chrono::duration<double,std::milli>(now.time_since_epoch()).count(),
-                    std::chrono::duration<double,std::milli>(now-started).count());
-            }
-        }
-    } trace{wanted,[] {const auto* v=std::getenv("OPENRAC_AUDIO_TRACE");return v && std::string_view(v)=="1";}(),{}};
-    if(trace.enabled) {
-        trace.started=std::chrono::steady_clock::now();
-        log::info("audio trace level {}: load begin at {:.3f} ms",wanted,
-            std::chrono::duration<double,std::milli>(trace.started.time_since_epoch()).count());
-    }
+    // Even the same map has different models when switching between backdrop and play.
+    forget_level_ticks(g->kept, g->prepared_tick);
     g->loaded = wanted;
+    g->playable =
+        number != -1 && !g->backdrop.drawing && !g->render.profile->level_is_menus(number);
     g->prop_scene_ready = false;
     // One renderer for the whole run: a new level replaces the subsystem renderers, but its texture
     // pool is the GS memory, which keeps what the game uploaded (a card's text uploaded through the
     // display list, the fonts) across the change.
     const bool fresh = !g->render.renderer;
+
     g->hud = nullptr;
+    std::string error;
+
+    // On the graphics thread: the first level makes the renderer, a later one empties it.
     run_graphics([&] {
+        // The first level makes the renderer and gives it the images uploaded so far.
         if (fresh) {
             g->render.renderer = std::make_unique<renderer::Renderer>();
             g->render.renderer->set_ambient_occlusion(std::make_unique<renderer::Gtao>());
-            for (const renderer::ImageUpload& image : g->images) {
-                g->render.renderer->textures().upload(image);
-            }
-#ifdef __SWITCH__
-            // Both games share the file: their text is drawn from the same pages.
-            g->render.renderer->textures().keep_glyph_pages("sdmc:/switch/openrac/glyph-pages.bin");
-#endif
+
+            g->images.replay(g->render.renderer->textures());
+            start_level_renderer(wanted, error);
         } else {
             g->render.renderer->clear_renderers();
             g->render.renderer->textures().clear_upscaled_texture_colours();
@@ -485,9 +741,9 @@ void use_level(int number) {
     g->infobot_pickup_poses.clear();
     g->prop_failed.clear();
     g->picker.clear();
-    std::string error;
     const LevelSources sources = level_sources(wanted);
     const auto& dir = sources.dir;
+
     debug_overlay::dismiss("level");
     // A game whose levels are extracted for the port says so in its profile. The others (Deadlocked
     // at its menus), and the title of a game whose boot program draws no world (Up Your Arsenal's,
@@ -497,26 +753,41 @@ void use_level(int number) {
                             && (number != -1 || g->render.profile->has_title_world())
                             && !g->render.profile->level_is_menus(number);
     const bool read = read_level(wanted, sources, error);
+
+    // No scenery expected and none found: the 2D path and what the game hands over in commands, with
+    // nothing to report.
     if (!has_levels && !read) {
         crash::level_breadcrumb("level scenery unavailable", wanted);
         log::info(
             "level {}: no scenery for this game yet ({}); the 2D path is drawn alone", wanted, error
         );
+        bool hud_ready = false;
+
         run_graphics([&] {
-            auto hud = std::make_unique<renderer::DirectRenderer>(
-                "hud",
-                renderer::Bucket::Hud,
-                renderer::DirectConfig{},
-                renderer::DirectRenderer::Input::Vif
-            );
+            auto hud = std::make_unique<renderer::DirectRenderer>("hud", renderer::Bucket::Hud);
             g->render.renderer->add(std::make_unique<renderer::DirectBackground>(*hud), error);
-            g->render.renderer->add(std::move(hud), error);
-            if (fresh) {
-                init_level_renderer(wanted, error);
+
+            // A world handed over in commands is strips, which the effects draw.
+            if (g->render.profile->world_in_commands()
+                && g->render.renderer->add(
+                       std::make_unique<renderer::EffectRenderer>(
+                           "world strips", renderer::EffectPart::All, renderer::Bucket::Particles
+                       ),
+                       error
+                   ) == nullptr) {
+                log::error("the world's strips are not drawn: {}", error);
             }
+
+            hud_ready = add_hud(std::move(hud), wanted, error);
         });
+        require_hud(hud_ready, error);
+        // A first run starts its work here, at the menus, not at the map of a match that has begun.
+        prepare_programs();
+        prepare_draws();
         return;
     }
+
+    // Scenery expected but not readable: the HUD over a black world, and a message to the player.
     if (has_levels && !read) {
         crash::level_breadcrumb("level load failed", wanted);
         log::warn("level {}: {} (extract it with extractor/extract.py port)", wanted, error);
@@ -533,20 +804,16 @@ void use_level(int number) {
             .tone = debug_overlay::Tone::Error,
             .seconds = 0.0,
         });
+        bool hud_ready = false;
+
         run_graphics([&] {
-            g->render.renderer->add(
-                std::make_unique<renderer::DirectRenderer>(
-                    "hud",
-                    renderer::Bucket::Hud,
-                    renderer::DirectConfig{},
-                    renderer::DirectRenderer::Input::Vif
-                ),
+            hud_ready = add_hud(
+                std::make_unique<renderer::DirectRenderer>("hud", renderer::Bucket::Hud),
+                wanted,
                 error
             );
-            if (fresh) {
-                init_level_renderer(wanted, error);
-            }
         });
+        require_hud(hud_ready, error);
         return;
     }
 
@@ -556,10 +823,15 @@ void use_level(int number) {
     // load_prop_meshes. Models read here come before the scene's own copies and need no alignment.
     g->prop_generation = mods::prop_meshes_generation();
 
+    // Each prop mesh asked for so far.
     for (const std::filesystem::path& mesh : mods::prop_meshes()) {
         std::string why;
+
+        // A mesh that reads is kept; one that does not is listed and its props stay undrawn.
         if (const auto model = scene::load_model(mesh, g->render.level, why)) {
             g->prop_models.emplace_back(mesh, *model);
+
+            // A mesh with a rig can be posed.
             if (auto rig = scene::load_prop_rig(mesh, why)) {
                 g->prop_rigs.emplace_back(mesh, std::move(*rig));
             }
@@ -568,21 +840,30 @@ void use_level(int number) {
             log::warn("mods: prop mesh {}: {}", mesh.string(), why);
         }
     }
+
     // The edited level's skins (OpenRAC Editor's openrac/tools/skins.py), beside its placements: a broken file leaves
     // every moby drawn as its class.
     if (!sources.edited.empty()) {
         const std::filesystem::path skins = sources.edited.parent_path() / "skins.json";
         std::error_code missing;
+
+        // An edited level without skins draws every moby as its class.
         if (std::filesystem::is_regular_file(skins, missing)) {
             std::string why;
             std::vector<std::string> warnings;
+
+            // A file that cannot be read is dropped whole.
             if (!scene::load_moby_skins(skins, g->render.level, g->moby_skins, why, warnings)) {
                 g->moby_skins = {};
                 log::warn("level {}: {}: {}", wanted, skins.string(), why);
             }
+
+            // Each entry the file has that could not be used.
             for (const std::string& warning : warnings) {
                 log::warn("level {}: {}", wanted, warning);
             }
+
+            // The count of skinned mobys, when there are any.
             if (!g->moby_skins.empty()) {
                 log::info(
                     "level {}: {} mobys drawn as skins", wanted, g->moby_skins.by_spawn_id.size()
@@ -590,12 +871,16 @@ void use_level(int number) {
             }
         }
     }
+
     // Portable Infobot presentations use a render-only skeleton, never a local scene's actors.
     if (g->render.level.game == "rac1" && openrac_game_play_host
         && openrac_game_play_host->infobot_presentation) {
         const auto mesh = g->levels / "level_03/mobys/moby_750.glb";
         std::string why;
+
+        // The Infobot's mesh from Eudora's extracted level; none extracted, no presentation model.
         if (const auto model = scene::load_model(mesh, g->render.level, why)) {
+            // The model is used only once it has the screen's motion.
             if (infobot_screen_motion(g->render.level.models[*model])) {
                 g->infobot_pickup_model = int(*model);
                 // Vendor previews can replace the model's pose cache later.
@@ -603,75 +888,128 @@ void use_level(int number) {
             }
         }
     }
+
     // Reward displays may need a class absent from this level. Import only extracted meshes;
     // game resource tables and the two weapon decode buffers remain untouched.
     auto visual_classes = mods::visual_classes();
+    // Every extracted level, in order: Going Commando's go past 19 (20 to 30, 95 to 98).
+    std::vector<std::filesystem::path> visual_sources;
+
+    // The levels are listed only when some class needs a mesh from them.
+    if (!visual_classes.empty()) {
+        std::error_code listed;
+
+        // Each extracted level's folder; a folder that cannot be listed gives none.
+        for (const auto& entry : std::filesystem::directory_iterator(g->levels, listed)) {
+            // Only the `level_NN` folders hold meshes.
+            if (entry.is_directory() && entry.path().filename().string().starts_with("level_")) {
+                visual_sources.push_back(entry.path());
+            }
+        }
+
+        std::sort(visual_sources.begin(), visual_sources.end());
+    }
+
+    // Each render-only class the mods draw.
     for (const int id : visual_classes) {
-        const int mesh_class =
+        // rac1's vendor previews draw some classes with another class's mesh.
+        const auto definition = mods::visual_definition(id);
+
+        const int native_class =
             g->render.level.game == "rac1" ? scene::vendor_preview::model_class(id) : id;
+        const int mesh_class = definition ? definition->style.source_class : native_class;
+
         // Gold meshes have their own display skeleton and seq_00 pose. A base
         // weapon's native joint palette must never be applied to a gold mesh.
-        if (g->render.level.game == "rac1" && id >= 0x5B0 && id < 0x5BA) {
+        if (g->render.level.game == "rac1" && mesh_class >= 0x5B0 && mesh_class < 0x5BA) {
             bool loaded = false;
+
+            // rac1's levels 0 to 19, the first one that has the gold mesh.
             for (int source = 0; source < 20; ++source) {
                 const auto mesh =
                     g->levels / std::format("level_{:02d}/mobys/moby_{}.glb", source, mesh_class);
+
+                // This level does not hold the mesh.
                 if (!std::filesystem::is_regular_file(mesh)) {
                     continue;
                 }
+
                 std::string why;
+
+                // A mesh that reads is the class's, with its own display pose when it has one.
                 if (const auto model = scene::load_model(mesh, g->render.level, why)) {
+                    // Without its pose the gold mesh is drawn in its bind pose.
                     if (!scene::load_preview_animation(
                             mesh, g->render.level.models[*model], "seq_00", &g->render.level
                         )) {
                         log::warn("Gold weapon {}: cannot load its own display pose", id);
                     }
-                    g->render.level.moby_classes[id] = {*model, false};
+
+                    install_visual_model(g->render.level, id, *model);
                     loaded = true;
                     break;
                 }
             }
+
+            // A gold mesh found is done; none found falls to the general search below.
             if (loaded) {
                 continue;
             }
         }
+
         // Infobot reward previews use Kerwan's train/elevator bot and its idle loop.
-        if (g->render.level.game == "rac1" && id == 0x2EE) {
+        if (g->render.level.game == "rac1" && mesh_class == 0x2EE) {
             const auto mesh = g->levels / "level_03/mobys/moby_750.glb";
             std::string why;
+
+            // The Eudora mesh, when extracted; else the general search below.
             if (const auto model = scene::load_model(mesh, g->render.level, why)) {
+                // Without its idle loop the bot is drawn in its bind pose.
                 if (!scene::load_preview_animation(
                         mesh, g->render.level.models[*model], "seq_00_loop", &g->render.level
                     )) {
                     log::warn("Infobot reward preview: cannot load Kerwan idle animation");
                 } else {
+                    // The loop loaded: its length goes to the log.
                     log::info(
                         "Infobot reward preview: loaded Kerwan idle loop ({} poses)",
                         g->render.level.models[*model].preview_poses.size()
                     );
                 }
-                g->render.level.moby_classes[id] = {*model, false};
+
+                install_visual_model(g->render.level, id, *model);
                 continue;
             }
         }
+
+        // A class the level has its own mesh for keeps it, unless that is a stand-in.
         if (const auto found = g->render.level.moby_classes.find(id);
             mesh_class == id && found != g->render.level.moby_classes.end()
             && !found->second.second) {
             continue;
         }
-        for (int source = 0; source < 20; ++source) {
-            const auto mesh =
-                g->levels / std::format("level_{:02d}/mobys/moby_{}.glb", source, mesh_class);
+
+        // The first extracted level that has the mesh gives it.
+        for (const auto& source : visual_sources) {
+            const auto mesh = source / std::format("mobys/moby_{}.glb", mesh_class);
+
+            // This level does not hold the mesh.
             if (!std::filesystem::is_regular_file(mesh)) {
                 continue;
             }
+
             std::string why;
+
+            // A mesh that cannot be read leaves the search going.
             if (const auto model = scene::load_model(mesh, g->render.level, why)) {
-                g->render.level.moby_classes[id] = {*model, false};
+                install_visual_model(g->render.level, id, *model);
                 break;
             }
         }
     }
+
+    // rac1's planets (levels 0 to 18) load the receiving motions when a mod draws one of the
+    // classes that have one (special_acquisition.inc) (assumed).
     if (g->render.level.game == "rac1" && wanted >= 0 && wanted < 19
         && std::any_of(
             visual_classes.begin(),
@@ -682,47 +1020,79 @@ void use_level(int number) {
         )) {
         load_special_pickup_clips();
     }
+
     crash::level_breadcrumb("level scene upload", wanted);
     bool uploaded = false;
+    const auto upload_started = std::chrono::steady_clock::now();
+
+    finish_programs_ahead();
+    prepare_programs();
+    // The level's scene goes to the GPU on the graphics thread.
     run_graphics([&] {
         enhanced::install_texture_upscaler(g->render.renderer->textures());
+        g->render.scene.take_pictures(g->render.level);
         uploaded = g->render.scene.upload(g->render.level, g->render.renderer->textures(), error);
     });
+
+    // A scene the GPU could not take leaves the level undrawn.
     if (!uploaded) {
         crash::level_breadcrumb("level upload failed", wanted);
         log::error("level {}: {}", wanted, error);
         return;
     }
+
+    // Read by the scorecard (port/tools/scorecard), after load_level's line.
+    log::info(
+        "level {}: uploaded in {:.0f} ms",
+        wanted,
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - upload_started)
+            .count()
+    );
+
+    return_freed_memory();
+
+    // An Android system that closes the game leaves no report: the log says how close it was.
+    renderer::pcsx2_pack::log_memory();
+
     g->prop_scene_ready = true;
+    bool hud_ready = false;
+
+    // The level's renderers, in drawing order, on the graphics thread.
     run_graphics([&] {
         // The 2D path: its part before the world first, the rest after the world renderers.
         crash::level_breadcrumb("level renderers setup", wanted);
-        auto hud = std::make_unique<renderer::DirectRenderer>(
-            "hud",
-            renderer::Bucket::Hud,
-            renderer::DirectConfig{},
-            renderer::DirectRenderer::Input::Vif
-        );
+        auto hud = std::make_unique<renderer::DirectRenderer>("hud", renderer::Bucket::Hud);
         g->hud = hud.get();
         g->render.renderer->add(std::make_unique<renderer::DirectBackground>(*hud), error);
         configure_level_shadows(g->render, wanted);
         bool split_opaque_effects = false;
+
+        // Each layer of the scene, with the effect renderers that go between them.
         for (std::size_t layer = 0; layer < scene::kLayerCount; ++layer) {
             // The caster is drawn after its shadow, so its proxy cannot darken
             // Ratchet himself. Opaque scenery has already filled the depth buffer.
             if (g->render.profile->shadow_directions() != 0
                 && layer == static_cast<std::size_t>(scene::Layer::Mobys)) {
+                // A shadow renderer that cannot be made leaves the level without the shadows.
                 if (g->render.renderer->add(std::make_unique<renderer::ShadowRenderer>(), error)
                     == nullptr) {
                     log::error("shadow renderer: {}", error);
                 }
             }
-            g->render.renderer->add(
-                std::make_unique<scene::LayerRenderer>(
-                    g->render.scene, static_cast<scene::Layer>(layer)
-                ),
-                error
-            );
+
+            // The sky is drawn in two halves with its sprites between them; the rest whole.
+            if (static_cast<scene::Layer>(layer) == scene::Layer::Sky) {
+                add_sky_renderers(error);
+            } else {
+                g->render.renderer->add(
+                    std::make_unique<scene::LayerRenderer>(
+                        g->render.scene, static_cast<scene::Layer>(layer)
+                    ),
+                    error
+                );
+            }
+
+            // rac1's opaque effects draw right after the ties, apart from the rest.
             if (static_cast<scene::Layer>(layer) == scene::Layer::Ties
                 && g->render.game.starts_with("rac1-")) {
                 split_opaque_effects = g->render.renderer->add(
@@ -735,12 +1105,15 @@ void use_level(int number) {
                                            error
                                        )
                                        != nullptr;
+
+                // Without its own renderer the opaque effects draw with the rest.
                 if (!split_opaque_effects) {
                     log::error("opaque effect renderer: {}", error);
                 }
             }
+
             // The liquids (the seas and lava the game draws solid) after the ties, where retail's draw
-            // callback list 3 draws them, before the shrubs and mobys (renderer/effects/effects.h).
+            // callback list 3 draws them, before the shrubs and mobys (polaris/features/effects/effects.h).
             if (static_cast<scene::Layer>(layer) == scene::Layer::Ties
                 && g->render.renderer->add(
                        std::make_unique<renderer::EffectRenderer>(
@@ -755,6 +1128,8 @@ void use_level(int number) {
                 log::error("liquid renderer: {}", error);
             }
         }
+
+        // The rest of the effects, with the enhanced water on the levels that have it.
         if (g->render.renderer->add(
                 std::make_unique<renderer::EffectRenderer>(
                     "effects",
@@ -773,21 +1148,24 @@ void use_level(int number) {
             == nullptr) {
             log::error("effect renderer: {}", error);
         }
-        g->render.renderer->add(std::move(hud), error);
-        if (fresh) {
-            init_level_renderer(wanted, error);
-        }
+        hud_ready = add_hud(std::move(hud), wanted, error);
+
         // The sky's textures at pool keys of their own (kSkyTextureKey + number), for its sprites.
         crash::level_breadcrumb("level sky upload", wanted);
         const auto sky = scene::load_sky_textures(
             dir, g->render.level.overrides, &g->render.level
         );
+
+        // Each sky texture of the level, at its own key.
         for (std::size_t i = 0; i < sky.size(); ++i) {
             const auto key = kSkyTextureKey + static_cast<std::uint32_t>(i);
+
             // The last level's sky picture at this key is not drawn again: freed, not kept.
             if (const auto old = g->render.renderer->textures().placed(key)) {
                 g->render.renderer->textures().remove(*old);
             }
+
+            // An empty slot of the sky's list places nothing.
             if (sky[i].width > 0) {
                 const renderer::TextureHandle h = g->render.renderer->textures().add(
                     sky[i], renderer::AlphaScale::Full, std::format("sky {} of level {}", i, wanted)
@@ -795,132 +1173,50 @@ void use_level(int number) {
                 g->render.renderer->textures().place(key, h);
             }
         }
-        // Build shader work from earlier runs now, behind the loading screen (docs/port/RENDER_PERF.md).
-        crash::level_breadcrumb("level pipelines", wanted);
-#if defined(OPENRAC_VULKAN)
-        if (gl::is_vulkan()) {
-            vkgl::finish_pipelines(SDL_IsMainThread() ? platform::pump_events : nullptr);
-        }
-#endif
-        renderer::gl_warmup::warm();
-        crash::level_breadcrumb("level load finished", wanted);
     });
+    require_hud(hud_ready, error);
+
+    // Build shader work now, behind the loading screen (docs/port/RENDER_PERF.md).
+    crash::level_breadcrumb("level pipelines", wanted);
+    prepare_draws();
+    crash::level_breadcrumb("level load finished", wanted);
     log::info("drawing level {} natively ({} models)", wanted, g->render.level.models.size());
 }
 
-// Adds the meshes props have asked for since the last call (mods::prop_meshes) to the level and
-// the scene that are up, instead of reading the level again as a change of the list once did
-// (0.9 to 2 s a new mesh on a PAL level 1). Called by use_world after use_level, so with the
-// frame's render job finished (frame() starts with finish_render): nothing reads the scene or
-// the level while models are added to them, and no model changes its index, because models are
-// only ever added at the end (LevelScene::add_loaded_models). The instances and poses a frame
-// in flight kept name models by index, which stay what they were.
-void load_prop_meshes() {
-    if (!g || !g->prop_scene_ready) {
-        return;
-    }
+namespace {
 
-    const unsigned generation = mods::prop_meshes_generation();
-
-    if (generation == g->prop_generation) {
-        return;
-    }
-
-    g->prop_generation = generation;
-    const auto held = [](const std::filesystem::path& mesh) {
-        return std::any_of(
-                   g->prop_models.begin(),
-                   g->prop_models.end(),
-                   [&](const auto& model) { return model.first == mesh; }
-               )
-               || std::find(g->prop_failed.begin(), g->prop_failed.end(), mesh)
-                      != g->prop_failed.end();
-    };
-    std::vector<std::filesystem::path> wanted;
-
-    for (std::filesystem::path& mesh : mods::prop_meshes()) {
-        if (!held(mesh)) {
-            wanted.push_back(std::move(mesh));
-        }
-    }
-
-    if (wanted.empty()) {
-        return;
-    }
-
-    const auto started = std::chrono::steady_clock::now();
-    const std::size_t before = g->prop_models.size();
-    g->render.scene.align_models(g->render.level);
-
-    for (const std::filesystem::path& mesh : wanted) {
-        // A mesh that cannot be read leaves its props undrawn; what it appended before it failed
-        // (the vertices, indices) is taken back.
-        const std::size_t vertices = g->render.level.vertices.size();
-        const std::size_t indices = g->render.level.indices.size();
-        std::string why;
-
-        try {
-            if (const auto model = scene::load_model(mesh, g->render.level, why)) {
-                g->prop_models.emplace_back(mesh, *model);
-                continue;
-            }
-        } catch (const std::exception& failure) {
-            why = failure.what();
-        }
-
-        g->render.level.vertices.resize(vertices);
-        g->render.level.indices.resize(indices);
-        g->prop_failed.push_back(mesh);
-        log::warn("mods: prop mesh {}: {}", mesh.string(), why);
-    }
-
-    std::string error;
-    bool added = false;
-    run_graphics([&] {
-        added = g->render.scene
-                    .add_loaded_models(g->render.level, g->render.renderer->textures(), error);
-    });
-
-    if (!added) {
-        // The scene cannot take them: their props stay undrawn, and no more are tried this level.
-        log::error("mods: prop meshes could not be added to the level: {}", error);
-        g->prop_models.resize(before);
-        g->prop_scene_ready = false;
-        return;
-    }
-
-    log::verbose(
-        "mods: {} prop mesh(es) added to level {} in {:.1f} ms ({} models)",
-        g->prop_models.size() - before,
-        g->loaded,
-        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
-            .count(),
-        g->render.level.models.size()
-    );
-}
-
-void savestate_restored(std::uint64_t tick) {
-    options_menu::savestate_restored();
-    if (!g) {
-        return;
-    }
-    // Join any in-flight render before discarding its view of future guest state. use_level() will
-    // rebuild the scene and GPU renderers from the restored level on the next tick.
+// Drops the old tick's frames and renderers on a restore or a change of program.
+void forget_render_work(RenderReset reason) {
+    // The worker owns the scene and texture pool until its last job finishes.
     g->render_worker.reset();
     g->pending_frame.reset();
-    g->prepared_tick.reset();
-    g->prepared_packets.reset();
-    g->prepared_particles.reset();
-    g->pending_images.clear();
-    g->images_after_list.clear();
-    g->images.clear();
+    forget_level_ticks(g->kept, g->prepared_tick);
+    g->images.reset(reason);
     g->water_impulses.clear();
-    g->kept = std::make_shared<Kept>();
-    g->render.scene.release();
-    g->render.renderer.reset();
+    pacing.split = {};
+    pacing.picture = {};
+
+    // The temporal pass, when there is one, forgets the frames before the restore.
     if (g->render.temporal) {
         g->render.temporal->reset();
     }
+
+    // Skipped ticks borrow the HUD from the renderer until it goes away.
+    g->hud = nullptr;
+
+    // A restore before the first level may have uploads but no renderer yet.
+    // The renderer's destructor leaves its GPU objects for release().
+    if (g->render.renderer) {
+        g->render.renderer->release();
+        g->render.renderer.reset();
+    }
+
+    g->render.scene.release();
+}
+
+// Drops the level, its scene and what the frames gathered from it, so use_level makes them again
+// from the restored level; `tick` is the restored tick (savestate_restored).
+void forget_level(std::uint64_t tick) {
     g->render.scene = scene::LevelScene();
     g->render.level = scene::LevelData();
     g->loaded = -2;
@@ -929,30 +1225,31 @@ void savestate_restored(std::uint64_t tick) {
     g->world_camera.reset();
     g->world_shrubs.reset();
     g->moby_cameras.clear();
+    g->world_hidden.clear();
     g->view_states = {};
     g->effects.clear();
-    g->effect_uploads.clear();
     g->effect_images.clear();
     g->sky_shell_mask = 0;
+    g->sky_shells_under_sprites = 0;
     g->sky_sprites.clear();
     g->particles.clear();
     g->particle_textures.clear();
+    g->particle_alphas.clear();
     g->particle_textures_for = nullptr;
-    g->effect_textures.clear();
-    g->effect_textures_pending.clear();
-    g->effect_textures_to_check = 0;
-    g->effect_textures_for = nullptr;
-    g->effect_texture_ids.clear();
-    g->effect_hashed.clear();
-    g->ui_quads.clear();
-    g->ui_kept = {};
-    g->ui_generation = 0;
+    g->particle_waits = {};
+    g->particle_keys = 0;
+}
+
+// Drops the kept frame, the pictures and targets the frame draws with, and the render failure
+// (savestate_restored).
+void forget_frame_pictures() {
     g->render.last_world_tick = 0;
     g->render.last_tick_menu = false;
     g->render.hold_last_world = false;
     g->tick_pictures = TickPictures{};
     g->render.repeat_frame = false;
     g->render.overdraw = false;
+    release_photo_targets(g->render.photo_dof);
     g->skipped = 0;
     g->render.bloom.release();
     g->render.agx.release();
@@ -960,11 +1257,31 @@ void savestate_restored(std::uint64_t tick) {
     g->render.frame.release();
     g->picture.release();
     g->render.last_world.release();
+    g->render.shown_before.release();
+    g->render.overlaid.release();
+    g->render.shown_before_tick = 0;
+
+    // Each split view's picture is made again.
     for (renderer::FrameBuffer& view : g->render.views) {
         view.release();
     }
-    g->render.view_targets.clear();
+
     g->render_failed = false;
+}
+
+}  // namespace
+
+void savestate_restored(std::uint64_t tick) {
+    options_menu::savestate_restored();
+
+    // No frontend state yet: only the menu had anything to reset.
+    if (!g) {
+        return;
+    }
+
+    forget_render_work(RenderReset::Restore);
+    forget_level(tick);
+    forget_frame_pictures();
     g_route = {};
     pacing.tick = std::chrono::steady_clock::now();
     pacing.due = {};
@@ -972,936 +1289,159 @@ void savestate_restored(std::uint64_t tick) {
     pacing.first_pending = false;
 }
 
+void program_replaced(std::uint64_t tick) {
+    // No window yet: nothing kept from the old program's frames.
+    if (!g) {
+        return;
+    }
+
+    forget_render_work(RenderReset::ReplaceProgram);
+    forget_level(tick);
+    forget_frame_pictures();
+}
+
 void water_explosion(const float* position, float radius, float strength) {
+    // No level drawn, no position, or the frame's impulses are full.
     if (!g || g->loaded < 0 || !position
         || g->water_impulses.size() >= renderer::kWaterImpulseLimit) {
         return;
     }
-    renderer::WaterImpulse impulse{
+
+    const renderer::WaterImpulse impulse{
         {position[0], position[1], position[2]},
         {position[0], position[1], position[2]},
         radius,
         strength
     };
+
+    // The renderer takes only an impulse with a usable radius, strength and position.
     if (renderer::valid_water_impulse(impulse)) {
         g->water_impulses.push_back(impulse);
     }
 }
 
-void effect_quad(std::span<const std::uint8_t> ram, const openrac_game_quad& quad) {
-    if (quad.source < g->effect_sources.size()) {
-        ++g->effect_sources[quad.source];
-    }
-    renderer::EffectQuad q;
-    std::memcpy(q.corner, quad.corner, sizeof(q.corner));
-    std::memcpy(q.rgba, quad.rgba, sizeof(q.rgba));
-    std::memcpy(q.st, quad.st, sizeof(q.st));
-    q.clamp = quad.clamp;
-    q.tex0 = quad.tex0;
-    q.tex1 = quad.tex1;
-    q.alpha = quad.alpha;
-    q.id = quad.id;
-    q.parent = quad.parent;
-    q.attachment = quad.attachment;
-    const std::uint32_t pixels = quad.pixels & 0x01FFFFFF;
-    const std::uint32_t clut = quad.clut & 0x01FFFFFF;
-    const std::uint32_t tbp = static_cast<std::uint32_t>(quad.tex0 & 0x3FFF);
-    const std::uint32_t cbp = static_cast<std::uint32_t>((quad.tex0 >> 37) & 0x3FFF);
-    q.tbp = tbp;
-    q.cbp = cbp;
-    const std::uint32_t width = 1u << ((quad.tex0 >> 26) & 0xF);
-    const std::uint32_t height = 1u << ((quad.tex0 >> 30) & 0xF);
-    if (pixels != 0 && clut != 0 && pixels + width * height <= ram.size()
-        && clut + 1024 <= ram.size()) {
-        const renderer::gs::Tex0 t = renderer::gs::Tex0::decode(quad.tex0);
-        const bool own_texture = t.psm == 0x13 && t.cpsm == 0x00 && !t.csm;
-        const std::array<std::uint32_t, 3> source{pixels, clut, width << 16 | height};
-        auto hashed = g->effect_hashed.end();
-        if (own_texture) {
-            hashed =
-                std::find_if(g->effect_hashed.begin(), g->effect_hashed.end(), [&](const auto& h) {
-                    return h.source == source;
-                });
-        }
-        // The same source again this frame (a field of quads with one texture): its uploads are
-        // the earlier quad's, already copied, rather than another copy of the same bytes (each
-        // ~5 KB; a thousand of them cost the game's tick milliseconds on a phone).
-        if (hashed != g->effect_hashed.end() && hashed->uploads >= 0
-            && static_cast<std::size_t>(hashed->uploads) + 1 < g->effect_uploads.size()
-            && g->effect_uploads[static_cast<std::size_t>(hashed->uploads)].dbp == cbp
-            && g->effect_uploads[static_cast<std::size_t>(hashed->uploads) + 1].dbp == tbp) {
-            q.uploads = hashed->uploads;
-            g->effect_texture_ids.push_back({g->effects.size(), hashed->pixels, hashed->clut});
-            g->effects.push_back(q);
-            return;
-        }
-        renderer::ImageUpload palette;
-        palette.dbp = cbp;
-        palette.dbw = 1;
-        palette.dpsm = 0x00;  // PSMCT32
-        palette.width = 16;
-        palette.height = 16;
-        palette.data.assign(ram.data() + clut, ram.data() + clut + 1024);
-        renderer::ImageUpload image;
-        image.dbp = tbp;
-        image.dbw = std::max<std::uint32_t>(1, width / 64);
-        image.dpsm = 0x13;  // PSMT8
-        image.width = width;
-        image.height = height;
-        image.data.assign(ram.data() + pixels, ram.data() + pixels + width * height);
-        q.uploads = static_cast<int>(g->effect_uploads.size());
-        // An 8-bit texture with a 32-bit CLUT (the paging's own) is drawn from a texture of its own,
-        // by content (effect_textures): its GS blocks are shared with other effect textures in the
-        // frame, and the pool holds only the last upload at a block when the quads are drawn.
-        if (own_texture) {
-            if (hashed == g->effect_hashed.end()) {
-                g->effect_hashed.push_back(
-                    {source,
-                     renderer::hash_bytes(image.data.data(), image.data.size()),
-                     renderer::hash_bytes(palette.data.data(), palette.data.size()),
-                     q.uploads}
-                );
-                hashed = std::prev(g->effect_hashed.end());
-            }
-            hashed->uploads = q.uploads;
-            g->effect_texture_ids.push_back({g->effects.size(), hashed->pixels, hashed->clut});
-        }
-        g->effect_uploads.push_back(std::move(palette));
-        g->effect_uploads.push_back(std::move(image));
-        g->effects.push_back(q);
-    } else {
-        // No paging record: a texture the game put in the GS itself (the flight's planet picture,
-        // loaded with the transition's data), resolved from the pool at TEX0's blocks; the
-        // renderer leaves the quad out when nothing is there. A frame copy (GetEffectTex -1) is the
-        // exception: no image is ever sent to its block, the window's own snapshot stands in.
-        q.frame_copy = g->render.profile->frame_copy_texture(q.tex0);
-        g->effects.push_back(q);
-    }
-}
-
-std::uint32_t effect_quad_marker() {
-    if (!g || g->effects.empty() || g->effects.size() > 0xFFFFF) {
-        return 0;
-    }
-
-    // A native quad takes nothing from the list: no marker names it.
-    if (g->effects.back().native) {
-        return 0;
-    }
-
-    return (g->effect_generation & 0xFFF) << 20 | static_cast<std::uint32_t>(g->effects.size() - 1);
-}
-
-bool material_quad(std::span<const std::uint8_t> ram, const openrac_game_material_quad& quad) {
+void effect_quad(
+    std::span<const std::uint8_t> ram,
+    const openrac_game_quad& quad,
+    std::span<const openrac_weather_flake> weather
+) {
     // The tick's capture reads the image through the 2D layer's cache, on this (the game's) thread.
     const EffectImageLookup lookup = [ram](const openrac_game_ui_image& image) {
-        return recorder::resolve_image(ram, image);
+        return recorder::effect_image(ram, image);
     };
-    return g != nullptr && capture_material_quad(quad, lookup, g->effects, g->effect_images);
-}
 
-void effect_textures() {
-    // A new renderer (a level loaded): a new pool.
-    if (g->effect_textures_for != g->render.renderer.get()) {
-        g->effect_textures.clear();
-        g->effect_textures_pending.clear();
-        g->effect_textures_to_check = 0;
-        g->effect_textures_for = g->render.renderer.get();
-    }
-    // Pictures read in the background since: the effect textures drawn as the original meanwhile
-    // are made again, a few a frame (each is an upload of a big picture to the GPU).
-    if (const std::uint64_t ready = renderer::pcsx2_pack::ready_version();
-        ready != g->effect_textures_pcsx2_version) {
-        g->effect_textures_pcsx2_version = ready;
-        g->effect_textures_to_check = g->effect_textures_pending.size();
-    }
-    for (int remade = 0; remade < 4 && g->effect_textures_to_check > 0; ++remade) {
-        --g->effect_textures_to_check;
-        g->effect_textures.erase(g->effect_textures_pending.front());
-        g->effect_textures_pending.erase(g->effect_textures_pending.begin());
-    }
-    const renderer::gs::Texa texa{0, false, 0x80};
-    for (const State::EffectTextureId& e : g->effect_texture_ids) {
-        if (!g->render.renderer || e.effect >= g->effects.size()) {
-            continue;
-        }
-        renderer::EffectQuad& q = g->effects[e.effect];
-        const auto at = static_cast<std::size_t>(q.uploads);
-        if (q.uploads < 0 || at + 1 >= g->effect_uploads.size()) {
-            continue;
-        }
-        const renderer::ImageUpload& palette = g->effect_uploads[at];
-        const renderer::ImageUpload& image = g->effect_uploads[at + 1];
-        const std::uint64_t id = e.pixels ^ (e.clut * 0x9E3779B97F4A7C15ull)
-                                 ^ (static_cast<std::uint64_t>(image.width) << 48
-                                    | static_cast<std::uint64_t>(image.height) << 32);
-        std::uint32_t& key = g->effect_textures[id];
-        if (key == 0) {
-            // As the pool converts the two uploads (convert_upload): the pixels as they lie, the
-            // CLUT in CSM1, in the chip's alpha units.
-            const std::vector<std::uint32_t> colours =
-                renderer::clut_csm1(palette.data, 0x00, 16, 256, texa);
-            renderer::Rgba8Image texture = renderer::convert_t8(
-                image.data,
-                static_cast<int>(image.width),
-                static_cast<int>(image.height),
-                colours,
-                renderer::AlphaScale::Gs
-            );
-            // An interface texture run notes how it was made (renderer/textures/interface_run.h).
-            renderer::interface_run::note_indexed8(
-                texture,
-                image.data,
-                palette.data,
-                static_cast<int>(image.width),
-                static_cast<int>(image.height),
-                texa
-            );
-            // A texture pack's picture of it (docs/port/TEXTURE_PACKS.md), animated or not.
-            renderer::texture_pack::Replacement replaced;
-            if (!renderer::texture_pack::replace(texture, {}, &replaced)) {
-                // Read in the background when it is not ready: the original is drawn, and the
-                // texture is made again once the picture is there.
-                bool pending = false;
-                if (!renderer::pcsx2_pack::replace_indexed8(
-                        texture, image.data, colours, renderer::AlphaScale::Gs, false, &pending
-                    )
-                    && pending) {
-                    g->effect_textures_pending.push_back(id);
-                }
+    // No frontend state yet: nothing keeps the quad.
+    if (g) {
+        const std::size_t before = g->effects.size();
+
+        capture_quad(quad, lookup, g->effects, g->effect_images);
+
+        // A quad drawn in a player's view is that view's.
+        if (g->effects.size() > before) {
+            renderer::EffectQuad& drawn = g->effects.back();
+
+            drawn.view = g->recorder.open_view();
+
+            // Both pictures are borrowed only until this call returns.
+            if (!weather.empty()) {
+                capture_weather(drawn, weather);
             }
-            const renderer::TextureHandle h = g->render.renderer->textures().add(
-                std::move(texture),
-                renderer::AlphaScale::Gs,
-                std::format("effect {:#x}/{:#x}", image.dbp, palette.dbp)
-            );
-            g->render.renderer->textures()
-                .set_replacement(h, std::move(replaced), e.pixels, e.clut);
-            key = kEffectTextureKey + static_cast<std::uint32_t>(g->effect_textures.size() - 1);
-            g->render.renderer->textures().place(key, h);
         }
-        // A pack maker's dump groups the textures an effect cycles through (by its quad's slot
-        // when it has one, else by where its texels lie).
-        if (const auto placed = g->render.renderer->textures().placed(key)) {
-            constexpr std::uint64_t kQuadSlot = std::uint64_t{1} << 32;  // ids apart from blocks
-            g->render.renderer->textures().watch(q.id != 0 ? q.id | kQuadSlot : image.dbp, *placed);
-        }
-        q.tbp = key;
-        q.cbp = 0;
     }
-    // For a capture: the effect quads by where their texture's source was found (effect_quad).
-    if (stats::enabled()) {
-        stats::gauge("effect quads without texture source", g->effect_sources[0]);
-        stats::gauge("effect quads paged this frame", g->effect_sources[1]);
-        stats::gauge("effect quads paged before", g->effect_sources[2]);
-        // Those drawn with a native material (material_quad), whose state no marker gives.
-        const auto native = [](const renderer::EffectQuad& q) {
-            return q.native;
-        };
-        const auto drawn = std::count_if(g->effects.begin(), g->effects.end(), native);
-        stats::gauge("effect quads native", static_cast<double>(drawn));
-    }
-    g->effect_texture_ids.clear();
-    g->effect_hashed.clear();
-    g->effect_sources = {};
 }
 
 void sky_shell(int shell, const float* matrix) {
+    // A shell number past the shells the frame keeps is dropped.
     if (!g || shell < 0 || shell >= static_cast<int>(g->sky_shells.size())) {
         return;
     }
+
+    // The shell's 4 by 4 matrix, and its bit in the mask of shells drawn this frame.
     std::memcpy(g->sky_shells[static_cast<std::size_t>(shell)].data(), matrix, sizeof(float) * 16);
     g->sky_shell_mask |= 1u << shell;
 }
 
 int hud_side() {
+    // The HUD moves out only when the player puts it at the picture's edges.
     if (!g || !g->window || settings::get().hud != settings::Hud::Edges) {
         return 0;
     }
+
     int window_width = 0;
     int window_height = 0;
+
     g->window->drawable_size(window_width, window_height);
-    const Box box =
-        frame_box(window_width, window_height, picture_aspect(window_width, window_height));
+    const Box box = picture_box(window_width, window_height);
+
+    // A window with no height has no shape to widen.
     if (box.height <= 0) {
         return 0;
     }
+
     // The picture is box.width / box.height wide where the game's is 4:3: each side gained half
     // the difference, in pixels of which the game's picture has 512.
     const float wider =
         static_cast<float>(box.width) / (kTvAspect * static_cast<float>(box.height));
+
+    // A picture no wider than 4:3 moves nothing; 256 is half of the 512 pixels.
     return wider > 1.0f ? static_cast<int>(256.0f * (wider - 1.0f)) : 0;
 }
 
 namespace {
-std::atomic<float> g_view_opened{1.0f};  // the game's thread reads it, the frame's writes it
+
+// The last frame's lens against the game's own (1: the same; below 1: a narrower view), for
+// view_lens and view_opened.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): view_lens and set_view_lens carry no state pointer (11.4)
+std::atomic<float> g_view_lens{1.0f};  // the game's thread reads it, the frame's writes it
+
 }  // namespace
 
+float view_lens() {
+    // Relaxed: one float on its own, no other memory is ordered by it.
+    return g_view_lens.load(std::memory_order_relaxed);
+}
+
 float view_opened() {
-    return g_view_opened.load(std::memory_order_relaxed);
+    return std::max(1.0f, view_lens());
 }
 
-void set_view_opened(float opened) {
-    g_view_opened.store(std::max(1.0f, opened), std::memory_order_relaxed);
+void set_view_lens(float lens) {
+    // Relaxed: one float on its own, no other memory is ordered by it.
+    g_view_lens.store(lens, std::memory_order_relaxed);
 }
 
-float picture_wider() {
-    if (!g || !g->window) {
-        return 1.0f;
+bool free_camera(std::span<float, 3> eye, std::span<float, 3> forward) {
+    // No window, a split screen's view (its player's camera draws it), or the game's own camera.
+    if (!g || g->recorder.view_open() || !debug_overlay::free_camera_drawn()) {
+        return false;
     }
-    int window_width = 0;
-    int window_height = 0;
-    g->window->drawable_size(window_width, window_height);
-    const float aspect = picture_aspect(window_width, window_height);
-    const Box box = frame_box(window_width, window_height, aspect);
-    // As render() widens the frame's horizontal tangent: 1 / picture_scale.
-    if (aspect <= kTvAspect || box.width <= 0 || box.height <= 0) {
-        return 1.0f;
-    }
-    return std::max(
-        1.0f, static_cast<float>(box.width) / (kTvAspect * static_cast<float>(box.height))
-    );
-}
 
-void sky_sprite(const std::uint8_t* record, std::uint64_t tex0) {
-    std::array<std::uint8_t, 0x20> r;
-    std::memcpy(r.data(), record, r.size());
-    g->sky_sprites.emplace_back(r, tex0);
-}
+    const std::optional<DrawnView> view = DebugCamera::drawn_view();
 
-// The sky sprites as effect quads, as SkySpriteProc draws them with the particle program (ReRAC's
-// sky_stars.rs; ISC License, Copyright (c) 2026 ReRAC contributors): around the eye, facing it,
-// the half-diagonal size * 832 / depth frame-buffer pixels, turned by the rotation, additive, behind
-// everything. Drawn far out along their direction (kSkyDistance, inside the far plane) and scaled to
-// match, so the world's depth hides them where it is in front of the sky.
-void sky_sprite_quads(const host::GameState& state) {
-    constexpr float kSkyDistance = 1900.0f;
-    const std::array<float, 3> cam = state.camera_position;
-    const std::array<float, 3> fwd = state.forward;
-    const std::array<float, 3> right{-state.left[0], -state.left[1], -state.left[2]};
-    const std::array<float, 3> down{-state.up[0], -state.up[1], -state.up[2]};
-    const float tan_y = state.tan_half_fov_y > 0.0f ? state.tan_half_fov_y : 0.476f;
-    std::vector<renderer::EffectQuad> quads;
-    quads.reserve(g->sky_sprites.size());
-    for (const auto& [r, tex0] : g->sky_sprites) {
-        float pos[3];
-        float theta;
-        float size;
-        std::uint32_t rgba;
-        std::memcpy(pos, r.data() + 0x10, 12);
-        std::memcpy(&theta, r.data() + 8, 4);
-        std::memcpy(&size, r.data() + 0x1C, 4);
-        std::memcpy(&rgba, r.data() + 4, 4);
-        const float len = std::sqrt(pos[0] * pos[0] + pos[1] * pos[1] + pos[2] * pos[2]);
-        const float z = pos[0] * fwd[0] + pos[1] * fwd[1] + pos[2] * fwd[2];
-        if (!(len > 0.0f) || !(z > 0.0f) || !std::isfinite(size)) {
-            continue;
-        }
-        const float k = kSkyDistance / len;
-        const float h = 4.0f * size * tan_y * k;
-        const float c = std::cos(theta);
-        const float s = std::sin(theta);
-        renderer::EffectQuad q{};
-        float centre[3];
-        float a[3];
-        float b[3];
-        for (int i = 0; i < 3; ++i) {
-            centre[i] = cam[i] + pos[i] * k;
-            a[i] = (c * right[i] + 1.0625f * s * down[i]) * h;
-            b[i] = (-s * right[i] + 1.0625f * c * down[i]) * h;
-        }
-        for (int i = 0; i < 3; ++i) {
-            q.corner[0][i] = centre[i] + a[i];
-            q.corner[1][i] = centre[i] + b[i];
-            q.corner[2][i] = centre[i] - b[i];
-            q.corner[3][i] = centre[i] - a[i];
-        }
-        for (std::uint32_t& col : q.rgba) {
-            col = rgba;
-        }
-        const float st[4][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
-        std::memcpy(q.st, st, sizeof(st));
-        (void)tex0;
-        q.tex0 = 1ull << 34;  // TCC, MODULATE; the texture is the sky's own (kSkyTextureKey)
-        q.tbp = kSkyTextureKey + r[2];
-        q.cbp = 0;
-        q.clamp = 5;
-        q.tex1 = 0xFF9000000120ull;
-        q.alpha = r[3];
-        quads.push_back(q);
+    // No world was drawn yet.
+    if (!view) {
+        return false;
     }
-    if (!quads.empty()) {
-        std::stable_sort(
-            quads.begin(),
-            quads.end(),
-            [](const renderer::EffectQuad& a, const renderer::EffectQuad& b) {
-                if (a.tbp != b.tbp) {
-                    return a.tbp < b.tbp;
-                }
-                return a.alpha < b.alpha;
-            }
-        );
-        g->effects.insert(g->effects.begin(), quads.begin(), quads.end());
-    }
-    g->sky_sprites.clear();
-}
 
-void particle(
-    std::span<const std::uint8_t> ram,
-    const std::uint8_t* record,
-    std::uint32_t pixels,
-    std::uint32_t clut,
-    int log2_side,
-    std::uint32_t id
-) {
-    State::Particle p;
-    std::memcpy(p.record.data(), record, p.record.size());
-    p.id = id;
-    // Its record's game address, for a weapon's look on the particles its shots make
-    // (mods::particle_look, interface 1.29).
-    if (record >= ram.data() && record + p.record.size() <= ram.data() + ram.size()) {
-        p.address = static_cast<std::uint32_t>(record - ram.data());
-    }
-    p.attachment = g->render.profile->particle_attachment(p.record);
-    // In game memory: 32 MiB, or more for a level mounted in expanded memory.
-    p.pixels = pixels & (openrac_guest_ram_size - 1);
-    p.clut = clut & (openrac_guest_ram_size - 1);
-    p.log2_side = log2_side;
-    g->particles.push_back(p);
-}
+    std::ranges::copy(view->eye, eye.begin());
+    std::ranges::copy(view->forward, forward.begin());
 
-namespace {
-
-// A particle texture's pool key: its PSMT8 pixels, 1 << log2_side a side and its 16 x 16 CSM1 palette (both in game
-// memory) decoded to RGBA once, in the chip's alpha units (0x80 = opaque), and placed at a key of its
-// own, kept while the renderer lives. Earlier the pixels and palette went through the pool as
-// uploads at keys handed out per frame in pool order: a key named one texture this frame and
-// another the next, and the conversions the pool kept mixed them up (the nanotech crates' orbs as
-// white squares). 0 when the addresses are not in memory.
-// Refactor note: effect textures without a source in game memory (effect_quad) still go through
-// the pool at their GS blocks.
-// `known_only`: nothing is made and the renderer is not touched; nullopt for a texture not made yet.
-std::optional<std::uint32_t> particle_texture(
-    std::span<const std::uint8_t> ram,
-    std::uint32_t pixels,
-    std::uint32_t clut,
-    int log2_side,
-    bool known_only
-) {
-    constexpr std::uint32_t kParticleTextureKey = 0x30000;  // past the sky's (kSkyTextureKey)
-    const std::size_t kSide = std::size_t{1} << log2_side;
-    if (!g->render.renderer || pixels == 0 || clut == 0 || pixels + kSide * kSide > ram.size()
-        || clut + 1024 > ram.size()) {
-        return 0;
-    }
-    if (g->particle_textures_for
-        != g->render.renderer.get()) {  // a new renderer (a level loaded): a new pool
-        if (known_only) {
-            return std::nullopt;
-        }
-        g->particle_textures.clear();
-        g->particle_textures_for = g->render.renderer.get();
-    }
-    const std::span<const std::uint8_t> indices = ram.subspan(pixels, kSide * kSide);
-    const std::span<const std::uint8_t> colours = ram.subspan(clut, 1024);
-    const std::uint64_t id =
-        renderer::hash_bytes(indices.data(), indices.size())
-        ^ (renderer::hash_bytes(colours.data(), colours.size()) * 0x9E3779B97F4A7C15ull);
-    if (const auto found = g->particle_textures.find(id); found != g->particle_textures.end()) {
-        return found->second;
-    }
-    if (known_only) {
-        return std::nullopt;
-    }
-    const renderer::gs::Texa texa{0, false, 0x80};
-    const std::vector<std::uint32_t> palette = renderer::clut_csm1(colours, 0x00, 16, 256, texa);
-    renderer::Rgba8Image image =
-        renderer::convert_t8(indices, kSide, kSide, palette, renderer::AlphaScale::Gs);
-    // An interface texture run notes how it was made (renderer/textures/interface_run.h).
-    renderer::interface_run::note_indexed8(
-        image, indices, colours, static_cast<int>(kSide), static_cast<int>(kSide), texa
-    );
-    // A texture pack's picture of it (docs/port/TEXTURE_PACKS.md), animated or not.
-    renderer::texture_pack::Replacement replaced;
-    if (!renderer::texture_pack::replace(image, {}, &replaced)) {
-        renderer::pcsx2_pack::replace_indexed8(image, indices, palette, renderer::AlphaScale::Gs);
-    }
-    const renderer::TextureHandle h = g->render.renderer->textures().add(
-        std::move(image),
-        renderer::AlphaScale::Gs,
-        std::format("particle {:#x}/{:#x}", pixels, clut)
-    );
-    g->render.renderer->textures().set_replacement(h, std::move(replaced));
-    const std::uint32_t key =
-        kParticleTextureKey + static_cast<std::uint32_t>(g->particle_textures.size());
-    g->render.renderer->textures().place(key, h);
-    g->particle_textures.emplace(id, key);
-    return key;
-}
-
-// The update a particle record's type byte picks (GameProfile::particle_updates): its address and
-// name, "?" for a game without the table.
-std::string particle_update(std::span<const std::uint8_t> ram, unsigned type) {
-    const gaddr table = g->render.profile->particle_updates();
-    if (table == 0) {
-        return "?";
-    }
-    const gaddr at = (OPENRAC_DATA(table) + 4u * type) & 0x01FFFFFFu;
-    if (at + 4 > ram.size()) {
-        return "?";
-    }
-    std::uint32_t fn;
-    std::memcpy(&fn, ram.data() + at, 4);
-    const char* name = openrac_guest_function_name(fn);
-    return std::format("{:#x} {}", fn, name != nullptr ? name : "(no C)");
-}
-
-// A particle record's depth along the view, as particle_quads culls and fades it by: z from the
-// camera to its position (`centre`; a ribbon's, kind 3, the middle of its two ends), and z and the
-// record's near and far in 1/4096 units. Outside near to far it is not drawn.
-struct ParticleDepth {
-    std::array<float, 3> centre;
-    float z;
-    int z12, near12, far12;
-
-    bool beyond() const { return z12 <= near12 || z12 >= far12; }
-};
-
-ParticleDepth particle_depth(const std::uint8_t* r, const host::GameState& state) {
-    float p1[3], p2[3];
-    std::memcpy(p1, r + 0x10, sizeof(p1));
-    std::memcpy(p2, r + 0x20, sizeof(p2));
-    std::array<float, 3> centre = {p1[0], p1[1], p1[2]};
-    if ((r[1] & 3) == 3) {
-        for (int i = 0; i < 3; ++i) {
-            centre[i] = (p1[i] + p2[i]) * 0.5f;
-        }
-    }
-    const std::array<float, 3>& cam = state.camera_position;
-    const std::array<float, 3>& fwd = state.forward;
-    const float z = (centre[0] - cam[0]) * fwd[0] + (centre[1] - cam[1]) * fwd[1]
-                    + (centre[2] - cam[2]) * fwd[2];
-    return {
-        centre,
-        z,
-        static_cast<int>(z * 4096.0f),
-        (r[9] & 0xF) << 10,
-        std::min((r[9] >> 4) << 17, 0x1F4000)
-    };
-}
-
-// Developer tools, for a diagnostics recording: the frame's particles by type, each type with the
-// update its record's type byte picks (GameProfile::particle_updates) and how many of them are not
-// drawn, and the records within 6 units of Ratchet, whole, in hex.
-void note_particles(std::span<const std::uint8_t> ram, const host::GameState& state) {
-    const host::LiveMoby* hero = nullptr;
-    for (const host::LiveMoby& m : state.mobys) {
-        if (m.class_id == 0) {
-            hero = &m;
-            break;
-        }
-    }
-    const auto callback = [&](unsigned type) {
-        return particle_update(ram, type);
-    };
-    constexpr float kNear = 6.0f;
-    std::array<int, 256> counts{};
-    // Per type, those particle_quads leaves out: lines (kind 2) that are not drawn here, those
-    // without a texture, and those outside the record's near and far depth.
-    std::array<int, 256> lines{}, untextured{}, beyond{};
-    std::string near;
-    int listed = 0;
-    for (const State::Particle& p : g->particles) {
-        const std::uint8_t* r = p.record.data();
-        ++counts[r[0]];
-        if ((r[1] & 3) == 2) {
-            ++lines[r[0]];
-        } else if (p.pixels == 0 || p.clut == 0) {
-            ++untextured[r[0]];
-        } else if (particle_depth(r, state).beyond()) {
-            ++beyond[r[0]];
-        }
-        if (hero == nullptr || listed >= 40) {
-            continue;
-        }
-        float pos[3];
-        std::memcpy(pos, r + 0x10, sizeof(pos));
-        const float dx = pos[0] - hero->matrix[12], dy = pos[1] - hero->matrix[13],
-                    dz = pos[2] - hero->matrix[14];
-        if (!(dx * dx + dy * dy + dz * dz < kNear * kNear)) {
-            continue;
-        }
-        std::string hex;
-        for (std::size_t i = 0; i < p.record.size(); ++i) {
-            hex += std::format("{:02x}", r[i]);
-        }
-        near += std::format(
-            "{}{{\"type\":{},\"pixels\":\"{:x}\",\"clut\":\"{:x}\",\"record\":\"{}\"}}",
-            listed ? "," : "",
-            r[0],
-            p.pixels,
-            p.clut,
-            hex
-        );
-        ++listed;
-    }
-    std::string out = "{\"types\":[";
-    bool first = true;
-    for (unsigned t = 0; t < counts.size(); ++t) {
-        if (counts[t] == 0) {
-            continue;
-        }
-        out += std::format(
-            "{}{{\"type\":{},\"count\":{},\"lines\":{},\"untextured\":{},\"beyond\":{},"
-            "\"update\":\"{}\"}}",
-            first ? "" : ",",
-            t,
-            counts[t],
-            lines[t],
-            untextured[t],
-            beyond[t],
-            callback(t)
-        );
-        first = false;
-    }
-    out += "],\"near\":[" + near + "]}";
-    effects_dump::particles(std::move(out));
-}
-
-// The frame's particles as effect quads, as the game's VU1 sprite program draws them (ReRAC's
-// particle notes, docs/plan/particles.md section 7; ISC License, Copyright (c) 2026 ReRAC
-// contributors): culled and faded by depth (the record's near and far, at most 500 units), back to
-// front; a sprite faces the camera, its half-diagonal size / 210000 units (y scaled by 1.0625 as the
-// game does on screen), turned by its rotation byte; a flat quad lies in the world's XY plane; a
-// ribbon joins its two ends across the view; a line (kind 2) is an untextured one-pixel strip
-// between its two ends, drawn with the colours of its records.
-// They are added to `out`. `known_only`: see particle_texture; false when a texture was not known,
-// and `out` is then as it was.
-bool build_particle_quads(
-    std::span<const std::uint8_t> ram,
-    const host::GameState& state,
-    std::vector<renderer::EffectQuad>& out,
-    bool known_only
-) {
-    const auto f32 = [](const std::uint8_t* b) {
-        float v;
-        std::memcpy(&v, b, 4);
-        return v;
-    };
-    const auto u32 = [](const std::uint8_t* b) {
-        std::uint32_t v;
-        std::memcpy(&v, b, 4);
-        return v;
-    };
-    const std::array<float, 3> cam = state.camera_position;
-    const std::array<float, 3> right{-state.left[0], -state.left[1], -state.left[2]};
-    const std::array<float, 3> down{-state.up[0], -state.up[1], -state.up[2]};
-
-    struct Item {
-        float depth;
-        renderer::EffectQuad quad;
-    };
-
-    // Reuse CPU scratch storage; contents and texture identities remain pass-local.
-    static thread_local std::vector<Item> items;
-    items.clear();
-    if (g->particles.size() > items.capacity()) {
-        items.reserve(std::max(g->particles.size(), items.capacity() + items.capacity() / 2));
-    }
-    // RAM cannot change during extraction. Resolve each visible address pair once,
-    // retaining the content cache in particle_texture across passes/animation.
-    game::ParticleTextureCache texture_cache;
-    static const bool& texture_reference = stats::probe(
-        "OPENRAC_VK_PARTICLE_TEXTURE_REUSE_OFF",
-        "Reference: hash the texture of every visible particle"
-    );
-    // RAM is immutable for this extraction pass on OpenGL too.
-    const bool reuse_textures = !texture_reference;
-    std::uint64_t texture_resolves = 0;
-    int texture_side = 0;  // log2, of the particle being resolved
-    bool all_known = true;
-    const auto resolve_texture = [&](std::uint32_t pixels, std::uint32_t palette) {
-        ++texture_resolves;
-        const auto key = particle_texture(ram, pixels, palette, texture_side, known_only);
-        all_known = all_known && key.has_value();
-        return key.value_or(0);
-    };
-    if (effects_dump::armed()) {
-        note_particles(ram, state);
-    }
-    // The mobys a mod draws as energy (interface 1.25): the particles tied to them take its colour.
-    const auto energy_mobys = mods::energy_materials();
-    // The particles a weapon's shots made, detached ones too, in its look (interface 1.29).
-    const auto particle_looks = mods::particle_looks();
-    const auto energy_of = [&](const State::Particle& p) -> std::optional<energy::Look> {
-        if (!particle_looks.empty() && p.address != 0) {
-            const auto found = particle_looks.find(p.address);
-            if (found != particle_looks.end()) {
-                if (const auto energy =
-                        energy::look_of(found->second.material, found->second.rgb)) {
-                    return energy;
-                }
-            }
-        }
-        if (energy_mobys.empty()) {
-            return std::nullopt;
-        }
-        const auto owners = g->render.profile->particle_owners(p.record);
-        for (const std::uint32_t owner : {p.attachment, owners[0], owners[1]}) {
-            const auto found = owner != 0 ? energy_mobys.find(owner) : energy_mobys.end();
-            if (found != energy_mobys.end()) {
-                return energy::look_of(found->second.material, found->second.rgb);
-            }
-        }
-        return std::nullopt;
-    };
-    const bool covering = draw_coverage::armed();
-    // particle_update's, by type, for OPENRAC_DRAW_COVERAGE.
-    std::vector<std::string> updates(covering ? 256 : 0);
-    const auto cover = [&](const std::uint8_t* r, std::string_view reason) {
-        if (covering) {
-            if (updates[r[0]].empty()) {
-                updates[r[0]] = particle_update(ram, r[0]);
-            }
-            draw_coverage::particle(r[0], reason, updates[r[0]]);
-        }
-    };
-    for (const State::Particle& p : g->particles) {
-        const std::uint8_t* r = p.record.data();
-        const int kind = r[1] & 3;
-        if (kind != 2 && (p.pixels == 0 || p.clut == 0)) {
-            cover(r, "untextured");
-            continue;
-        }
-        if (kind == 2) {
-            // An untextured line (docs/engine/systems/PARTICLES.md section 5): colour 1 at end 1
-            // (+0x04, alpha included), colour 2 at end 2 (RGB at +0x0C; the spawner writes no alpha
-            // there, so end 2 takes colour 1's alpha), ends at +0x10 and +0x20, one pixel wide.
-            const std::array<float, 3> a{f32(r + 0x10), f32(r + 0x14), f32(r + 0x18)};
-            const std::array<float, 3> b{f32(r + 0x20), f32(r + 0x24), f32(r + 0x28)};
-            const std::array<float, 3>& fwd = state.forward;
-            const auto forward = [&](const std::array<float, 3>& v) {
-                return (v[0] - cam[0]) * fwd[0] + (v[1] - cam[1]) * fwd[1]
-                       + (v[2] - cam[2]) * fwd[2];
-            };
-            const float za = forward(a), zb = forward(b);
-            // Culled by its two ends against the global far (500 units), not by the near and far
-            // nibbles of byte 0x09, which lines do not use.
-            if (za > 500.0f && zb > 500.0f) {
-                cover(r, "beyond");
-                continue;
-            }
-            cover(r, "");
-            // The fade of the record (pass 2), at the first end; never negative (a line at or
-            // inside its near is not drawn).
-            const ParticleDepth depth = particle_depth(r, state);
-            const int fade = std::max(
-                0, std::min({(depth.far12 - depth.z12) >> 4, depth.z12 - depth.near12, 0x1000})
-            );
-            const auto faded = [fade](std::uint32_t c) {
-                return (c & 0x00FFFFFFu)
-                       | (((c >> 24) * static_cast<std::uint32_t>(fade) >> 12) << 24);
-            };
-            const std::uint32_t c1 = faded(u32(r + 4));
-            const std::uint32_t c2 = (c1 & 0xFF000000u) | (u32(r + 0xC) & 0x00FFFFFFu);
-            // One screen pixel is z / 406.35 world units at depth z (the scale of the sprites
-            // above: half-diagonal = 406.35 * size / 210000 / (z + 0.5) pixels); the half width is
-            // half a pixel at each end.
-            const float w1 = 0.5f * std::max(za, 0.0f) / 406.35f;
-            const float w2 = 0.5f * std::max(zb, 0.0f) / 406.35f;
-            // The line's width runs across the view: the normal of the line and the view ray.
-            const std::array<float, 3> e{b[0] - a[0], b[1] - a[1], b[2] - a[2]};
-            const std::array<float, 3> m{
-                0.5f * (a[0] + b[0]) - cam[0],
-                0.5f * (a[1] + b[1]) - cam[1],
-                0.5f * (a[2] + b[2]) - cam[2]
-            };
-            std::array<float, 3> n{
-                e[1] * m[2] - e[2] * m[1], e[2] * m[0] - e[0] * m[2], e[0] * m[1] - e[1] * m[0]
-            };
-            const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-            if (len <= 0.0f) {
-                continue;
-            }
-            for (float& v : n) {
-                v /= len;
-            }
-            renderer::EffectQuad q{};
-            for (int i = 0; i < 3; ++i) {
-                q.corner[0][i] = a[i] + n[i] * w1;
-                q.corner[1][i] = a[i] - n[i] * w1;
-                q.corner[2][i] = b[i] + n[i] * w2;
-                q.corner[3][i] = b[i] - n[i] * w2;
-            }
-            q.rgba[0] = q.rgba[1] = c1;
-            q.rgba[2] = q.rgba[3] = c2;
-            const float st[4][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
-            std::memcpy(q.st, st, sizeof(st));
-            q.clamp = 5;
-            q.tex1 = 0xFF9000000120ull;
-            q.alpha = r[3];
-            q.id = p.id;
-            q.rigid = false;
-            q.untextured = true;
-            items.push_back({za, q});
-            continue;
-        }
-        std::array<float, 3> p1{f32(r + 0x10), f32(r + 0x14), f32(r + 0x18)};
-        std::array<float, 3> p2{f32(r + 0x20), f32(r + 0x24), f32(r + 0x28)};
-        const ParticleDepth depth = particle_depth(r, state);
-        if (depth.beyond()) {
-            cover(r, "beyond");
-            continue;
-        }
-        cover(r, "");
-        const float z = depth.z;
-        const int fade =
-            std::min({(depth.far12 - depth.z12) >> 4, depth.z12 - depth.near12, 0x1000});
-        const auto faded = [fade](std::uint32_t c) {
-            return (c & 0x00FFFFFFu) | (((c >> 24) * static_cast<std::uint32_t>(fade) >> 12) << 24);
-        };
-        renderer::EffectQuad q{};
-        const std::uint32_t c1 = faded(u32(r + 4));
-        for (std::uint32_t& c : q.rgba) {
-            c = c1;
-        }
-        const float st[4][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
-        std::memcpy(q.st, st, sizeof(st));
-        const auto& rotation = game::particle_rotation(r[8]);
-        const float c = rotation[0];
-        const float s = rotation[1];
-        if (kind == 0) {
-            const float h = f32(r + 0xC) / 210000.0f * (z / (z + 0.5f));
-            float a[3];
-            float b[3];
-            for (int i = 0; i < 3; ++i) {
-                a[i] = (c * right[i] + 1.0625f * s * down[i]) * h;
-                b[i] = (-s * right[i] + 1.0625f * c * down[i]) * h;
-            }
-            for (int i = 0; i < 3; ++i) {
-                q.corner[0][i] = p1[i] + a[i];
-                q.corner[1][i] = p1[i] + b[i];
-                q.corner[2][i] = p1[i] - b[i];
-                q.corner[3][i] = p1[i] - a[i];
-            }
-        } else if (kind == 1) {
-            const float h = f32(r + 0xC) / 420000.0f;
-            const float d[4][2] = {{c, s}, {-s, c}, {s, -c}, {-c, -s}};
-            for (int k = 0; k < 4; ++k) {
-                q.corner[k][0] = p1[0] + d[k][0] * h;
-                q.corner[k][1] = p1[1] + d[k][1] * h;
-                q.corner[k][2] = p1[2];
-            }
-        } else {
-            const float w1 = f32(r + 0x1C);
-            const float k2 = f32(r + 0x2C);
-            const float e[3] = {p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]};
-            const float m[3] =
-                {depth.centre[0] - cam[0], depth.centre[1] - cam[1], depth.centre[2] - cam[2]};
-            float n[3] =
-                {e[1] * m[2] - e[2] * m[1], e[2] * m[0] - e[0] * m[2], e[0] * m[1] - e[1] * m[0]};
-            const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-            if (len <= 0.0f) {
-                continue;
-            }
-            for (float& v : n) {
-                v /= len;
-            }
-            for (int i = 0; i < 3; ++i) {
-                q.corner[0][i] = p1[i] + n[i] * w1;
-                q.corner[1][i] = p1[i] - n[i] * w1;
-                q.corner[2][i] = p2[i] + n[i] * w1 * k2;
-                q.corner[3][i] = p2[i] - n[i] * w1 * k2;
-            }
-            const std::uint32_t c2 = faded(u32(r + 0xC));
-            q.rgba[2] = c2;
-            q.rgba[3] = c2;
-        }
-        // Its texture: 32 x 32 PSMT8 with a 256-colour CSM1 palette, decoded here and kept in the pool
-        // at a key of its own (particle_texture).
-        texture_side = p.log2_side;
-        q.tbp = reuse_textures ? texture_cache.resolve(p.pixels, p.clut, resolve_texture)
-                               : resolve_texture(p.pixels, p.clut);
-        q.cbp = 0;
-        if (!all_known) {
-            return false;
-        }
-        if (q.tbp == 0) {
-            continue;
-        }
-        q.tex0 = 1ull << 34;  // TCC, MODULATE; the texture is the one placed at q.tbp
-        q.clamp = 5;
-        q.tex1 = 0xFF9000000120ull;
-        q.alpha = r[3];
-        q.id = p.id;
-        q.attachment = p.attachment;
-        q.rigid = kind != 3;
-        // Made by a moby a mod draws as energy: in its colour, a sprite or flat quad larger.
-        if (const auto look = energy_of(p)) {
-            energy::apply(q, *look, kind != 3);
-        }
-        items.push_back({z, q});
-    }
-    stats::gauge("particle texture resolves", double(texture_resolves));
-    stats::gauge("particle texture reuse", reuse_textures ? 1 : 0);
-    // Farthest first, equal depths in the order read: as a stable sort of the items, but of small
-    // keys in reused storage (stable_sort took a buffer from malloc each tick and moved whole quads).
-    struct Key {
-        float depth;
-        std::uint32_t index;
-    };
-    static thread_local std::vector<Key> keys;
-    keys.clear();
-    for (std::size_t i = 0; i < items.size(); ++i) {
-        // A NaN depth would break std::sort's ordering: it sorts as 0.
-        const float depth = std::isnan(items[i].depth) ? 0.0f : items[i].depth;
-        keys.push_back({depth, static_cast<std::uint32_t>(i)});
-    }
-    std::sort(keys.begin(), keys.end(), [](const Key& a, const Key& b) {
-        if (a.depth > b.depth) {
-            return true;
-        }
-        return !(b.depth > a.depth) && a.index < b.index;
-    });
-    out.reserve(out.size() + keys.size());
-    for (const Key& key : keys) {
-        out.push_back(items[key.index].quad);
-    }
     return true;
 }
 
-}  // namespace
-
-void prepare_particles(std::span<const std::uint8_t> ram, const host::GameState& state) {
-    PreparedParticles prepared{
-        {}, state.camera_position, state.forward, state.left, state.up
-    };
-    if (build_particle_quads(ram, state, prepared.quads, true)) {
-        g->prepared_particles = std::move(prepared);
-    }
-}
-
-void particle_quads(std::span<const std::uint8_t> ram, const host::GameState& state) {
-    const auto prepared = std::exchange(g->prepared_particles, std::nullopt);
-    if (prepared && prepared->camera == state.camera_position && prepared->forward == state.forward
-        && prepared->left == state.left && prepared->up == state.up) {
-        g->effects.insert(g->effects.end(), prepared->quads.begin(), prepared->quads.end());
-    } else {
-        build_particle_quads(ram, state, g->effects, false);
-    }
-    g->particles.clear();
-    g->sky_sprites.clear();
-}
-
 void moby_colour(std::uint32_t object, unsigned colour, int level) {
+    // No frontend state yet: nothing to colour.
     if (!g) {
         return;
     }
+
     g->scripted_moby_colours.set(level, object, colour);
 }
 
 renderer::UiQuad ui_quad_record(const openrac_game_ui_rect& quad) {
     renderer::UiQuad q;
+
+    // The four corners' places, texture coordinates and colours.
     for (int i = 0; i < 4; ++i) {
         q.x[i] = quad.x[i];
         q.y[i] = quad.y[i];
@@ -1909,162 +1449,24 @@ renderer::UiQuad ui_quad_record(const openrac_game_ui_rect& quad) {
         q.v[i] = quad.v[i];
         q.corners[i] = quad.corners[i];
     }
-    q.clamp = quad.clamp;
+
+    q.wrap = quad.state.wrap;
     q.z = quad.z;
+    // A mod's sprite tint (UINT32_MAX: none) replaces the colour and keeps the alpha.
     q.rgba = mods::sprite_tint() == UINT32_MAX
                  ? quad.rgba
                  : (quad.rgba & 0xFF000000u) | (mods::sprite_tint() & 0xFFFFFFu);
     q.tex0 = quad.tex0;
     q.flags = quad.flags;
+    q.state = effect_state(quad.state.material).value_or(renderer::EffectState{});
+    q.origin[0] = quad.state.origin_x;
+    q.origin[1] = quad.state.origin_y;
+    q.scissor = {
+        quad.state.scissor[0], quad.state.scissor[1], quad.state.scissor[2], quad.state.scissor[3]
+    };
+    q.depth_bits = static_cast<int>(quad.state.depth_bits);
+
     return q;
-}
-
-int ui_quad(const openrac_game_ui_rect& quad) {
-    // The 2D layer's quads are drawn natively (on the way off the GS packets); OPENRAC_UI_REPLAY
-    // replays the game's packets instead, for comparing.
-    static const bool native = !env::flag(env::Var::UiReplay);
-    if (!g || !native || g->ui_quads.size() >= 0xFFFFFFu) {  // the marker's index is 24 bits
-        return -1;
-    }
-    g->ui_quads.push_back(ui_quad_record(quad));
-    return static_cast<int>((g->ui_quads.size() - 1) | (g->ui_generation & 0x3F) << 24);
-}
-
-namespace {
-// Borrows authoring state only while the window thread has exclusive scene ownership.
-enhanced::MaterialRuntime* editable_materials(std::string& error) {
-    if (!g || render_pending()) {
-        error = "render worker is busy; retry after it completes";
-        return nullptr;
-    }
-    auto* lighting = lighting::scene_lighting(g->render.scene);
-    if (!lighting) {
-        error = "enhanced material renderer unavailable";
-        return nullptr;
-    }
-    error.clear();
-    return &lighting->materials();
-}
-
-// Translates the material module's error contract for the existing frontend UI interface.
-bool material_edit_result(const Result<void>& result, std::string& error) {
-    if (!result) {
-        error = result.error().message;
-        return false;
-    }
-    error.clear();
-    return true;
-}
-}  // namespace
-
-std::shared_ptr<const enhanced::MaterialEditor> material_editor() {
-    // The immutable snapshot is acquired only after the scene ownership handoff.
-    if (!g || render_pending()) {
-        return {};
-    }
-    auto* lighting = lighting::scene_lighting(g->render.scene);
-    return lighting ? lighting->materials().editor() : nullptr;
-}
-
-bool assign_material(
-    std::span<const std::size_t> bindings,
-    const std::string& material,
-    materials::Properties definition,
-    std::string& error
-) {
-    auto* editor = editable_materials(error);
-    return editor
-           && material_edit_result(
-               editor->assign(bindings, material, std::move(definition)), error
-           );
-}
-
-bool make_material_unique(std::span<const std::size_t> bindings, std::string& error) {
-    auto* editor = editable_materials(error);
-    if (!editor) {
-        return false;
-    }
-    const auto result = editor->make_unique(bindings);
-    if (!result) {
-        error = result.error().message;
-        return false;
-    }
-    error.clear();
-    return true;
-}
-
-bool clear_material_slots(std::span<const std::size_t> bindings, std::string& error) {
-    auto* editor = editable_materials(error);
-    return editor && material_edit_result(editor->clear_slots(bindings), error);
-}
-
-bool patch_material_preset(
-    const std::string& preset, std::string key, materials::Value value, std::string& error
-) {
-    auto* editor = editable_materials(error);
-    return editor
-           && material_edit_result(
-               editor->patch_preset(preset, std::move(key), std::move(value)), error
-           );
-}
-
-bool undo_material_preset(const std::string& preset, const std::string& key, std::string& error) {
-    auto* editor = editable_materials(error);
-    return editor && material_edit_result(editor->undo_preset(preset, key), error);
-}
-
-bool save_materials(std::string& error) {
-    auto* editor = editable_materials(error);
-    return editor && material_edit_result(editor->save(), error);
-}
-
-void reset_materials() {
-    if (!g || render_pending()) {
-        return;
-    }
-    auto* lighting = lighting::scene_lighting(g->render.scene);
-    if (lighting) {
-        lighting->materials().reset();
-    }
-}
-
-enhanced::FoliageControls foliage_controls() {
-    // No UI may access a scene still owned by the render worker.
-    if (!g || render_pending()) {
-        return {};
-    }
-    auto* lighting = lighting::scene_lighting(g->render.scene);
-    return lighting ? lighting->foliage_materials().controls() : enhanced::FoliageControls{};
-}
-
-bool set_foliage_controls(const enhanced::FoliageControls& controls, std::string& error) {
-    // The window thread edits material caches only with exclusive scene ownership.
-    if (!g || render_pending()) {
-        error = "foliage renderer unavailable";
-        return false;
-    }
-    auto* lighting = lighting::scene_lighting(g->render.scene);
-    if (!lighting) {
-        error = "enhanced foliage renderer unavailable";
-        return false;
-    }
-    const auto result = lighting->foliage_materials().set_controls(controls);
-    if (!result) {
-        error = result.error().message;
-        return false;
-    }
-    return true;
-}
-
-void reset_foliage_controls() {
-    // Reset uses the same render-worker handoff as an ordinary edit.
-    if (!g || render_pending()) {
-        return;
-    }
-    auto* lighting = lighting::scene_lighting(g->render.scene);
-    if (lighting) {
-        lighting->foliage_materials().reset_controls();
-    }
 }
 
 }  // namespace openrac::frontend
@@ -2077,7 +1479,9 @@ extern "C" int openrac_game_enhanced_water(void) {
             frontend::g
             && frontend::supports_enhanced_water(frontend::g->render.game, frontend::g->loaded)
             && frontend::enhanced_graphics_available() && settings::get().enhanced_graphics
-            && enhanced::water_available();
+            && settings::get().modern_water && enhanced::water_available();
+
+        // 2 on Pokitaru (level 11) when the enhanced ocean also replaces the horizon.
         if (available && frontend::g->loaded == 11 && enhanced::ocean_replaces_horizon()) {
             return 2;
         }
@@ -2085,6 +1489,7 @@ extern "C" int openrac_game_enhanced_water(void) {
     });
 }
 
+// Called on the game thread: whether the original receiving motion of `item` was loaded.
 extern "C" int openrac_game_special_available(int item) {
     return openrac::frontend::g && openrac::frontend::g->special_pickup_clips.contains(item);
 }

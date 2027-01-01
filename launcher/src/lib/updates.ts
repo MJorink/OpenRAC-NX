@@ -1,4 +1,4 @@
-// In-app and GitHub release updater for OpenRAC Launcher. On a desktop it is Tauri's updater; on
+// In-app release updater for OpenRAC Launcher. On a desktop it is Tauri's updater; on
 // Android the launcher's own (src-tauri/src/android.rs): the release's APK, checked against the
 // same key, handed to Android's installer.
 import { type DownloadEvent, Update } from "@tauri-apps/plugin-updater";
@@ -6,21 +6,27 @@ import { type DownloadEvent, Update } from "@tauri-apps/plugin-updater";
 import {
   type AndroidRelease,
   api,
+  type AppInfo,
   inTauri,
   onAndroid,
   onUpdateProgress,
   relaunchApp,
   type UpdateChannel,
+  type UpdateCommit,
   type UpdateSource,
 } from "./api";
 
 export interface UpdateInfo {
   version: string;
+  /** A build of a branch: its commit's short hash (the manifest's `commit`), or empty. */
+  commit: string;
   tag: string;
   url: string;
   name: string;
   body: string;
   publishedAt: string;
+  /** The bytes to download, or null when it is not known. */
+  size: number | null;
   canInstallDirectly: boolean;
   /** The release has no build for this system yet: its build for it failed, and a fixed build or
    *  the next release brings one. Nothing to download until then. */
@@ -80,6 +86,33 @@ export function putOffUpdate(version: string, now = Date.now()) {
   }
 }
 
+/** The version as a player sees it: a build of a branch shows its commit, not its build number,
+ *  which only orders the builds (`0.8.0-dev.1234567` with `ab12cd3` is `0.8.0-dev · ab12cd3`). */
+export function versionLabel(version: string, commit?: string | null): string {
+  const base = /^(.*-dev)\.\d+$/.exec(version)?.[1];
+
+  if (!base) return version;
+
+  return commit ? `${base} · ${commit}` : base;
+}
+
+/** The version without its build number: `1.2.1-dev.1040688` is `1.2.1`. */
+export function releaseNumber(version: string): string {
+  return version.replace(/-dev(\.\d+)?$/, "");
+}
+
+/** A build of a branch is numbered by the minutes from here to its commit
+ *  (.crow/scripts/dev-build.sh). */
+const BUILD_EPOCH_MS = Date.UTC(2025, 0, 1);
+
+/** When VERSION's commit was made, in ms since 1970. Null for a release, and for the builds from
+ *  before the move to Forgejo, whose number is only a count. */
+export function buildTime(version: string): number | null {
+  const minutes = Number(/-dev\.(\d+)$/.exec(version)?.[1] ?? 0);
+
+  return minutes < 100_000 ? null : BUILD_EPOCH_MS + minutes * 60_000;
+}
+
 /** core/src/update.rs's is_newer: a pre-release is older than its release, and of two
  *  pre-releases of one version the one whose last number is larger is newer (the builds of a
  *  branch, `0.8.0-dev.10` after `0.8.0-dev.9`). */
@@ -106,16 +139,40 @@ export function isNewerVersion(current: string, latest: string): boolean {
   return lPre === null || lPre > cPre;
 }
 
+/** OpenRAC's Forgejo, where the releases are (core/src/update.rs, FORGE). Launchers built before
+ *  the move read GitHub's. */
+export const FORGE = "https://git.openrac.dev";
+
+/** The release that holds a Forgejo repository's Stable `latest.json` (core/src/update.rs). */
+const STABLE_TAG = "launcher-stable";
+
 /** The releases of the repository that built this launcher (OpenRAC's when it is not known). */
 const DEFAULT_SOURCE: UpdateSource = {
   repository: "OpenRAC/OpenRAC",
   fork: false,
   channel: null,
-  manifest: "https://github.com/OpenRAC/OpenRAC/releases/latest/download/latest.json",
-  page: "https://github.com/OpenRAC/OpenRAC/releases",
+  manifest: `${FORGE}/OpenRAC/OpenRAC/releases/download/${STABLE_TAG}/latest.json`,
+  page: `${FORGE}/OpenRAC/OpenRAC/releases`,
 };
 
-interface GitHubReleaseResponse {
+/** The release API of SOURCE's server: Forgejo's, else GitHub's (a launcher from before the move). */
+function releaseServer(source: UpdateSource): { api: string; host: string; github: boolean } {
+  if ([source.page, source.manifest].some((url) => url.startsWith(`${FORGE}/`))) {
+    return {
+      api: `${FORGE}/api/v1/repos/${source.repository}`,
+      host: "git.openrac.dev",
+      github: false,
+    };
+  }
+
+  return {
+    api: `https://api.github.com/repos/${source.repository}`,
+    host: "github.com",
+    github: true,
+  };
+}
+
+interface ReleaseResponse {
   tag_name?: string;
   html_url?: string;
   name?: string;
@@ -135,8 +192,8 @@ export function offeredVersion(current: string, latest: string, switching: boole
  *  "Update 0.10.1" on its own. */
 export function updateLabel(update: UpdateInfo): string {
   return update.switchTo
-    ? `Switch to ${channelName(update.switchTo)} ${update.version}`
-    : `Update ${update.version}`;
+    ? `Switch to ${channelName(update.switchTo)} ${versionLabel(update.version, update.commit)}`
+    : `Update ${versionLabel(update.version, update.commit)}`;
 }
 
 /** CHANNEL as Settings names it. */
@@ -153,6 +210,9 @@ export function switchingChannel(built: UpdateSource, source: UpdateSource): boo
 /** The launcher's own releases are tagged `launcher-v<version>`; the repository publishes others
  *  (the mod SDK's `sdk-v<version>`), and GitHub's "latest" can be one of those. */
 const LAUNCHER_TAG = /^launcher-v\d/;
+
+/** A channel's release, `launcher-dev-<branch>`; a version's is `launcher-dev-<version>`. */
+const CHANNEL_TAG = /^launcher-dev-[A-Za-z]/;
 
 /** Why GitHub refused RES: its hourly limit for this network (60 requests without a login, shared
  *  with the Mods tab's looks), said plainly with when it lifts, or else its status. */
@@ -173,46 +233,69 @@ export function gitHubRefusal(res: Response, where: string, now = Date.now()): s
   return `GitHub answered ${res.status} (${where})`;
 }
 
-export async function checkGitHubRelease(
+/** A Forgejo repository's release tagged TAG, or its newest releases (null). Forgejo sends no CORS
+ *  header, so the launcher asks from Rust, outside the web view. */
+async function askForge(source: UpdateSource, tag: string | null): Promise<Response> {
+  const found = await api.forgeReleases(source.repository, tag);
+
+  return new Response(JSON.stringify(found), { status: found === null ? 404 : 200 });
+}
+
+/** The newest release of SOURCE's channel from its server's API, when the updater could not say:
+ *  a release with no build for this system, or no updater at all. */
+export async function checkRelease(
   currentVersion: string,
   source: UpdateSource = DEFAULT_SOURCE,
   switching = false,
 ): Promise<UpdateInfo | null> {
   if (!/^[\w.-]+\/[\w.-]+$/.test(source.repository)) return null;
-  const release = source.channel ? `tags/${encodeURIComponent(source.channel)}` : "latest";
-  const where = `github.com/${source.repository} · ${source.channel ?? "latest release"}`;
+  const server = releaseServer(source);
+  // A channel's release says its version in its title, "vX (branch)"; Forgejo's Stable is one too.
+  const channel = source.channel ?? (server.github ? null : STABLE_TAG);
+  const release = channel ? `tags/${encodeURIComponent(channel)}` : "latest";
+  const where = `${server.host}/${source.repository} · ${source.channel ?? "latest release"}`;
   let res: Response;
 
   try {
-    res = await fetch(`https://api.github.com/repos/${source.repository}/releases/${release}`, {
-      headers: { Accept: "application/vnd.github.v3+json" },
-      signal: AbortSignal.timeout(4000),
-    });
-  } catch {
-    throw new Error(`GitHub could not be reached (${where})`);
+    res =
+      inTauri && !server.github
+        ? await askForge(source, channel)
+        : await fetch(`${server.api}/releases/${release}`, {
+            headers: { Accept: "application/json" },
+            signal: AbortSignal.timeout(4000),
+          });
+  } catch (e) {
+    // Rust answers with the reason, as text.
+    const why = typeof e === "string" ? e : `${server.host} could not be reached`;
+
+    throw new Error(`${why} (${where})`, { cause: e });
   }
 
   // No release where this launcher looks is not "the latest": a fork's builds publish none until
   // it has the update key (TAURI_SIGNING_PRIVATE_KEY), and the player is told so.
   if (res.status === 404) throw new Error(`no release has been published there yet (${where})`);
-  if (!res.ok) throw new Error(gitHubRefusal(res, where));
+
+  if (!res.ok) {
+    throw new Error(
+      server.github
+        ? gitHubRefusal(res, where)
+        : `${server.host} answered ${res.status} (${where})`,
+    );
+  }
 
   try {
-    let data = (await res.json()) as GitHubReleaseResponse;
+    let data = (await res.json()) as ReleaseResponse;
 
     // GitHub's latest release that is not the launcher's (the mod SDK's, 1.0.1, was offered to every
     // launcher as "Update 1.0.1"): the newest of the launcher's own releases instead.
-    if (!source.channel && !LAUNCHER_TAG.test(data.tag_name ?? "")) {
-      const list = await fetch(
-        `https://api.github.com/repos/${source.repository}/releases?per_page=30`,
-        {
-          headers: { Accept: "application/vnd.github.v3+json" },
-          signal: AbortSignal.timeout(4000),
-        },
-      );
+    if (!channel && !LAUNCHER_TAG.test(data.tag_name ?? "")) {
+      const list = await fetch(`${server.api}/releases?per_page=30`, {
+        headers: { Accept: "application/vnd.github.v3+json" },
+        signal: AbortSignal.timeout(4000),
+      });
 
       if (!list.ok) throw new Error(`GitHub answered ${list.status} (${where})`);
-      const releases = (await list.json()) as GitHubReleaseResponse[];
+      const releases = (await list.json()) as ReleaseResponse[];
       const own = releases.find(
         (r) => !r.draft && !r.prerelease && LAUNCHER_TAG.test(r.tag_name ?? ""),
       );
@@ -222,19 +305,22 @@ export async function checkGitHubRelease(
     }
 
     const tag = data.tag_name ?? "";
-    // A branch's rolling release keeps its tag: its version is in its title, "vX (branch)".
-    const cleanVersion = source.channel
+    // A channel's release keeps its tag: its version is in its title, "vX (branch)".
+    const cleanVersion = channel
       ? ((data.name ?? "").replace(/^[^0-9]*/, "").split(" ")[0] ?? "")
       : tag.replace(/^[^0-9]*/, "");
 
     if (offeredVersion(currentVersion, cleanVersion, switching)) {
       return {
         version: cleanVersion,
+        commit: "",
         tag,
-        url: data.html_url ?? source.page,
+        // A Forgejo channel's release holds only latest.json: the list of releases instead.
+        url: server.github ? (data.html_url ?? source.page) : source.page,
         name: data.name ?? tag,
         body: data.body ?? "",
         publishedAt: data.published_at ?? "",
+        size: null,
         canInstallDirectly: false,
         missingBuild: false,
         switchTo: switching ? (source.channel ? "dev" : "stable") : null,
@@ -247,27 +333,27 @@ export async function checkGitHubRelease(
   }
 }
 
-/** The branches of SOURCE's repository with development builds (their rolling `launcher-dev-*`
- *  releases), newest first, as their tags name them: what a fork's player may follow (Settings).
- *  Empty when GitHub cannot be asked. */
+/** The branches of SOURCE's repository with development builds (their channels'
+ *  `launcher-dev-<branch>` releases), newest first, as their tags name them: what a fork's player
+ *  may follow (Settings). Empty when the server cannot be asked. */
 export async function devBranches(source: UpdateSource): Promise<string[]> {
   if (!inTauri) return (await import("./mock")).MOCK_DEV_BRANCHES;
   if (!/^[\w.-]+\/[\w.-]+$/.test(source.repository)) return [];
+  const server = releaseServer(source);
 
   try {
-    const res = await fetch(
-      `https://api.github.com/repos/${source.repository}/releases?per_page=100`,
-      {
-        headers: { Accept: "application/vnd.github.v3+json" },
-        signal: AbortSignal.timeout(4000),
-      },
-    );
+    const res = server.github
+      ? await fetch(`${server.api}/releases?per_page=100`, {
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(4000),
+        })
+      : await askForge(source, null);
 
     if (!res.ok) return [];
-    const releases = (await res.json()) as GitHubReleaseResponse[];
+    const releases = (await res.json()) as ReleaseResponse[];
 
     return releases.flatMap((r) =>
-      r.tag_name?.startsWith("launcher-dev-") ? [r.tag_name.slice(13)] : [],
+      CHANNEL_TAG.test(r.tag_name ?? "") ? [(r.tag_name ?? "").slice(13)] : [],
     );
   } catch {
     return [];
@@ -276,7 +362,7 @@ export async function devBranches(source: UpdateSource): Promise<string[]> {
 
 /**
  * Checks for updates using the official Tauri updater plugin first.
- * Falls back to checking GitHub Releases API if running in browser or if updater is unavailable.
+ * Falls back to the release server's API (checkRelease) only if the updater fails.
  * Null when this launcher is the newest; throws when no release could be found to compare with.
  */
 export async function checkForUpdate(
@@ -297,7 +383,7 @@ export async function checkForUpdate(
 
   if (inTauri && onAndroid) {
     // The chosen channel's manifest in the repository that built it (a fork's) is the one answer:
-    // GitHub's latest release may be another channel's, which this launcher cannot install from.
+    // The server's latest release may be another channel's, which this launcher cannot install from.
     activeAndroidRelease = null;
     const release = await api.updateCheck(channel, branch);
 
@@ -311,12 +397,14 @@ export async function checkForUpdate(
 
     return {
       version: release.version,
+      commit: release.commit,
       tag: `v${release.version}`,
       url:
         older && !source.channel ? `${source.page}/tag/launcher-v${release.version}` : source.page,
       name: `OpenRAC Launcher v${release.version}`,
       body: release.notes,
       publishedAt: release.date,
+      size: release.size,
       canInstallDirectly: !older,
       missingBuild: false,
       switchTo: switching ? channel : null,
@@ -336,28 +424,152 @@ export async function checkForUpdate(
 
         return {
           version: update.version,
+          commit: typeof update.rawJson.commit === "string" ? update.rawJson.commit : "",
           tag: `v${update.version}`,
           url: source.page,
           name: `OpenRAC Launcher v${update.version}`,
           body: update.body ?? "",
           publishedAt: update.date ?? "",
+          size: found.size,
           canInstallDirectly: true,
           missingBuild: false,
           switchTo: switching ? channel : null,
         };
       }
+
+      // The updater read the manifest: this launcher is the newest.
+      return null;
     } catch (e) {
       if (String(e).includes(NO_BUILD_FOR_PLATFORM)) {
-        const release = await checkGitHubRelease(currentVersion, source, switching);
+        const release = await checkRelease(currentVersion, source, switching);
 
         return release && { ...release, missingBuild: true };
       }
 
-      console.warn("Tauri updater check failed, falling back to GitHub release check:", e);
+      console.warn("Tauri updater check failed, falling back to the release server's API:", e);
     }
   }
 
-  return checkGitHubRelease(currentVersion, source, switching);
+  return checkRelease(currentVersion, source, switching);
+}
+
+/** One change in an update: a commit, in words a player can read. */
+export interface Change {
+  hash: string;
+  /** What kind of change it is and what it is about: "Fix · Up Your Arsenal". */
+  about: string;
+  text: string;
+}
+
+/** The kinds of Conventional Commits, as the update screen names them. */
+const KINDS: Record<string, string> = {
+  feat: "New",
+  fix: "Fix",
+  perf: "Faster",
+  docs: "Docs",
+  test: "Tests",
+  ci: "CI",
+  build: "Build",
+  refactor: "Cleanup",
+  chore: "Upkeep",
+};
+/** The scopes whose own word says little. */
+const SCOPES: Record<string, string> = {
+  rac1: "Ratchet & Clank",
+  rac2: "Going Commando",
+  rac3: "Up Your Arsenal",
+  rac4: "Deadlocked",
+  sdk: "Mod SDK",
+  ci: "CI",
+  deps: "Dependencies",
+};
+const capital = (text: string) => text.replace(/^./, (c) => c.toUpperCase());
+
+/** A commit as a change. Null for the merge a release is made of. */
+function readChange({ hash, subject }: UpdateCommit): Change | null {
+  if (/^(chore\(release\)|Merge )/.test(subject)) return null;
+  const [, kind = "", scope = "", rest = subject] =
+    /^([a-z]+)(?:\(([^)]+)\))?!?: (.+)$/.exec(subject) ?? [];
+  const known = KINDS[kind];
+
+  return {
+    hash,
+    about: known ? [known, SCOPES[scope] ?? capital(scope)].filter(Boolean).join(" · ") : "",
+    // The pull request's number says nothing to a player.
+    text: capital((known ? rest : subject).replace(/ \(#\d+\)$/, "")),
+  };
+}
+
+/** What a build is found by in its repository: its commit, else its release's tag. */
+function buildRef(version: string, commit: string | null): string {
+  if (commit) return commit;
+
+  return version.includes("-dev") ? `launcher-dev-${version}` : `launcher-v${version}`;
+}
+
+/** Core's update.rs lists no more commits than this. */
+const MOST_COMMITS = 100;
+
+/** The last update's commits, kept: the ones between two builds never change, so the server is asked
+ *  once for an update, however often the launcher starts before it is installed. */
+const COMMITS_KEY = "openrac-update-commits";
+
+function keptCommits(of: string): UpdateCommit[] | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(COMMITS_KEY) ?? "null") as {
+      of: string;
+      commits: UpdateCommit[];
+    } | null;
+
+    return kept?.of === of && kept.commits.every((c) => c.hash && c.subject) ? kept.commits : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What UPDATE changes in the launcher INFO describes, newest first; ALL of it, or only the newest.
+ *  Nothing when it cannot be told: another channel's build, a server other than Forgejo, or no
+ *  answer. */
+export async function updateChanges(
+  update: UpdateInfo,
+  info: AppInfo,
+): Promise<{ list: Change[]; all: boolean }> {
+  const nothing = { list: [], all: true };
+
+  if (update.switchTo || releaseServer(info.updates).github) return nothing;
+  const from = buildRef(info.version, info.commit);
+  const to = buildRef(update.version, update.commit);
+  const of = `${info.updates.repository} ${from} ${to}`;
+  let commits = keptCommits(of);
+
+  if (!commits) {
+    try {
+      commits = await api.forgeCommits(info.updates.repository, from, to);
+    } catch (e) {
+      console.warn("The update's commits could not be read:", e);
+
+      return nothing;
+    }
+
+    try {
+      localStorage.setItem(COMMITS_KEY, JSON.stringify({ of, commits }));
+    } catch {
+      // Storage refused (a private window): asked again at the next start.
+    }
+  }
+
+  return {
+    list: commits.map(readChange).filter((change) => change !== null),
+    all: commits.length < MOST_COMMITS,
+  };
+}
+
+async function checkBundledPython() {
+  if (await api.launcherPythonBusy()) {
+    throw new Error(
+      "OpenRAC's Python is still in use. Finish or close mod tools such as Import Looks before updating",
+    );
+  }
 }
 
 /**
@@ -378,14 +590,17 @@ export async function installUpdate(onProgress?: UpdateProgressCallback): Promis
     return;
   }
 
-  if (!activeTauriUpdate) {
+  const update = activeTauriUpdate;
+
+  if (!update) {
     throw new Error("No downloaded update available to install");
   }
 
   let totalBytes = 0;
   let downloadedBytes = 0;
 
-  await activeTauriUpdate.downloadAndInstall((event: DownloadEvent) => {
+  await checkBundledPython();
+  await update.download((event: DownloadEvent) => {
     if (event.event === "Started") {
       totalBytes = event.data.contentLength ?? 0;
       onProgress?.({
@@ -414,6 +629,11 @@ export async function installUpdate(onProgress?: UpdateProgressCallback): Promis
       });
     }
   });
+
+  // A tool can start while the package downloads. Check again before
+  // Tauri exits the launcher and hands the update to the installer.
+  await checkBundledPython();
+  await update.install();
 
   onProgress?.({
     stage: "ready",

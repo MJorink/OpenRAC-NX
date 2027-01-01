@@ -34,15 +34,18 @@ ALWAYS = ("spawn_id", "group", "pvar_index")
 
 
 def moby_instances(gameplay: bytes, fmt: games.Format = games.RAC1) -> list[dict]:
-    """Each instance: index, class_id, matrix (column-major 4x4), the
+    """Each instance: index, class_id, light (its light word), matrix (column-major 4x4), the
     Euler angles and scale it came from, and its other fields. The record is the game's
     (fmt.moby: 0x78 bytes in Ratchet & Clank, 0x88 in Going Commando and Up Your Arsenal, 0x70
     in Deadlocked), its table at the gameplay header word fmt.mobys."""
+    start, = unpack("<I", gameplay, fmt.mobys)
+    return moby_records(gameplay, start, fmt) if start else []
+
+
+def moby_records(gameplay: bytes, start: int, fmt: games.Format) -> list[dict]:
+    """The instances of the table at START."""
     layout = fmt.moby
     record_format, size = struct.Struct(layout.layout), layout.size
-    start, = unpack("<I", gameplay, fmt.mobys)
-    if start == 0:
-        return []
     count, = unpack("<i", gameplay, start)
     if count < 0 or start + 0x10 + count * size > len(gameplay):
         raise FormatError(f"moby instance table at {start:#x} does not fit ({count} records)")
@@ -54,7 +57,7 @@ def moby_instances(gameplay: bytes, fmt: games.Format = games.RAC1) -> list[dict
         fields = {k: record[k] for k in ALWAYS}
         fields["colour"] = [record["r"], record["g"], record["b"]]
         fields.update({k: record[k] for k, usual in layout.usual.items() if record[k] != usual})
-        out.append({"index": i, "class_id": record["class_id"], "fields": fields,
+        out.append({"index": i, "class_id": record["class_id"], "fields": fields, "light": record.get("light", 0),
                     "rotation": (record["rx"], record["ry"], record["rz"]), "scale": record["scale"],
                     "matrix": matrix((record["x"], record["y"], record["z"]),
                                      (record["rx"], record["ry"], record["rz"]), record["scale"])})
@@ -110,6 +113,12 @@ def update_roles(table: str) -> dict[str, dict[int, list[int]]]:
     return out
 
 
+def game_sources(decompilation: Path) -> list[Path]:
+    """The C of the primary release (PAL v2.00): src/versions/ holds what other releases have in another form."""
+    root = decompilation / "src"
+    return [p for p in sorted(root.rglob("*.c")) if p.relative_to(root).parts[0] != "versions"]
+
+
 def names_h_symbols(path: Path) -> dict[str, str]:
     """include/names.h and its parts (include/names/): readable name -> func_ symbol."""
     if not path.is_file():
@@ -154,7 +163,7 @@ def moby_logic(level: int) -> dict[int, dict]:
             # A function the decompilation has renamed is defined under its readable name
             # (include/names.h maps each one to its func_ symbol).
             symbol_of = names_h_symbols(DECOMPILATION / "include" / "names.h")
-            sources = ((p, p.read_text(errors="replace", encoding="utf-8")) for p in sorted((DECOMPILATION / "src").rglob("*.c")))
+            sources = ((p, p.read_text(errors="replace", encoding="utf-8")) for p in game_sources(DECOMPILATION))
             where, defined_as = c_definitions(sources, symbol_of)
             for function, classes in update_roles(table.read_text(encoding="utf-8")).items():
                 path, is_c = where.get(function, (None, False))

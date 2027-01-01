@@ -176,4 +176,20 @@ describe("modBadge", () => {
     expect(modBadge(mod({ kind: "script" }), null, false).text).toBe("Sandboxed script");
     expect(modBadge(mod({ state: "refused" }), null, true).text).toBe("Runs code");
   });
+
+  it("names the games a mod reads that are not installed, while it is on", () => {
+    const games = ["Going Commando"];
+
+    expect(modBadge(mod(), "1.1.0", false, games)).toEqual({
+      text: "Needs Going Commando",
+      tone: "warn",
+      hint: "Lock-strafe uses files from Going Commando, which is not installed. Install it too, or the mod may not work.",
+    });
+    expect(modBadge(mod({ enabled: false }), null, false, games).text).toBe("Runs code");
+    expect(modBadge(mod(), null, true, games).text).toBe("Runs code");
+    expect(modBadge(mod({ state: "failed" }), null, false, games).tone).toBe("err");
+    expect(modBadge(mod(), null, false, [...games, "Up Your Arsenal"]).hint).toContain(
+      "Going Commando and Up Your Arsenal, which are not installed. Install them too",
+    );
+  });
 });

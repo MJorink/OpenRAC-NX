@@ -1,0 +1,186 @@
+# Written by port/trespasser/translator/match/release_carry_rac3.py from rac3-pal's table, in NTSC-U's names; do not edit.
+# function, edit, expression (rac3-pal/mp/wide_c.tsv).
+func_001971E8	value MEMBER_JOIN	event->client @ D_001A5E50.slotByClient[event->client]
+func_001971E8	load PENDING_INDEX	D_00241688++
+func_001971E8	also TALKING_LEAVE	event->client before D_001A5E50.clients[slot] = D_001A5E50.clients[D_001A5E50.clientCount - 1]
+func_0019A5A0	load TALKING_READ	D_002417C0->talking |= clientBit
+func_0019A5A0	store TALKING_WRITE	D_002417C0->talking |= clientBit
+func_0019A5A0	load TALKING_READ	D_002417C0->talking &= ~clientBit
+func_0019A5A0	store TALKING_WRITE	D_002417C0->talking &= ~clientBit
+func_0019C400	load TALKING_READ	D_002417C0->talking |= mask
+func_0019C400	store TALKING_WRITE	D_002417C0->talking |= mask
+func_0019C400	load TALKING_READ	D_002417C0->talking &= ~mask
+func_0019C400	store TALKING_WRITE	D_002417C0->talking &= ~mask
+func_L39_006BF598	value TALKING_READ	D_L39_002417C0->talking
+func_L39_006BF598	not bound	i < 8
+func_L39_006BF598	not bound	n >= 8
+func_L39_006BF598	not bound	n < 8
+func_0019A610	also RELEASE_ORDINAL	localIndex before D_002417C0->slot_states[0] #1
+func_0019A610	ea RELEASE_STORE	D_001A5E50.request_clients[slot]
+func_L39_0069DD30	ea RELEASE_TARGET	*p #1
+func_L39_0069DD30	value RELEASE_REPLY	&s
+func_L39_006A3720	ea RELEASE_TARGET	*p #1
+func_L39_006A3720	value RELEASE_REPLY	&s
+func_L39_006C0588	ea RELEASE_TARGET	*e #1
+func_L39_006C0588	value RELEASE_REPLY	&s
+func_L39_006C0588	not bound	k < 8
+func_L39_006C9528	ea RELEASE_TARGET	&D_001A5E50.request_clients[1][i] #1
+func_L39_006C9528	value RELEASE_REPLY	&st
+func_L39_0053DB60	value TEAM_RGB	D_L39_002462A8
+func_L39_0055DD20	value TEAM_RGB	D_L39_002462A8.v
+func_L39_0055DD20	value TEAM_RGB	D_L39_002462A9.v
+func_L39_0055DD20	value TEAM_RGB	D_L39_002462AA.v
+func_L39_005DF130	value TEAM_RGB	D_L39_00246428.v
+func_L39_005DF130	value TEAM_RGB	D_L39_00246429.v
+func_L39_005DF130	value TEAM_RGB	D_L39_0024642A.v
+func_L39_005DF130	value RADAR_LABEL	0x30004 @ label = 0x30004
+func_L39_005DF130	store RADAR_LABEL	label++
+func_L39_005DF130	store RADAR_NEXT	i++ #2
+func_L39_006683A0	value TEAM_RGB	D_L39_002462A8
+func_L39_00669E80	value TEAM_RGB	D_L39_002462A8.v
+func_L39_00669E80	value TEAM_RGB	D_L39_002462A9.v
+func_L39_00669E80	value TEAM_RGB	D_L39_002462AA.v
+func_L40_004252F8	value TEAM_RGB	D_L40_00246448.unk_00
+func_L40_004252F8	value TEAM_RGB	D_L40_00246449.unk_00
+func_L40_004252F8	value TEAM_RGB	D_L40_0024644A.unk_00
+func_L39_0055CB20	value TEAM_MARKER	D_L39_0024B3B8
+func_L39_00669ED0	index TEAM_LABEL	D_L39_002462E8[team]
+func_L39_0054A100	value PROJECTILES	D_L39_003BDE20
+func_L39_0054A2A0	value PROJECTILES	D_L39_003BDD20
+func_L39_0054A2F0	value PROJECTILES	D_L39_003BDE20
+func_L39_0054BE68	value PROJECTILES	D_L39_003BDD20
+func_L39_0063C858	value SLOT_VECTOR	D_L39_002935E0
+func_L39_00632A28	value VISIBILITY	D_L39_0024D018_00632A28
+func_L39_00632A28	index VISIBILITY_ROW	D_L39_0024D018_00632A28[D_L39_00241298]
+func_L39_005DD350	value HUD_GROUPS	arr @ func_L39_005DCF68(arr, scratch)
+func_L39_005DD350	value HUD_MEMBERS	scratch @ func_L39_005DCF68(arr, scratch)
+func_L39_005DD350	value HUD_COUNT	func_L39_005DCF68(arr, scratch)
+func_L39_005DD350	value HUD_HEADERS	D_L39_002417C0->options.team_play
+func_L39_005DD350	ea HUD_ROW	arr[i]
+func_L39_0062DD00	value SLOT_PHASE	ratchet->unk_2544 @ ratchet->unk_2544 != (D_L39_0024112C & 7)
+func_L39_00639FF8	value SLOT_PHASE	o->player_index @ ((D_L39_002412AC + 4) & 7) == o->player_index
+func_L39_0065CBE0	value SLOT_PHASE	s->player_index @ s->player_index == (D_L39_002412AC & 7)
+func_L39_006614D0	value SLOT_PHASE	ratchet->player_index @ ratchet->player_index == (D_PAL_001D5A1C_sda & 7)
+func_L39_0065F0B0	rowptr	&D_001A5A50[selection]
+func_L39_0065F0B0	rowptr	&D_001A5AB0[selection]
+func_L39_0065F0B0	rowptr	&D_001A5B10[selection]
+func_L39_0065FCD0	value EVENT_LOCAL	func_L39_00660120()
+func_L39_00660018	value EVENT_SENDER	kind
+func_L39_00660018	value EVENT_RECEIVE	func_L39_00660120()
+func_L39_006600D8	value EVENT_DISPATCH	event @ event->uid
+func_L39_0066AC78	value EVENT_CLIENT	(event[0] >> 10) & 7
+func_L40_0041CD40	value EVENT_CLIENT	(*event >> 10) & 7
+func_L39_00665B20	value OWNER_NEXT	selection + 1
+func_L39_00669BD0	value OWNER_NEXT	selection + 1
+func_L39_0066D5B8	value WINNER_NAME	func_L39_00669ED0(D_L39_001FD7E8.team)
+func_L39_006A5AA0	value WINNER_NAME	p->names[D_L39_001FD968.unk_1A8] @ func_001206F4(tmp, p->names[D_L39_001FD968.unk_1A8])
+func_L39_006A5AA0	not bound	i < 8
+func_L39_006A4CE8	ea REMATCH	D_L39_002417C0->account_ids[i]
+func_L39_0066DA60	ea DEPARTURE_COUNT	D_L39_0024CFA0
+func_L39_0066E440	ea TEAM_RETAIL	D_L39_001FD968.teams[D_L39_0024CF20[i]->team].count
+func_L39_0066E440	ea TEAM_RETAIL	D_L39_001FD968.teams[D_L39_0024CF20[i]->team].ratings[n]
+func_L39_0066E440	ea TEAM_RETAIL	D_L39_001FD968.teams[D_L39_0024CF20[i]->team].deviations[n]
+func_L39_0066E440	ea TEAM_RETAIL	D_L39_001FD968.teams[D_L39_0024CF20[i]->team].ids[n]
+func_L39_0066F8F8	value PRESENCE_START	seen @ func_0011D534(seen, 0, 8)
+func_L39_0066F8F8	ea PRESENCE	seen[D_L39_0024CF20[i]->team]
+func_L40_00433F50	value PRESENCE_START	mask @ func_0011D534(mask, 0, 8)
+func_L40_00433F50	ea PRESENCE	mask[*o->unk_2558]
+func_L40_00433F50	ea PRESENCE	mask[i]
+func_L40_00433F50	value SYNC_VARS	ctx->pvar
+func_L40_00433F50	ea SYNC_ENTRIES	rec->slot[idx]
+func_L40_00433F50	ea SYNC_ENTRIES	rec->slot[i]
+func_L40_00433F50	ea SYNC_FLAGS	rec->unk_50[i]
+func_L40_00433F50	ea SYNC_VALUES	rec->unk_30[i]
+func_L40_00434168	also SYNC_START	p before func_L39_00669F20(a0, -1, 1)
+func_L40_00433708	value SYNC_CLEAR	a0->pvar
+func_L40_00433708	ea SYNC_ENTRIES	p->unk_58[i]
+func_L40_004338B0	value SYNC_VARS	m->pvar
+func_L40_004338B0	store EVENT_CLIENT	index &= 7
+func_L40_004338B0	ea SYNC_ENTRIES	p->entries[index]
+func_L40_004338B0	index EVENT_CLIENT_WORD	p->values[(msg[0] >> 10) & 7]
+func_L40_004338B0	ea SYNC_VALUES	p->values[(msg[0] >> 10) & 7]
+func_L40_004338B0	value EVENT_CLIENT	(msg[0] >> 10) & 7 @ p->flags[(msg[0] >> 10) & 7]
+func_L40_004338B0	ea SYNC_FLAGS	p->flags[(msg[0] >> 10) & 7]
+func_L40_00433E38	value SYNC_TURN	q @ q == D_001A5E50[2]
+func_L40_00433E38	bound	lim > 8
+func_L40_00433E38	bound	lim = 8
+func_L40_00433E38	bound	q = 7
+func_L40_00413158	also PUSH_CREATE	v before v->sound = -1
+func_L40_00413158	also PUSH_VARS	v before i = 0 #1
+func_L40_00413158	also PUSH_INDEX	i * 4 before D_L40_002494B0[i]
+func_L40_00413158	value PUSH_BANK	v @ v->owner[i]
+func_L40_00413158	value PUSH_BANK	v @ v->push[i]
+func_L40_00413158	value PUSH_BANK	v @ v->spot[i]
+func_L40_00413158	value PUSH_BANK	v @ v->len[i]
+func_L40_00413158	value PUSH_BANK	v @ v->camera_volume_active[i]
+func_L40_00413158	value PUSH_BANK	v @ v->camera_volume[i]
+func_L40_00413158	value PUSH_BANK	v @ v->step[i]
+func_L40_00413158	value SLOT_PHASE	i @ v->owner[i]
+func_L40_00413158	value SLOT_PHASE	i @ v->push[i]
+func_L40_00413158	value SLOT_PHASE	i @ v->spot[i]
+func_L40_00413158	value SLOT_PHASE	i @ v->len[i]
+func_L40_00413158	value SLOT_PHASE	i @ v->camera_volume_active[i]
+func_L40_00413158	value SLOT_PHASE	i @ v->camera_volume[i]
+func_L40_00413158	value SLOT_PHASE	i @ v->step[i]
+func_L40_00413158	not bound	j < 8
+func_L40_00424508	value DAMAGE_MERGE	event @ func_L39_00660240(event, out, 8)
+func_L40_00430870	value DAMAGE_MERGE	event @ func_L39_00660240(event, out_by_player, 8)
+func_L40_00424570	value DAMAGE_WRITE	bytes @ func_L39_006601C8(event, bytes, 8)
+func_L40_00424570	bound	func_L39_006601C8(event, bytes, 8)
+func_L40_004246D8	value DAMAGE_WRITE	damage_by_player @ func_L39_006601C8(func_L39_0066B3C0(turret, 1, 0, 250), damage_by_player, 8)
+func_L40_004246D8	bound	func_L39_006601C8(func_L39_0066B3C0(turret, 1, 0, 250), damage_by_player, 8)
+func_L40_004308D8	value DAMAGE_WRITE	by_player @ func_L39_006601C8(event, by_player, 8)
+func_L40_004308D8	bound	func_L39_006601C8(event, by_player, 8)
+func_L40_004309F8	value DAMAGE_WRITE	bytes @ func_L39_006601C8(func_L39_0066B3C0(moby, 0, 0, 250), bytes, 8)
+func_L40_004309F8	bound	func_L39_006601C8(func_L39_0066B3C0(moby, 0, 0, 250), bytes, 8)
+func_L40_004247A8	value DAMAGE_APPLY	event @ func_L39_00660240(event, &v, 8)
+func_L40_00430AA0	value DAMAGE_APPLY	packet @ func_L39_00660240(packet, bytes, 8)
+func_L40_00424CA8	value DAMAGE_CLEAR	damage_by_player @ func_00388440(damage_by_player, 0, 8)
+func_L40_00424CA8	scratch	damage_by_player[attacker_player->unk_2544]
+func_L40_00430CA0	value DAMAGE_CLEAR	buf @ func_00388440(buf, 0, 8)
+func_L40_00430CA0	scratch	buf[attacker_player->unk_2544]
+func_L39_005D9F60	not bound	i < 8
+func_L39_0066EAF8	not bound	i < 8 #1
+func_L39_006ABA88	not bound	port < 8
+func_L39_006BEC18	not bound	w < 8
+func_L39_006C1930	not bound	k = 7
+func_L39_006C0B58	not bound	func_L39_006C9748(3, d->unk_5F4) >= 8
+func_L40_003F0680	not bound	rec->count < 8
+func_L40_0041CD40	not bound	k < 8
+func_L40_00421FA0	not bound	j < 8
+func_00197588	value UID_NEXT	((D_001A5E50_00197460.client << 28) | (type << 24)) | sequence
+func_L39_0061B088	also UID_MAKER	creator before (((type << 24) | (creator << 28)) | (index & 0xFFF)) | ((generation << 12) & 0xFFF000)
+func_L39_0061B088	value UID_MADE	(((type << 24) | (creator << 28)) | (index & 0xFFF)) | ((generation << 12) & 0xFFF000)
+func_L40_003D5818	value UID_SEEN	player->collector_uid @ player->collector_uid >> 28
+func_L40_003D5818	value UID_CREATOR	player->collector_uid >> 28
+func_L40_004235C0	value UID_SEEN	r->collector_uid @ r->collector_uid >> 28
+func_L40_004235C0	value UID_CREATOR	r->collector_uid >> 28
+func_L40_003EE9D8	value UID_SEEN	v->unk_29C @ v->unk_29C >> 28
+func_L40_003EE9D8	value UID_CREATOR	v->unk_29C >> 28
+func_L40_0040AB18	value UID_SEEN	v->player_uid @ v->player_uid >> 28
+func_L40_0040AB18	value UID_CREATOR	v->player_uid >> 28
+func_L40_0040B638	value UID_SEEN	w @ w >> 28
+func_L40_0040B638	value UID_CREATOR	w >> 28
+func_L39_00675038	value SHOT_SEEN	event.unk_02 @ event.unk_02 & 0xF
+func_L39_00675038	value SHOT_SLOT	event.unk_02 & 0xF
+func_L39_006751D0	ea PUSH_SEEN	event[13]
+func_L39_006751D0	value PUSH_TARGET	event[13] & 0xF
+func_L39_00625720	value PUSH_SLOT	object->unk_2544
+func_L39_0065F000	value PUSH_SLOT	object->unk_2544
+func_L39_00554440	value PLAYER_MOBYS	D_L39_002C2840
+func_L39_00554480	value PLAYER_MOBYS	D_L39_002C2840
+func_L39_005544C0	value PLAYER_MOBYS	D_L39_002C2840
+func_L39_005FD658	value PLAYER_MOBYS	D_L39_002C2840
+func_L39_005FD6D8	value PLAYER_MOBYS	D_L39_002C2840
+func_L39_00521E88	value LAVA_SPLATS	D_L39_0039B340
+func_L39_00521E88	value LAVA_TRAIL	D_L39_00387340
+func_L39_00521E88	value LAVA_POINTS	D_L39_00396D40
+func_L39_00525DD8	value MORPH_BEAMS	D_L39_003B5140
+func_L39_00525E98	value MORPH_BEAMS	D_L39_003B5240
+func_L39_00525E98	value MORPH_STRAND_A	D_L39_003B5840_00525E98
+func_L39_00525E98	value MORPH_STRAND_B	D_L39_003B5E40_00525E98
+func_L39_00525E98	value MORPH_RINGS	D_L39_003B6440
+func_L39_00526B18	value MORPH_STRAND_A	D_L39_003B5840
+func_L39_00526B18	value MORPH_STRAND_B	D_L39_003B5E40
+func_L39_00526B18	value MORPH_RINGS	D_L39_003B6300
+func_L39_00527590	value MORPH_BEAMS	D_L39_003B5140

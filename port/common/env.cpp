@@ -6,6 +6,7 @@
 
 #include "common/env.h"
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstddef>
@@ -25,7 +26,8 @@ constexpr int kHexBase = 16;
 
 // Every variable the port reads, in the order of Var. The descriptions are the short form of
 // DEBUGGING.md's rows, which say more.
-// clang-format off: one variable per row: its names, then how it is read, then what it does.
+// clang-format off: one variable per row: its names, then how it is read, then what it does, then the
+// games that read it when only some do.
 constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::AdpfOff, "OPENRAC_ADPF_OFF",
      Kind::Flag, Truth::Set, "off",
@@ -35,7 +37,8 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      "moby animation; 0 draws every moby in its bind pose"},
     {Var::AnimTrace, "OPENRAC_ANIM_TRACE",
      Kind::Flag, Truth::Set, "off",
-     "each co-op figure's animation as it is posed, on stderr (ATRACE F lines)"},
+     "each co-op figure's animation as it is posed, on stderr (ATRACE F lines)",
+     "rac1"},
     {Var::AsrQuality, "OPENRAC_ASR_QUALITY",
      Kind::Text, Truth::NotAFlag, "quality",
      "Arm ASR's shader quality: quality, balanced or performance"},
@@ -45,6 +48,15 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::AudioDump, "OPENRAC_AUDIO_DUMP",
      Kind::Text, Truth::NotAFlag, "off",
      "FILE: the output's mix, as the device gets it, written to a WAV file (48 kHz, 16 bits, stereo)"},
+    {Var::AudioEffects, "OPENRAC_AUDIO_EFFECTS",
+     Kind::Text, Truth::NotAFlag, "the player's",
+     "NAME,...: the taunter engine's effects that are on, in place of the player's choice; in a match as with that"},
+    {Var::AudioFilter, "OPENRAC_AUDIO_FILTER",
+     Kind::Text, Truth::NotAFlag, "clean",
+     "clean or original: how the sound engine reads sounds and recordings between their frames, over the player's setting"},
+    {Var::AudioOutput, "OPENRAC_AUDIO_OUTPUT",
+     Kind::Text, Truth::NotAFlag, "device",
+     "device or none: none plays to nobody at the sound's own pace, as SDL_AUDIO_DRIVER=dummy does"},
     {Var::AudioReverb, "OPENRAC_AUDIO_REVERB",
      Kind::Flag, Truth::UnlessZero, "on",
      "the reverb the game sets for its tones (snd_SetReverbEx); 0 leaves it out, for comparison"},
@@ -60,7 +72,8 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::Camera, "OPENRAC_CAMERA",
      Kind::Text, Truth::NotAFlag, "the game's",
      "X,Y,Z,FX,FY,FZ: the camera's eye and forward written over the game's before each view build; "
-     "or cN@X,...;cN@X,...: each view held from N window frames after control (rac1)"},
+     "or cN@X,...;cN@X,...: each view held from N window frames after control (rac1)",
+     "rac1"},
     {Var::CameraInstanceCullOff, "OPENRAC_CAMERA_INSTANCE_CULL_OFF",
      Kind::Flag, Truth::Set, "off",
      "profiling reference: aggregate-group camera culling"},
@@ -79,16 +92,30 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::CollCheck, "OPENRAC_COLL_CHECK",
      Kind::Integer, Truth::NotAFlag, "off",
      "N: each collision query also runs the kernel's own instructions and differences go to "
-     "stderr; all memory compared every Nth query (1: never)"},
+     "stderr; all memory compared every Nth query (1: never)",
+     "rac1"},
     {Var::CollCheckPrint, "OPENRAC_COLL_CHECK_PRINT",
      Kind::Integer, Truth::NotAFlag, "400",
-     "how many [coll-check] difference lines are printed"},
+     "how many [coll-check] difference lines are printed",
+     "rac1"},
     {Var::CollTrace, "OPENRAC_COLL_TRACE",
      Kind::Flag, Truth::Set, "off",
-     "collision queries and hits by kind, totals on stderr every 2000 queries"},
+     "collision queries and hits by kind, totals on stderr every 2000 queries",
+     "rac1"},
     {Var::ControlFrames, "OPENRAC_CONTROL_FRAMES",
      Kind::Integer, Truth::NotAFlag, "never",
      "the run ends this many frames after the player gets control"},
+    {Var::ControlMovies, "OPENRAC_CONTROL_MOVIES",
+     Kind::Flag, Truth::Set, "off",
+     "with --control, the movies play too: they are left out else"},
+    {Var::CoopRoom, "OPENRAC_COOP_ROOM",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Size Matters: SERVER[:PORT][/CODE] plays with one other player over an OpenRAC server",
+     "rac5"},
+    {Var::CoopTest, "OPENRAC_COOP_TEST",
+     Kind::Text, Truth::NotAFlag, "off",
+     "test only: PORT:SEAT:SEATS[:DELAY[:MS:LOST]] plays with other programs of this machine",
+     "rac5"},
     {Var::CrashTest, "OPENRAC_CRASH_TEST",
      Kind::Text, Truth::NotAFlag, "none",
      "KIND:FRAME: stops the program on purpose at that frame, to test the crash report"},
@@ -124,7 +151,7 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      "writes what the game asked to draw and the port did not to that JSON file, per level"},
     {Var::DumpDraws, "OPENRAC_DUMP_DRAWS",
      Kind::Text, Truth::NotAFlag, "none",
-     "N or N-M: the 2D path's draws of those ticks, in the log"},
+     "N, N-M or N-M/STEP: the 2D path's draws of those ticks, and where each text and picture ended up, in the log"},
     {Var::DumpRam, "OPENRAC_DUMP_RAM",
      Kind::Integer, Truth::NotAFlag, "never",
      "writes the game's main memory to ram_FRAME.bin at that frame"},
@@ -137,21 +164,24 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::DumpTextures, "OPENRAC_DUMP_TEXTURES",
      Kind::Path, Truth::NotAFlag, "none",
      "writes every texture once to that folder as <hash>.png, the names a texture pack uses"},
-    {Var::DumpVif, "OPENRAC_DUMP_VIF",
-     Kind::Path, Truth::NotAFlag, "none",
-     "writes the VIF data of the frame's display list to that file"},
     {Var::EarlyLightingOff, "OPENRAC_EARLY_LIGHTING_OFF",
      Kind::Flag, Truth::Set, "off",
      "reference: full-resolution GI and cascades (reload the level)"},
+    {Var::EarlyUpscale, "OPENRAC_EARLY_UPSCALE",
+     Kind::Flag, Truth::NotEmptyOrZero, "off (desktop test only)",
+     "exercise the Android early GI compute resolve on desktop Vulkan"},
     {Var::EffectPairsOff, "OPENRAC_EFFECT_PAIRS_OFF",
      Kind::Flag, Truth::Set, "off",
      "reference: effect quads that take turns with two textures are drawn one texture a draw"},
     {Var::EffectQuadsOff, "OPENRAC_EFFECT_QUADS_OFF",
      Kind::Flag, Truth::Set, "off",
      "the effect quads (glows, beams, particles) are not drawn: the display list does not hold them, for regress.py oracle"},
+    {Var::EmbreeMaxIsa, "OPENRAC_EMBREE_MAX_ISA",
+     Kind::Text, Truth::NotAFlag, "the CPU's best",
+     "the probe baker's Embree uses at most this instruction set (sse2, sse4.2, avx, avx2, avx512); the baker pin tests set sse2"},
     {Var::Enhanced, "OPENRAC_ENHANCED",
      Kind::Flag, Truth::One, "on when OPENRAC_PROBE_GI names a bake",
-     "enhanced rendering: 1 turns it on, any other value off"},
+     "enhanced rendering: 1 turns it on, any other value off; it wins over the setting"},
     {Var::FocusedPacing, "OPENRAC_FOCUSED_PACING",
      Kind::Flag, Truth::Set, "off",
      "frames paced as a focused window's in the background too (no hold to the tick)"},
@@ -164,6 +194,9 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::FrameLog, "OPENRAC_FRAME_LOG",
      Kind::Text, Truth::NotAFlag, "none",
      "FROM-TO or N: what each tick in that range drew, in the log"},
+    {Var::Freecam, "OPENRAC_FREECAM",
+     Kind::Text, Truth::NotAFlag, "the game's view",
+     "X,Y,Z,DX,DY,DZ: the freecam stands there, looking that way, in every online match"},
     {Var::FurView, "OPENRAC_FUR_VIEW",
      Kind::Integer, Truth::NotAFlag, "0",
      "enhanced Ratchet fur diagnostic at start: 1 coverage mask, 2 groom directions, 3 detail normals"},
@@ -173,18 +206,15 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::GamesRoot, "OPENRAC_GAMES_ROOT",
      Kind::Path, Truth::NotAFlag, "<install>/active",
      "the folder the installed games sit in (<game>/data each), for the mods' game_data_dir; beside --data when not given"},
+    {Var::GameLightShadersOff, "OPENRAC_GAME_LIGHT_SHADERS_OFF",
+     Kind::Flag, Truth::Set, "off",
+     "reference: the full mesh shaders where only the game's own light is drawn"},
     {Var::Give, "OPENRAC_GIVE",
      Kind::Text, Truth::NotAFlag, "none",
      "WHAT[@FRAME],...: gives the hero all, weapons, gadgets, bolts:N, xp (rac3: owned guns to their next level) or an item, FRAME frames after control"},
     {Var::GlApi, "OPENRAC_GL_API",
-     Kind::Text, Truth::NotAFlag, "desktop (es on Android)",
-     "the graphics API: es, desktop, vulkan or metal"},
-    {Var::GlHideExtensions, "OPENRAC_GL_HIDE_EXTENSIONS",
-     Kind::Text, Truth::NotAFlag, "none",
-     "NAME,...: the renderer acts as if the driver lacked these GL extensions"},
-    {Var::GlProgramCache, "OPENRAC_GL_PROGRAM_CACHE",
-     Kind::Text, Truth::NotAFlag, "the cache folder's gl_programs",
-     "where OpenGL keeps its compiled programs between runs; off (or 0, none) compiles every one"},
+     Kind::Text, Truth::NotAFlag, "vulkan, or OpenGL on a device without Vulkan 1.1",
+     "vulkan, desktop (OpenGL 4.1) or es (OpenGL ES 3.2): what the game draws with, and nothing else"},
     {Var::Gpu, "OPENRAC_GPU",
      Kind::Text, Truth::NotAFlag, "the discrete card (Linux)",
      "integrated: the system chooses the graphics card (Linux)"},
@@ -232,6 +262,9 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::Hidden, "OPENRAC_HIDDEN",
      Kind::Flag, Truth::Set, "off",
      "with --window, the window is drawn but never shown"},
+    {Var::HideFormats, "OPENRAC_HIDE_FORMATS",
+     Kind::Text, Truth::NotAFlag, "none",
+     "NAME,...: the renderer acts as if the device took none of these textures: bc, astc, astc-hdr"},
     {Var::HidePasses, "OPENRAC_HIDE_PASSES",
      Kind::Text, Truth::NotAFlag, "none",
      "NAME,...: the renderer's passes of those names are not drawn"},
@@ -243,7 +276,8 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      "each tick that took over 1.25 tick times, in the log"},
     {Var::HitLog, "OPENRAC_HIT_LOG",
      Kind::Flag, Truth::Set, "off",
-     "each hit sphere with a template, and the mobys it listed, on stderr"},
+     "each hit sphere with a template, and the mobys it listed, on stderr",
+     "rac1"},
     {Var::IdentityKey, "OPENRAC_IDENTITY_KEY",
      Kind::Text, Truth::NotAFlag, "none",
      "this installation's key for co-op bans, set by the launcher (openrac_api.identity_key)"},
@@ -255,32 +289,66 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      "the hero is put back at full health each tick"},
     {Var::ItemsDebug, "OPENRAC_ITEMS_DEBUG",
      Kind::Flag, Truth::UnlessZero, "off",
-     "what the hero and each co-op figure hold and the shots they fire, on stderr"},
+     "what the hero and each co-op figure hold and the shots they fire, on stderr",
+     "rac1"},
     {Var::Keys, "OPENRAC_KEYS",
      Kind::Text, Truth::NotAFlag, "none",
      "FRAME[+HELD]:ACTION,... or @FILE: scripted keys, held keys, pointer movement and wheel"},
+    {Var::LauncherPid, "OPENRAC_LAUNCHER_PID",
+     Kind::Integer, Truth::NotAFlag, "none",
+     "the launcher's process id, which takes the focus back when the player quits"},
     {Var::LauncherVersion, "OPENRAC_LAUNCHER_VERSION",
      Kind::Text, Truth::NotAFlag, "unknown (CLI)",
      "running launcher's version for enhanced bake diagnostics"},
     {Var::ListStream, "OPENRAC_LIST_STREAM",
      Kind::Path, Truth::NotAFlag, "none",
      "appends every tick's display list to that file, for the PS2 model (openrac-gsref)"},
+    {Var::LiveGuest, "OPENRAC_LIVE_GUEST",
+     Kind::Text, Truth::NotAFlag, "none",
+     "Deadlocked tests: the guest login for the test client"},
+    {Var::LiveHome, "OPENRAC_LIVE_HOME",
+     Kind::Path, Truth::NotAFlag, "none",
+     "Deadlocked tests: the test client's data folder"},
+    {Var::LiveLeave, "OPENRAC_LIVE_LEAVE",
+     Kind::Integer, Truth::NotAFlag, "none",
+     "Deadlocked tests: when the test client leaves a match early"},
+    {Var::LiveLog, "OPENRAC_LIVE_LOG",
+     Kind::Flag, Truth::Set, "off",
+     "Deadlocked tests: writes the test client's chat activity to stderr"},
+    {Var::LivePads, "OPENRAC_LIVE_PADS",
+     Kind::Flag, Truth::Set, "off",
+     "Deadlocked tests: the test client's room takes controllers only"},
+    {Var::LiveSign, "OPENRAC_LIVE_SIGN",
+     Kind::Text, Truth::NotAFlag, "none",
+     "Deadlocked tests: the command that answers a test login challenge"},
+    {Var::LiveSleep, "OPENRAC_LIVE_SLEEP",
+     Kind::Integer, Truth::NotAFlag, "none",
+     "Deadlocked tests: when the test client stops responding to the server"},
+    {Var::LiveTalk, "OPENRAC_LIVE_TALK",
+     Kind::Flag, Truth::Set, "off",
+     "Deadlocked tests: turns on chat and pings in the test match"},
     {Var::Log, "OPENRAC_LOG",
      Kind::Text, Truth::NotAFlag, "info",
      "the log's level: verbose or debug"},
     {Var::MapWatch, "OPENRAC_MAP_WATCH",
      Kind::Flag, Truth::Set, "off",
-     "rac2 NTSC v1.01: logs a level's map run list and the first frame it is damaged (T-41)"},
+     "rac2 NTSC v1.01: logs a level's map run list and the first frame it is damaged (T-41)",
+     "rac2"},
     {Var::MeatProxyReview, "OPENRAC_MEAT_PROXY_REVIEW",
      Kind::Path, Truth::NotAFlag, "meat-proxy-review.json in the system temp folder",
      "JSON task queue and saved feedback for the developer review panel"},
+    {Var::MemorySums, "OPENRAC_MEMORY_SUMS",
+     Kind::Path, Truth::NotAFlag, "none",
+     "Size Matters: checksums of the game's memory at every vertical blank, to compare two runs",
+     "rac5"},
     {Var::Menu, "OPENRAC_MENU",
      Kind::Text, Truth::NotAFlag, "closed",
      "TAB[@TICK] (graphics, enhanced, game, controls, developer, or a mod's tab's title): the menu open on that tab at that tick"},
     {Var::MobyExtra, "OPENRAC_MOBY_EXTRA",
      Kind::Integer, Truth::NotAFlag, "none",
      "Going Commando: N more spare moby slots (at most 1,024) in every level loaded, as a mod's "
-     "moby_pool_raise asks; a mod's own request wins"},
+     "moby_pool_raise asks; a mod's own request wins",
+     "rac2"},
     {Var::MobyLog, "OPENRAC_MOBY_LOG",
      Kind::Text, Truth::NotAFlag, "none",
      "N[:RADIUS]: every N ticks, the mobys near the hero, in the log"},
@@ -301,7 +369,7 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      "Windows: the game and the window pump in one loop, not in fibers"},
     {Var::NoRender, "OPENRAC_NO_RENDER",
      Kind::Flag, Truth::Set, "off",
-     "no frame is drawn or presented (the game's tick, net and scripted pad run as always): for the extra clients of a many-player test"},
+     "no frame is drawn or presented (the game's tick, net and scripted pad run as always): for the extra clients of a many-player test; shots: only the frames up to each OPENRAC_SHOT are drawn"},
     {Var::OpaqueColourBatchOff, "OPENRAC_OPAQUE_COLOUR_BATCH_OFF",
      Kind::Flag, Truth::Set, "off",
      "reference: opaque colour in per-layer order"},
@@ -320,6 +388,9 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::Pacing, "OPENRAC_PACING",
      Kind::Flag, Truth::Set, "off",
      "each frame shown and when, in the log"},
+    {Var::PassTape, "OPENRAC_PASS_TAPE",
+     Kind::Text, Truth::NotAFlag, "Adreno before 650",
+     "1 or 0: whether Vulkan passes are kept on the CPU, not in secondary buffers (vk-pass-tape)"},
     {Var::PauseAt, "OPENRAC_PAUSE_AT",
      Kind::Text, Truth::NotAFlag, "none",
      "TICK[:FRAMES]: pauses the game at that window frame"},
@@ -332,25 +403,41 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::PickTrace, "OPENRAC_PICK_TRACE",
      Kind::Text, Truth::NotAFlag, "off",
      "1 or ITEM,...: Going Commando's widened target picks that took an enemy off screen, on "
-     "stderr; the items listed widened as if a mod asked"},
+     "stderr; the items listed widened as if a mod asked",
+     "rac2"},
+    {Var::PlainServer, "OPENRAC_PLAIN_SERVER",
+     Kind::Text, Truth::NotAFlag, "none",
+     "One private HOST:PORT explicitly configured for legacy clear text"},
+    {Var::PlayerName, "OPENRAC_PLAYER_NAME",
+     Kind::Text, Truth::NotAFlag, "Player",
+     "Up Your Arsenal: the local online record's name on a card without a profile"},
     {Var::PlayTrace, "OPENRAC_PLAY_TRACE",
      Kind::Text, Truth::NotAFlag, "off",
-     "WHAT,...: Going Commando's play calls run without a mod, on stderr (PTRACE lines)"},
+     "WHAT,...: Going Commando's play calls run without a mod, on stderr (PTRACE lines)",
+     "rac2 rac3"},
     {Var::PlayTraceSave, "OPENRAC_PLAY_TRACE_SAVE",
      Kind::Path, Truth::NotAFlag, "none",
-     "the file OPENRAC_PLAY_TRACE's capture writes its save to"},
+     "the file OPENRAC_PLAY_TRACE's capture writes its save to",
+     "rac2"},
     {Var::Press, "OPENRAC_PRESS",
      Kind::Text, Truth::NotAFlag, "none",
      "FRAME:MASK:FRAMES[:LX:LY[:RX:RY]],...: pad buttons on port 0 by script"},
     {Var::Press2, "OPENRAC_PRESS2",
      Kind::Text, Truth::NotAFlag, "none",
-     "FRAME:MASK:FRAMES,...: pad buttons on port 1 by script (a second local player)"},
+     "as OPENRAC_PRESS, for port 1 (a second local player)"},
+    {Var::Press3, "OPENRAC_PRESS3",
+     Kind::Text, Truth::NotAFlag, "none",
+     "as OPENRAC_PRESS, for port 2 (a third local player)"},
+    {Var::Press4, "OPENRAC_PRESS4",
+     Kind::Text, Truth::NotAFlag, "none",
+     "as OPENRAC_PRESS, for port 3 (a fourth local player)"},
     {Var::ProbeBacklight, "OPENRAC_PROBE_BACKLIGHT",
      Kind::Flag, Truth::One, "off",
      "the original back-light factors added to the probe GI's direct lighting"},
-    {Var::ProbeComputeOff, "OPENRAC_PROBE_COMPUTE_OFF",
-     Kind::Flag, Truth::Set, "off",
-     "the CPU/frustum probe selector in place of compute coverage"},
+    {Var::ProbeBricks, "OPENRAC_PROBE_BRICKS",
+     Kind::Path, Truth::NotAFlag, "beside the bake", "diffuse GI hash-brick sidecar (0: sparse fallback only)"},
+    {Var::ProbeBrickDebug, "OPENRAC_PROBE_BRICK_DEBUG",
+     Kind::Integer, Truth::NotAFlag, "0", "brick GI: 1 candidate count, 2 contributors, 3 support, 4 overflow, 5 brick faces"},
     {Var::ProbeDense, "OPENRAC_PROBE_DENSE",
      Kind::Path, Truth::NotAFlag, "none",
      "a finer local probe bake (.orpg) beside the level's (0: none)"},
@@ -375,27 +462,37 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::ProbeSpheres, "OPENRAC_PROBE_SPHERES",
      Kind::Text, Truth::NotAFlag, "off",
      "1 or xray: selected probe positions; all: resident positions and every volume bound"},
-    {Var::ProbeTiledReference, "OPENRAC_PROBE_TILED_REFERENCE",
-     Kind::Flag, Truth::Set, "off",
-     "reference: every resident probe volume evaluated per fragment, not tile masks"},
     {Var::ProbeView, "OPENRAC_PROBE_VIEW",
      Kind::Text, Truth::NotAFlag, "combined",
      "the probe GI's view: original, combined, indirect, direct or coverage"},
-    {Var::ProbeZeroWeightReference, "OPENRAC_PROBE_ZERO_WEIGHT_REFERENCE",
+    {Var::ProfileMobyColour, "OPENRAC_PROFILE_MOBY_COLOUR",
      Kind::Flag, Truth::Set, "off",
-     "profiling reference: probe atlas reads for zero-weight valid corners"},
+     "profile CPU material preparation, graph setup and draw recording for moby colour"},
     {Var::PvsOff, "OPENRAC_PVS_OFF",
      Kind::Flag, Truth::Set, "off",
      "profiling reference: no baked camera visibility (Vulkan)"},
     {Var::Rac2DeathTrace, "OPENRAC_RAC2_DEATH_TRACE",
      Kind::Flag, Truth::NotEmptyOrZero, "off",
      "Going Commando: how Siberius's cart riders, shooters and claws die, on stderr"},
+    {Var::Rac3Backdrop, "OPENRAC_RAC3_BACKDROP",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Pin the online menu camera to LEVEL:SECONDS for a repeatable picture"},
+    {Var::Rac3Bot, "OPENRAC_RAC3_BOT",
+     Kind::Text, Truth::NotAFlag, "off",
+     "This game is a bot of an online room (Up Your Arsenal). A player's game sets it for the copies "
+     "it starts"},
+    {Var::Rac3Bots, "OPENRAC_RAC3_BOTS",
+     Kind::Text, Truth::NotAFlag, "off",
+     "The bots a hosted online room gets, for tests (Up Your Arsenal)"},
     {Var::Rac3Chains, "OPENRAC_RAC3_CHAINS",
      Kind::Integer, Truth::NotAFlag, "off",
      "Up Your Arsenal: the VIF codes of the first N display lists sent, on stderr"},
     {Var::Rac3FlightLog, "OPENRAC_RAC3_FLIGHT_LOG",
      Kind::Flag, Truth::NotEmptyOrZero, "off",
      "Up Your Arsenal: each pass of the boot program's loading flight (scene, tick, approach), on stderr"},
+    {Var::Rac3FrontDemo, "OPENRAC_RAC3_FRONT_DEMO",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Up Your Arsenal online, test only: SCREEN, the online screens over a made-up server, starting on that one"},
     {Var::Rac3Hero, "OPENRAC_RAC3_HERO",
      Kind::Path, Truth::NotAFlag, "none",
      "Up Your Arsenal: the hero's state words in a level, a line when they change, to that file (- stderr)"},
@@ -404,7 +501,7 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      "Up Your Arsenal: seconds the loading flight plays before the level's files count as read (0 loads at once)"},
     {Var::Rac3MaxPlayers, "OPENRAC_RAC3_MAX_PLAYERS",
      Kind::Text, Truth::NotAFlag, "the create page's",
-     "Up Your Arsenal online: 9-24, the players a game this console hosts takes (PAL)"},
+     "Lower the Up Your Arsenal online player limit (2-24, subject to disc and server limits)"},
     {Var::Rac3MenuLog, "OPENRAC_RAC3_MENU_LOG",
      Kind::Path, Truth::NotAFlag, "none",
      "Up Your Arsenal: the front end's state and printed strings, a line a frame, to that file"},
@@ -414,15 +511,45 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::Rac3MpFixesLog, "OPENRAC_RAC3_MP_FIXES_LOG",
      Kind::Flag, Truth::NotEmptyOrZero, "off",
      "Up Your Arsenal multiplayer maps: each stock-bug fix the first times it acts, in the log"},
+    {Var::Rac3MpHostTrusted, "OPENRAC_RAC3_MP_HOST_TRUSTED",
+     Kind::Flag, Truth::NotEmptyOrZero, "off",
+     "Up Your Arsenal online, test only: the host's Host for trusted players only switch starts on"},
+    {Var::Rac3MpInvitation, "OPENRAC_RAC3_MP_INVITATION",
+     Kind::Path, Truth::NotAFlag, "none",
+     "Up Your Arsenal online, test only: a file whose first line, host:port [CODE], stands in for an invitation opened in the launcher"},
+    {Var::Rac3MpProbe, "OPENRAC_RAC3_MP_PROBE",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Up Your Arsenal online, test only: SECONDS, every SECONDS of a match one \"probe\" log line per player, networked unit and synced object"},
+    {Var::Rac3MpProbeArm, "OPENRAC_RAC3_MP_PROBE_ARM",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Up Your Arsenal online, test only: ID,ID,.../SECONDS, gives the local hero each weapon in turn with endless ammo"},
+    {Var::Rac3MpProbeDuel, "OPENRAC_RAC3_MP_PROBE_DUEL",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Up Your Arsenal online, test only: a distance, keeps the local hero that far behind the first remote one"},
+    {Var::Rac3MpProbeEvents, "OPENRAC_RAC3_MP_PROBE_EVENTS",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Up Your Arsenal online, test only: 1 leaves one free network event record a frame"},
+    {Var::Rac3MpProbeFlags, "OPENRAC_RAC3_MP_PROBE_FLAGS",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Up Your Arsenal online, test only: take|home|die|back@SECONDS[+...], what the local hero does with a flag"},
+    {Var::Rac3MpProbeRide, "OPENRAC_RAC3_MP_PROBE_RIDE",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Up Your Arsenal online, test only: 1 puts a local hero on foot at the first empty vehicle"},
+    {Var::Rac3MpProbeSpawns, "OPENRAC_RAC3_MP_PROBE_SPAWNS",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Up Your Arsenal online, test only: 1 logs where each slot would start at the map's spawn points"},
+    {Var::Rac3MpProbeWarp, "OPENRAC_RAC3_MP_PROBE_WARP",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Up Your Arsenal online, test only: SLOT:X,Y,Z@SECONDS[+...], moves the local hero of that settings slot there once"},
+    {Var::Rac3MpScreens, "OPENRAC_RAC3_MP_SCREENS",
+     Kind::Flag, Truth::NotEmptyOrZero, "off",
+     "Up Your Arsenal multiplayer menus: each change of level 39's screen stack and each menu event, in the log"},
     {Var::Rac3MpStock, "OPENRAC_RAC3_MP_STOCK",
      Kind::Flag, Truth::NotEmptyOrZero, "off",
      "Up Your Arsenal multiplayer maps: the game's own code, none of the port's stock-bug fixes"},
     {Var::Rac3MpUi, "OPENRAC_RAC3_MP_UI",
      Kind::Path, Truth::NotAFlag, "none",
-     "Up Your Arsenal online: a UI description file the lobby screens use in place of the vanilla one"},
-    {Var::Rac3MpUiMock, "OPENRAC_RAC3_MP_UI_MOCK",
-     Kind::Text, Truth::NotAFlag, "0",
-     "Up Your Arsenal online: N made-up players added to the native staging and score lists"},
+     "Up Your Arsenal online: a server description file, its texts and limits used until a server sends one"},
     {Var::Rac3NetLog, "OPENRAC_RAC3_NET_LOG",
      Kind::Flag, Truth::NotEmptyOrZero, "off",
      "Up Your Arsenal online: every lobby message and game room packet, in the log"},
@@ -432,9 +559,57 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::Rac3Profile, "OPENRAC_RAC3_PROFILE",
      Kind::Text, Truth::NotAFlag, "none",
      "Up Your Arsenal online: NAME[:PASSWORD], a profile for a card without one, logged in with once"},
-    {Var::Rac3StripTrace, "OPENRAC_RAC3_STRIP_TRACE",
-     Kind::Flag, Truth::Set, "off",
-     "Up Your Arsenal: every 256 hand-built strips, how many went to the window natively and why not"},
+    {Var::Rac4Backdrop, "OPENRAC_RAC4_BACKDROP",
+     Kind::Text, Truth::NotAFlag, "red+match",
+     "Deadlocked: what stands behind the multiplayer menus: arena, red or black; with +match, GAME SCORE's is the match"},
+    {Var::Rac4Coop, "OPENRAC_RAC4_COOP",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Deadlocked, test only: PORT:SEAT:SEATS:LEVEL:MISSION:DELAY[:MS:LOST] plays a co-op level with other programs of this machine"},
+    {Var::Rac4CoopDemo, "OPENRAC_RAC4_COOP_DEMO",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Deadlocked online co-op, test only: play, one, two, wait, pause, back, lost, alone or gone: made-up partners in the campaign"},
+    {Var::Rac4CoopHeroes, "OPENRAC_RAC4_COOP_HEROES",
+     Kind::Text, Truth::NotAFlag, "2",
+     "Deadlocked, for scripted runs: 2, 3 or 4 heroes in the campaign's co-op levels, over the setting game_coop_heroes"},
+    {Var::Rac4FrontDemo, "OPENRAC_RAC4_FRONT_DEMO",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Deadlocked online, test only: SCREEN, the online screens over a made-up server, starting on that one"},
+    {Var::Rac4Language, "OPENRAC_RAC4_LANGUAGE",
+     Kind::Integer, Truth::NotAFlag, "off",
+     "Deadlocked, test only: 0 to 7, the block of texts every level is loaded with"},
+    {Var::Rac4LoadSeconds, "OPENRAC_RAC4_LOAD_SECONDS",
+     Kind::Text, Truth::NotAFlag, "8",
+     "Deadlocked: seconds the flight between levels plays before the level's files count as read (0 loads at once)"},
+    {Var::Rac4MenuLog, "OPENRAC_RAC4_MENU_LOG",
+     Kind::Path, Truth::NotAFlag, "none",
+     "Deadlocked: the interface's state and printed strings, a line a frame, to that file"},
+    {Var::Rac4MpDuel, "OPENRAC_RAC4_MP_DUEL",
+     Kind::Integer, Truth::NotAFlag, "off",
+     "Deadlocked online, test only: a played match ends after that many kills, and the others keep to the host's hero"},
+    {Var::Rac4MpPlay, "OPENRAC_RAC4_MP_PLAY",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Deadlocked online, test only: host ADDRESS NAME PLAYERS MAP MODE [TEAMS], or join ADDRESS NAME, plays a match with no menu"},
+    {Var::Rac4MpRules, "OPENRAC_RAC4_MP_RULES",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Deadlocked online, test only: OFFSET=VALUE,... over the rules of the match that OPENRAC_RAC4_MP_PLAY makes"},
+    {Var::Rac4MpScript, "OPENRAC_RAC4_MP_SCRIPT",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Deadlocked online, test only: SECONDS COMMAND;... what this console's hero does in a match (mp_probe_script.c)"},
+    {Var::Rac4NetLog, "OPENRAC_RAC4_NET_LOG",
+     Kind::Flag, Truth::NotEmptyOrZero, "off",
+     "Deadlocked online: the match's pings and chat between the consoles, in the log"},
+    {Var::Rac4Next, "OPENRAC_RAC4_NEXT",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Deadlocked, test only: FRAME:LEVEL[:MISSION],... sends the game to those levels at those window frames"},
+    {Var::Rac4Show, "OPENRAC_RAC4_SHOW",
+     Kind::Text, Truth::NotAFlag, "off",
+     "Deadlocked, test only: FRAMES:NUMBER,... shows each of these texts in the prompt box for so many frames"},
+    {Var::Rac4Steps, "OPENRAC_RAC4_STEPS",
+     Kind::Flag, Truth::One, "off",
+     "Deadlocked, test only: the game's steps and the match's clock beside the computer's clock, a line a second"},
+    {Var::Rac4Texts, "OPENRAC_RAC4_TEXTS",
+     Kind::Path, Truth::NotAFlag, "none",
+     "Deadlocked, test only: every text the game finds in each level loaded, written to that file"},
     {Var::Reach, "OPENRAC_REACH",
      Kind::Path, Truth::NotAFlag, "none",
      "the functions without C this run reached, written to that file"},
@@ -446,7 +621,7 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      "log one diagnostic frame graph at the first nonempty Vulkan presentation"},
     {Var::RenderOptOff, "OPENRAC_RENDER_OPT_OFF",
      Kind::Text, Truth::NotAFlag, "none",
-     "NAME,NAME or all: render optimisations of renderer/settings/render_opt.h switched off, for comparing"},
+     "NAME,NAME or all: render optimisations of polaris/core/settings/render_opt.h switched off, for comparing"},
     {Var::RenderThread, "OPENRAC_RENDER_THREAD",
      Kind::Flag, Truth::UnlessZero, "on (Vulkan)",
      "record the Vulkan world on a bounded render worker; 0 uses synchronous rendering"},
@@ -467,16 +642,13 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      "experimental toroidal static caches for the sun cascades"},
     {Var::Server, "OPENRAC_SERVER",
      Kind::Text, Truth::NotAFlag, "hub.openrac.dev:7177",
-     "HOST[:PORT] of the OpenRAC hub Up Your Arsenal's online play logs in at"},
-    {Var::ShaderDir, "OPENRAC_SHADER_DIR",
-     Kind::Path, Truth::NotAFlag, "the build's source tree",
-     "where a shader reload reads the files"},
+     "HOST[:PORT] of the OpenRAC hub that online play and Size Matters' rooms go by"},
+    {Var::Session, "OPENRAC_SESSION",
+     Kind::Text, Truth::NotAFlag, "none",
+     "ID:PROTOCOL of a play the launcher started: the game writes when it shows and when it quits"},
     {Var::ShaderPackageStrict, "OPENRAC_SHADER_PACKAGE_STRICT",
      Kind::Flag, Truth::One, "off",
      "refuse runtime Vulkan shader compilation and require the shipped shader package"},
-    {Var::ShaderReload, "OPENRAC_SHADER_RELOAD",
-     Kind::Integer, Truth::NotAFlag, "never",
-     "reloads every shader program at that window frame"},
     {Var::ShadowAtlasOff, "OPENRAC_SHADOW_ATLAS_OFF",
      Kind::Flag, Truth::Set, "off",
      "reference: separate shadow targets and per-map submission"},
@@ -510,9 +682,15 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::ShowMissing, "OPENRAC_SHOW_MISSING",
      Kind::Flag, Truth::Set, "off",
      "primitives whose texture is missing are drawn with the magenta placeholder"},
+    {Var::Signer, "OPENRAC_SIGNER",
+     Kind::Text, Truth::NotAFlag, "none",
+     "the launcher's login pipe or app-private socket for online play"},
     {Var::SkipScenes, "OPENRAC_SKIP_SCENES",
      Kind::Flag, Truth::One, "off",
      "in-game scenes end as soon as they start, by the game's own skip"},
+    {Var::SkySpriteOrderOff, "OPENRAC_SKY_SPRITE_ORDER_OFF",
+     Kind::Flag, Truth::Set, "off",
+     "reference: the sky's sprites drawn with the world's effects, over every sky shell"},
     {Var::SlowFrame, "OPENRAC_SLOW_FRAME",
      Kind::Number, Truth::NotAFlag, "0",
      "every frame drawn takes that many milliseconds longer"},
@@ -534,15 +712,6 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::Strict, "OPENRAC_STRICT",
      Kind::Flag, Truth::LeadingOne, "off",
      "a call to a code address no function has stops the program"},
-    {Var::StripFogOff, "OPENRAC_STRIP_FOG_OFF",
-     Kind::Flag, Truth::Set, "off",
-     "reference: the effect strips drawn without the GS fog"},
-    {Var::StripOnly, "OPENRAC_STRIP_ONLY",
-     Kind::Text, Truth::NotAFlag, "all",
-     "TBP,...: only the effect strips whose texture starts at those GS blocks are drawn: one layer alone, for comparing with the PS2 model"},
-    {Var::StripTrace, "OPENRAC_STRIP_TRACE",
-     Kind::Flag, Truth::Set, "off",
-     "Going Commando: every 500 water and sea strips, how many went to the window natively and why not"},
     {Var::Stuck, "OPENRAC_STUCK",
      Kind::Text, Truth::NotAFlag, "none",
      "SECONDS[:FRAMES]: a report and the end when no tick comes for SECONDS, or no control or new level for FRAMES"},
@@ -569,7 +738,7 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      "asr or fsr3: the temporal upscaler behind Enhanced temporal reconstruction"},
     {Var::TileBased, "OPENRAC_TILE_BASED",
      Kind::Text, Truth::NotAFlag, "the vendor's guess",
-     "1 or 0: whether the Vulkan device is treated as tile-based (vkgl::tile_based)"},
+     "1 or 0: whether the Vulkan device is treated as tile-based (vk::tile_based)"},
     {Var::TimeScale, "OPENRAC_TIME_SCALE",
      Kind::Number, Truth::NotAFlag, "1",
      "the game's speed from the start, from 1/64 to 1"},
@@ -594,6 +763,10 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::TraceSif, "OPENRAC_TRACE_SIF",
      Kind::Flag, Truth::NotEmpty, "off",
      "the first 32 SIF binds and calls, on stderr"},
+    {Var::TraceThreads, "OPENRAC_TRACE_THREADS",
+     Kind::Flag, Truth::Set, "off",
+     "every start, end and change of a game's thread, on stderr",
+     "rac5"},
     {Var::TraceWad, "OPENRAC_TRACE_WAD",
      Kind::Flag, Truth::Set, "off",
      "each WAD decompression, on stderr"},
@@ -603,24 +776,15 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::UiLog, "OPENRAC_UI_LOG",
      Kind::Flag, Truth::Set, "off",
      "the caller of each 2D quad routine call and each quad it made, in the log"},
-    {Var::UiReplay, "OPENRAC_UI_REPLAY",
-     Kind::Flag, Truth::Set, "off",
-     "the game's GS packets replayed for the 2D layer instead of native quads"},
-    {Var::UiResidual, "OPENRAC_UI_RESIDUAL",
-     Kind::Flag, Truth::Set, "off",
-     "each kind of 2D primitive still drawn from the GS packets, once, in the log"},
-    {Var::UiSkip, "OPENRAC_UI_SKIP",
-     Kind::Text, Truth::NotAFlag, "none",
-     "NAME,...: these 2D routines send the game's packets instead of native quads"},
     {Var::Uncapped, "OPENRAC_UNCAPPED",
      Kind::Flag, Truth::Set, "off",
      "the frame loop never waits: the game runs as fast as the machine allows"},
+    {Var::UncappedUntil, "OPENRAC_UNCAPPED_UNTIL",
+     Kind::Integer, Truth::NotAFlag, "0",
+     "the frame loop never waits before that frame: a scripted run is past the title sooner"},
     {Var::VkBulkTextureUploadOff, "OPENRAC_VK_BULK_TEXTURE_UPLOAD_OFF",
      Kind::Flag, Truth::Set, "off",
      "reference: stage baked lighting textures in the frame upload ring"},
-    {Var::VkEffectUploadReuseOff, "OPENRAC_VK_EFFECT_UPLOAD_REUSE_OFF",
-     Kind::Flag, Truth::Set, "off",
-     "reference: every effect texture upload copied and hashed (Vulkan)"},
     {Var::VkPalettePartialOff, "OPENRAC_VK_PALETTE_PARTIAL_OFF",
      Kind::Flag, Truth::Set, "off",
      "reference: upload the whole Vulkan joint palette when any row changes"},
@@ -642,15 +806,24 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::VkUniformReuseOff, "OPENRAC_VK_UNIFORM_REUSE_OFF",
      Kind::Flag, Truth::Set, "off",
      "profiling reference: repeated uniforms uploaded, descriptors made again (Vulkan)"},
+    {Var::VoiceTone, "OPENRAC_VOICE_TONE",
+     Kind::Flag, Truth::Set, "off",
+     "voice chat sends a 440 Hz tone; the microphone is not opened"},
     {Var::VulkanLibrary, "OPENRAC_VULKAN_LIBRARY",
      Kind::Path, Truth::NotAFlag, "the bundle's MoltenVK",
      "macOS: the Vulkan library to open in place of the bundle's"},
     {Var::VulkanPipelineCache, "OPENRAC_VULKAN_PIPELINE_CACHE",
      Kind::Path, Truth::NotAFlag, "the user's cache folder",
      "where Vulkan pipelines are cached between runs (0, off or none: not at all)"},
+    {Var::VulkanRenderPasses, "OPENRAC_VULKAN_RENDER_PASSES",
+     Kind::Flag, Truth::LeadingOne, "off",
+     "below Vulkan 1.3: render pass objects in place of dynamic rendering, as on older phones"},
     {Var::VulkanValidation, "OPENRAC_VULKAN_VALIDATION",
      Kind::Flag, Truth::LeadingOne, "off",
-     "Khronos' validation layer, with OPENRAC_GL_API=vulkan"},
+     "Khronos' validation layer"},
+    {Var::VulkanVersion, "OPENRAC_VULKAN_VERSION",
+     Kind::Text, Truth::NotAFlag, "the device's",
+     "1.1 or 1.2: the Vulkan version the renderer uses, at most the device's (tier T1 tests)"},
     {Var::Walk, "OPENRAC_WALK",
      Kind::Path, Truth::NotAFlag, "none",
      "the hero walks through the points of a file OPENRAC_RECORD wrote"},
@@ -676,12 +849,14 @@ constexpr std::size_t index(Var var) {
 
 // Returns whether every row is at the place of its enumerator, which variable() relies on.
 constexpr bool rows_in_order() {
+    // Every row is checked at compile time; the first out of place fails the static_assert below.
     for (std::size_t n = 0; n < kVariables.size(); ++n) {
         // A row added out of place would answer for another variable.
         if (index(kVariables[n].var) != n) {
             return false;
         }
     }
+
     return true;
 }
 
@@ -689,8 +864,8 @@ static_assert(rows_in_order(), "each row of kVariables is at the place of its Va
 
 // The value of each variable as the program found it, in the table's order; nothing when unset.
 struct StoredValue {
-    std::optional<std::string> text;
-    std::optional<std::filesystem::path> path;
+    std::optional<std::string> text;            // The value as the C library gives it.
+    std::optional<std::filesystem::path> path;  // For a Kind::Path, the value in native encoding.
 };
 
 using Snapshot = std::array<StoredValue, kVariableCount>;
@@ -699,6 +874,8 @@ using Snapshot = std::array<StoredValue, kVariableCount>;
 Snapshot read_environment() {
     load_switch_file();  // a static constructor may read first, before main loads the file
     Snapshot values;
+
+    // Each row is read once, here, and never again.
     for (const Variable& row : kVariables) {
         // std::getenv wants the name ending in a NUL, which a view need not have.
         const std::string name(row.name);
@@ -709,19 +886,27 @@ Snapshot read_environment() {
         if (found != nullptr) {
             stored.text = std::string(found);
         }
+
+        // A path is also kept as the filesystem names it, in the same snapshot as its text.
         if (row.kind == Kind::Path) {
 #if defined(_WIN32)
+            // Windows reads the value again as wide characters, which keep the characters the
+            // narrow code page cannot hold. The names are ASCII, so they widen byte by byte.
             const std::wstring wide_name(name.begin(), name.end());
+
+            // An unset variable keeps no path.
             if (const wchar_t* wide = _wgetenv(wide_name.c_str())) {
                 stored.path = std::filesystem::path(wide);
             }
 #else
+            // Elsewhere the narrow value is already the filesystem's own bytes.
             if (found != nullptr) {
                 stored.path = std::filesystem::path(found);
             }
 #endif
         }
     }
+
     return values;
 }
 
@@ -732,6 +917,7 @@ Snapshot read_environment() {
 // registered before the first read (program::finish, which writes OPENRAC_STATE_DUMP) runs after
 // the destructors of statics made later, and read their freed strings on the Mac.
 const Snapshot& snapshot() {
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): never freed, it outlives the exit handlers
     static const Snapshot* const values = new Snapshot(read_environment());
     return *values;
 }
@@ -783,12 +969,52 @@ const Variable& variable(Var var) {
 }
 
 std::optional<Var> find(std::string_view name) {
+    // Names are compared whole, OPENRAC_ included, as the table writes them.
     for (const Variable& row : kVariables) {
+        // Each name has one row, so the first match is the variable.
         if (row.name == name) {
             return row.var;
         }
     }
+
     return std::nullopt;
+}
+
+bool read_by(const Variable& row, std::string_view game) {
+    std::string_view rest = row.games;
+
+    // No games named: the shared code reads it.
+    if (rest.empty()) {
+        return true;
+    }
+
+    // One name each turn, compared whole; ends after the last.
+    while (!rest.empty()) {
+        const std::size_t end = std::min(rest.find(' '), rest.size());
+
+        // The game is among them.
+        if (rest.substr(0, end) == game) {
+            return true;
+        }
+
+        rest.remove_prefix(std::min(end + 1, rest.size()));
+    }
+
+    return false;
+}
+
+std::vector<Var> ignored_by(std::string_view game) {
+    std::vector<Var> ignored;
+
+    // Every row whose variable is set to something, for other games only.
+    for (const Variable& row : kVariables) {
+        // A script turns a variable off by setting it to the empty string.
+        if (!read_by(row, game) && !value(row.var).value_or("").empty()) {
+            ignored.push_back(row.var);
+        }
+    }
+
+    return ignored;
 }
 
 std::optional<std::string_view> value(Var var) {
@@ -803,7 +1029,6 @@ std::optional<std::string_view> value(Var var) {
     return std::string_view(*found);
 }
 
-// Preserve the filesystem's encoding while retaining the common startup snapshot.
 std::optional<std::filesystem::path> path(Var var) {
     assert(variable(var).kind == Kind::Path);
     return snapshot()[index(var)].path;
@@ -811,12 +1036,14 @@ std::optional<std::filesystem::path> path(Var var) {
 
 bool flag(Var var) {
     const Variable& row = variable(var);
+
     assert(row.kind == Kind::Flag);
     return reads_as_on(row.truth, value(var));
 }
 
 std::int64_t integer(Var var, std::int64_t fallback) {
     const Variable& row = variable(var);
+
     assert(row.kind == Kind::Integer || row.kind == Kind::Hex);
 
     // A Kind::Hex is the one integer written in hexadecimal.
@@ -842,6 +1069,7 @@ std::optional<std::string> system_variable(const char* name) {
 }
 
 bool reads_as_on(Truth truth, std::optional<std::string_view> value) {
+    // Each Truth is one flag reading; the labels name variables that read their flag that way.
     switch (truth) {
         case Truth::NotAFlag:  // asked of a variable that is not a flag
             return false;
@@ -858,6 +1086,7 @@ bool reads_as_on(Truth truth, std::optional<std::string_view> value) {
         case Truth::UnlessZero:  // OPENRAC_ANIM, OPENRAC_SUN_SHADOWS
             return !value.has_value() || *value != "0";
     }
+
     return false;
 }
 

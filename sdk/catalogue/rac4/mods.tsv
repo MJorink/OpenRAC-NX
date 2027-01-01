@@ -1,0 +1,25 @@
+# Deadlocked's weapon mods (NTSC-U; sdk/tools/catalogue_rac4.py). weapons: the items that take it.
+# price 0: not sold.
+# kind	mod	name	weapons	price
+alpha	1	Speed Mod	2,3,4,5,6,7,8,9,15	400000
+alpha	2	Ammo Mod	2,3,4,5,6,7,8,9,10,15	300000
+alpha	3	Aiming Mod	2,4,7	100000
+alpha	4	Impact Mod	2,3,4,5,6,7,8,9,15	200000
+alpha	5	Area Mod	4,6,7,15	500000
+alpha	6	XP Mod	2,3,4,5,6,7,8,9,10,15	3000000
+alpha	7	Jackpot Mod	2,3,4,5,6,7,8,9,10,15	3000000
+alpha	8	Healing Mod	2,3,4,5,6,7,8,9,10,15	5000000
+omega	1	Napalm	4,6,7	15000
+omega	2	Time Bomb	4,6,7	250000
+omega	3	Freeze	2,3,4,5,6,7,8,9,10,15	60000
+omega	4	Mini-bomb	4,6,7	75000
+omega	5	Morphing	2,3,4,5,6,7,8,9,10,15	100000
+omega	6	Brainwash	2,3,4,5,6,7,8,9,10,15	150000
+omega	7	Acid	2,3,4,5,6,7,8,9,10,15	5000
+omega	8	Shock	2,3,4,5,6,7,8,9,10,15	30000
+special	1	Guided Mode	4	0
+special	2	Wide Mode	3	0
+special	3	Long Mode	3	0
+special	4	Manual Mode	7	0
+special	5	Beam Mode	2	0
+special	6	Piercing Mode	5	0

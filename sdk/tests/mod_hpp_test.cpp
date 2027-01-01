@@ -26,6 +26,8 @@
 #include "openrac/games/rac1.hpp"
 #include "openrac/games/rac3.h"
 #include "openrac/games/rac3.hpp"
+#include "openrac/games/rac4.h"
+#include "openrac/games/rac4.hpp"
 #include "openrac/mod.hpp"
 
 namespace {
@@ -1148,7 +1150,8 @@ void fill_31_overlays(openrac_api& api) {
         if (button != OPENRAC_PAD_SQUARE || out == nullptr || size < 2) {
             return OPENRAC_HOOK_UNKNOWN;
         }
-        std::strcpy(out, "F");
+        out[0] = 'F';
+        out[1] = '\0';
         return OPENRAC_BUTTONS_KEYS;
     };
 }
@@ -1209,6 +1212,105 @@ int fake_menu_option_set(openrac_mod*, const char* option, int state) {
     return state >= OPENRAC_MENU_OPTION_DEFAULT && state <= OPENRAC_MENU_OPTION_OFF
                ? OPENRAC_HOOK_OK
                : OPENRAC_HOOK_UNKNOWN;
+}
+
+// The fake host's 1.43 settings calls: mod 0's setting "mode", a choice of two that is locked, and
+// "speed", from 0.5 to 3. What was set last, and the callback the mod left.
+std::string g_other_set;
+openrac_mod_setting_fn g_mod_setting_fn = nullptr;
+void* g_mod_setting_user = nullptr;
+
+int fake_mod_setting_info(openrac_mod*, int index, int setting, openrac_mod_setting_info* out) {
+    if (index != 0 || setting < 0 || setting > 1 || out->size != sizeof *out) {
+        return OPENRAC_E_UNKNOWN;
+    }
+
+    out->type = setting == 0 ? OPENRAC_SETTING_CHOICE : OPENRAC_SETTING_FLOAT;
+    out->flags = setting == 0 ? OPENRAC_SETTING_LOCKED
+                              : OPENRAC_SETTING_LIVE | OPENRAC_SETTING_HAS_MINIMUM
+                                    | OPENRAC_SETTING_HAS_MAXIMUM;
+    out->choices = setting == 0 ? 2 : 0;
+    out->minimum = 0.5;
+    out->maximum = 3.0;
+    out->fallback = setting == 0 ? "lock" : "1.0";
+    out->description = "";
+    out->section = "Aim";
+    return OPENRAC_OK;
+}
+
+int fake_mod_setting_choice(
+    openrac_mod*, int, int, int choice, const char** value, const char** name
+) {
+    *value = choice == 0 ? "lock" : "hold";
+    *name = choice == 0 ? "Lock" : "Hold";
+    return OPENRAC_OK;
+}
+
+int fake_mod_setting_set(openrac_mod*, int index, const char* key, const char* value) {
+    g_other_set = std::to_string(index) + " " + key + " " + value;
+    return std::string(key) == "mode" ? OPENRAC_HOOK_REFUSED : OPENRAC_OK;
+}
+
+int fake_mod_settings_lock(openrac_mod*, const char* key) {
+    return key == nullptr || std::string(key) == "mode" ? OPENRAC_OK : OPENRAC_E_UNKNOWN;
+}
+
+int fake_on_mod_settings(openrac_mod*, openrac_mod_setting_fn fn, void* user) {
+    g_mod_setting_fn = fn;
+    g_mod_setting_user = user;
+    return OPENRAC_OK;
+}
+
+// The fake host's 1.43 menu: the pages' alone, with two rows; the menus the mod took.
+std::uint32_t g_rows_taken = 0;
+
+int fake_menu_view(openrac_mod*, int menu, openrac_menu_view* out) {
+    if (menu != OPENRAC_MENU_PAGES || out->size != sizeof *out) {
+        return OPENRAC_E_UNKNOWN;
+    }
+
+    out->rows = 2;
+    out->total = 5;
+    out->title = "Video";
+    out->question = "";
+    return OPENRAC_OK;
+}
+
+int fake_menu_row(openrac_mod*, int, int row, openrac_menu_row* out) {
+    out->kind = OPENRAC_MENU_ROW_CHOICE;
+    out->flags = row == 1 ? OPENRAC_MENU_ROW_SELECTED : 0u;
+    out->item = row;
+    out->label = row == 0 ? "VSync" : "HDR";
+    out->value = "Off";
+    return OPENRAC_OK;
+}
+
+int fake_menu_rows_take(openrac_mod*, std::uint32_t menus) {
+    g_rows_taken = menus;
+    return menus == OPENRAC_MENU_SAVE_MARKS ? OPENRAC_E_TAKEN : OPENRAC_OK;
+}
+
+// The fake host's 1.43 pause list: two items, of mods 1 and 2; what was asked of it last.
+std::string g_pause_list;
+
+int fake_ui_pause_list_take(openrac_mod*, int page) {
+    g_pause_list = "take " + std::to_string(page);
+    return OPENRAC_OK;
+}
+
+int fake_ui_pause_item_info(openrac_mod*, int index, openrac_ui_pause_item_info* out) {
+    if (index < 0 || index > 1 || out->size != sizeof *out) {
+        return OPENRAC_E_UNKNOWN;
+    }
+
+    out->mod = index + 1;
+    out->label = index == 0 ? "Native+" : "Dead Aim";
+    return OPENRAC_OK;
+}
+
+int fake_ui_pause_item_open(openrac_mod*, int index) {
+    g_pause_list = "open " + std::to_string(index);
+    return index == 1 ? OPENRAC_OK : OPENRAC_E_UNKNOWN;
 }
 
 // What the fake host's 1.41 picture calls were asked: "create <w>x<h> <flags>", "destroy <id>"; it
@@ -1468,6 +1570,19 @@ openrac_api make_api() {
     api.menu_text = host_menu_text;
     api.on_tick_boundary = host_on_tick_boundary;
     api.savestate_size = host_savestate_size;
+    api.sound_play_at = [](openrac_mod*, int sound, const openrac_sound_place* place, float volume, float pitch,
+                           int loop) {
+        const bool as_asked = sound == 4 && place->size == sizeof(openrac_sound_place)
+                              && place->position[2] == 3.0f && place->near_distance == 8.0f
+                              && place->far_distance == 60.0f && volume == 0.5f && pitch == 1.0f && loop == 0;
+        return as_asked ? std::uint32_t{9} : std::uint32_t{0};
+    };
+    api.sound_move = [](openrac_mod*, std::uint32_t voice, const float* position) {
+        return voice == 9 && position[0] == 1.0f ? OPENRAC_OK : OPENRAC_E_UNKNOWN;
+    };
+    api.sound_effect_set = [](openrac_mod*, std::uint32_t, int effect, float amount) {
+        return effect == OPENRAC_SOUND_EFFECT_WALL && amount == 1.0f ? OPENRAC_OK : OPENRAC_E_UNKNOWN;
+    };
     api.savestate_save = host_savestate_save;
     api.savestate_load = host_savestate_load;
     api.ui_page = host_ui_page;
@@ -1617,6 +1732,16 @@ static_assert(std::string_view(openrac::rac3::Bolt_SpawnPickups::name) ==
               OPENRAC_RAC3_HOOK_Bolt_SpawnPickups);
 static_assert(
     std::is_same_v<openrac::rac3::Item_Give::fn, openrac_rac3_Item_Give>);
+// Deadlocked's (games/rac4.hpp, games/rac4.h) alike.
+static_assert(std::is_same_v<openrac::rac4::hooks::weapon_mod::fit_alpha,
+                             openrac::rac4::WeaponMod_FitAlpha>);
+static_assert(std::string_view(openrac::rac4::hooks::mission::points_reward::id) ==
+              "rac4.mission.points_reward");
+static_assert(std::string_view(openrac::rac4::Weapon_TakeAmmo::signature) ==
+              OPENRAC_RAC4_SIG_Weapon_TakeAmmo);
+static_assert(
+    std::is_same_v<openrac::rac4::Item_Give::fn, openrac_rac4_Item_Give>);
+static_assert(OPENRAC_RAC4_INVENTORY_ITEM(OPENRAC_RAC4_ITEM_THE_ARBITER) == 0xB40u);
 
 namespace {
 
@@ -2271,6 +2396,21 @@ int main() {
         api.size = size;
     }
     {
+        // A sound with a place and an effect (1.43); nothing on a port whose table ends at guest_block.
+        const float here[3] = {1.0f, 2.0f, 3.0f};
+        const std::uint32_t size = api.size;
+
+        CHECK(mod.has_sound_place() && mod.sound_play_at(4, here, 8.0f, 60.0f, 0.5f) == 9);
+        CHECK(mod.sound_play_at(4, nullptr, 8.0f, 60.0f) == 0);
+        CHECK(mod.sound_move(9, here) && !mod.sound_move(8, here));
+        CHECK(mod.sound_effect_set(9, OPENRAC_SOUND_EFFECT_WALL));
+        CHECK(!mod.sound_effect_set(9, OPENRAC_SOUND_EFFECT_ROOM, 0.5f));
+        api.size = static_cast<std::uint32_t>(offsetof(openrac_api, guest_block) + sizeof(void*));
+        CHECK(!mod.has_sound_place() && mod.sound_play_at(4, here, 8.0f, 60.0f) == 0);
+        CHECK(!mod.sound_move(9, here) && !mod.sound_effect_set(9, OPENRAC_SOUND_EFFECT_WALL));
+        api.size = size;
+    }
+    {
         // The mods a party agrees on (interface 1.14), and a port without them.
         openrac::Mod mod(&api, handle);
         CHECK(mod.has_party_rules());
@@ -2898,6 +3038,77 @@ int main() {
         api.size = sizeof api;
     }
 
+    // Interface 1.43: what another mod's settings take, one set, a lock, a change heard; and a port
+    // without them.
+    {
+        api.mod_setting_info = fake_mod_setting_info;
+        api.mod_setting_choice = fake_mod_setting_choice;
+        api.mod_setting_set = fake_mod_setting_set;
+        api.mod_settings_lock = fake_mod_settings_lock;
+        api.on_mod_settings = fake_on_mod_settings;
+        CHECK(mod.has_mod_settings_set());
+        const std::optional<openrac::ModSettingInfo> mode = mod.mod_setting_info(0, 0);
+        CHECK(mode && mode->type == OPENRAC_SETTING_CHOICE && mode->locked && !mode->live);
+        CHECK(mode && mode->choices.size() == 2 && mode->choices[1].first == "hold");
+        CHECK(mode && mode->choices[1].second == "Hold" && !mode->minimum);
+        const std::optional<openrac::ModSettingInfo> speed = mod.mod_setting_info(0, 1);
+        CHECK(speed && speed->live && speed->minimum == 0.5 && speed->maximum == 3.0);
+        CHECK(speed && !speed->step && speed->section == "Aim" && speed->choices.empty());
+        CHECK(!mod.mod_setting_info(0, 2));
+        CHECK(mod.mod_setting_set(0, "speed", "2.5") == OPENRAC_OK);
+        CHECK(g_other_set == "0 speed 2.5");
+        CHECK(mod.mod_setting_set(0, "mode", "hold") == OPENRAC_HOOK_REFUSED);
+        CHECK(mod.lock_settings() && mod.lock_settings("mode") && !mod.lock_settings("missing"));
+        int heard = 0;
+        mod.on_mod_settings([&heard](int index, int setting) { heard = 10 * index + setting; });
+        g_mod_setting_fn(g_mod_setting_user, 2, 3);
+        CHECK(heard == 23);
+
+        api.size = static_cast<std::uint32_t>(offsetof(openrac_api, on_mod_settings));
+        g_other_set.clear();
+        CHECK(!mod.has_mod_settings_set() && !mod.mod_setting_info(0, 0));
+        CHECK(mod.mod_setting_set(0, "speed", "1") == OPENRAC_E_UNKNOWN && g_other_set.empty());
+        CHECK(!mod.lock_settings());
+        api.size = sizeof api;
+    }
+
+    // Interface 1.43: the rows OpenRAC draws in the game's menus, read and taken.
+    {
+        api.menu_view = fake_menu_view;
+        api.menu_row = fake_menu_row;
+        api.menu_rows_take = fake_menu_rows_take;
+        CHECK(mod.has_menu_rows());
+        const std::optional<openrac::MenuView> pages = mod.menu(OPENRAC_MENU_PAGES);
+        CHECK(pages && std::string(pages->view.title) == "Video" && pages->view.total == 5);
+        CHECK(pages && pages->rows.size() == 2 && std::string(pages->rows[1].label) == "HDR");
+        CHECK(pages && pages->rows[1].flags == OPENRAC_MENU_ROW_SELECTED);
+        CHECK(!mod.menu(OPENRAC_MENU_SAVE_MARKS));
+        CHECK(mod.take_menu_rows(OPENRAC_MENU_PAGES) && g_rows_taken == OPENRAC_MENU_PAGES);
+        CHECK(!mod.take_menu_rows(OPENRAC_MENU_SAVE_MARKS));
+        api.size = static_cast<std::uint32_t>(offsetof(openrac_api, menu_rows_take));
+        CHECK(!mod.has_menu_rows() && !mod.menu(OPENRAC_MENU_PAGES) && !mod.take_menu_rows(0));
+        api.size = sizeof api;
+    }
+
+    // Interface 1.43: the pause menu's list of the mods' items, shown by the mod; and a port without
+    // it.
+    {
+        api.ui_pause_list_take = fake_ui_pause_list_take;
+        api.ui_pause_item_info = fake_ui_pause_item_info;
+        api.ui_pause_item_open = fake_ui_pause_item_open;
+        CHECK(mod.has_pause_list());
+        CHECK(mod.take_pause_list(openrac::UiPage{}) && g_pause_list.rfind("take ", 0) == 0);
+        const std::vector<openrac::PauseListItem> items = mod.pause_list_items();
+        CHECK(items.size() == 2 && items[1].index == 1 && items[1].mod == 2);
+        CHECK(items.size() == 2 && items[0].label == "Native+" && items[1].label == "Dead Aim");
+        CHECK(mod.open_pause_item(1) && g_pause_list == "open 1" && !mod.open_pause_item(5));
+        g_pause_list.clear();
+        api.size = static_cast<std::uint32_t>(offsetof(openrac_api, ui_pause_item_open));
+        CHECK(!mod.has_pause_list() && !mod.take_pause_list(openrac::UiPage{}));
+        CHECK(mod.pause_list_items().empty() && !mod.open_pause_item(1) && g_pause_list.empty());
+        api.size = sizeof api;
+    }
+
     // Interface 1.42: a service offered and found through the layer (a table as a rumble mod might
     // offer: a hold per caller), the call once the mods have loaded, and a port without them.
     {
@@ -2951,6 +3162,55 @@ int main() {
             api.size = sizeof api;
         }
         CHECK(g_service.name == "rumble/effects");
+    }
+
+    // Interface 1.43: the mod's table of texts, handed to the port as it is and refused where the
+    // port lacks it (an older minor, or a table that stops before it); the line key's FNV-1a.
+    {
+        static int texts_count = -1;
+        api.text_table = [](openrac_mod*, const openrac_text* texts, int count) {
+            texts_count = count;
+            return texts != nullptr && texts[0].kind == OPENRAC_TEXT_ID ? OPENRAC_OK
+                                                                        : OPENRAC_E_UNKNOWN;
+        };
+        const openrac_text texts[] = {{OPENRAC_TEXT_ID, 0x523Eu, "Ahoj"}};
+        const openrac_text line[] = {{OPENRAC_TEXT_LINE, 1u, "Ahoj"}};
+        CHECK(mod.has_text_table() && mod.text_table(texts, 1) && texts_count == 1);
+        CHECK(!mod.text_table(line, 1));
+        for (int older = 0; older < 2; ++older) {
+            if (older == 0) {
+                api.api_minor = 42;
+            } else {
+                api.size = static_cast<std::uint32_t>(offsetof(openrac_api, text_table));
+            }
+            texts_count = -1;
+            CHECK(!mod.has_text_table() && !mod.text_table(texts, 1) && texts_count == -1);
+            api.api_minor = OPENRAC_MOD_API_MINOR;
+            api.size = sizeof api;
+        }
+        static_assert(openrac::Mod::text_line_key("") == 2166136261u);
+        static_assert(openrac::Mod::text_line_key("Hello") == 0xF55C314Bu);
+    }
+
+    // Interface 1.43: a block of the game's RAM, 16-byte aligned unless asked, 0 where the port
+    // lacks it (an older minor, or a table that stops before it).
+    {
+        api.guest_block = [](openrac_mod*, const char* name, std::uint32_t size,
+                             std::uint32_t align) {
+            return std::string(name) == "icons" ? 0xA0000u + size + align : 0u;
+        };
+        CHECK(mod.has_guest_block() && mod.guest_block("icons", 64) == 0xA0000u + 64 + 16);
+        CHECK(mod.guest_block("icons", 64, 128) == 0xA0000u + 64 + 128);
+        for (int older = 0; older < 2; ++older) {
+            if (older == 0) {
+                api.api_minor = 42;
+            } else {
+                api.size = static_cast<std::uint32_t>(offsetof(openrac_api, guest_block));
+            }
+            CHECK(!mod.has_guest_block() && mod.guest_block("icons", 64) == 0);
+            api.api_minor = OPENRAC_MOD_API_MINOR;
+            api.size = sizeof api;
+        }
     }
 
     // Interface 1.33: the game's camera shake, handed to the port as it is and refused where the

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  gameNames,
   levelName,
   levelsOf,
   regionLabel,
@@ -68,6 +69,13 @@ describe("withShownTitles", () => {
     expect(sac?.title).toBe("Secret Agent Clank");
     expect(sac?.versions[0]?.title).toBe("Secret Agent Clank");
     expect(rac2?.title).toBe("Ratchet & Clank: Going Commando");
+  });
+
+  it("names games for a sentence, or their ids when the library lacks them", () => {
+    const library = { games: [{ id: "rac2", title: "Ratchet & Clank: Going Commando" }] } as never;
+
+    expect(gameNames(library, ["rac2", "rac3"])).toEqual(["Going Commando", "rac3"]);
+    expect(gameNames(null, ["rac2"])).toEqual(["rac2"]);
   });
 
   it("names a game by its short name, or its id when the library lacks it", () => {

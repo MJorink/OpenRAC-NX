@@ -19,17 +19,20 @@
  */
 #include <math.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <string.h>
 
 #include "effect_state.h"
 #include "game/common/lib/effect_texture.h"
+#include "game/common/lib/strip_state.h"
+#include "game/common/lib/ui_state.h"
+#include "game/common/lib/world_quad.h"
 #include "game_protos.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
-#include "openrac/host_env.h"
+#include "rac3_screen.h"
 #include "rac3_version.h"
 #include "textures.h"
+#include "ui2d.h"
 
 /* Shared with the multiplayer maps' copies (mp_maps.c), which pass their own globals. */
 int rac3_sky_draw_shell(int shell, gaddr matrix);
@@ -86,6 +89,8 @@ static const Copy kBoot =
      RAC3_ADDR(0x001DA4D0u),
      RAC3_ADDR(0x00227480u)};
 
+/* Returns `address` in the loaded program: as it is for the boot program, else relocated from
+ * the copy's level. */
 static gaddr at_copy(const Copy* c, gaddr address) {
     return c->from < 0 ? address : OPENRAC_LDATA(c->from, address);
 }
@@ -97,20 +102,29 @@ static gaddr at_copy(const Copy* c, gaddr address) {
 /* The frame recorder's place for what follows (openrac/frame.h, docs/port/FRAME_RECORDER.md): the
  * display list's write pointer, the word at `pointer`, where the console's packets would have gone.
  * Nothing is written into the list; the window finds that place among what the list still draws.
- * Any list pointer, the boot program's too. */
+ * Any list pointer, the boot program's too. The settings sent up to there hold for what follows. */
 static void anchor_at(gaddr pointer) {
     const gaddr at = GREF(gaddr, pointer);
-    openrac_frame_anchor(at < 0x02000000u ? at : 0);
+
+    /* A list outside the console's memory is none. */
+    if (at >= 0x02000000u) {
+        openrac_frame_anchor(0);
+        return;
+    }
+
+    openrac_frame_anchor(at);
+    openrac_ui_state_catch_up(at);
 }
 
+/* Places the frame recorder at the copy's display list pointer. */
 static void anchor(const Copy* c) {
     anchor_at(at_copy(c, c->list_pointer));
 }
 
-/* The levels' display list (the one DrawFrame's callbacks append to): the frame recorder's place for
- * what a callback records now (water_plane.c's strips). */
-void rac3_anchor_levels(void) {
-    anchor(&kVeldin);
+/* The levels' display list (the one DrawFrame's callbacks append to), or the multiplayer maps': the
+ * frame recorder's place for what a callback records now (water_plane.c's strips). */
+void rac3_anchor_levels(int multiplayer) {
+    anchor(multiplayer ? &kMultiplayer : &kVeldin);
 }
 
 /* DrawTfrag (Going Commando's func_002EF3B0, the same 208 bytes): the world's first native pass
@@ -121,15 +135,47 @@ static void draw_tfrag(const Copy* c) {
     openrac_frame_world(OPENRAC_DRAW_TERRAIN);
 }
 
+/* Runs DrawTfrag for the single-player levels. Returns 0. */
 int func_L01_004B1728(void) {
     draw_tfrag(&kVeldin);
     return 0;
 }
 
+/* Runs DrawTfrag for the multiplayer maps. Returns 0. */
 int func_L39_005F4690(void) {
     draw_tfrag(&kMultiplayer);
     return 0;
 }
+
+/* The boot program's DrawTfrag, which its loading screen runs (0x003BCEB0) for a scene with a
+ * terrain: the sea floor of the trip to level 27 (level 92). Returns 0. */
+int func_003CF4A8(void) {
+    draw_tfrag(&kBoot);
+    return 0;
+}
+
+/* frontbin's copy, on the boot program's globals as its moby pass (func_003CB300). Returns 0. */
+int func_003CF0F0__frontbin(void) {
+    return func_003CF4A8();
+}
+
+/* The boot program's per-frame lighting of that terrain's vertices (the levels' 0x004B27B8 below):
+ * the export carries it, and the jobs it walks are the replaced DrawTfrag's. */
+void func_003D0538(gaddr a0) {
+    (void)a0;
+}
+
+/* frontbin's copy (func_003D0180), as the boot program's. Returns 0. */
+int func_003D0180__frontbin(int a0) {
+    (void)a0;
+    return 0;
+}
+
+/* The boot program's PatchTfragGifs and frontbin's copy (the levels' 0x004B1688 below): the
+ * replaced DrawTfrag queues no texture packets to patch. */
+void func_003CF408(void) {}
+
+void func_003CF050__frontbin(void) {}
 
 /* The tie pass of DrawFrame (func_002F0EF8). */
 int func_L01_004B3238(void) {
@@ -137,6 +183,7 @@ int func_L01_004B3238(void) {
     return 0;
 }
 
+/* The multiplayer maps' tie pass. Returns 0. */
 int func_L39_005F61A0(void) {
     openrac_game_draw(OPENRAC_DRAW_TIES);
     return 0;
@@ -148,22 +195,70 @@ int func_L01_004A59F8(void) {
     return 0;
 }
 
+/* The multiplayer maps' shrub pass. Returns 0. */
 int func_L39_005EDE28(void) {
     openrac_game_draw(OPENRAC_DRAW_SHRUBS);
     return 0;
 }
+
+/* The boot program's tie and shrub passes and frontbin's copies, in their DrawFrames (func_00388ED8
+ * and func_00388AF8), as the levels'. The loading screen's draw flags leave both out. */
+void func_003DA0A8(void) {
+    openrac_game_draw(OPENRAC_DRAW_TIES);
+}
+
+/* frontbin's tie pass. */
+void func_003D9CF0__frontbin(void) {
+    openrac_game_draw(OPENRAC_DRAW_TIES);
+}
+
+/* The boot program's shrub pass. */
+void func_003DF2E0(void) {
+    openrac_game_draw(OPENRAC_DRAW_SHRUBS);
+}
+
+/* frontbin's shrub pass. */
+void func_003DEF28__frontbin(void) {
+    openrac_game_draw(OPENRAC_DRAW_SHRUBS);
+}
+
+/* The hand-written VU0 routines only those four passes call: they build the console's packets, so
+ * the port never runs them (Going Commando's are in rac2/host/handasm_vu0.c). Each reports if
+ * anything ever reaches it. */
+#define REPLACED(name, caller)                                                                     \
+    void name(void) {                                                                              \
+        static openrac_reach_site site =                                                           \
+            {#name,                                                                                \
+             "unreachable",                                                                        \
+             "a renderer only " caller " calls, which the port replaces",                          \
+             0,                                                                                    \
+             0};                                                                                   \
+        openrac_guest_reach(&site);                                                                \
+    }
+
+REPLACED(func_003DA1E0, "func_003DA0A8")
+REPLACED(func_003DB148, "func_003DA0A8")
+REPLACED(func_003DC518, "func_003DA0A8")
+REPLACED(func_003D9E28__frontbin, "func_003D9CF0__frontbin")
+REPLACED(func_003DAD90__frontbin, "func_003D9CF0__frontbin")
+REPLACED(func_003DC160__frontbin, "func_003D9CF0__frontbin")
+REPLACED(func_003DF348, "func_003DF2E0")
+REPLACED(func_003DEF90__frontbin, "func_003DEF28__frontbin")
 
 /* SkyDrawShell(shell) (func_002E3940): the window draws the shell with the matrix the sky code
  * built for it. The sky is the world's first pass, so its camera is the world's. */
 int rac3_sky_draw_shell(int shell, gaddr matrix) {
     openrac_game_world_view();
     float m[16];
+
     memcpy(m, G(matrix), sizeof(m));
     openrac_game_sky_shell(shell, m);
     openrac_game_draw(OPENRAC_DRAW_SKY);
+
     return 0;
 }
 
+/* The levels' SkyDrawShell: draws the shell with the matrix the level's sky code built. */
 int func_L01_004A8158(int shell) {
     return rac3_sky_draw_shell(shell, VELDIN(SKY_MATRIX));
 }
@@ -177,6 +272,7 @@ int func_L01_004A8158(int shell) {
  * so a wider window shows more of the sky, as it shows more of the levels' skies. Leaving a planet
  * the level's copy (0x004A8158 above) draws the same sky, which the level's LoadSky copy took. */
 void func_003CE798(int shell) {
+    /* Only shells the loaded sky has (the count at +0x06 of its header) are drawn. */
     if (shell < GREF(int16_t, GREF(gaddr, RAC3_ADDR(0x001DA5F0u)) + 6u)) {
         rac3_sky_draw_shell(shell, RAC3_ADDR(0x001DA610u));
     }
@@ -192,17 +288,26 @@ static void mark_drawn_mobys(const Copy* c, gaddr first, int count) {
     float eye[3], block[12], rows[12], tx, ty;
     memcpy(eye, G(at_copy(c, c->camera_rows - 0x20u)), sizeof(eye));
     memcpy(block, G(at_copy(c, c->camera_rows - 0x160u)), sizeof(block));
-    for (int c = 0; c < 3; ++c) {
-        rows[c] = block[c * 4 + 2];
-        rows[4 + c] = -block[c * 4 + 0];
-        rows[8 + c] = -block[c * 4 + 1];
+
+    /* The view block's columns give the depth, side and height rows the test projects onto. */
+    for (int col = 0; col < 3; ++col) {
+        rows[col] = block[col * 4 + 2];
+        rows[4 + col] = -block[col * 4 + 0];
+        rows[8 + col] = -block[col * 4 + 1];
     }
+
     const gaddr view_context = at_copy(c, c->view_context);
+
     memcpy(&tx, G(view_context + 0xB0), 4);
     memcpy(&ty, G(view_context + 0xB4), 4);
+
+    /* A tangent outside a sane range means the view context is not set yet, so a 4:3 default
+     * stands. */
     if (!(tx > 0.05f && tx < 10.0f)) {
         tx = 0.63f;
     }
+
+    /* Without a sane vertical tangent it follows the horizontal one at the 4:3 picture's ratio. */
     if (!(ty > 0.05f && ty < 10.0f)) {
         ty = tx * 0.756f;
     }
@@ -210,50 +315,113 @@ static void mark_drawn_mobys(const Copy* c, gaddr first, int count) {
      * the player's Field of View open it, as Going Commando's: a moby at the sides of a picture wider
      * than 4:3 is drawn, and makes its effects, as on a wider console picture. */
     static const unsigned char* fix;
+
+    /* The fix's switch is looked up once and read on every call. */
     if (!fix) {
         fix = openrac_game_fix("fix_wide_moby_effects");
     }
+
     const float opened = *fix ? openrac_game_view_opened() : 1.0f;
-    tx *= *fix ? openrac_game_picture_wider() * opened : 1.0f;
+
+    tx *= *fix ? rac3_view_wider() * opened : 1.0f;
     ty *= opened;
     const float kx = sqrtf(1.0f + tx * tx), ky = sqrtf(1.0f + ty * ty);
     const gaddr end = first + (gaddr)count * 0x100u;
     const int max_distance = GREF(int, at_copy(c, c->moby_max_distance));
     const uint8_t* groups = G(at_copy(c, c->moby_groups));
+
+    /* A list outside the 32 MB of main memory has no mobys to mark. */
     if (first == 0 || first >= 0x02000000u) {
         return;
     }
+
+    /* Each moby of the list: `count` of them, or up to the end marker for -1, at most 4096. */
     for (gaddr m = first; (count < 0 || m != end) && m - first < 0x100u * 4096u; m += 0x100) {
         uint8_t* b = G(m);
         const int8_t state = (int8_t)b[0x20];
+
+        /* A state of -1 ends the moby list. */
         if (state == -1) {
             break;
         }
+
+        /* Any other negative state is a moby not in play, whose flag stays as it is. */
         if (state < 0) {
             continue;
         }
+
         int drawn = (b[0x36] & groups[b[0x37]]) != 0 && (*(uint16_t*)(b + 0x34) & 0x81) == 0
                     && b[0x23] >= 8;
+
+        /* A moby that passes the group and mode tests is then tested against its draw distance
+         * and the view. */
         if (drawn) {
             float sphere[4];
+
             memcpy(sphere, b, sizeof(sphere));
             const float r = sphere[3] / 1024.0f;
+
             const float d[3] =
                 {sphere[0] / 1024.0f - eye[0],
                  sphere[1] / 1024.0f - eye[1],
                  sphere[2] / 1024.0f - eye[2]};
             int distance = *(int16_t*)(b + 0x32);
+
+            /* A moby's own draw distance is capped at the level's. */
             if (distance > max_distance) {
                 distance = max_distance;
             }
+
             const float z = d[0] * rows[0] + d[1] * rows[1] + d[2] * rows[2];
             const float x = d[0] * rows[4] + d[1] * rows[5] + d[2] * rows[6];
             const float y = d[0] * rows[8] + d[1] * rows[9] + d[2] * rows[10];
+
             drawn = z <= (float)distance && z + r > 32.0f / 1024.0f && fabsf(x) - r * kx <= tx * z
                     && fabsf(y) - r * ky <= ty * z;
         }
+
         b[0x31] = (uint8_t)(drawn ? 1 : 0);
     }
+}
+
+/* The mobys of the whole list from `first` that MobyProc does not draw for their mode (bits 0x81),
+ * as it finds them now: the window leaves them out of the frame's world. The frame's moby draw
+ * (func_003886B0, the levels' func_L01_00402D28) calls a level's hooks around this pass, and
+ * Aquatos's hide the Hacker Skidd holds (class 0x1ADF) for the pass alone (func_L08_00407680,
+ * func_L08_004076E0): read at the frame's end, it showed behind his double in his scenes. */
+static void world_hidden(gaddr first) {
+    /* At most the 4096 records of 0x100 bytes mark_drawn_mobys walks. */
+    enum {
+        MOST = 4096,
+        SIZE = 0x100
+    };
+
+    static gaddr hidden[MOST];
+    int n = 0;
+
+    /* No list in the console's 32 MiB: nothing to report. */
+    if (first == 0 || first >= 0x02000000u) {
+        return;
+    }
+
+    /* Each record up to the list's end (state -1); a dead one (another negative state) is no moby.
+     * Its mode is the 16 bits at 0x34. */
+    for (gaddr m = first; m - first < (gaddr)SIZE * MOST; m += SIZE) {
+        const uint8_t* b = G(m);
+        const int8_t state = (int8_t)b[0x20];
+
+        /* The list's end. */
+        if (state == -1) {
+            break;
+        }
+
+        /* A live moby its mode hides. */
+        if (state >= 0 && (*(const uint16_t*)(b + 0x34) & 0x81) != 0) {
+            hidden[n++] = m;
+        }
+    }
+
+    openrac_frame_world_hidden(hidden, n);
 }
 
 /* MobyProc (func_002A4E68, hand-written): the moby list `a0`, `a2` mobys of it (-1 the whole
@@ -261,13 +429,18 @@ static void mark_drawn_mobys(const Copy* c, gaddr first, int count) {
 static void moby_proc(const Copy* c, gaddr list, int count) {
     mark_drawn_mobys(c, list, count);
     anchor(c);
+
+    /* The whole list, the world's pass: what it hides, then where its mobys go. */
     if (count < 0) {
+        world_hidden(list);
         openrac_frame_world_mobys();
     }
+
     openrac_game_draw(OPENRAC_DRAW_MOBYS);
     openrac_frame_mobys(list, count);
 }
 
+/* MobyProc for the single-player levels: `a0` the moby list, `a2` the count. Returns 0. */
 int func_L01_00441B78(int a0, int a1, int a2, int a3) {
     (void)a1;
     (void)a3;
@@ -304,6 +477,7 @@ unsigned int func_003CB3E0__frontbin(int a0, unsigned int a1, int a2, int a3) {
     return func_003CB798(a0, a1, a2, a3);
 }
 
+/* MobyProc for the multiplayer maps: `a0` the moby list, `a2` the count. Returns 0. */
 int func_L39_005B25C8(int a0, int a1, int a2, int a3) {
     (void)a1;
     (void)a3;
@@ -318,9 +492,22 @@ int func_L01_004417E8(int a0) {
     return 0;
 }
 
+int rac3_level_flight(void); /* tools.c */
+
+/* MobyAnimProc's draw side for the levels: nothing to do in play, the window draws the mobys. In a
+ * planet's own flight it runs after the stars and before the planet's name, as the boot program's
+ * copy: the world's marker goes here, else the stars were drawn over the name. Returns 0. */
 int func_L01_00441A98(int a0, int a1) {
     (void)a0;
     (void)a1;
+
+    /* Only the flight has no other pass that marks the world's place. */
+    if (rac3_level_flight() == 0) {
+        anchor(&kVeldin);
+        openrac_frame_world(OPENRAC_DRAW_MOBYS);
+        openrac_frame_world_mobys();
+    }
+
     return 0;
 }
 
@@ -337,6 +524,7 @@ int func_003CA9C0(int a0, int a1) {
     return 0;
 }
 
+/* frontbin's copy of the joint evaluator. Returns 0. */
 int func_003CA608__frontbin(int a0, int a1) {
     openrac_game_moby_chain((gaddr)a0, (gaddr)a1);
     return 0;
@@ -353,19 +541,29 @@ int func_003CA608__frontbin(int a0, int a1) {
 #define PARTICLE_HIGHEST RAC3_LADDR(1, 0x001E0280u)
 #define PARTICLE_TEXTURES RAC3_LADDR(1, 0x00220A40u)
 
+/* Sends each live particle of the pool to the window. `pool_word` and `highest_word` hold the
+ * pool and its highest slot; `table` is the texture table. Returns 0. */
 int rac3_part_proc(gaddr pool_word, gaddr highest_word, gaddr table) {
     const gaddr pool = GREF(gaddr, pool_word);
     const int highest = GREF(int, highest_word);
+
+    /* With no pool, or one past main memory, there are no particles. */
     if (pool == 0 || pool >= 0x01FE0000u) {
         return 0;
     }
+
+    /* Each record up to the highest slot in use, at most 2048. */
     for (int i = 0; i <= highest && i < 2048; ++i) {
         const gaddr at = pool + (gaddr)i * 0x40;
         const uint8_t* r = G(at);
+
+        /* Bit 7 of byte 1 marks a free record, which draws nothing. */
         if ((r[1] & 0x80) != 0) {
             continue;
         }
+
         uint64_t entry;
+
         memcpy(&entry, G(table + (gaddr)r[2] * 8), 8);
         openrac_game_particle(
             r,
@@ -375,13 +573,26 @@ int rac3_part_proc(gaddr pool_word, gaddr highest_word, gaddr table) {
             0x80000000u | ((at >> 6) & 0x7FFFFu) << 8 | r[0]
         );
     }
+
     return 0;
 }
 
+/* PartProc for the single-player levels, on Veldin's globals. Returns 0. */
 int func_L01_00461CB8(void) {
     return rac3_part_proc(
         VELDIN(PARTICLE_POOL), VELDIN(PARTICLE_HIGHEST), VELDIN(PARTICLE_TEXTURES)
     );
+}
+
+/* The boot program's PartProc, for its loading screen: the bubbles behind the submarine on the trip
+ * to level 27. Its pool and the highest slot are $gp - 0x22F0 and $gp - 0x22E8. Returns 0. */
+int func_003CD790(void) {
+    return rac3_part_proc(RAC3_ADDR(0x001DA5C0u), RAC3_ADDR(0x001DA5C8u), RAC3_ADDR(0x002FC840u));
+}
+
+/* frontbin's copy (func_003CD3D8), on the boot program's globals. Returns 0. */
+int func_003CD3D8__frontbin(void) {
+    return func_003CD790();
 }
 
 /* The screen glow and the second screen effect (func_L01_004DE670, 004DE6F0, 004DF310) are in
@@ -406,162 +617,138 @@ static rac3_effect_state s_effects;
 /* The levels' VU1_addGSregister (frontbin's func_003A9440, Veldin's 0x004C5B90): one register's
  * packet (CNT, DIRECT, one A+D) appended through the list pointer. Run as the game's; the register
  * and its value go to the capture with where the packet lies in the list. */
+typedef void (*GsRegister)(int reg, unsigned long long value);
+
+/* Runs the program `c`'s VU1_addGSregister, `game`, and hands the register to the capture. */
+static void gs_register(const Copy* c, GsRegister game, int reg, unsigned long long value) {
+    const gaddr list = at_copy(c, c->list_pointer);
+    const gaddr before = GREF(gaddr, list);
+
+    game(reg, value);
+    rac3_effect_state_set(&s_effects, list, before, GREF(gaddr, list), reg, value);
+}
+
 void func_L01_004C5B90__game(int reg, unsigned long long value);
 
+/* The single-player levels' VU1_addGSregister. */
 void func_L01_004C5B90(int reg, unsigned long long value) {
-    const gaddr list = at_copy(&kVeldin, kVeldin.list_pointer);
-    const gaddr before = GREF(gaddr, list);
-    func_L01_004C5B90__game(reg, value);
-    rac3_effect_state_set(&s_effects, list, before, GREF(gaddr, list), reg, value);
+    rac3_ui2d_setting(reg, value);
+    gs_register(&kVeldin, func_L01_004C5B90__game, reg, value);
 }
 
 /* The blend ALPHA_1 gives a flat box the levels' 2D layer draws now (ui2d.c): the capture's
  * rac3_effect_fill_blend at the list's place. -1 outside DrawFrame or when it is not known. */
 int rac3_flat_box_blend(void) {
+    /* Outside DrawFrame the capture knows no register. */
     if (s_effects.list == 0) {
         return -1;
     }
+
     return rac3_effect_fill_blend(&s_effects, s_effects.list, GREF(gaddr, s_effects.list));
 }
 
 /* DrawFrame, the levels' copy (frontbin's func_00388AF8, Veldin's 0x00403440): the capture is open
  * while it runs, from nothing known; the draw callbacks run inside it. */
-void func_L01_00403440__game(int view);
+typedef void (*DrawFrame)(int view);
 
-void func_L01_00403440(int view) {
-    const gaddr list = at_copy(&kVeldin, kVeldin.list_pointer);
+/* Runs the program `c`'s DrawFrame, `game`, with the capture open around it. */
+static void draw_frame(const Copy* c, DrawFrame game, int view) {
+    const gaddr list = at_copy(c, c->list_pointer);
+
     rac3_effect_state_open(&s_effects, list, GREF(gaddr, list));
-    func_L01_00403440__game(view);
+    game(view);
     rac3_effect_state_close(&s_effects);
 }
 
-/* The levels' strip routine (frontbin's func_003D3A24, hand-written; Veldin's 0x00408AAC) takes
- * count vertices as separate arrays (positions of three floats, colours, ST of two floats) and
- * appends them with its GIF tag (a triangle strip, textured, fogged, blended) to the list for the
- * strip program. Its callers (the levels' hand-built strips: class 6576's liquids, level 14's
- * 0x003B24C8, the glints and the lasers) set TEST_1, ALPHA_1, CLAMP_1, TEX0_1 and TEX1_1 just
- * before, through VU1_addGSregister, and the routine's setup (func_0038C750) between. When
- * the capture proves all of that, the strip is recorded natively (openrac_frame_strip) from the same
- * arrays, with the view context's fog line and colour, and the list gets nothing; otherwise the
- * game's routine runs as it did. */
-void func_L01_00408AAC__game(int count, int positions, int colours, int uvs, int flag);
+void func_L01_00403440__game(int view);
+
+/* The single-player levels' DrawFrame. */
+void func_L01_00403440(int view) {
+    draw_frame(&kVeldin, func_L01_00403440__game, view);
+}
+
+/* The strip routine's setup (frontbin's func_0038C750). */
+typedef void (*StripSetup)(void);
+
+/* Runs the program `c`'s setup of the strip routine, `game`, and moves the capture's place past
+ * what it appended. */
+static void strip_setup(const Copy* c, StripSetup game) {
+    const gaddr list = at_copy(c, c->list_pointer);
+    const gaddr before = GREF(gaddr, list);
+
+    game();
+    rac3_effect_state_advance(&s_effects, list, before, GREF(gaddr, list));
+}
+
 void func_L01_00407588__game(void);
 
+/* The single-player levels' setup of the strip routine. */
 void func_L01_00407588(void) {
-    const gaddr list = at_copy(&kVeldin, kVeldin.list_pointer);
+    strip_setup(&kVeldin, func_L01_00407588__game);
+}
+
+/* The levels' strip routine (frontbin's func_003D3A24, hand-written; Veldin's 0x00408AAC): count
+ * vertices as arrays of positions, colours and texture coordinates. The liquids of class 6576, the
+ * glints and the lasers are drawn through it. */
+typedef void (*StripRoutine)(int count, int positions, int colours, int uvs, int flag);
+
+/* The program `c`'s strip routine, `game`: each strip is recorded from those arrays
+ * (common/lib/strip_state.h). Without a window the game's own runs. */
+static void strip_routine(
+    const Copy* c, StripRoutine game, int count, int positions, int colours, int uvs, int flag
+) {
+    const gaddr list = at_copy(c, c->list_pointer);
     const gaddr before = GREF(gaddr, list);
-    func_L01_00407588__game();
-    rac3_effect_state_advance(&s_effects, list, before, GREF(gaddr, list));
-}
+    const openrac_strip strip =
+        {.count = count,
+         .positions = (gaddr)positions,
+         .colours = (gaddr)colours,
+         .coordinates = (gaddr)uvs,
+         .image = rac3_strip_image,
+         .owner = ((uint64_t)rac3_draw_callback << 32) | rac3_draw_owner};
 
-static float context_float(gaddr offset) {
-    float v;
-    memcpy(&v, G(at_copy(&kVeldin, kVeldin.view_context) + offset), sizeof v);
-    return v;
-}
-
-/* OPENRAC_RAC3_STRIP_TRACE: how many strips went native and why the others did not, every 256 calls
- * (docs/port/DEBUGGING.md). */
-static unsigned s_strip_count[4];
-
-static void strip_traced(int outcome) {
-    static int on = -1;
-    if (on < 0) {
-        on = openrac_env_string("OPENRAC_RAC3_STRIP_TRACE") != NULL;
-    }
-    if (on && (++s_strip_count[outcome] & 0xFFu) == 0) {
-        fprintf(
-            stderr,
-            "rac3 strips: native %u, no proven state %u, no effect image %u, refused %u\n",
-            s_strip_count[0],
-            s_strip_count[1],
-            s_strip_count[2],
-            s_strip_count[3]
-        );
-    }
-}
-
-static int strip_native(int count, int positions, int colours, int uvs, gaddr list) {
-    if (count < 3 || count > (int)OPENRAC_STRIP_MOST_VERTICES || !openrac_frame_native()) {
-        return 0;
-    }
-    openrac_frame_strip_desc d;
-    memset(&d, 0, sizeof d);
-    uint64_t tex0 = 0;
-    if (!rac3_effect_strip_material(&s_effects, list, GREF(gaddr, list), &d.material, &tex0)) {
-        strip_traced(1);
-        return 0;
-    }
-    if (!rac3_effect_image(tex0, &d.image)) {
-        strip_traced(2);
-        return 0;
-    }
-    const gaddr context = at_copy(&kVeldin, kVeldin.view_context);
-    d.count = (uint32_t)count;
-    d.position = (const float*)G((gaddr)positions);
-    d.st = (const float*)G((gaddr)uvs);
-    d.rgba = (const uint32_t*)G((gaddr)colours);
-    d.flags = OPENRAC_STRIP_FOG | OPENRAC_STRIP_CHAIN_DEPTH;
-    /* UpdateViewContext's fog line (the view context's +0x220, +0x1AC, +0x23C, +0x238; the setup
-     * unpacks it to the strip program) and FOGCOL (+0x250, +0x254, +0x258, DrawFrame's own set). */
-    d.fog[0] = context_float(0x220);
-    d.fog[1] = context_float(0x1AC);
-    d.fog[2] = context_float(0x23C);
-    d.fog[3] = context_float(0x238);
-    d.fog_colour = (GREF(uint32_t, context + 0x250) & 0xFFu)
-                   | (GREF(uint32_t, context + 0x254) & 0xFFu) << 8
-                   | (GREF(uint32_t, context + 0x258) & 0xFFu) << 16;
     anchor_at(list);
-    const int taken = openrac_frame_strip(&d);
-    strip_traced(taken ? 0 : 3);
-    return taken;
-}
 
-void func_L01_00408AAC(int count, int positions, int colours, int uvs, int flag) {
-    const gaddr list = at_copy(&kVeldin, kVeldin.list_pointer);
-    if (strip_native(count, positions, colours, uvs, list)) {
+    /* A strip the window took adds nothing to the list. */
+    if (openrac_strip_draw(&strip)) {
         return;
     }
-    const gaddr before = GREF(gaddr, list);
-    func_L01_00408AAC__game(count, positions, colours, uvs, flag);
+
+    game(count, positions, colours, uvs, flag);
     rac3_effect_state_advance(&s_effects, list, before, GREF(gaddr, list));
 }
 
-/* OPENRAC_UI_SKIP naming rac3_effect_masks: the masks keep their older way while the capture runs
- * on, to compare the two in one program (docs/port/DEBUGGING.md). */
-static int masks_skipped(void) {
-    const char* list = openrac_env_string("OPENRAC_UI_SKIP");
-    return list != NULL && strstr(list, "rac3_effect_masks") != NULL;
+void func_L01_00408AAC__game(int count, int positions, int colours, int uvs, int flag);
+
+/* The single-player levels' strip routine. */
+void func_L01_00408AAC(int count, int positions, int colours, int uvs, int flag) {
+    strip_routine(&kVeldin, func_L01_00408AAC__game, count, positions, colours, uvs, flag);
 }
 
-/* An alpha-fail mask (rac3_effect_mask_material: the refraction masks before their frame copy)
- * drawn with a native material, its image the one EffectTex0 named for its TEX0. 0: the quad
- * keeps its older way. */
-static int draw_mask(const openrac_game_quad* q, gaddr list) {
-    const rac3_quad_words words = {q->clamp, q->tex0, q->tex1, q->alpha};
-    openrac_game_material_quad m;
-    memset(&m, 0, sizeof(m));
-    if (!rac3_effect_mask_material(&s_effects, list, GREF(gaddr, list), &words, &m.material)
-        || !rac3_effect_image(q->tex0, &m.image) || masks_skipped()) {
-        return 0;
+/* Each multiplayer map's DrawFrame, VU1_addGSregister, strip routine and its setup (mp/maps.py
+ * CARRIED_DRAW), on the maps' globals: the second water of Bakisi Isles, the sewers' and the shield's
+ * sphere are strips. The texture getter among them is textures.c's. */
+#define MP_MAP_DRAW(m, frame, effect_tex0, reg_set, setup, strip)                                  \
+    void mp_func_L##m##_##frame##__game(int view);                                                 \
+    void mp_func_L##m##_##frame(int view) {                                                        \
+        draw_frame(&kMultiplayer, mp_func_L##m##_##frame##__game, view);                           \
+    }                                                                                              \
+    void mp_func_L##m##_##reg_set##__game(int reg, unsigned long long value);                      \
+    void mp_func_L##m##_##reg_set(int reg, unsigned long long value) {                             \
+        gs_register(&kMultiplayer, mp_func_L##m##_##reg_set##__game, reg, value);                  \
+    }                                                                                              \
+    void mp_func_L##m##_##setup##__game(void);                                                     \
+    void mp_func_L##m##_##setup(void) {                                                            \
+        strip_setup(&kMultiplayer, mp_func_L##m##_##setup##__game);                                \
+    }                                                                                              \
+    void mp_func_L##m##_##strip##__game(int count, int positions, int colours, int uvs, int flag); \
+    void mp_func_L##m##_##strip(int count, int positions, int colours, int uvs, int flag) {        \
+        strip_routine(                                                                             \
+            &kMultiplayer, mp_func_L##m##_##strip##__game, count, positions, colours, uvs, flag    \
+        );                                                                                         \
     }
-    memcpy(m.corner, q->corner, sizeof(m.corner));
-    memcpy(m.rgba, q->rgba, sizeof(m.rgba));
-    memcpy(m.st, q->st, sizeof(m.st));
-    m.id = q->id;
-    m.parent = q->parent;
-    m.attachment = q->attachment;
-    return openrac_game_material_effect_quad(&m);
-}
+#include "mp_maps.h"
 
-/*
- * DrawWorldQuad (0x00407E28, Going Commando's func_00280B90, the same 608 bytes): the draw
- * callbacks' world quad. a0 a quad record as Going Commando's: four corners (+0x00), four RGBA words
- * (+0x40), four ST pairs (+0x50), then CLAMP_1, TEX0_1, TEX1_1 and ALPHA_1 (+0x70..+0x88); a1, when
- * set, a matrix the corners go through first. The window draws it in the world: an alpha-fail
- * mask whose state the capture proves with a native material (draw_mask), any other with the TEST
- * and ZBUF in effect at its marker (rac2/host/render.c's world_quad).
- */
 /* The loading flight's state (0x002D2008 in the boot program, the level's copy of it on a flight
  * that leaves a planet: loading.c), 0 outside a flight. Its +0 is the destination's picture, which
  * the transition's start (0x003C10B0) unpacked for the level asked for (0x003BC940), and +8 the
@@ -570,85 +757,89 @@ static int draw_mask(const openrac_game_quad* q, gaddr list) {
 gaddr rac3_loading_state(void); /* loading.c */
 
 /* The planet's quad: drawn from its picture itself, not from whichever texture of the frame's
- * paging records names its blocks. */
-static void flight_picture(openrac_game_quad* q) {
+ * paging records names its blocks. What an openrac_strip_image gives. */
+static int flight_picture(uint64_t texture, openrac_game_ui_image* image) {
     const gaddr state = rac3_loading_state();
-    if (state == 0 || q->tex0 == 0 || GREF(uint64_t, state + 8u) != q->tex0) {
-        return;
+
+    /* Only the planet's quad during a flight has the destination picture's TEX0. */
+    if (state == 0 || texture == 0 || GREF(uint64_t, state + 8u) != texture) {
+        return OPENRAC_STRIP_NO_IMAGE;
     }
+
     const gaddr picture = GREF(gaddr, state);
-    const uint32_t width = 1u << ((q->tex0 >> 26) & 0xFu), height = 1u << ((q->tex0 >> 30) & 0xFu);
+    const uint32_t width = 1u << ((texture >> 26) & 0xFu), height = 1u << ((texture >> 30) & 0xFu);
+
+    /* A picture outside main memory, or one running past its end, is not read. */
     if (picture < 0x00100000u || picture + 0x420u + width * height > openrac_guest_ram_size) {
-        return;
+        return OPENRAC_STRIP_NO_IMAGE;
     }
-    q->clut = picture + 0x20u;
-    q->pixels = picture + 0x420u;
-    q->source = 1;
+
+    return openrac_strip_paletted_image(texture, picture + 0x420u, picture + 0x20u, image);
 }
 
+/* The image of a quad's texture word: the flight's picture, the image the table EffectTex0 took it
+ * from names, or else the one the paging records (`uploads` of them at `records`) name for it. */
+static int quad_image(uint64_t texture, int uploads, gaddr records, openrac_game_ui_image* image) {
+    int found = flight_picture(texture, image);
+    uint32_t pixels = 0, palette = 0;
+
+    /* Not the flight's. */
+    if (found == OPENRAC_STRIP_NO_IMAGE) {
+        found = rac3_strip_image(texture, image);
+    }
+
+    /* A texture the table does not name may be in the records. */
+    if (found == OPENRAC_STRIP_NO_IMAGE
+        && openrac_effect_texture(texture, uploads, records, &pixels, &palette) != 0) {
+        found = openrac_strip_paletted_image(texture, pixels, palette, image);
+    }
+
+    return found;
+}
+
+/*
+ * DrawWorldQuad (0x00407E28, Going Commando's func_00280B90, the same 608 bytes): the draw
+ * callbacks' world quad. `record`: the quad (world_quad.c); `matrix`, when set, a matrix its corners
+ * go through first. `uploads` and `records` are the effect textures' count and records,
+ * `list` the address of the list's cursor.
+ */
 void rac3_world_quad(gaddr record, gaddr matrix, gaddr uploads, gaddr records, gaddr list) {
-    const uint8_t* r = G(record);
-    openrac_game_quad q;
-    memset(&q, 0, sizeof(q));
-    memcpy(q.corner, r, sizeof(q.corner));
-    if (matrix != 0) {
-        float m[16];
-        memcpy(m, G(matrix), sizeof(m));
-        for (int k = 0; k < 4; ++k) {
-            const float x = q.corner[k][0], y = q.corner[k][1], z = q.corner[k][2],
-                        w = q.corner[k][3];
-            for (int i = 0; i < 4; ++i) {
-                q.corner[k][i] = x * m[i] + y * m[4 + i] + z * m[8 + i] + w * m[12 + i];
-            }
-        }
-    }
-    memcpy(q.rgba, r + 0x40, sizeof(q.rgba));
-    memcpy(q.st, r + 0x50, sizeof(q.st));
-    memcpy(&q.clamp, r + 0x70, 8);
-    memcpy(&q.tex0, r + 0x78, 8);
-    memcpy(&q.tex1, r + 0x80, 8);
-    memcpy(&q.alpha, r + 0x88, 8);
-    /* The pixels and CLUT come from the table EffectTex0 took the texture from (rac3_effect_image:
-     * 8-bit images, as the quad's pixels are); only a texture that table does not name (the frame
-     * buffer's, a picture) is looked for in the paging records by the blocks its TEX0 names. */
-    openrac_game_ui_image image;
-    if (rac3_effect_image(q.tex0, &image) && image.bits == 8) {
-        q.pixels = image.pixels;
-        q.clut = image.palette;
-        q.source = 1;
-    } else {
-        q.source = openrac_effect_texture(q.tex0, GREF(int, uploads), records, &q.pixels, &q.clut);
-    }
-    flight_picture(&q);
+    openrac_world_quad quad;
+    openrac_game_quad* q = &quad.quad;
+
+    anchor_at(list);
+    openrac_world_quad_read(&quad, record, matrix);
+
     /* A draw callback's quad: its owner (the callback's argument, a moby whose body the quad may sit
      * on: frontend scene_effects.cpp), and an id that is the same from one tick to the next while the
      * callback draws the same quads (its function, its argument and the quad's place in what it
      * draws), so that a frame between ticks moves it from the last tick's corners. */
     if (rac3_draw_owner != 0) {
-        q.parent = rac3_draw_owner;
+        q->parent = rac3_draw_owner;
         uint32_t h = 2166136261u;
         const uint32_t words[3] = {rac3_draw_callback, rac3_draw_owner, rac3_draw_ordinal++};
+
+        /* The callback, its argument and the quad's place in it. */
         for (int i = 0; i < 3; ++i) {
             h = (h ^ words[i]) * 16777619u;
         }
-        q.id = 0x40000000u | (h & 0x3FFFFFFFu);
+
+        q->id = 0x40000000u | (h & 0x3FFFFFFFu);
     } else if (s_trail_record != 0) {
         /* A puff of the ship's trail: its record's place is the same from one tick to the next
          * while it lives (a freed one used again moves too far to be blended: the frontend's
          * kMaximumEffectStep). */
-        q.id = 0x20000000u | ((s_trail_record >> 4) & 0x1FFFFFFFu);
+        q->id = 0x20000000u | ((s_trail_record >> 4) & 0x1FFFFFFFu);
     }
-    if (!draw_mask(&q, list)) {
-        openrac_game_effect_quad(&q);
-        const uint32_t marker = openrac_game_effect_quad_marker();
-        if (marker != 0) {
-            anchor_at(list);
-            openrac_frame_effect_quad(marker);
-        }
-    }
+
+    q->owner = q->parent;
+    openrac_world_quad_draw(
+        &quad, quad_image(quad.settings.texture, GREF(int, uploads), records, &q->image)
+    );
     rac3_effect_state_quad(&s_effects);
 }
 
+/* DrawWorldQuad for the single-player levels, on Veldin's globals. Returns 0. */
 int func_L01_00407E28(int a0, int a1) {
     rac3_world_quad(
         (gaddr)a0,
@@ -657,6 +848,7 @@ int func_L01_00407E28(int a0, int a1) {
         VELDIN(TEXTURE_RECORDS),
         at_copy(&kVeldin, kVeldin.list_pointer)
     );
+
     return 0;
 }
 
@@ -692,6 +884,7 @@ void func_003D3158(int a0, int a1, int a2, int a3) {
 void func_003A7EF8(gaddr a0) {
     const gaddr outer = rac3_draw_owner, outer_callback = rac3_draw_callback;
     const unsigned outer_ordinal = rac3_draw_ordinal;
+
     rac3_draw_owner = a0;
     rac3_draw_callback = 0; /* no callback runner's function: the ids are the ship's alone */
     rac3_draw_ordinal = 0;
@@ -712,6 +905,7 @@ void func_003A7EF8(gaddr a0) {
 void func_003A6B90(gaddr a0) {
     const gaddr outer = rac3_draw_owner, outer_callback = rac3_draw_callback;
     const unsigned outer_ordinal = rac3_draw_ordinal;
+
     rac3_draw_owner = a0;
     rac3_draw_callback = 0; /* no callback runner's function: the ids are the ship's alone */
     rac3_draw_ordinal = 0;
@@ -726,6 +920,7 @@ void func_003A6B90(gaddr a0) {
 void func_L01_004AD768(gaddr a0) {
     const gaddr outer = rac3_draw_owner, outer_callback = rac3_draw_callback;
     const unsigned outer_ordinal = rac3_draw_ordinal;
+
     rac3_draw_owner = a0;
     rac3_draw_callback = 0;
     rac3_draw_ordinal = 0;
@@ -746,9 +941,12 @@ void func_L01_004AD768(gaddr a0) {
 #define TRAIL_RECORDS 512u
 #define TRAIL_RECORD_SIZE 0x50u
 
+/* Runs the boot program's trail quad caller, noting the trail record when `a0` is in the pool
+ * and no callback owns the draw. */
 void func_003D98C0(gaddr a0, int a1, int a2, int a3, float a4, float a5, float a6) {
     const gaddr outer = s_trail_record;
     const gaddr pool = GREF(gaddr, TRAIL_POOL);
+
     s_trail_record = rac3_draw_owner == 0 && pool != 0 && a0 >= pool
                              && a0 < pool + TRAIL_RECORDS * TRAIL_RECORD_SIZE
                          ? a0
@@ -764,6 +962,7 @@ void func_003D98C0(gaddr a0, int a1, int a2, int a3, float a4, float a5, float a
 void func_L01_004B04D8(gaddr a0) {
     const gaddr outer = rac3_draw_owner, outer_callback = rac3_draw_callback;
     const unsigned outer_ordinal = rac3_draw_ordinal;
+
     rac3_draw_owner = a0;
     rac3_draw_callback = 0;
     rac3_draw_ordinal = 0;
@@ -781,26 +980,55 @@ int func_L01_004B27B8(int a0) {
     return 0;
 }
 
+/* PatchTfragGifs: returns 0, as the window draws the terrain from the extracted level. */
 int func_L01_004B1688(void) {
     return 0;
 }
 
+/* TieColours: returns 0, as the extracted level carries the ties' colours. */
 int func_L01_004B6ED0(void) {
     return 0;
 }
 
+/* The ties' colours and the shrubs' lighting in frontbin's DrawFrame (func_00388AF8) and in the
+ * boot program's, the loading screen's (func_00388ED8): the same VU0 lighting programs as the
+ * levels' copies, so the same nothing. Without these rows they were stubs, which returned 0 too, and
+ * the port's report listed them as VU0 routines it could not translate. */
+int func_003DD768__frontbin(void) {
+    return 0;
+}
+
+/* The boot program's tie colours: returns 0. */
+int func_003DDB20(void) {
+    return 0;
+}
+
+/* frontbin's shrub lighting: returns 0. */
+int func_003E0B10__frontbin(void) {
+    return 0;
+}
+
+/* The boot program's shrub lighting: returns 0. */
+int func_003E0EC8(void) {
+    return 0;
+}
+
+/* PatchTieGifs: returns 0. */
 int func_L01_004B3178(void) {
     return 0;
 }
 
+/* ShrubLighting: returns 0, as the extracted level carries the shrubs' lighting. */
 int func_L01_004A75E0(void) {
     return 0;
 }
 
+/* PatchShrubGifs: returns 0. */
 int func_L01_004A58F0(void) {
     return 0;
 }
 
+/* PatchMobyGifs: returns 0. */
 int func_L01_0043AAC0(void) {
     return 0;
 }

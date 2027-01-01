@@ -54,7 +54,7 @@ int openrac_ui_draw_glyph(const openrac_ui_glyph* glyph);
  * 2D pixels, each corner's texel of `image` and colour; `flags` OPENRAC_UI_FLAT (no image: the
  * colours alone), OPENRAC_UI_SHADED (shaded between the corners' colours, else each triangle in
  * the colour of its last corner), OPENRAC_UI_NEAREST (the image texel by texel), OPENRAC_UI_REPEAT
- * (the image repeated past its edges). Nonzero when the
+ * (the image repeated past its edges), OPENRAC_UI_MASK (its alpha alone, into the target's). Nonzero when the
  * window draws it; 0: the caller draws its way. */
 typedef struct openrac_ui_quad {
     openrac_game_ui_image image;
@@ -89,6 +89,42 @@ void openrac_ui_scissor(const float* rect);
  * inside a placement belongs to it. */
 void openrac_ui_place_begin(int side);
 void openrac_ui_place_end(void);
+/* What the layer draws from openrac_ui_line_begin to openrac_ui_line_end is one line of text: in a
+ * placement its words and icons, which do not overlap, stay together. A line begun inside another
+ * belongs to it. */
+void openrac_ui_line_begin(void);
+void openrac_ui_line_end(void);
+/* As openrac_ui_place_begin, for one element whose side the caller knows: everything drawn up to
+ * openrac_ui_place_end goes the same way, `toward` (-1 the left edge, 0 the middle, 1 the right one,
+ * and between) times `side`, or times the view's own in a split-screen view. A box, the words of its
+ * text and its icons then keep their distances, though they do not overlap. */
+void openrac_ui_place_whole(int side, float toward);
+/* While `held` is nonzero, what a placement draws stays where the game put it, whatever it overlaps:
+ * a part of the HUD that belongs in the picture's middle. */
+void openrac_ui_place_hold(int held);
+/* As openrac_ui_place_hold, but only across: the items still go up or down in a split-screen view
+ * (openrac_ui_view). Elsewhere it holds them whole. */
+void openrac_ui_place_hold_across(int held);
+
+/* One view of a split screen, in the game's 2D pixels (both rectangles x0, y0, x1, y1).
+ *
+ * `rect` is what the view covers on the screen; it may reach past the screen's sides in a wider
+ * picture. The game lays the view's 2D out in `canvas`, whose middle comes to `rect`'s middle: what
+ * the layer draws is scaled by `scale` about it and cut to `rect`. Something that covers the whole
+ * canvas covers the whole view. A scissor (openrac_ui_scissor) is the canvas's too. An
+ * element of a placement (openrac_ui_place_begin, whatever its side) goes out `side` across and
+ * `down` up or down, from the middle third of the canvas towards the view's edges. */
+typedef struct openrac_ui_split_view {
+    float rect[4];
+    float canvas[4];
+    float scale;
+    float side;
+    float down;
+} openrac_ui_split_view;
+
+/* What the layer draws from here on belongs to `view` (kept as it is now); NULL: to the whole
+ * screen again. A scissor in effect ends. */
+void openrac_ui_view(const openrac_ui_split_view* view);
 
 /* Image `index` of the game's table `table`, through its adapter: nonzero when there is one. */
 int openrac_ui_image(int table, int index, openrac_game_ui_image* out);

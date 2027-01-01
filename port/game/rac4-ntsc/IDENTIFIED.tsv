@@ -1,0 +1,531 @@
+# What the port worked out about Deadlocked's (NTSC-U, SCUS_974.65) functions and data, with NTSC-U
+# addresses, for the later naming. Columns: kind, symbol, address, name, what it is and how it is known.
+# Names follow rac2/rac3's. The library entry points the port answers are in libraries.tsv.
+code	func_0046E728	0x0046E728	moby_anim_step	advances the animation, runs the triggers between the old and the new time, then draws or waits its turn
+code	func_0046E470	0x0046E470	moby_anim_advance	rac3 func_003C6FE0's part: moves the times on (sequence at +0x40, layers at +0x50) and fades the layers
+code	func_0046F2B0	0x0046F2B0	moby_anim_blend	sets the sequence (+0x40, number +0x54) at a frame; with 2 ticks or more keeps the old pose as a fading layer
+code	func_0046F100	0x0046F100	moby_anim_layer_add	appends a layer that plays a sequence over the pose; two joint lists limit it
+code	func_0046F220	0x0046F220	moby_anim_layer_fade	fades a layer out over N ticks, or frees it
+code	func_0046EFE0	0x0046EFE0	moby_anim_layer_alloc	a free 0x20-byte record of D_00266B00 (in use: D_00266F00)
+code	func_0046F068	0x0046F068	moby_anim_layer_free	frees a layer record and the pose it kept
+code	func_0046F448	0x0046F448	moby_anim_layers_free	frees all of a moby's layers
+code	func_0046EBD0	0x0046EBD0	moby_anim_eval_local	the local pose of all joints in the scratchpad: rest, sequence, layers, modifiers
+code	func_0046E9E8	0x0046E9E8	moby_anim_eval_sequence	fetches the head and two frames of a sequence's channel data and blends them
+code	func_0046DC80	0x0046DC80	moby_anim_decode	the packed channels of two frames, blended, into the joints (VU0 0x160); LATER_GAMES.md 2.8
+code	func_0046EAC8	0x0046EAC8	moby_anim_eval_layer	as func_0046E9E8, blended over the pose by w*w*(3-2w)
+code	func_0046DEF8	0x0046DEF8	moby_anim_decode_over	as func_0046DC80, blended over the joints in place (VU0 0x330, 0x620)
+code	func_0046DAF8	0x0046DAF8	moby_anim_rest_pose	the class's rest translations as joints with no turn and scale 1
+code	func_0046DB80	0x0046DB80	moby_anim_choose_joints	marks which joints a layer reaches
+code	func_0046EE30	0x0046EE30	moby_anim_modifiers	the joint modifiers at +0x5C
+code	func_0046E0E0	0x0046E0E0	moby_anim_chain	joints to matrices, parents first (VU0 0x738, 0x858); scale to the children by the parent byte's bit 7
+code	func_0046E2F0	0x0046E2F0	moby_anim_skin_matrices	pose times the class's 3x4 inverse bind matrices (VU0 0xA40, 0xAA8)
+code	func_0046E810	0x0046E810	moby_anim_pack_pose	32 bytes a joint: rotation, scale, translation as s16
+code	func_0046E8A8	0x0046E8A8	moby_anim_unpack_pose_over	a kept pose blended over the joints in place
+code	func_0046FBA0	0x0046FBA0	moby_anim_keep_pose	keeps a pose for a blend (blocks D_0026AFC0, data D_00266FC0)
+code	func_0046EDD8	0x0046EDD8	moby_anim_eval	local pose and chain into the moby's matrices (+0x58)
+code	func_0046F4F0	0x0046F4F0	moby_joint_matrix	the matrix of a joint list's joint
+code	func_0046F4A8	0x0046F4A8	moby_joint_position	its translation row
+code	func_L00_00696490	0x00696490	mission_load_request	asks for mission a0 (0 to 127) of the level; a1 0 waits for it. State D_001711A8
+code	func_004FE9A0	0x004FE9A0	mission_load_step	reads and unpacks the mission's data a step at a time; LATER_GAMES.md 2.11
+code	func_L00_00696588	0x00696588	mission_load_commit	marks the loaded mission to be swapped in
+code	func_L00_006965E0	0x006965E0	mission_swap_in	removes the last mission's classes and mobys and builds the new one's
+code	func_L00_005D5CE0	0x005D5CE0	mission_register_classes	registers the classes of a mission's class lump
+code	func_004640A0	0x004640A0	moby_class_register_extra	one class over the level's own, with its pictures; skipped when the number is taken
+code	func_L00_005D5E70	0x005D5E70	mission_unregister_classes	drops the D_0021EA00 classes the last mission added
+code	func_L00_005D33D8	0x005D33D8	moby_groups_build	the instance groups
+code	func_L00_005D3228	0x005D3228	moby_pvars_place	copies the pvars to their place and points the mobys there
+code	func_L00_005D3318	0x005D3318	moby_pvar_links	instance numbers in pvars to moby numbers
+code	func_L00_005D3380	0x005D3380	moby_pvar_pointers	relative words in pvars to addresses
+code	func_L00_005D3540	0x005D3540	moby_shared_data_place	the shared data and the pvar words that point to it
+code	func_L01_00653498	0x00653498	mission_current	the mission in place (D_001711A8)
+code	func_L01_003CB160	0x003CB160	mission_controller_update	the moby that picks, loads, starts and ends missions
+data	D_001711A8	0x001711A8	mission_loader	+0 mission in place, +4 loading, +0xC asked for, +0x12 busy, +0x1C/+0x20 the two class buffers, +0x24 step
+data	D_001CEBF0	0x001CEBF0	level_header	the level's 0xC68-byte header as on the disc (D_001C2040 + 0xCBB0)
+code	func_0044AB20	0x0044AB20	draw_shaded_rect	the gradient box by whole pixels, through 0x0044AA58
+code	func_0044ABC0	0x0044ABC0	draw_rounded_box	seven flat boxes (0x00449E98) narrowing at the sides
+code	func_00454060	0x00454060	font_upload	gives every font page and palette its place, once a frame; the pages' texels are stored tiled (sent as 16- or 32-bit pictures of half the sides)
+code	func_00453FA8	0x00453FA8	font_register	font i of 3: its handle, glyphs (+4) and kerning; the header has rac3's layout
+code	func_004EE248	0x004EE248	sprite_shape_draw	a sprite file's frame: its points moved, scaled or mixed into the scratchpad, then 0x004EE5C0
+code	func_00501F68	0x00501F68	gui_quad_draw	an interface quad with its image, fade and shadow, through 0x0044B278 (or 0x0044B800 for the preview picture)
+code	func_0050CE70	0x0050CE70	gui_group_draw	a group of the interface: flag 2 draws its children as a mask in the depth buffer, 4 and 8 end it, 1 cuts to the group
+code	func_00448C68	0x00448C68	texture_uploads_begin	starts a part of the frame's texture places afresh
+code	func_00448D98	0x00448D98	texture_uploads_end	links the part's uploads before what it drew
+code	func_00437EB0	0x00437EB0	front_end_main	the title and main menu's loop: send, swap, clear, the background picture (0x004E7E58), then the interface
+data	D_00221E20	0x00221E20	list_cursor	the display list's write pointer; the port sends no list
+data	D_001DFCF0	0x001DFCF0	video_buffers	byte places of the shown, drawn and depth buffers
+data	D_001D3F40	0x001D3F40	view	width, height, centre x, y, then the drawing offset in sixteenths
+data	D_002209B8	0x002209B8	glow_flags	what asked for the frame's glow, a bit each: 1 a blend that writes alpha, 4 a sky shell, 8 a moby whose +0x36 has 8 (levels: 0x002202B8)
+data	D_003D7770	0x003D7770	prepared_blends	0x30-byte rows of a blend and its tests, by gs_set_blend_mode's number; 1 and 3 write the frame's alpha above 0x80, which glows
+data	D_00237D40	0x00237D40	effect_textures	16-byte records: handle, picture and palette offsets (64 bytes), log2 sides, kind; texels tiled
+code	func_00439810	0x00439810	streamed_banks_open	opens the bank file (disc table +0x690, 48 rows of offset, size, class) and hands the table to 0x0020BA10; three slots
+code	func_00439930	0x00439930	streamed_banks_close	closes it
+code	func_00439B00	0x00439B00	streamed_banks_want	asks for class a0's bank for user a1 (0x0020B9C4, two users)
+code	func_00439B28	0x00439B28	streamed_banks_tick	fills a free slot with the bank a user waits for, lets go of the one it had
+code	func_004396F0	0x004396F0	streamed_bank_ready	the slot's bank is in: its handle into the sound table (0x001D2290) and the class's sounds
+code	func_004399A0	0x004399A0	streamed_banks_drop	unloads every slot, and waits for it
+code	func_004F2530	0x004F2530	sound_bank_from_memory	loads a bank from the game's memory and waits for its handle
+code	func_004F3220	0x004F3220	level_sound_banks_load	loads the level's banks, one after another
+code	func_004394A8	0x004394A8	astrm_stop	stops the plug-in's transfers
+code	func_00488F30	0x00488F30	music_play	starts track a0 (two mono files: entries a0, the left, and a0 + 1) paused
+code	func_00489030	0x00489030	music_play_now	the same, playing
+code	func_00489130	0x00489130	music_queue	queues the next pair behind the playing one, the right file first
+code	func_00489278	0x00489278	music_play_transition	starts one file as the third channel
+code	func_00489740	0x00489740	music_tick	the music's tick: fades, the change of track, its volume
+code	func_004894D8	0x004894D8	music_channel_tick	one channel's: asks whether it plays and its time left
+code	func_0048A498	0x0048A498	speech_tick	the three speech lines' tick
+code	func_0048AA30	0x0048AA30	speech_play	starts a line: its volume group, a voice, one mono file (or two)
+code	func_0048ACC0	0x0048ACC0	stream_sectors	a line's sectors by its kind and the language
+code	func_0044DB58	0x0044DB58	world_quad_draw	the world quad of an effect: corners, colours, coordinates, then wrap, texture, filter, blend (rac3 func_L01_00407E28)
+code	func_0044DE80	0x0044DE80	draw_setting_once	one setting, left out when 0x00239540 has it set already
+code	func_004FB4E0	0x004FB4E0	frame_texture	the handle of a buffer of the frame: -5 depth, -6 and -8 drawn in, -7 shown, -1 and -2 a 256 x 256 copy, -3 and -4 a 64 x 64 one
+code	func_004E4000	0x004E4000	terrain_light_at_load	lights the terrain's vertices by the level's sets, as rac3's func_003D0180 (extractor/lighting.py)
+code	func_L00_00668B80	0x00668B80	shrub_light_at_load	lights a shrub instance's 24 colours, as rac3's twin
+code	func_L00_00674160	0x00674160	tie_light_vertices	the ties' vertex colours: slots, sets, point lights, brightness, remap (extractor/gc_tie_colours.py; rac3's func_003DD768)
+code	func_L00_005D4570	0x005D4570	art_instances_load	places the art file: light sets, ties, shrubs, their colours
+code	func_00464778	0x00464778	pif_upload	checks a PIF picture and queues its upload; format bit 0x80 is swizzled (extractor/pictures.py)
+code	func_00449120	0x00449120	texture_upload_queue	queues a texture's upload into the next free video memory
+code	func_0054B378	0x0054B378	online_loading_screen_load	picks the map's 512x512 loading screen (0x001CE418)
+code	func_00454298	0x00454298	font_init	registers the three fonts
+data	D_00173C00	0x00173C00	font_0_glyphs	count, two words a glyph, kerning lists (D_0017C740 and D_003F0640 are fonts 1 and 2)
+data	D_001743C0	0x001743C0	font_0	pages, palettes and pictures (D_0017CF80 and D_003E5940 are fonts 1 and 2)
+code	func_0048C5C0	0x0048C5C0	nav_graph_load	loads global_nav_data and checks each node against its shape (extractor/navigation.py)
+code	func_0048DCC8	0x0048DCC8	nav_path_update	the next node on the way from one point to another
+data	D_002214D8	0x002214D8	nav_graph	the graph in place, or 0
+data	D_00297680	0x00297680	paths	the level's paths, by number (gameplay +0x5C)
+code	func_001574E8	0x001574E8	crt0	program entry (hand-written): clears 0x001A5180-0x0021DC28, SetupThread ($gp 0x0022597F, arguments at 0x001BD300), SetupHeap(0x01F38000, 0xC6500), start-up 0x0012D690, FlushCache(0), _init 0x00131958, atexit(0x00131960), main 0x00157C58
+code	func_00157C58	0x00157C58	main	parses argv (three switches), start-up 0x0045CB88, then for ever: run the program's entry (first 0x00437EB0), func_001579A0 for the next entry, FlushCache(0), FlushCache(2)
+code	func_001579A0	0x001579A0	load_next_program	copies the records of the program at *0x0021DA24 into place (func_00157738) and returns its entry; wrapped by host/program.c
+code	func_00157738	0x00157738	copy_program_records	(records, limit): address, size, type, entry, then the bytes; stops when the entry changes; levels 1 to 39 copy nothing at or past the limit 0x01E9A000, the network code
+code	func_00131958	0x00131958	_init	empty (jr ra)
+code	func_00131960	0x00131960	_fini	empty (jr ra), registered with atexit by crt0
+code	func_0015A078	0x0015A078	send_vu0_programs	sends the VIF0 packet at 0x0010F1E0: 148 instruction pairs to VU0 0xB10 (host/vu0_programs.c has what each entry computes)
+data	D_0021DE10	0x0021DE10	current_level	the level whose program is loaded or being loaded
+data	D_0021DA24	0x0021DA24	program_buffer	where the next program was read: its word at +8 is the offset of its records
+data	D_0010F1E0	0x0010F1E0	vu0_resident_packet	MPG packet; entries 0xC60 sine and cosine, 0xC78 cosine and sine, 0xC88 sine of four lanes, 0xD28 quaternion to rows, 0xDA0 arc sine, 0xE10/0xE50/0xE90 keep registers, 0xF00/0xF40 give them back, 0xB60 Euler angles (not ported)
+data	D_001170DC	0x001170DC	vu0_animation_packet_a	MPG packet of the hand-written animation routines (entry 0x858); not ported
+data	D_00117A6C	0x00117A6C	vu0_animation_packet_b	MPG packet of the hand-written animation routines: 4x3 matrix products at 0xA40 and 0xAA8; not ported
+code	func_005002A8	0x005002A8	gui_page_draw	draws the current page: callbacks, the 0x23 slots at +0x58, callbacks (rac3 func_003B3158)
+code	func_0050C2B0	0x0050C2B0	gui_element_draw	draws an element of the page through its class with the opacity of its parents (rac3 func_003E60C8)
+data	D_00270CC0	0x00270CC0	gui_layouts	the 59 layouts of the interface's groups, "HBN_BEG.04.05.02", read from the disc's file at the table of contents' 0x938; func_00501638 builds a group from one
+data	D_00171D38	0x00171D38	options	the options block: +5 a byte, +6 subtitles, +8 stereo, +0xC, +0x10, +0x14 volumes (0 to 0x400), +0xB3 wide picture, +0xBD language (1 English, 2 French, 3 German, 4 Spanish, 5 Italian)
+code	func_004983E8	0x004983E8	menu_button_take	the button pressed, as its number in 0x003D8CF0: 1 Cross, 2 Triangle, 3 Square, 4 Circle, 5 up, 6 down, 7 left, 8 right, 13 Start or Select
+code	func_004BA958	0x004BA958	av_options_build	the audio and video options: eight rows at 0x003D9528 of {enabled, bar, name, value, action}
+code	func_L00_005B0A10	0x005B0A10	letterbox_draw	the cutscenes' bars (level 0's place): the height at 0x002221B4 climbs to 52 while the word at 0x002221B0 is set (rac3 func_L01_004054F0)
+code	func_004FA8D0	0x004FA8D0	screen_glow_begin	the frame copied at 256 x 256, its alpha above 0x7F as the weight, shrunk and blurred (rac3 func_L01_004DE670)
+code	func_004FAAA8	0x004FAAA8	screen_glow_draw	the glow added over the frame by the word at 0x002209D0 (rac3 func_L01_004DE6F0)
+code	func_004FAFE8	0x004FAFE8	screen_soften_draw	the frame blurred and mixed back by a table of the depth (rac3 func_L01_004DF310); no C sets its switch (0x002209D8, 0x002202D8 in level 0)
+data	-	0x0021DDB4	game_mode	what a program's loop runs: 0 play, 1 a movie, 2 a scene in the level, 3 the pause menu, 4 an overlay (its kind at 0x0021ED20), 6 between levels, 7 a moby's own screen, 15 a match waiting for its players (func_0047EFA8, func_L00_00594458)
+data	-	0x0021EDBC	level_change_pending	1 once a level is asked for; the word at 0x002212E0 says which (func_0045CA60)
+data	-	0x00171B40	progress	+0 the bolts (a pickup adds to it, func_L01_0046AE78), +0xC the score a mission of 400,000 points counts (func_004FCE78)
+data	-	0x003D80F0	save_global_table	28 rows {address, size, id, state}, 37,132 bytes packed; the table at 0x003D82D0 is a level's (796 bytes, 15 times)
+code	func_0051FDC0	0x0051FDC0	hero_teleport	place, rotation, state, then whether the camera and the pad start again
+code	func_L00_0058E6A8	0x0058E6A8	follow_camera_read_stick	the sticks for the follow camera of the player at camera +0x94 (rac3 func_L01_003E92F8); func_L00_0058E940 turns the arm at data +0x180 by them
+code	func_L00_005C2100	0x005C2100	free_look_update	first person and lock-strafe (rac3 func_L01_00413138): yaw +0x40, pitch +0x60, its limits +0xB4 and +0xB8, the player +0x138
+code	func_L01_004E8DB0	0x004E8DB0	vehicle_gun_aim	a seat's gun by the sticks: its yaw and speed, its pitch and speed, by address
+code	func_L05_00468760	0x00468760	vehicle_turret_aim	the same for a flying vehicle's gun
+code	func_004908D0	0x004908D0	button_for_player	the button that does a job with the player's camera setting: with lock-strafe or first person L1 and R1 become L2, Cross also L1, Triangle also R2
+data	-	0x003D17A0	quick_select_rows	the quick select's pages, eight items each: 2 3 4 7 6 5 8 15, then 0 14 0 9 10
+data	D_00229BE0	0x00229BE0	camera_rows	the view block's three axes; the eye 0x20 before it; the block itself (its view matrix) 0x160 before: rac3's view block, by the code that fills it (0x00446E90)
+data	D_00237240	0x00237240	view_context	rac3's view context: near +0xA0, half-angle tangents +0xB0/+0xB4, focal +0xC0/+0xD4, fog +0x228 to +0x250, background +0x25C, sphere test +0x280 to +0x2E0
+data	D_00221434	0x00221434	moby_draw_cap	MobyProc's cap on a moby's own draw distance
+data	D_002213F4	0x002213F4	moby_table_start	the moby table: its start, the first spawned (0x0022140C) and its end (0x00221410)
+data	D_00242C00	0x00242C00	moby_class_data	240 class records by slot; their numbers are halfwords at 0x00243470
+data	D_0023A880	0x0023A880	occlusion_mask	128 bytes: which groups the camera's cell sees; a moby's bits and byte are at +0x2E and +0x2F
+data	D_00242780	0x00242780	shadow_directions	the directions of the mobys' shadows, by the byte at +0x77
+data	D_0023F480	0x0023F480	light_bank	rac3's light sets
+data	D_001DFC60	0x001DFC60	hero_skins	two records of 0x20: the skin worn and its class record; class 9207 is drawn as 6000 + the skin
+data	D_00221CF0	0x00221CF0	sky_header	shells at +6, stars at +8, textures at +0x10, star records at +0x1C
+data	D_00323280	0x00323280	sky_matrix	the matrix of the shell drawn next (0x004DEBA0)
+data	D_002214E0	0x002214E0	particle_pool	2048 records of 0x40; the highest in use 0x002214E8; their textures 0x002702C0
+data	D_L00_00222DE0	0x00222DE0	tie_matrices	level 0's program: tie matrices; shrubs 0x00222D54, tie records 0x00222DD8, shrub records 0x00222D4C, terrain 0x00222D90
+data	D_L02_0038CED0	0x0038CED0	water_waves	level 2's program: the open water's eight waves of 0x1C bytes (0x003C58D8)
+code	func_00470BF0	0x00470BF0	MobyProc	hand-written; rac3 func_003CB798: marks (+0x31) and draws the mobys of a list
+code	func_00490C50	0x00490C50	PartProc	hand-written; rac3 func_003CD3D8: the live particles
+code	func_00449448	0x00449448	draw_callbacks_run	runs a list of draw callbacks; nodes: function, argument, next, last
+code	func_00453CB0	0x00453CB0	sphere_test	1 in view, 0 across its edge, -1 outside; rac3's bounding sphere test
+code	func_0047BDC0	0x0047BDC0	camera_test_sphere	what an effect asks before it shows, for each view
+code	func_0044CE08	0x0044CE08	strip_draw_shape	strips of four-float positions, plain when the last argument's bit 0 is clear
+code	func_004DF098	0x004DF098	sky_draw_shell	one shell of the sky; the stars are 0x004DF468's
+code	func_L02_003C6480	0x003C6480	water_surface_draw	the open water's draw callback, rac3's func_L02_00310838 (host/water_plane.c)
+code	func_L00_005D2BE8	0x005D2BE8	moby_instances_create	the level's placed mobys: +0xB0 the mission, +0xB2 the number in the level's file, +0xBC the class
+code	func_004706F0	0x004706F0	moby_place	a moby's rows (+0xC0) from its angles (+0xF0), its sphere (+0x00) and the grid cells it covers (+0xA4); rac3 func_003C7FF0
+code	func_0049BFC0	0x0049BFC0	menu_frame_move	sends a selection frame to a new middle and size, in parts of the view
+code	func_0049BAB0	0x0049BAB0	menu_frame_draw	places the elements of a selection frame
+data	-	0x003070D8	menu_frames	the players' selection frames: 0x200 bytes a player, 4 of 0x34 (host/menu_font.c)
+data	-	0x00306F28	menu_frames_shared	whether the frames over all views are up; they follow it
+code	func_L00_005940A0	0x005940A0	split_frame_draw	the lines between a split screen's views, the panels beside them and the page over all
+code	func_00448A20	0x00448A20	view_layout	a view layout's place in parts of the screen: left, right, top, bottom
+code	func_00448A68	0x00448A68	view_layout_of_player	the layout of a player's view for the split (0x0021EDC8)
+code	func_0054C8C0	0x0054C8C0	loading_screen_draw	the loading picture (512 x 512), then the scene and the texts over it
+code	func_004F3800	0x004F3800	change_pass	a pass of the change of levels: its update, then its draw, given whether the files are read; nonzero on its last
+code	func_004F5B50	0x004F5B50	flight_update	the campaign's flight: laps of its scene (0x00237000) until the files are read, then the approach
+code	func_004F5C80	0x004F5C80	flight_draw	the flight's draw, with 0x004F60B8
+code	func_00497AE0	0x00497AE0	bar_fill	fills a menu's bar over its track to a value; way 0 is from the left, the sliders'
+data	D_003DB820	0x003DB820	level_changes	the changes of level by kind; the campaign's levels all use the flight
+data	D_003367B8	0x003367B8	hero_state_ptr	the hero's state; +0x2FE counts updates off the ground (func_0051C940, Up Your Arsenal's +0x36E)
+data	D_00172160	0x00172160	online_session_state	the net state block: +0 state (10 in the session), +8 connection, +0x10 own client, +0x218 room clock in ms, +0x250 host, +0x258 offline, +0x7F8 send flags; docs/MP_PROTOCOL.md
+code	func_0015E848	0x0015E848	net_objects_define	defines the player's data (0xC0) and the game settings (0x1C4) as net objects and registers channels 19 to 23; rac3 has the same two
+code	func_0015DDF0	0x0015DDF0	net_channels_register	registers the game's channels 0 to 18
+code	func_L00_00702CA8	0x00702CA8	net_handlers_install	a map's receivers for the game's channels; 0x00702E10 installs those that only skip a message
+code	func_L00_006F75F0	0x006F75F0	net_pad_unpack	unpacks four pad samples of channel 9 and returns the bytes they took; rac3 L39_0066F260
+code	func_00441088	0x00441088	coll_line	the line query against the world and the mobys; its gather writes to the scratchpad without a bound (common/lib/coll_line.h)
+code	func_L00_005C4E38	0x005C4E38	panel_begin	starts drawing into a texture: a screen in a scene
+code	func_L00_005C5278	0x005C5278	panel_end	ends it and gives the frame back
+code	func_L00_005AEA40	0x005AEA40	view_layout_apply	sets the camera and the view for a layout of the split screen
+data	D_003D74B0	0x003D74B0	view_layouts	the split screens' layouts, 0x28 bytes each: left, right, top, bottom, width, height, middle, low, angle
+code	func_L00_005E1E20	0x005E1E20	snow_draw	the weather's flakes, cell by cell, with VU1's program at 0x00270EC0
+data	D_L00_004CD450	0x004CD450	weather_records	17 kinds of weather of 0x124 bytes, copied into the snow's settings by func_004F8228
+data	-	0x001DFC4E	loading_pack	the loading screen's pack for the trip, -1 none
+data	-	0x003DB8B0	loading_packs_by_trip	which pack a trip shows; only 1, 2 and 3 of the disc's ten are named
+code	func_00462080	0x00462080	player_paint_load	loads the player's paint job (12) over the first set of ready-made pictures
+data	-	0x001DFCA0	player_paint_loaded	the one loaded, -1 before the first
+data	-	0x00171BA4	player_paint	the one the save asks for
+code	func_0011A41C	0x0011A41C	memmove	the instructions of rac3-pal func_0011A160
+code	func_00129CE0	0x00129CE0	sceSifWriteBackDCache	the data cache written back over a range, as rac3-pal func_00121F38
+code	func_004454B8	0x004454B8	coll_surface_kind	bits 5 and 6 of the last collision's surface word (0x00239740 +0x1C), -1 when there is none
+code	func_00453538	0x00453538	timer_tick_u16	a countdown halfword: 1 idle, 0 running, 2 just run out; 0x00453508 is the signed one
+code	func_004538B8	0x004538B8	pack_colour	four floats truncated to bytes, as rac3-pal func_0038D058
+code	func_00453C68	0x00453C68	blend_colours	two packed colours mixed by a float, as rac3-pal func_0038DBD8
+code	func_00469840	0x00469840	scratchpad_to_memory	the pose's copy out of the scratchpad (DMA on the console); 0x00469880 waits for it
+code	func_004697C0	0x004697C0	memory_to_scratchpad	the copy the other way, main memory to the scratchpad (channel 9, 0x1000D400: the decompilation's comment has the direction reversed)
+code	func_00534D70	0x00534D70	hero_update_state	the hero's update: each state's (+0x25CC) way out, by the pad, the ground and the clip, to the next state; its C agrees with the disc's instructions (hand/c_checks.tsv)
+code	func_004FE028	0x004FE028	limit_xy	a vector's x and y scaled down to a length; 0x004FE080 is x, y and z
+code	func_004FE178	0x004FE178	matrix_turn_x	four rows that turn about x; 0x004FE1B8 about y
+code	func_004FE1F0	0x004FE1F0	matrix_turn_z	three rows that turn about z
+code	func_004FE318	0x004FE318	point_in_sphere	1 when a point is nearer a sphere's centre than its radius (w)
+code	func_01EAD6AC	0x01EAD6AC	big_at_least	two numbers of 128 words compared from the top (RSA)
+code	func_01EAE4F0	0x01EAE4F0	stream_decrypt	the stream cipher over bytes in place, each byte written moving the second index on
+code	func_L00_005E5F40	0x005E5F40	moby_volume_tint	the fog or light volume a moby is in, its colour and kinds mixed at +0x38
+code	func_L01_004BE540	0x004BE540	same_place	two points no more than 0.001 apart on each axis
+code	func_L01_003C9108	0x003C9108	mission_pad_update	moby class 3950: ends or starts a mission and puts the heroes at a cuboid; its variables have the mission at +0x6C, the cuboid at +0x74 (-1 none), the next pad at +0x78
+code	func_004A1E70	0x004A1E70	title_menu_open	the title's five rows: single player, cooperative play, multiplayer, game settings, language
+code	func_004A2158	0x004A2158	single_player_menu_open	New Game and Load; the cursor is on Load when the card has a saved game
+code	func_004A2020	0x004A2020	title_coop_open	COOPERATIVE PLAY chosen: with a second controller it opens the page of New Game and Load for two players, else message 14207
+code	func_004A20C8	0x004A20C8	title_multiplayer_open	MULTIPLAYER chosen: page 0x22, whose menus begin with their first page (0x0021DE80, what they begin with: 0 the first page, 2 the network's; 0x00707C28)
+code	func_004A22D8	0x004A22D8	title_set_for_two	whether New Game and Load are for two players (0x0021F66C); 0x004A22E0 gives it
+code	func_004A22E8	0x004A22E8	title_new_game	New Game chosen: page 8, the difficulties
+code	func_004A2308	0x004A2308	title_load	Load chosen: page 7, the saves
+code	func_004A0040	0x004A0040	row_box_fill	the rows of a box (0x00307254, 0x200 bytes each): 12 bytes a row, whether it can be chosen, its text, what choosing it calls
+code	func_0049F2F0	0x0049F2F0	row_box_open	opens a box of rows, lays it out for their number and keeps what Triangle calls (+0x40); nothing when it is open (+0x24)
+code	func_004B5FF0	0x004B5FF0	pause_menu_open	the pause menu's rows, each a text, an action and whether it is on
+code	func_004B6378	0x004B6378	pause_options_open	the pause menu's Options: controls, settings, save, load, quit
+code	func_005127A8	0x005127A8	hero_take_damage	takes a hit's points from a hero's health; the hook point rac4.player.take_damage
+code	func_005128B0	0x005128B0	hero_heal	adds health to a hero, up to his most, and shows his health bar; the hook point rac4.player.heal
+code	func_005185D0	0x005185D0	hero_handle_hit	reads the hit waiting on a hero's moby; the hook point rac4.player.handle_hit
+code	func_0051A110	0x0051A110	hero_respawn	brings a hero back after his death; the hook point rac4.player.respawn
+code	func_L00_006BF300	0x006BF300	hero_update	a hero's whole update each tick; the hook point rac4.player.update
+code	func_0051BEC0	0x0051BEC0	hero_approach_speed	eases a hero's speed toward the speed he wants each tick, by up when speeding up and by down when slowing; the hook point rac4.player.approach_speed
+code	func_0051BB40	0x0051BB40	hero_turn_to_heading	eases a hero's facing toward the way he moves; the hook point rac4.player.turn_to_heading
+code	func_00527050	0x00527050	hero_init_inventory	gives a hero his inventory record as a level starts, and in a new game his first weapons; the hook point rac4.player.init_inventory
+code	func_00548DF8	0x00548DF8	weapon_give	gives weapon or gadget item at level; the hook point rac4.item.give
+code	func_00548F48	0x00548F48	weapon_remove	takes weapon item away; the hook point rac4.item.remove
+code	func_00549100	0x00549100	weapon_level_up	steps weapon item to its next level; the hook point rac4.weapon.level_up
+code	func_005481A8	0x005481A8	weapon_add_experience	adds experience to weapon item and returns 1 when it is enough for the next level; the hook point rac4.weapon.add_experience
+code	func_005480A8	0x005480A8	weapon_get_level_experience	the experience weapon item needs to leave level; the hook point rac4.weapon.level_experience
+code	func_00547F58	0x00547F58	weapon_add_ammo	adds rounds to weapon item's ammo, up to its max ammo; the hook point rac4.weapon.add_ammo
+code	func_00547FF8	0x00547FF8	weapon_remove_ammo	takes rounds of weapon item's ammo as it fires; the hook point rac4.weapon.take_ammo
+code	func_00547E30	0x00547E30	weapon_get_max_ammo	weapon item's max ammo; the hook point rac4.weapon.max_ammo
+code	func_00549D20	0x00549D20	alpha_mod_add	adds one alpha mod of kind mod to the spares, fits it to weapon item when that is 2 or more, and shows its message for player popup; the hook point rac4.weapon_mod.give_alpha
+code	func_0054A290	0x0054A290	alpha_mod_install	fits a spare alpha mod to weapon item's first free slot, one slot a level up to 10; the hook point rac4.weapon_mod.fit_alpha
+code	func_00549DC0	0x00549DC0	omega_mod_unlock	unlocks omega mod mod for every weapon that takes it and fits it to weapon item when that is 2 or more; the hook point rac4.weapon_mod.unlock_omega
+code	func_0054A370	0x0054A370	omega_mod_equip	fits omega mod mod to weapon item in place of the one it has; the hook point rac4.weapon_mod.fit_omega
+code	func_004E6048	0x004E6048	vendor_buildlist	fills the vendor's rows at rows, at most max, and returns how many; the hook point rac4.vendor.build_list
+code	func_004E7000	0x004E7000	vendor_buy_item	buys the vendor's row; the hook point rac4.vendor.buy
+code	func_004729D8	0x004729D8	moby_destroy_reward	pays for a destroyed enemy or object; the hook point rac4.moby.record_death
+code	func_00474488	0x00474488	moby_damage_queue	queues a damage record for moby victim in the hit ring; the hook point rac4.combat.post_hit
+code	func_00481298	0x00481298	moby_resolve_hit	works out what the hit waiting on a moby does to it; the hook point rac4.combat.resolve_hit
+code	func_00473650	0x00473650	bolt_drops_spawn	throws a burst of bolts out of moby; the hook point rac4.bolt.spawn_pickups
+code	func_L01_0046AE78	0x0046AE78	bolt_collect	collects a bolt; the hook point rac4.bolt.collect
+code	func_00473778	0x00473778	bolt_multiplier_advance	counts a kill toward the next step of challenge mode's bolt multiplier; the hook point rac4.bolt.raise_multiplier
+code	func_0046A290	0x0046A290	challenge_start	starts mission number mission of the level, from 0; the hook point rac4.mission.start
+code	func_0054ACE8	0x0054ACE8	challenge_is_available	whether a mission's requirement is met; the hook point rac4.mission.is_available
+code	func_0046B3B8	0x0046B3B8	challenge_bolt_reward	the bolts a mission pays; the hook point rac4.mission.bolt_reward
+code	func_0046B330	0x0046B330	mission_points_reward	the Dread Points a mission pays, half as much each time it was done before; the hook point rac4.mission.points_reward
+code	func_L01_0064FAF0	0x0064FAF0	skill_point_complete	earns a skill point of level, once; the hook point rac4.skill_point.complete
+code	func_L01_005842A8	0x005842A8	mission_begin	the mission in place begins, before its opening scene: heroes healed on the station, its row's bit 2 (begun), an autosave; the controller's state 5 calls it
+code	func_L01_00584568	0x00584568	mission_complete	the current mission won (the controller's state 13): its count of wins and difficulty, its pay (func_L01_00585828), what it opens, an autosave; the hook point rac4.mission.complete
+code	func_004F3DA8	0x004F3DA8	level_change_begin	the way to the next level; the hook point rac4.level.load
+code	func_0045CA60	0x0045CA60	level_change_request	asks for a level; the hook point rac4.level.request
+code	func_L00_00664CF8	0x00664CF8	checkpoint_restore_level	puts the players, the fog and the level's part back as the last checkpoint kept them, or clears it when there is none; the hook point rac4.level.restore_checkpoint
+code	func_L01_0049CF70	0x0049CF70	squad_bot_update	a combat bot's whole update each tick; the hook point rac4.squad.update_bot
+code	func_L01_0049DE60	0x0049DE60	squad_bot_run_order	runs a combat bot's current order; the hook point rac4.squad.run_order
+code	func_L01_004A6908	0x004A6908	squad_bot_revive	brings a combat bot back on his feet; the hook point rac4.squad.revive
+code	func_0053D1D0	0x0053D1D0	vehicle_enterdriver	a hero takes a vehicle's wheel; the hook point rac4.vehicle.enter_driver
+code	func_0053CDA8	0x0053CDA8	vehicle_enter_passenger	a hero takes a vehicle's second seat; the hook point rac4.vehicle.enter_passenger
+code	func_0053D450	0x0053D450	vehicle_exit_driver	the driver leaves a vehicle; the hook point rac4.vehicle.exit_driver
+code	func_0053E160	0x0053E160	vehicle_update_damage	applies the hit waiting on a vehicle to its health and wrecks it at 0; the hook point rac4.vehicle.update_damage
+code	func_004A9990	0x004A9990	quick_select_build_ui	builds the quick select for the player whose screen it is; the hook point rac4.hud.quick_select.init
+code	func_004A9568	0x004A9568	quick_select_wheel_update	the quick select's wheel each tick; the hook point rac4.hud.quick_select.update
+data	D_00308108	0x00308108	weapon_panels	one per player, 0xB8 bytes each. States 4 to 8 run quick select, which can ask for overlay 13 (func_004A6AD8). The page button at +0x2C is Square or R1 (func_004A9568, func_004A9990)
+code	func_0045E038	0x0045E038	text_get	finds the game's text of an id; the hook point rac4.text.by_id
+code	func_00468A78	0x00468A78	save_pack_game_data	writes the game's progress into the save at output; the hook point rac4.save.serialize
+code	func_004E1F90	0x004E1F90	sound_play_moby	plays a sound of the moby's class on it (flags 4 looped) and returns a handle, the voice and a running number (func_004DFEC8)
+code	func_00453EB0	0x00453EB0	sound_from_handle	the voice a sound's handle still names, or 0; a voice: +0x10 its state, +0x1C its moby
+code	func_00548D28	0x00548D28	weapon_def_get	an item's record of 0xB0 bytes at 0x003DF150: +8 its name, +0x28 takes ammo, +0x42 max ammo (+0x44 online), +0x50 price, +0x58 a round's, +0x64 a level's
+code	func_0043D940	0x0043D940	camera_shake_in_range	writes a shake's strength and its timer (its first argument) to the cameras of the heroes in range (hero +0x2EFC); func_0043C838 reads them
+data	-	0x00171B4C	dread_points	+0xC of progress: the Dread Points, which missions pay (func_0046B330) and the ranks ask for; the text beside it is "pts"
+data	-	0x00171B5C	skin_points_spent	a short: the points spent on skins, of those the missions earned (func_004E7000, kind 12)
+data	-	0x00171B5E	bolt_multiplier	the steps of challenge mode's bolt multiplier, at most 19 (func_00473778)
+data	-	0x00171B66	challenge_mode	a byte, not 0 in challenge mode
+data	-	0x003E52B8	alpha_mod_defs	9 rows of 0x38: +0xD the weapons that take it, +0x20 its name, +0x30 its price (func_00549AE8)
+data	-	0x003E54B0	omega_mod_defs	9 rows of 0x38: +9 the weapons that take it, +0x18 its name, +0x30 its price (func_00549B00)
+data	-	0x003E56A8	special_mod_defs	7 rows of 0x28: +9 its weapon, +0x14 its name (func_00549B18)
+data	-	0x003DFF68	mission_sets	rows of 0x38, a level's missions: +0 the level, +0x10 the first, +0x14 the last (func_0054A980)
+data	-	0x003E0240	missions	120 rows of 0x60: +8 the name, +0x18 not offered, +0x1C Dread Points, +0x20 bolts, +0x38 what it asks for (func_0054A998, func_0054ADC8)
+data	-	0x003E2F48	skill_points	189 rows of 0x30: +0 the key (30 a level), +0xC the name, +0x24 the bolts (func_0054A9B0)
+data	-	0x00229BC0	camera_position	the world's camera; its forward, left and up rows at +0x20
+code	func_0015DB88	0x0015DB88	operator_delete	frees through 0x0015DB48; the decompilation's libm list has it as dremf
+code	func_0012E370	0x0012E370	timer_ticks	timer 0 as 147456 ticks a millisecond, its overflows counted by an interrupt; the port's is host/clock.c
+code	func_00159C30	0x00159C30	keyboard_ms	timer_ticks in milliseconds, for the USB keyboard's repeat (its library takes it at 0x00460288)
+code	func_0012EB98	0x0012EB98	release_timer_alarm	takes back an alarm of 0x0012EAA8 or 0x0012E978
+code	func_00127A08	0x00127A08	delay_thread	sleeps some microseconds on a semaphore a timer alarm signals; the port's alarms are at once, so it returns
+code	func_00161AE8	0x00161AE8	stream_timer_stop	waits until the vertical blank's alarm (0x001618B0) has counted down; endless without alarms
+code	func_001617B0	0x001617B0	stream_timer_vblank	vertical blank handler of the online play: counts time and sets the alarm 0x001618B0
+code	func_00461440	0x00461440	texels_store	turns 8-bit texels in rows into the order of video memory; only for the classes 0x004640A0 loads
+code	func_004E7D90	0x004E7D90	frame_save	the pause menu's frame read back in 64 by 64 tiles; the restore is 0x006796D0 of level 0
+code	func_004E8068	0x004E8068	vif1_handler_add	the end of a frame's list by interrupt; the port hands the frame over itself, and 0x004E80F8 takes it off
+code	func_00490968	0x00490968	particle_alloc	a free one of 0x800 particles; while the count at 0x0021F398 is not negative only every fourth call gets one
+code	func_L01_005BE8A0	0x005BE8A0	particle_alloc_always	jumps past that count; level 0 has another wrapper of the same shape in its place
+code	func_004EEEB0	0x004EEEB0	movie_play	the native player answers it, so 0x004EF430, 0x004EF608 and the MPEG library at 0x0013CFE0 to 0x00146AD8 do not run
+code	func_00488A98	0x00488A98	movie_text	advances the movie clock at 0x00237074 each blank and chooses the title prompt or subtitles
+code	func_004496E0	0x004496E0	movie_press_start	title prompt with a 100-blank colour pulse when the movie flags at 0x0021DAD8 equal 1
+code	func_00449840	0x00449840	movie_subtitles	level 0's 0x005B0670 reads the 18-byte cues at the pointer at 0x002370B8 and draws marked lines or boxed dialogue
+code	func_00455E78	0x00455E78	text_box_wrap	measures or draws the wrapped lines in a text box initialised by 0x00455E40
+code	func_00127030	0x00127030	vblank_wait	polls for the vertical blank; no caller, nor of 0x001270C0
+code	func_00128310	0x00128310	serial_putc	a character to the development serial port; only 0x001283F8 calls it
+code	func_01EA9D28	0x01EA9D28	random_seed	the online library's random numbers from the timers, whose registers are plain memory in the port
+code	func_004FD268	0x004FD268	script_read_line	splits a line of a script into words, numbers, signs and texts and lists its commands
+code	func_004FDC78	0x004FDC78	script_read_number	the number at a place in the text (atof) and the place after it; its matching C cuts the double to an int
+code	func_0011D6F0	0x0011D6F0	flush_stream	hands its argument to 0x0011C2D8 (newlib's fflush) and nothing else; the decompilation's libm list has it as gamma
+code	func_0012CBE0	0x0012CBE0	sceSifLoadModuleResult	hands its four arguments to 0x0012C680, the module loader that 0x0012CBC0 calls too; the libm list has it as drem
+code	func_001315F8	0x001315F8	__make_dp	libgcc: packs a double (0x001309C0); only libgcc calls it
+code	func_001318E8	0x001318E8	__make_fp	libgcc: packs a float (0x00131680); only libgcc calls it
+code	func_00131850	0x00131850	fptoui	libgcc: a float to an unsigned int
+code	func_001353B8	0x001353B8	rint	to the nearest whole number, by adding 2^52: it needs doubles that round to the nearest
+data	D_00193ED0	0x00193ED0	__infinity	newlib's HUGE_VAL, a double
+data	D_00193ED8	0x00193ED8	__fdlib_version	which convention the maths library reports errors by (-1 IEEE, 0 SVID, 1 X/Open, 2 POSIX)
+code	func_004F6498	0x004F6498	sector_place	rounds an offset up to the next 0x2000, moves it on by a size and gives back where the block starts
+code	func_0013C478	0x0013C478	mat_identity	the unit matrix; the decompilation has it inside func_0013C410, whose first 0x68 bytes nothing calls
+code	func_0013C5C0	0x0013C5C0	mat_rotate_x	each row of a matrix through a turn about x (sine and cosine by func_0013C4A0's series)
+code	func_001633D0	0x001633D0	rand31	steps func_00163408's seed, returns 31 bits
+code	func_0044BFA8	0x0044BFA8	quad_draw_clipped	the textured quad with its clipper; does the work of func_0044BD10, 0044BE88, 0044C568, 0044C5E8 and 0044C628
+code	func_004700C8	0x004700C8	moby_get_colour	splits the colour at +0x3C into red, green and blue
+code	func_004723E0	0x004723E0	moby_light_from_volumes	lights a moby from the first lighting volume it is in; says whether there is one
+code	func_004DD548	0x004DD548	shadow_shapes_write	the listed mobys' shadow shapes: a header, the points and the segments of each in the world, then a quadword of 0
+code	func_004EE4A8	0x004EE4A8	shape_blend_frames	a 2D shape's points between two frames, scaled and moved, into the scratchpad
+code	func_004FE080	0x004FE080	vec_limit_length	a vector cut to a length; w stays
+code	func_004FE4A0	0x004FE4A0	save_caller_registers	parks $16-$23 and $vf1-$vf14 in VU0's memory; func_004FE4D8 gets them back; nothing to do in C
+code	func_01EAD5D8	0x01EAD5D8	big_bit_count	bits of a 4096-bit number, the lowest word first (32 for 0)
+code	func_01EAD988	0x01EAD988	big_add	a += b over 128 words
+code	func_01EADA78	0x01EADA78	big_mod	number %= modulus; retail loses the shifted modulus' top when a subtraction takes off several words
+code	func_01EADF8C	0x01EADF8C	big_mul_mod	out = a * b % modulus
+code	func_01EAE460	0x01EAE460	stream_cipher_encrypt	the byte cipher with two indices, the second moved by each byte
+code	func_01EB0C70	0x01EB0C70	words_swap_bytes	turns round the bytes of each word, two words at a time
+code	func_01EB1E90	0x01EB1E90	md5_transform	MD5's block step
+code	func_L00_005A7230	0x005A7230	func_00443A38_l00	the same code with level 0's data
+code	func_0011A5D0	0x0011A5D0	string_append	newlib's strcat, by eight bytes when both ends are aligned
+code	func_0011AC48	0x0011AC48	string_append_at_most	newlib's strncat
+code	func_001480F8	0x001480F8	clear_memory	(at, not looked at, count): both even
+code	func_004420A0	0x004420A0	sphere_touches	a sphere against the level's cells and the mobys near it: the nearest touch in D_00239740, or every one in D_00221348 (flag 0x40); rac3 func_L01_003FB640
+code	func_00443A38	0x00443A38	objects_in_sphere	the mobys a sphere touches, listed at D_0023EC00; those that take damage get the caller's record in one of 64 at D_002397C0, whose number the moby keeps at +0x2C and whose +0x3C names the moby; rac3 func_003D4D00
+code	func_00444710	0x00444710	sphere_touches_pieces	a sphere against the collision pieces D_00221340 names; rac3 func_L01_003FDCA0
+code	func_00444C98	0x00444C98	segment_crosses_pieces	a segment against the pieces D_00221344 names, from a face's front
+code	func_00444CA8	0x00444CA8	sphere_touches_second_pieces	func_00444710 for D_00221344
+code	func_00444CE8	0x00444CE8	sphere_touches_triangles	a sphere against triangles collected before; rac3 func_L01_003FE1E8
+code	func_004450F0	0x004450F0	sphere_sweeps_triangle	a moving sphere against one collected triangle; rac3 func_L01_003FE540
+code	func_00453718	0x00453718	copy_pairs	a forward copy in pairs of quadwords, words or bytes
+code	func_0046DB50	0x0046DB50	attachment_joints	the joint numbers of a class's attachment (table at +0x1C)
+code	func_004700F0	0x004700F0	moby_blocks_free	rac3 func_003C7310
+code	func_004DDA50	0x004DDA50	shadow_points_to_plane	a shadow volume's points along the light onto a plane, and the sphere around them; nothing calls it that runs
+code	func_004EE3F0	0x004EE3F0	sprite_points_place	a sprite shape's points scaled and moved into the scratchpad
+code	func_004FE2B0	0x004FE2B0	quat_part_way	part of the way from one quaternion to another, the shorter way
+code	func_01EAD840	0x01EAD840	big_shift_left	a shift of the online library's 4096-bit numbers
+code	func_01EA9C98	0x01EA9C98	random_seed_pool	14 words of chance from the cycle counter and the Random register
+code	func_L00_005B4DD8	0x005B4DD8	tube_begin	the matrix and the step of a tube's rings, which func_L00_005B4E08 takes
+code	func_L00_005B4E08	0x005B4E08	tube_ring	a ring of a tube: places, colours and second texture coordinates
+code	func_L00_005E3940	0x005E3940	moby_update_list	the mobys near a camera by class slot; those of flags 0x1000 and 0x100000 in lists of their own at D_L00_0026A7E0 and D_L00_0026AFE0; rac3 func_L39_005ACB68
+code	func_L00_006735D8	0x006735D8	texture_upload_list	the uploads of the frame's objects; nothing calls it that runs; rac3 func_003DCBF0
+code	func_L01_003EA770	0x003EA770	weapon_fire_shot	a shot at a target or along a direction, from in front of a wall that is in the way
+code	func_L01_00493350	0x00493350	link_sparks_update	the two sparks between two players, and the seconds left as a text
+code	func_01EAD714	0x01EAD714	bignum_shift_right	online log-in: number >>= bits; numbers are 128 words, lowest first (func_01EAD5D8 gives the bits in use)
+code	func_01EADA00	0x01EADA00	bignum_subtract	online log-in: a -= b
+code	func_01EADE5C	0x01EADE5C	bignum_multiply	online log-in: product = a * b, schoolbook
+code	func_01EADFBC	0x01EADFBC	bignum_montgomery_multiply	online log-in: a * b / 2^(32 words) mod m, with -1/m mod 2^32 as the last argument
+code	func_01EAE360	0x01EAE360	cipher_set_key	online log-in: sets up a cipher of RC4's kind with a word and a 64-byte key
+code	func_01EAED20	0x01EAED20	sha1_transform	online log-in: SHA-1 (FIPS 180-1) of the block at +0x00 into the hash at +0x40; the block is used up
+code	func_01EB0CA0	0x01EB0CA0	copy_words_swapped	copies words with their bytes in reverse, for SHA-1's big-endian block
+code	func_01EB2C50	0x01EB2C50	copy_doubles	copies eight bytes at a time
+code	func_00442EC0	0x00442EC0	coll_line_touches	every moby a line touches, up to a list (records of 0x30 bytes: hit, normal, moby, how far along)
+code	func_00444ED0	0x00444ED0	coll_line_triangles	a line through the triangles collected near a sphere (D_00221348); keeps the face's kind, rac3's func_L01_003FE378 its address
+code	func_L00_005A5730	0x005A5730	coll_sphere_push	an upright capsule pushed out of the world and the mobys (rac3 func_L01_003FC480); flags in hand/overlay_5A5730.c
+code	func_L00_005A7B18	0x005A7B18	coll_line_mesh_groups	a line through the mesh groups of the list at D_L00_00222320
+code	func_0046E8A0	0x0046E8A0	moby_anim_no_pose	a trap: a moby that keeps a whole pose of its own (flag 4) does not occur
+code	func_L00_00619EA8	0x00619EA8	part_update_swirl	a particle that goes round its way, with radius, colour and size from first to last over its life
+code	func_L02_004CA368	0x004CA368	flyer_lean_pose	the nine joints of a flyer from how it leans and steers; the second joint of a bend turns by the sine of the first's half angle (the disc's code does not load the angle again)
+code	func_L00_00671744	0x00671744	tie_wait_scratchpad	waits for a scratchpad transfer
+code	func_L00_00719430	0x00719430	mp_menu_change_page	the main menu asks for one of its pages; page 0xE is ONLINE, which the port answers with its own screens
+code	func_L00_00718910	0x00718910	mp_menu_manager_update	one tick of the main menu's page manager; stands still while the port's online screens are open
+code	func_L00_00707F28	0x00707F28	mp_menu_draw_frame	the main menu's frame and background, then the open page of the manager at 0x00220D14
+data	D_00220D14	0x00220D14	mp_menu_manager	the main menu's page manager; with 0 here mp_menu_draw_frame draws the background alone
+code	func_L00_0072A948	0x0072A948	mp_create_build	builds the rows of the game's own CREATE GAME screen: the options each mode has and their limits
+code	func_L00_0072D1E0	0x0072D1E0	mp_create_apply	writes the chosen options of CREATE GAME into the game's rules
+data	D_L00_004EE678	0x004EE678	mp_weapon_rules	the weapons a match can allow, in the order of the rules' bits
+data	D_L00_004EE6B8	0x004EE6B8	mp_map_vehicles	the vehicles each online map has
+data	D_L00_00764B20	0x00764B20	mp_mode_order	the online modes in the order CREATE GAME lists them
+data	D_003D8D30	0x003D8D30	menu_colours	the menus' colours, eight bits a channel with alpha to 0x80
+data	D_001C2040	0x001C2040	disc_contents	the disc's table of contents: the map photos' rows start at +0xC3CC, the online banner's at +0xBAD8
+code	func_0045EB60	0x0045EB60	hud_icon_index	the number of a HUD picture from its id
+code	func_001582A8	0x001582A8	snd_BankLoadByLoc_CB	starts reading a sound bank at a disc sector and offset; the callback gets the loaded bank (rac3's by the same place in the sound library)
+code	func_L00_00595DB8	0x00595DB8	level_restart	starts the level again from its last checkpoint after the hero's death (the main loop, 0x00594458, when 0x00346950+0x18 is set) or on request
+code	func_004F4558	0x004F4558	level_change_loop	the loading flight's loop: each frame draws the flight and does a step of the load (0x004636C8) until both are over
+code	func_L00_005D3C40	0x005D3C40	areas_fix_pointers	turns the offsets of the level's area table (0x00222358) into addresses at load
+data	-	0x0021DA20	load_step	the step of the level's load, 10 when it is over (0x004636C8)
+data	-	0x00222358	level_areas	the level's table of areas, offsets on the disc, addresses after 0x005D3C40
+code	func_L00_0059F8E8	0x0059F8E8	reticles_draw	a view's queued reticles (0x0022DC80), then an empty queue; the port's match HUD follows it (host/mp_hud.c)
+code	func_00541060	0x00541060	kill_lines_draw	up to three lines "killer weapon victim" at x 13 from y 360 down, two players from 156
+code	func_005419D0	0x005419D0	departure_lines_draw	the lines about players who left (0x00222060 of them), above the kills
+code	func_L00_006B1190	0x006B1190	player_names_draw	the names and clans over the heads of the players a local one sees
+code	func_00513018	0x00513018	hero_camera_record	writes what a player's camera reads of his hero into his camera's record (hero +0x2EFC)
+code	func_0043D780	0x0043D780	camera_reset	starts a player's camera again behind his hero
+data	-	0x00354630	match_record	what each slot did in the match: kills +0x418, deaths +0x42C, suicides +0x440, captures +0x4B8, hill seconds +0x4CC, Conquest's points +0x56C; +0x64 the time it ended
+code	func_0045CC28	0x0045CC28	controls_take_back	the end of a match: each local player's look options, camera mode and vibration back into his profile
+data	-	0x001DFAB0	profiles_in_use	eight players' options: words up/down, left/right, turn speed by camera mode, then the mode, the vibration and the profile of each local player
+data	-	0x00171D50	look_options	the same by local player; 0x00171DE0 the camera mode by slot, 0x001711D0 the mode chosen
+code	func_0049E048	0x0049E048	message_box_frame	builds the box of the help and prompts (page slot 0x13, layout 2); func_0049DF30 opens it round a text element of slot 0x16
+data	D_00308B80	0x00308B80	player_maps	the radar and map of each player, 0x170 bytes: +0x10 how far the radar has opened into the map, 0 to 1
+code	func_0054CC60	0x0054CC60	menu_draw_letterbox	the bars above and below the loading screen's texts, drawn last; before an online match the port draws its own LOADING here
+code	func_00460180	0x00460180	find_network_adaptor	a step of the start: looks for the network adaptor's module and keeps the answer at 0x001723C4
+data	-	0x001723C4	network_adaptor_present	ONLINE PLAY answers with a message box (text 0x1A5F) while it is 0
+code	func_0046D708	0x0046D708	menu_model_make	makes one of the eight models a menu draws over its 2D
+code	func_0046D860	0x0046D860	menu_models_draw	draws them with a camera at the origin, their window moved from the screen's middle and cut to its area (0x0046D6A8 sets it)
+data	D_00266A88	0x00266A88	menu_models	eight mobys, then +0x20 whether there are any, +0x24 the window's move in sixteenths of a pixel, +0x2C its left, right, top and bottom
+code	func_L00_00717B50	0x00717B50	skin_preview_open	starts a page's skin previews with one skin, team, place and area; 0x00717CC8 adds one, 0x00717DF0 changes a skin, 0x007180A0 a team, 0x007180F8 is their tick
+code	func_L00_00717EC8	0x00717EC8	skin_preview_read	reads the previewed skins' packs from the disc and makes their models
+data	D_00223240	0x00223240	skin_previews	the skin (-1 for none) of each of four previews, then their teams and how many are used
+data	D_L00_004D75E8	0x004D75E8	skin_preview_classes	the moby class each skin is previewed as
+code	func_L00_0071BA48	0x0071BA48	menu_page_select_row	moves a menu page's frame of the selected row, or hides it for -1
+code	func_L01_004539C0	0x004539C0	aiming_lesson_step	level 1's aiming lesson: waits for the stick to reach each target
+code	func_L01_00455138	0x00455138	lesson_pad_filter	takes from the pad what the lesson does not allow yet
+code	func_L00_005ADE50	0x005ADE50	scene_monitor_draw	the monitor picture over a scene (the commentators' shots)
+code	func_L00_005AD6A8	0x005AD6A8	scene_monitor_shade	its shade
+code	func_L00_005AD7E8	0x005AD7E8	scene_monitor_lines	its lines
+code	func_L00_005AD9B8	0x005AD9B8	scene_monitor_glint	its glint
+code	func_004144E0	0x004144E0	debris_update	a broken-off piece in flight; the C carries level 1's name, 0x003D2688
+code	func_00414308	0x00414308	debris_spark	the sparks such a piece leaves
+code	func_0047F568	0x0047F568	game_mode_request	asks for a mode (0 play, 1 and 2 scenes, 3 menu, 4 message page) and its page; 1 as the second argument keeps the old mode to return to
+code	func_0047F768	0x0047F768	game_mode_return	returns to the mode that game_mode_request kept
+code	func_0047EFA8	0x0047EFA8	game_mode_step	leaves the mode and enters the one asked for, after its fade
+code	func_004599F8	0x004599F8	message_page_open	sets up mode 4's page: 1 save, 4 and 5 card messages, 13 the end of a mission, 16 a text of the game
+code	func_0045A7F0	0x0045A7F0	message_page_update	the page's step; page 13 only runs the subtitles and the HUD's end panels
+code	func_0049A1A8	0x0049A1A8	hud_widget_mask	which HUD widgets a state shows
+code	func_0049A438	0x0049A438	hud_widgets_step	steps the widgets of a view
+code	func_0049A670	0x0049A670	hud_widget_bit	a widget's bit in the mask
+code	func_004AE448	0x004AE448	hud_bot_orders	the cluster of the bots' orders, widget 3 (bit 8)
+code	func_004AE910	0x004AE910	hud_bot_order_choices	the orders the four directions give now
+code	func_004AF338	0x004AF338	hud_bot_order_given	an order pressed: its cell flashes and its name shows
+code	func_0047C3D0	0x0047C3D0	bot_order_target	the moby an order is about
+code	func_0047D4E8	0x0047D4E8	bot_squad_order	gives the squad an order; 12 is the EMP blast
+code	func_0046B058	0x0046B058	hero_give_xp	adds experience
+code	func_0046B170	0x0046B170	hero_give_bolts	adds bolts
+code	func_0046AC80	0x0046AC80	mission_next	the first open mission of a planet that has no win yet
+code	func_L01_00510848	0x00510848	station_update	the station's mission script
+code	func_L01_00585CA0	0x00585CA0	condition_met	one condition of a trigger
+code	func_L01_00585C00	0x00585C00	conditions_met	all of them
+code	func_L01_00492948	0x00492948	map_marker_update	a marker of the map and its light beam: waits, follows a moby or a group, goes when its time is over
+code	func_L01_003D8858	0x003D8858	station_script_update	the station's script
+code	func_L01_003CF590	0x003CF590	big_screen_update	the station's big screens, class 8443: still while a scene plays (mode 2)
+code	func_L01_003CF980	0x003CF980	big_screen_draw	draws one, only when it is in view
+code	func_L00_006772A0	0x006772A0	scene_frame	mode 2's frame
+code	func_L01_00439458	0x00439458	drone_ball_update	class 8273, the ball drones
+code	func_L01_004FA678	0x004FA678	turret_update	class 10018, the shielded turret
+code	func_L00_004FDCE0	0x004FDCE0	turret_shielded	whether its shield is up, until the bots' EMP
+code	func_L01_004FE788	0x004FE788	turret_hit	it takes a hit
+code	func_L01_004A4DF0	0x004A4DF0	bot_take_order	a bot takes the squad's order
+code	func_L00_006D1D98	0x006D1D98	hud_xp_bar	the EXP bar
+code	func_L01_00577C70	0x00577C70	collision_relocate	a level's collision addresses after its load
+code	func_0044CFE8	0x0044CFE8	effects_begin	the effects' pass begins: seven settings from 0x003D76C0 (blend, tests, wrap, fog colour, filter, depth) sent, and written into the record at 0x00239540, so that none is sent again while it holds
+data	-	0x00239540	draw_settings_known	what the effects' pass has set: +0x00 in use, +0x18 blend, +0x20 wrap, +0x28 fog colour, +0x30 tests, +0x38 filter, +0x40 texture, +0x48 depth
+data	D_003DA650	0x003DA650	moby_blend_rows	MobyProc's settings, six rows: +0x20 ALPHA (its low half 0x48 for mode bit 0x200), +0x30 TEST 0x5360b, +0x40 TEST 0x52001 (mode bit 0x2000: depth alone, then 0x51001, colour alone), +0x50 ALPHA by a fixed weight
+code	func_L01_00524DD0	0x00524DD0	any_input	whether a player presses a button (Start not counted) or moves a stick by more than 0.1
+code	func_L01_00524D18	0x00524D18	scene_camera_leave	ends the camera a scene leaves behind (kind 0x17) at the first input: until then its last view stays, without the HUD, as at the start of levels 4 and 5
+code	func_0043AF40	0x0043AF40	camera_choose	picks a player's camera of 48 by each kind's own test and its priority, then runs it; the kind the hero wants is at hero +0x2DDC
+code	func_L01_004D9BD0	0x004D9BD0	vehicle_arrival	the light a vehicle comes in with: brightens, rises, stands, fades (class 0x276E); the vehicle is there from its third state (moby +0x20) on
+code	func_L01_004DA300	0x004DA300	vehicle_arrival_disc	its disc: a fan of 17 points, opaque with alpha 0xFF for the screen glow (the port draws a light see-through field: host/render.c)
+code	func_L01_004DA638	0x004DA638	vehicle_arrival_column	its column: a ring of 17 pairs and a cap, opaque with alpha 0xFF for the screen glow (a light see-through field in the port)
+code	func_L01_004DBF40	0x004DBF40	vehicle_pad_draw_rings	the light of a vehicle pad (class 0x1981): three rings that rise, strength at its variables +0x50: 1 empty, 0.1 under a vehicle, 0.5 while it repairs one, 0 while one comes in
+data	-	0x003D7770	effect_blends	fifteen settings of the effects by number, 0x30 bytes each: +0x10 blend word, +0x20 tests (4 = opaque, alpha at least 0x60)
+data	-	0x0021EC30	effect_blends_marked	which of the first five settings set bit 0 of 0x002209B8
+code	func_L01_003CC6D0	0x003CC6D0	weather_zone_update	sets the active weather on changing zones unless a cheat overrides it
+code	func_004D08B0	0x004D08B0	cheat_weather	cycles the weather override, skipping Lightning Mist
+data	D_0021DE38	0x0021DE38	cheat_colour_filter	0 off, 1 Colorblind, 2 Sepia Tone
+data	D_L00_002202DC	0x002202DC	weather_id	0 off, positive from a zone, negative from the Weather cheat
+data	D_0021DED0	0x0021DED0	weather_distance_tint	whether to mix in a softened and tinted copy of the view by depth
+code	func_L00_0068E1C0	0x0068E1C0	weather_draw	the zone's snow, weather through openings and the layers over the view
+code	func_L00_0068D9A0	0x0068D9A0	weather_layers	the flat tint with lightning and the two mappings of a scrolling texture
+code	func_L00_0068AC58	0x0068AC58	colour_filter	draws the view in shades of grey or sepia by the green channel
+code	func_004F8778	0x004F8778	screen_composite	a copy over the view by destination alpha or fixed weight, mixed or added
+data	D_00242080	0x00242080	hero_respawn_history	0046B4E0 and L00_005DC9A8 index two 0x110 rings before the rewards at 0x2422A0
+data	D_00171B67	0x00171B67	start_weapons	00516C30 stores the selected item here, two bytes before 00527340 checks the unlock list
+data	D_0020B480	0x0020B480	campaign_player_stats	L01_0064F6C8 passes rows at +0 and +2A0 to class 2682, L15_004EC300 saves 540 bytes
+data	D_00329B00	0x00329B00	mission_results	004FC160 copies 29 words, 004B4348 displays words 3 and 4 as personal kills
+code	func_0048FB70	0x0048FB70	pad_decode	reads the active-low buttons from the two report bytes, swaps them and tracks held and newly pressed buttons
+code	func_005256E0	0x005256E0	hero_camera_mode	sets the player and the camera option together, 0 third person, 1 lock-strafe, 2 first person
+code	func_004A7B60	0x004A7B60	quick_select_button	tests Triangle and, in lock-strafe or first person, R2 too, allowing a prompt to take Triangle
+code	func_004A6AD8	0x004A6AD8	quick_select_update	tap to switch, hold for the wheel, release for the selected weapon
+code	func_0053B578	0x0053B578	hero_check_attack	Circle also accepts R1 in lock-strafe and first person, wrench throw checks aim
+code	func_L05_00466298	0x00466298	hovership_steer	left stick moves, right stick turns, Square or R2 climbs, Cross or L2 descends
+code	func_L00_00593EC8	0x00593EC8	split_frame_load	reads the two-player panels or three-player emblem into the split frame's picture buffer
+code	func_0053F6B0	0x0053F6B0	hero_bike_return	co-op: a hero whose bike (class 0x2054) is lost gets a free one at his place; the hidden one first, else the farthest from the partner
+code	func_L01_005D7518	0x005D7518	hud_objective_counter	shows an objective's count and total on one hero's HUD (index); L01_005E6178 draws it
+code	func_L01_005D74F0	0x005D74F0	hud_objective_clock	shows an objective's clock on one hero's HUD (index)
+code	func_L06_0049AFE8	0x0049AFE8	volume_pull_partner	a volume that brings the hero who stands outside to the one inside
+code	func_L06_004BF208	0x004BF208	volume_push_partner	the same the other way: the hero inside goes to the one outside
+code	func_L05_004D21E8	0x004D21E8	cathedral_target_partner	the object of level 25 that hunts the second hero in co-op
+code	func_L15_004DD590	0x004DD590	boss_target_heroes	the last boss chooses whom he hunts: vars +0x280 his target, +0x284 the other
+data	D_003092A0	0x003092A0	hud_dpad_rows	the D-pad cross of the campaign's HUD, two rows of 0x64; three and four heroes read coop_store's
+data	D_003091A0	0x003091A0	hud_bolts_rows	the bolts panel, two rows of 0x50; as above
+code	func_004F4D28	0x004F4D28	flight_lap_step	advances the loading scene and reports the lap end to 0x004F5B50, always zero in multiplayer
+code	func_0054C250	0x0054C250	online_loading_screen_update	times the multiplayer picture on trips to and from level zero, ending the last fade once loaded
+code	func_004660F8	0x004660F8	save_unpack	a whole save (func_00468A78 packs it) copied back: the global table, then fifteen levels; only when its sizes are the tables' own
+code	func_00468E58	0x00468E58	save_unpack_section	one section of a save into its table's places, by the chunks' ids; counts what is unknown, short or missing
+code	func_004B7188	0x004B7188	campaign_quit_answered	the campaign's pause menu's "quit to the title screen?" (func_004B71D0 asks): with yes the program starts anew (func_0045C6E8)
+code	func_004B7A68	0x004B7A68	quit_answered	a match's pause menu's "quit?": with yes every hero's menu is taken apart, one player is left and the title is asked for
+code	func_00505B20	0x00505B20	menu_player	the player of the open menu in a match, whose menus are each player's own (the campaign's pause menu hears all)
+code	func_00454350	0x00454350	font_set	the font to print with: its page record, glyphs and kerning at 0x0021DE88, its number at 0x0021DEC4
+code	func_004E0248	0x004E0248	sound_share	how much of a sound a listener hears, in 1024ths: from the sound's record, its place and the listener's camera
+data	-	0x0021DA30	video_memory_next	the next free video memory of the frame, in bytes; func_00449120 and func_00449298 take from it
+data	-	0x0021ECE0	font_frame	the frame the font's pages were asked for in; at +4 and +8 the rows of handles printed with
+data	-	0x003D7BC0	font_page_handles	16 words a font: the pages' places in video memory; 0x003D7C80 the palettes', 0x003D7D40 the colours a print changes to
+data	-	0x001D24C0	sounds_playing	52 of 0x80 bytes: +0x4 what it is, +0xC volume, +0x20 place, +0x54 flags (0x10 heard the same everywhere)
+data	-	0x00171948	save_job	the card service's state: a record a card (+0x18 the slot autosaves go to, +0x34 five saves of 0x20 bytes), +0x1B0 the card in use, +0x1CC the step, +0x1E4 autosave on
+code	func_00468B40	0x00468B40	save_section_size	aligned data sizes plus eight bytes each for the section header, each chunk header and the terminator
+code	func_00468B78	0x00468B78	save_checksum	low 16 bits after starting at 0xEDB88320 and folding each byte high bit first with 0x1F45
+code	func_00468C38	0x00468C38	save_section_valid	requires a nonzero checksum over the body, padding and end marker
+code	func_00468C78	0x00468C78	save_pack_section	writes each table entry as its id, size and data, then the end marker and checksum
+code	func_00468D90	0x00468D90	save_slot_summary	the level, bolts, Challenge Mode passes, play time and date of a slot
+data	-	0x003D82D0	save_level_table	one 772-byte record, id 7009, for each of fifteen levels. The preceding global table has 29 data entries including id 0, then a null row
+data	-	0x00171B48	campaign_xp	func_004729D8 and func_L01_0064FD68 add XP here for func_L00_006D1C68
+data	-	0x00171B50	max_nanotech	the halfword func_L00_006D1EF8 sets from the XP thresholds
+data	-	0x00171B52	player_one_skin	the first player's equipped skin, func_004E7000 kind 12
+data	-	0x00171B58	skins_unlocked	bits 1 through 15 in the word, func_004E7000 kind 12
+data	-	0x00171B61	medal_counts	five bytes in award order, func_L01_00585828 adds one on the first win of a mission with a medal
+data	-	0x00171B74	player_two_skin	the second player's equipped skin, func_004E7000 kind 12
+data	-	0x00171BA8	skill_point_flags	func_L01_0064FAF0 sets bit key minus 30 times the level index, one word per level
+data	-	0x001D3F90	campaign_inventory	chunk 7008 shared by both heroes in func_00527050, items at +0xA30 with stride 0x44
+data	-	0x001F87F0	campaign_missions	chunk 7009, 0x304 bytes per level, func_L01_00584568 updates wins and best difficulty at bytes 9 and 10 of each 12-byte entry
+code	func_L01_00517048	0x00517048	transporter_beam_draw	the green beam of DreadZone Station's transporter: two rings joined by L01_00555628, colour 208020, added
+code	func_L01_00555628	0x00555628	tube_draw	rings of points round a matrix's first axis joined into strips: texture, scroll, blend kind, sides
+data	-	0x0021DAE8	vendor_omega_unlocked	a byte for each omega mod: 1 puts it in the vendor (func_004E73D8)
+data	-	0x0020FF20	bot_vendor_unlocked	a byte for each bot weapon and upgrade, 1 to 16 (func_004E7428)
+code	func_00159AB0	0x00159AB0	level_read_headers	loads the level header from +8 of a 24-byte disc entry, then the shared headers
+code	func_004636C8	0x004636C8	level_read_program	step 0 reserves the largest mission buffer, step 1 uses the default file at +0x800 if there is no mission
+code	func_00464AF8	0x00464AF8	card_set_state	stores the next card callback index, 2 for a successful load and 22 for a read error
+code	func_00465788	0x00465788	card_load_end	reports 2 or 22 when the card job finishes
+code	func_004CB378	0x004CB378	menu_resume_save	requests the saved level in solo or co-op unless the card reported 22
+code	func_004661D8	0x004661D8	save_unpack_new_game	reads the disc's save of a new game and unpacks it, all but the settings (D_001711D0, D_00171D38); no slot is saved to any more
+data	D_0021F660	0x0021F660	title_resets	the title's first page (func_004A1E70) calls func_004661D8 when it opens next
+code	func_L01_00522F20	0x00522F20	scene_camera_update	a level scene's fades, path and states 1 to 5; ends black unless its record has +0xB3 and +0xB4 set
+code	func_L01_00538260	0x00538260	view_fade_from_black	sets a player's black weight (0x00222A50 of level 1) to 1 and lets it fall over a number of ticks
+data	D_004CEFB0	0x004CEFB0	team_name_colours	red, green and blue of the names over the players, eleven rows by team (0x00398070 on the maps): 2020C0, C02020, 20C020, C08020, B0C020, 8020C0, 4070B0, C03070, 4C4C26, 4C0000 and FFFFFF for nobody. The letters are 0x80 grey, so the screen shows just these, over a black shadow one pixel off (0x006B1190, 0x006F5628)
+data	-	0x003D2D70	campaign_look_names	the texts of the campaign's 16 looks in its shop's order: Ratchet's five armours, then eleven of the matches' skins; 0x003D2DB0 their descriptions, 0x003D2DF0 the look's number of each
+data	-	0x00171B76	campaign_armour	the newest armour the campaign has given (0 to 4); looks from 5 on are skins

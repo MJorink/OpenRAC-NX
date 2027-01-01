@@ -286,8 +286,25 @@ pub enum Layer {
     GamePlayer,
 }
 
-/// The players a file can hold keys of their own for (the port's `kPlayers`).
+/// The global controls page and most games have two players.
 pub const PLAYER_COUNT: u8 = 2;
+
+/// Only Deadlocked's own file has pages for a third and fourth player.
+fn player_count(game: Option<&str>) -> u8 {
+    if game == Some("rac4") {
+        4
+    } else {
+        PLAYER_COUNT
+    }
+}
+
+fn player_limit(game: Option<&str>) -> String {
+    if player_count(game) == 4 {
+        "there are four players".to_string()
+    } else {
+        "there are two players".to_string()
+    }
+}
 
 /// The start of player `player`'s own keys (0 is `p1.`): port/platform/bindings.h's player_prefix.
 pub fn player_prefix(player: u8) -> String {
@@ -296,7 +313,11 @@ pub fn player_prefix(player: u8) -> String {
 
 /// A key's player, if it is one player's own (`p2.bind_cross`), and the key without it.
 pub fn split_player(key: &str) -> (Option<u8>, &str) {
-    for player in 0..PLAYER_COUNT {
+    split_for(&Scope::Global, key)
+}
+
+fn split_for<'a>(scope: &Scope, key: &'a str) -> (Option<u8>, &'a str) {
+    for player in 0..player_count(game_of(scope)) {
         if let Some(rest) = key.strip_prefix(&player_prefix(player)) {
             return (Some(player), rest);
         }
@@ -305,8 +326,8 @@ pub fn split_player(key: &str) -> (Option<u8>, &str) {
 }
 
 /// A binding's or a controller setting's key, for every player or one player's own.
-fn is_controls_key(key: &str) -> bool {
-    let (_, key) = split_player(key);
+fn is_controls_key(scope: &Scope, key: &str) -> bool {
+    let (_, key) = split_for(scope, key);
     key.starts_with("bind_") || key.starts_with("pad_")
 }
 
@@ -601,7 +622,7 @@ fn check_player(value: &str) -> String {
 /// value to put in the file, or why it cannot go there.
 pub fn checked(scope: &Scope, key: &str, value: &str) -> Result<String, String> {
     // One player's own key is checked as the key it is for.
-    if let (Some(_), rest) = split_player(key) {
+    if let (Some(_), rest) = split_for(scope, key) {
         if rest.starts_with("bind_") || rest.starts_with("pad_") {
             return checked(scope, rest, value);
         }
@@ -645,8 +666,8 @@ fn own_values(text: &str, player: u8) -> Vec<(String, String)> {
 /// player's in each file). The rows' `global` and `game` values are those of the keys this view
 /// edits: the player's own with `player`.
 pub fn view(data_home: &Path, game: Option<&str>, player: Option<u8>) -> Result<ControlsView, String> {
-    if player.is_some_and(|p| p >= PLAYER_COUNT) {
-        return Err("there are two players".to_string());
+    if player.is_some_and(|p| p >= player_count(game)) {
+        return Err(player_limit(game));
     }
     let global_path = file_of(data_home, &Scope::Global)?;
     let game_path = game.map(|g| file_of(data_home, &Scope::Game(g.to_string()))).transpose()?;
@@ -812,7 +833,7 @@ pub fn set(data_home: &Path, scope: &Scope, key: &str, value: Option<&str>) -> R
     if changed != text {
         write(&path, &changed)?;
     }
-    view(data_home, game_of(scope), split_player(key).0)
+    view(data_home, game_of(scope), split_for(scope, key).0)
 }
 
 /// Puts `scope` back to what it inherits: the game's file goes; the global file loses its
@@ -827,7 +848,7 @@ pub fn reset(data_home: &Path, scope: &Scope) -> Result<ControlsView, String> {
             }
         }
         Scope::Global => {
-            let changed = without_keys(&text, is_controls_key);
+            let changed = without_keys(&text, |k| is_controls_key(scope, k));
             if changed != text {
                 write(&path, &changed)?;
             }
@@ -850,8 +871,8 @@ pub fn reset_players(data_home: &Path) -> Result<ControlsView, String> {
 /// Takes one player's own bindings and settings out of `scope`'s file, so the player reads every
 /// player's again; the view returned is that player's.
 pub fn reset_player(data_home: &Path, scope: &Scope, player: u8) -> Result<ControlsView, String> {
-    if player >= PLAYER_COUNT {
-        return Err("there are two players".to_string());
+    if player >= player_count(game_of(scope)) {
+        return Err(player_limit(game_of(scope)));
     }
     let path = file_of(data_home, scope)?;
     let text = writable(&path)?;
@@ -868,7 +889,7 @@ pub fn export(data_home: &Path, scope: &Scope, to: &Path) -> Result<(), String> 
     let text = read(&file_of(data_home, scope)?);
     let mut out = format!("# OpenRAC controls (docs/port/CONTROLS.md)\nformat = {FORMAT}\n");
     for (k, v) in values(&text) {
-        if is_controls_key(&k) {
+        if is_controls_key(scope, &k) {
             out.push_str(&format!("{k} = {v}\n"));
         }
     }
@@ -885,10 +906,10 @@ pub fn import(data_home: &Path, scope: &Scope, from: &Path) -> Result<ControlsVi
     }
     let path = file_of(data_home, scope)?;
     let text = writable(&path)?;
-    let mut changed = without_keys(&text, is_controls_key);
+    let mut changed = without_keys(&text, |k| is_controls_key(scope, k));
     let mut skipped = Vec::new();
     for (k, v) in values(&incoming) {
-        if !is_controls_key(&k) {
+        if !is_controls_key(scope, &k) {
             continue;
         }
         match checked(scope, &k, &v) {
@@ -1124,6 +1145,22 @@ mod tests {
         reset(h.path(), &Scope::Global).unwrap();
         let text = std::fs::read_to_string(file_of(h.path(), &Scope::Global).unwrap()).unwrap();
         assert!(!text.contains("p1.") && !text.contains("bind_cross"));
+    }
+
+    #[test]
+    fn extra_players_are_local_to_deadlocked() {
+        let h = home();
+        for game in ["rac1", "rac2", "rac3", "rac5"] {
+            let scope = Scope::Game(game.into());
+            assert!(checked(&scope, "p3.bind_cross", "PadEast").is_err());
+            assert!(view(h.path(), Some(game), Some(2)).is_err());
+            assert!(reset_player(h.path(), &scope, 2).is_err());
+        }
+        let scope = Scope::Game("rac4".into());
+        let v = set(h.path(), &scope, "p4.bind_cross", Some("PadEast")).unwrap();
+        assert_eq!(v.player, Some(3));
+        assert_eq!(row(&v, "bind_cross").pad, ["PadEast"]);
+        assert!(view(h.path(), Some("rac4"), Some(4)).is_err());
     }
 
     #[test]

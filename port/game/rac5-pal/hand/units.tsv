@@ -1,0 +1,18 @@
+# Written by port/trespasser/translator/match/release_carry_rac5.py; do not edit.
+# The C is the primary release's, read in the names of names.tsv.
+# The port's own C for functions that the decompilation has no C for, or C that only the console's compiler reads
+# (hostgen.json "own_units"): function<TAB>file, relative to this table.
+VEC_MultiplyMatrix4__FP7MATRIX4PC7MATRIX4T1	matrix_products.c
+func_L01_00E70378	matrix_products.c
+MultMatrix__Q34scee3Psp3GumPC14ScePspFMatrix4	matrix_products.c
+LookAt__Q34scee3Psp3GumPC14ScePspFVector3N21	matrix_products.c
+YUV_32_4x2_even	bink_colours.c
+YUV_32a_4x2_even	bink_colours.c
+YUV_16_4x2_even	bink_colours.c
+radmemcpy	bink_memory.c
+radmemset	bink_memory.c
+radmemset16	bink_memory.c
+strcat	strings.c
+strncat	strings.c
+memmove	strings.c
+func_L01_00D80FF8	heap.c

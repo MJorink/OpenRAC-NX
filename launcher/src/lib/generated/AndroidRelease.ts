@@ -7,4 +7,13 @@ export type AndroidRelease = { version: string, notes: string, date: string, url
 /**
  * The minisign signature of the file at `url`, base64 as the manifest carries it.
  */
-signature: string, };
+signature: string, 
+/**
+ * A build of a branch: its commit's short hash (the manifest's `commit`), shown in place of
+ * the build number. Empty when the manifest has none.
+ */
+commit: string, 
+/**
+ * The bytes to download (`download_size`), or None when it is not known.
+ */
+size: number | null, };

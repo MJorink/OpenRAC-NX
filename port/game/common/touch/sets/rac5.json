@@ -1,0 +1,19 @@
+{
+  "contexts": {
+    "foot": {
+      "actions": [
+        { "id": "strafe", "icon": "strafe", "press": ["l2"], "at": 0, "size": "small", "side": "left", "toggle": true, "wide": true },
+        { "id": "throw", "icon": "throw", "press": ["r1"], "then": ["square"], "at": 6, "size": "small" }
+      ]
+    },
+    "foot_strafe": {
+      "extends": "default",
+      "actions": [
+        { "id": "dash", "icon": "dash", "press": ["r2"], "then": ["cross"], "at": 3, "size": "small" },
+        { "id": "crouch", "icon": "crouch", "press": ["r2"], "at": 5, "size": "small" },
+        { "id": "throw", "icon": "throw", "press": ["r2"], "then": ["square"], "at": 6, "size": "small" },
+        { "id": "look", "icon": "goggles", "press": ["l2"], "size": "small", "side": "left", "wide": true }
+      ]
+    }
+  }
+}

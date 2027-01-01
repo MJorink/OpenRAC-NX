@@ -1,4 +1,4 @@
-# Functions the rac2 programs bind differently, on purpose or known (port/tools/versionmap/parity.py).
+# Functions the rac2 programs bind differently, on purpose or known (port/trespasser/translator/match/parity.py).
 # Every other difference fails the build. Remove a row when the versions agree again.
 # v1.01 name	place (boot or level), or "row"	the programs that differ	why
 # Also: a name, "sig" (its row's C type differs); an address (L08:002F3618), "data" (no evidence for it).
@@ -25,6 +25,8 @@ func_00120FA4	row	rac2-ntsc,rac2-ntsc2,rac2-pal	a landing point inside func_0012
 func_0012118C	row	rac2-ntsc,rac2-ntsc2,rac2-pal	a landing point inside func_001210E0 (an asm stub entry the catalogue lists): the host row reports a reach there, the console C of func_001210E0 is unchanged
 func_00130004	row	rac2-ntsc,rac2-ntsc2,rac2-pal	a landing point inside func_0012FEC0 (an asm stub entry the catalogue lists): the host row reports a reach there, the console C of func_0012FEC0 is unchanged
 func_L13_0041CD18	row	rac2-ntsc	The catalogue anchors this function eight bytes before its entry (13:0041CD20); the hook uses the canonical C symbol and its recorded placements.
+func_L17_003A4740	row	rac2-ntsc	The catalogue anchors this function eight bytes before its entry (17:003A4748); the wrap uses the canonical C symbol and hostgen binds it at the entry.
+func_L17_003A4740	17	rac2-ntsc2	the same function in all three; v1.01's row above is wrapped too, but its name is eight bytes before the entry, so this check does not count it
 func_003334B0	row	rac2-ntsc	the row names the decomp's C (func_003334B0, item_reward_trigger_update; the catalogue starts it at 0x003334F0); hostgen binds it at the catalogue's places, 0x003334F0 and each level's copy (tables/level_twins.tsv), which is the reward trigger every level runs
 func_00335118	row	rac2-pal	the row names the decomp's C (func_PAL_00335118, item_reward_trigger_update; the catalogue starts it at 0x00335150); hostgen binds it at the catalogue's places, 0x00335150 and each level's copy, which is the reward trigger every level runs
 func_003342A8	row	rac2-ntsc2	the row names the decomp's C (func_US2_003342A8, item_reward_trigger_update; the catalogue starts it at 0x003342E8); hostgen binds it at the catalogue's places, 0x003342E8 and each level's copy, which is the reward trigger every level runs

@@ -1,0 +1,1188 @@
+{
+ "about": "PAL's multiplayer functions with sites in rac3-pal's mp/wide.json and NTSC-U's twins, whose code is the same (a site is as far into it) or where each site is; written by port/trespasser/translator/match/rac3_wide_pairs.py from both discs; do not edit.",
+ "sites": {
+  "NTSC-U's own code": 700,
+  "by hand": 27,
+  "the same code": 9414
+ },
+ "table_addresses": 2738,
+ "functions": {
+  "func_00195810": {
+   "is": "func_00195900",
+   "code": "the same"
+  },
+  "func_001959F8": {
+   "is": "func_00195AE8",
+   "code": "the same"
+  },
+  "func_00195F98": {
+   "is": "func_00196088",
+   "code": "the same"
+  },
+  "func_001970F8": {
+   "is": "func_001971E8",
+   "code": "the same"
+  },
+  "func_00197498": {
+   "is": "func_00197588",
+   "code": "the same"
+  },
+  "func_00198478": {
+   "is": "func_001985B8",
+   "code": "the same"
+  },
+  "func_00198A38": {
+   "is": "func_00198B78",
+   "code": "the same"
+  },
+  "func_00198A98": {
+   "is": "func_00198BD8",
+   "code": "the same"
+  },
+  "func_00198AF8": {
+   "is": "func_00198C38",
+   "code": "the same"
+  },
+  "func_00198B58": {
+   "is": "func_00198C98",
+   "code": "the same"
+  },
+  "func_00198BB8": {
+   "is": "func_00198CF8",
+   "code": "the same"
+  },
+  "func_00198C18": {
+   "is": "func_00198D58",
+   "code": "the same"
+  },
+  "func_00198C78": {
+   "is": "func_00198DB8",
+   "code": "the same"
+  },
+  "func_00198CD8": {
+   "is": "func_00198E18",
+   "code": "the same"
+  },
+  "func_00198D38": {
+   "is": "func_00198E78",
+   "code": "the same"
+  },
+  "func_00198D98": {
+   "is": "func_00198ED8",
+   "code": "the same"
+  },
+  "func_00198E10": {
+   "is": "func_00198F50",
+   "code": "the same"
+  },
+  "func_00198E70": {
+   "is": "func_00198FB0",
+   "code": "the same"
+  },
+  "func_00198ED0": {
+   "is": "func_00199010",
+   "code": "the same"
+  },
+  "func_00198F30": {
+   "is": "func_00199070",
+   "code": "the same"
+  },
+  "func_00198F90": {
+   "is": "func_001990D0",
+   "code": "the same"
+  },
+  "func_00198FF0": {
+   "is": "func_00199130",
+   "code": "the same"
+  },
+  "func_00199050": {
+   "is": "func_00199190",
+   "code": "the same"
+  },
+  "func_001990D8": {
+   "is": "func_00199218",
+   "code": "the same"
+  },
+  "func_001998C0": {
+   "is": "func_00199A00",
+   "code": "the same"
+  },
+  "func_00199A60": {
+   "is": "func_00199BA0",
+   "code": "the same"
+  },
+  "func_00199B00": {
+   "is": "func_00199C40",
+   "code": "the same"
+  },
+  "func_00199B78": {
+   "is": "func_00199CB8",
+   "code": "the same"
+  },
+  "func_00199BE8": {
+   "is": "func_00199D28",
+   "code": "the same"
+  },
+  "func_0019A180": {
+   "is": "func_0019A2C0",
+   "code": "the same"
+  },
+  "func_0019A460": {
+   "is": "func_0019A5A0",
+   "code": "the same"
+  },
+  "func_0019A4D0": {
+   "is": "func_0019A610",
+   "code": "the same"
+  },
+  "func_0019A6F8": {
+   "is": "func_0019A838",
+   "code": "the same"
+  },
+  "func_0019BDE0": {
+   "is": "func_0019BF20",
+   "code": "the same"
+  },
+  "func_0019BFF0": {
+   "is": "func_0019C130",
+   "code": "the same"
+  },
+  "func_0019C2C0": {
+   "is": "func_0019C400",
+   "code": "the same"
+  },
+  "func_0019C6E8": {
+   "is": "func_0019C828",
+   "code": "the same"
+  },
+  "func_0019CA28": {
+   "is": "func_0019CB68",
+   "code": "the same"
+  },
+  "func_0019CB10": {
+   "is": "func_0019CC50",
+   "code": "the same"
+  },
+  "func_0019CB38": {
+   "is": "func_0019CC78",
+   "code": "the same"
+  },
+  "func_L39_0051CEF8": {
+   "is": "func_L39_0051CB88",
+   "code": "NTSC-U's own (2968 bytes, PAL's 3132): each site in a run of the same instructions",
+   "sites": {
+    "+0x48": "+0x48"
+   }
+  },
+  "func_L39_0051DD30": {
+   "is": "func_L39_0051D918",
+   "code": "NTSC-U's own (1216 bytes, PAL's 1232): each site in a run of the same instructions",
+   "sites": {
+    "+0x48": "+0x44"
+   }
+  },
+  "func_L39_0051E370": {
+   "is": "func_L39_0051DF48",
+   "code": "the same"
+  },
+  "func_L39_0051F740": {
+   "is": "func_L39_0051F2D8",
+   "code": "the same"
+  },
+  "func_L39_00522328": {
+   "is": "func_L39_00521E88",
+   "code": "NTSC-U's own (2996 bytes, PAL's 3004): each site in a run of the same instructions",
+   "sites": {
+    "+0xC0": "+0xC0",
+    "+0xD0": "+0xD0",
+    "+0xDC": "+0xDC",
+    "+0x3E4": "+0x3E0"
+   }
+  },
+  "func_L39_00525690": {
+   "is": "func_L39_005251E8",
+   "code": "the same"
+  },
+  "func_L39_00526280": {
+   "is": "func_L39_00525DD8",
+   "code": "the same"
+  },
+  "func_L39_00526340": {
+   "is": "func_L39_00525E98",
+   "code": "the same"
+  },
+  "func_L39_00526FC0": {
+   "is": "func_L39_00526B18",
+   "code": "the same"
+  },
+  "func_L39_00527A38": {
+   "is": "func_L39_00527590",
+   "code": "the same"
+  },
+  "func_L39_0052BDB8": {
+   "is": "func_L39_0052B850",
+   "twin": "the only function of the program with the same instructions; rac3-decomp's map has no pair",
+   "code": "the same"
+  },
+  "func_L39_0052CD40": {
+   "is": "func_L39_0052C7E0",
+   "code": "the same"
+  },
+  "func_L39_00530E18": {
+   "is": "func_L39_005307D0",
+   "code": "the same"
+  },
+  "func_L39_00536EB0": {
+   "is": "func_L39_00536728",
+   "code": "the same"
+  },
+  "func_L39_00537738": {
+   "is": "func_L39_00536FB0",
+   "code": "the same"
+  },
+  "func_L39_00537B28": {
+   "is": "func_L39_00537398",
+   "twin": "the only function of the program with the same instructions; rac3-decomp's map has no pair",
+   "code": "the same"
+  },
+  "func_L39_00539398": {
+   "is": "func_L39_00538C08",
+   "code": "NTSC-U's own (8972 bytes, PAL's 8980): each site in a run of the same instructions",
+   "sites": {
+    "+0x5C": "+0x5C",
+    "+0x94": "+0x94",
+    "+0x1E30": "+0x1E28",
+    "+0x22AC": "+0x22A4"
+   }
+  },
+  "func_L39_0053B6B0": {
+   "is": "func_L39_0053AF18",
+   "code": "the same"
+  },
+  "func_L39_0053B810": {
+   "is": "func_L39_0053B078",
+   "code": "the same"
+  },
+  "func_L39_0053BA68": {
+   "is": "func_L39_0053B2D0",
+   "code": "the same"
+  },
+  "func_L39_0053BB08": {
+   "is": "func_L39_0053B370",
+   "code": "the same"
+  },
+  "func_L39_0053BE50": {
+   "is": "func_L39_0053B6B8",
+   "code": "the same"
+  },
+  "func_L39_0053BED0": {
+   "is": "func_L39_0053B738",
+   "code": "the same"
+  },
+  "func_L39_0053E300": {
+   "is": "func_L39_0053DB60",
+   "code": "the same"
+  },
+  "func_L39_005446C0": {
+   "is": "func_L39_00543E38",
+   "code": "NTSC-U's own (1836 bytes, PAL's 1848): each site in a run of the same instructions",
+   "sites": {
+    "+0x10C": "+0x10C",
+    "+0x120": "+0x120"
+   }
+  },
+  "func_L39_00545028": {
+   "is": "func_L39_00544798",
+   "code": "the same"
+  },
+  "func_L39_00545B20": {
+   "is": "func_L39_00545290",
+   "code": "the same"
+  },
+  "func_L39_00546FE0": {
+   "is": "func_L39_00546750",
+   "code": "NTSC-U's own (3492 bytes, PAL's 3628): each site in a run of the same instructions",
+   "sites": {
+    "+0x9A4": "+0x920"
+   }
+  },
+  "func_L39_00547E10": {
+   "is": "func_L39_005474F8",
+   "code": "the same"
+  },
+  "func_L39_0054A250": {
+   "is": "func_L39_00549930",
+   "code": "the same"
+  },
+  "func_L39_0054AA20": {
+   "is": "func_L39_0054A100",
+   "code": "the same"
+  },
+  "func_L39_0054ABC0": {
+   "is": "func_L39_0054A2A0",
+   "code": "the same"
+  },
+  "func_L39_0054AC10": {
+   "is": "func_L39_0054A2F0",
+   "code": "NTSC-U's own (2220 bytes, PAL's 2216): each site in a run of the same instructions",
+   "sites": {
+    "+0x270": "+0x270",
+    "+0x7A0": "+0x7A4"
+   }
+  },
+  "func_L39_0054B4B8": {
+   "is": "func_L39_0054ABA0",
+   "code": "the same"
+  },
+  "func_L39_0054C2B0": {
+   "is": "func_L39_0054B998",
+   "code": "the same"
+  },
+  "func_L39_0054C780": {
+   "is": "func_L39_0054BE68",
+   "code": "the same"
+  },
+  "func_L39_0054CA00": {
+   "is": "func_L39_0054C0E8",
+   "code": "the same"
+  },
+  "func_L39_0054E010": {
+   "is": "func_L39_0054D6F8",
+   "code": "the same"
+  },
+  "func_L39_00554D98": {
+   "is": "func_L39_00554440",
+   "code": "the same"
+  },
+  "func_L39_00554DD8": {
+   "is": "func_L39_00554480",
+   "code": "the same"
+  },
+  "func_L39_00554E18": {
+   "is": "func_L39_005544C0",
+   "code": "the same"
+  },
+  "func_L39_00555548": {
+   "is": "func_L39_00554BF0",
+   "code": "NTSC-U's own (3656 bytes, PAL's 3840): each site in a run of the same instructions",
+   "sites": {
+    "+0x4C": "+0x4C"
+   }
+  },
+  "func_L39_00556638": {
+   "is": "func_L39_00555C28",
+   "code": "the same"
+  },
+  "func_L39_0055D598": {
+   "is": "func_L39_0055CB20",
+   "code": "the same"
+  },
+  "func_L39_0055E798": {
+   "is": "func_L39_0055DD20",
+   "code": "the same"
+  },
+  "func_L39_0055FAE8": {
+   "is": "func_L39_0055F038",
+   "code": "the same"
+  },
+  "func_L39_00560FC0": {
+   "is": "func_L39_00560510",
+   "code": "the same"
+  },
+  "func_L39_00561FF8": {
+   "is": "func_L39_00561500",
+   "code": "NTSC-U's own (676 bytes, PAL's 700): each site in a run of the same instructions",
+   "sites": {
+    "+0x10C": "+0x10C"
+   }
+  },
+  "func_L39_0056DF80": {
+   "is": "func_L39_0056D288",
+   "code": "the same"
+  },
+  "func_L39_0056F368": {
+   "is": "func_L39_0056E670",
+   "twin": "the only function of the program with the same instructions; rac3-decomp's map has no pair",
+   "code": "the same"
+  },
+  "func_L39_00572B08": {
+   "is": "func_L39_00571DF8",
+   "code": "NTSC-U's own (1160 bytes, PAL's 1180): each site in a run of the same instructions",
+   "sites": {
+    "+0xF8": "+0xF8",
+    "+0x114": "+0x114"
+   }
+  },
+  "func_L39_00575CC8": {
+   "is": "func_L39_00574F88",
+   "code": "the same"
+  },
+  "func_L39_00577148": {
+   "is": "func_L39_00576408",
+   "code": "the same"
+  },
+  "func_L39_00595C18": {
+   "is": "func_L39_00594968",
+   "code": "the same"
+  },
+  "func_L39_005A12B8": {
+   "is": "func_L39_0059F650",
+   "twin": "the only function of the program with the same instructions; rac3-decomp's map has no pair",
+   "code": "the same"
+  },
+  "func_L39_005AAD08": {
+   "is": "func_L39_005A8E28",
+   "code": "the same"
+  },
+  "func_L39_005B9FD8": {
+   "is": "func_L39_005B8020",
+   "code": "the same"
+  },
+  "func_L39_005BD300": {
+   "is": "func_L39_005BB350",
+   "code": "the same"
+  },
+  "func_L39_005BD368": {
+   "is": "func_L39_005BB3B8",
+   "code": "the same"
+  },
+  "func_L39_005C42E8": {
+   "is": "func_L39_005C2098",
+   "code": "the same"
+  },
+  "func_L39_005D6A78": {
+   "is": "func_L39_005D4508",
+   "code": "the same"
+  },
+  "func_L39_005DC508": {
+   "is": "func_L39_005D9F60",
+   "code": "the same"
+  },
+  "func_L39_005DD810": {
+   "is": "func_L39_005DB268",
+   "code": "the same"
+  },
+  "func_L39_005DF8F8": {
+   "is": "func_L39_005DD350",
+   "code": "the same"
+  },
+  "func_L39_005E0FC8": {
+   "is": "func_L39_005DEA20",
+   "code": "the same"
+  },
+  "func_L39_005E16D8": {
+   "is": "func_L39_005DF130",
+   "code": "NTSC-U's own (2056 bytes, PAL's 1992): each site in a run of the same instructions",
+   "sites": {
+    "+0x3F8": "+0x438",
+    "+0x5E4": "+0x624",
+    "+0x5EC": "+0x62C",
+    "+0x5F4": "+0x634",
+    "+0x614": "+0x654",
+    "+0x620": "+0x660",
+    "+0x62C": "+0x66C",
+    "+0x774": "+0x7B4",
+    "+0x778": "+0x7B8",
+    "+0x77C": "+0x7BC"
+   }
+  },
+  "func_L39_005E9658": {
+   "is": "func_L39_005E70E8",
+   "code": "the same"
+  },
+  "func_L39_005E9FA0": {
+   "is": "func_L39_005E7A30",
+   "code": "the same"
+  },
+  "func_L39_005EAE70": {
+   "is": "func_L39_005E8900",
+   "code": "the same"
+  },
+  "func_L39_005EBAF0": {
+   "is": "func_L39_005E9580",
+   "code": "the same"
+  },
+  "func_L39_005FF270": {
+   "is": "func_L39_005FCAD0",
+   "code": "the same"
+  },
+  "func_L39_005FFDF8": {
+   "is": "func_L39_005FD658",
+   "code": "the same"
+  },
+  "func_L39_005FFE78": {
+   "is": "func_L39_005FD6D8",
+   "code": "the same"
+  },
+  "func_L39_00605EF8": {
+   "is": "func_L39_006037F8",
+   "code": "the same"
+  },
+  "func_L39_006068A0": {
+   "is": "func_L39_006041A0",
+   "code": "the same"
+  },
+  "func_L39_0061BED0": {
+   "is": "func_L39_00619758",
+   "code": "the same"
+  },
+  "func_L39_0061BF50": {
+   "is": "func_L39_006197D8",
+   "code": "the same"
+  },
+  "func_L39_0061BFB0": {
+   "is": "func_L39_00619838",
+   "code": "the same"
+  },
+  "func_L39_0061BFF8": {
+   "is": "func_L39_00619880",
+   "code": "the same"
+  },
+  "func_L39_0061C4D0": {
+   "is": "func_L39_00619D58",
+   "code": "the same"
+  },
+  "func_L39_0061C520": {
+   "is": "func_L39_00619DA8",
+   "code": "the same"
+  },
+  "func_L39_0061CC70": {
+   "is": "func_L39_0061A4F8",
+   "code": "the same"
+  },
+  "func_L39_0061CF78": {
+   "is": "func_L39_0061A800",
+   "code": "the same"
+  },
+  "func_L39_0061D800": {
+   "is": "func_L39_0061B088",
+   "code": "the same"
+  },
+  "func_L39_00620638": {
+   "is": "func_L39_0061DE98",
+   "code": "the same"
+  },
+  "func_L39_00627EF8": {
+   "is": "func_L39_00625720",
+   "code": "the same"
+  },
+  "func_L39_00629550": {
+   "is": "func_L39_00626D78",
+   "code": "the same"
+  },
+  "func_L39_0062D7C8": {
+   "is": "func_L39_0062AFF0",
+   "twin": "the only function of the program with the same instructions; rac3-decomp's map has no pair",
+   "code": "the same"
+  },
+  "func_L39_00630548": {
+   "is": "func_L39_0062DD00",
+   "code": "the same"
+  },
+  "func_L39_00635270": {
+   "is": "func_L39_00632A28",
+   "code": "the same"
+  },
+  "func_L39_00637EC8": {
+   "is": "func_L39_00635680",
+   "code": "the same"
+  },
+  "func_L39_00638C28": {
+   "is": "func_L39_006363E0",
+   "code": "the same"
+  },
+  "func_L39_00639D90": {
+   "is": "func_L39_00637548",
+   "code": "the same"
+  },
+  "func_L39_0063A888": {
+   "is": "func_L39_00638040",
+   "code": "the same"
+  },
+  "func_L39_0063C840": {
+   "is": "func_L39_00639FF8",
+   "code": "the same"
+  },
+  "func_L39_0063D0F8": {
+   "is": "func_L39_0063A8B0",
+   "code": "the same"
+  },
+  "func_L39_0063EE78": {
+   "is": "func_L39_0063C608",
+   "code": "the same"
+  },
+  "func_L39_0063F0C8": {
+   "is": "func_L39_0063C858",
+   "code": "the same"
+  },
+  "func_L39_00644D08": {
+   "is": "func_L39_006424D8",
+   "code": "the same"
+  },
+  "func_L39_00647150": {
+   "is": "func_L39_00644920",
+   "code": "the same"
+  },
+  "func_L39_00647430": {
+   "is": "func_L39_00644C00",
+   "code": "the same"
+  },
+  "func_L39_006481F8": {
+   "is": "func_L39_00645998",
+   "code": "the same"
+  },
+  "func_L39_00648A20": {
+   "is": "func_L39_006461A8",
+   "code": "the same"
+  },
+  "func_L39_00648C20": {
+   "is": "func_L39_006463A8",
+   "code": "NTSC-U's own (7736 bytes, PAL's 7760): each site in a run of the same instructions",
+   "sites": {
+    "+0x46C": "+0x46C"
+   }
+  },
+  "func_L39_0064AA70": {
+   "is": "func_L39_006481E0",
+   "code": "NTSC-U's own (4512 bytes, PAL's 4536): each site in a run of the same instructions",
+   "sites": {
+    "+0x178": "+0x178"
+   }
+  },
+  "func_L39_0064EA40": {
+   "is": "func_L39_0064C198",
+   "code": "NTSC-U's own (33600 bytes, PAL's 33648): each site in a run of the same instructions",
+   "sites": {
+    "+0xA80": "+0xA80",
+    "+0x78BC": "+0x788C"
+   }
+  },
+  "func_L39_00656DB0": {
+   "is": "func_L39_006544D8",
+   "code": "the same"
+  },
+  "func_L39_00656F28": {
+   "is": "func_L39_00654650",
+   "code": "the same"
+  },
+  "func_L39_0065D0A0": {
+   "is": "func_L39_0065A7C8",
+   "code": "the same"
+  },
+  "func_L39_0065F4B8": {
+   "is": "func_L39_0065CBE0",
+   "code": "the same"
+  },
+  "func_L39_006618D8": {
+   "is": "func_L39_0065F000",
+   "code": "the same"
+  },
+  "func_L39_00661988": {
+   "is": "func_L39_0065F0B0",
+   "code": "the same"
+  },
+  "func_L39_00661A40": {
+   "is": "func_L39_0065F168",
+   "twin": "the only function of the program with the same instructions; rac3-decomp's map has no pair",
+   "code": "the same"
+  },
+  "func_L39_006625A8": {
+   "is": "func_L39_0065FCD0",
+   "code": "the same"
+  },
+  "func_L39_006628F0": {
+   "is": "func_L39_00660018",
+   "code": "the same"
+  },
+  "func_L39_006629B0": {
+   "is": "func_L39_006600D8",
+   "code": "the same"
+  },
+  "func_L39_00663DA8": {
+   "is": "func_L39_006614D0",
+   "code": "the same"
+  },
+  "func_L39_00666160": {
+   "is": "func_L39_00663888",
+   "code": "the same"
+  },
+  "func_L39_00666518": {
+   "is": "func_L39_00663C40",
+   "code": "the same"
+  },
+  "func_L39_00666E48": {
+   "is": "func_L39_00664570",
+   "code": "the same"
+  },
+  "func_L39_006673E8": {
+   "is": "func_L39_00664B10",
+   "code": "the same"
+  },
+  "func_L39_00667700": {
+   "is": "func_L39_00664E28",
+   "code": "the same"
+  },
+  "func_L39_006679A0": {
+   "is": "func_L39_006650C8",
+   "code": "the same"
+  },
+  "func_L39_006683F8": {
+   "is": "func_L39_00665B20",
+   "code": "the same"
+  },
+  "func_L39_006692A0": {
+   "is": "func_L39_006669C8",
+   "code": "the same"
+  },
+  "func_L39_0066ACA8": {
+   "is": "func_L39_006683A0",
+   "code": "the same"
+  },
+  "func_L39_0066AFA0": {
+   "is": "func_L39_00668698",
+   "code": "the same"
+  },
+  "func_L39_0066B7C8": {
+   "is": "func_L39_00668EC0",
+   "code": "the same"
+  },
+  "func_L39_0066C4D8": {
+   "is": "func_L39_00669BD0",
+   "code": "the same"
+  },
+  "func_L39_0066C788": {
+   "is": "func_L39_00669E80",
+   "code": "the same"
+  },
+  "func_L39_0066C7D8": {
+   "is": "func_L39_00669ED0",
+   "code": "the same"
+  },
+  "func_L39_0066CB78": {
+   "is": "func_L39_0066A270",
+   "code": "the same"
+  },
+  "func_L39_0066D028": {
+   "is": "func_L39_0066A720",
+   "code": "the same"
+  },
+  "func_L39_0066D3A8": {
+   "is": "func_L39_0066AAA0",
+   "code": "the same"
+  },
+  "func_L39_0066D580": {
+   "is": "func_L39_0066AC78",
+   "code": "the same"
+  },
+  "func_L39_0066FC08": {
+   "is": "func_L39_0066D2B8",
+   "code": "the same"
+  },
+  "func_L39_0066FF08": {
+   "is": "func_L39_0066D5B8",
+   "code": "the same"
+  },
+  "func_L39_006703B0": {
+   "is": "func_L39_0066DA60",
+   "code": "the same"
+  },
+  "func_L39_00670438": {
+   "is": "func_L39_0066DAE8",
+   "code": "the same"
+  },
+  "func_L39_00670AE0": {
+   "is": "func_L39_0066E190",
+   "code": "the same"
+  },
+  "func_L39_00670D90": {
+   "is": "func_L39_0066E440",
+   "code": "the same"
+  },
+  "func_L39_00671448": {
+   "is": "func_L39_0066EAF8",
+   "code": "the same"
+  },
+  "func_L39_00672248": {
+   "is": "func_L39_0066F8F8",
+   "code": "the same"
+  },
+  "func_L39_00674E08": {
+   "is": "func_L39_00672470",
+   "code": "the same"
+  },
+  "func_L39_00675908": {
+   "is": "func_L39_00672F70",
+   "code": "the same"
+  },
+  "func_L39_006761D0": {
+   "is": "func_L39_00673838",
+   "code": "NTSC-U's own, read by hand (release.json)"
+  },
+  "func_L39_006778A0": {
+   "is": "func_L39_00674EB8",
+   "code": "the same"
+  },
+  "func_L39_00677A20": {
+   "is": "func_L39_00675038",
+   "code": "the same"
+  },
+  "func_L39_00677BB8": {
+   "is": "func_L39_006751D0",
+   "code": "the same"
+  },
+  "func_L39_0068D6D8": {
+   "is": "func_L39_0068AFE8",
+   "code": "the same"
+  },
+  "func_L39_0069AEF0": {
+   "is": "func_L39_006986E0",
+   "code": "the same"
+  },
+  "func_L39_006A03B0": {
+   "is": "func_L39_0069DBA0",
+   "code": "the same"
+  },
+  "func_L39_006A0540": {
+   "is": "func_L39_0069DD30",
+   "code": "the same"
+  },
+  "func_L39_006A5CE0": {
+   "is": "func_L39_006A34D0",
+   "code": "the same"
+  },
+  "func_L39_006A5F30": {
+   "is": "func_L39_006A3720",
+   "code": "the same"
+  },
+  "func_L39_006A6938": {
+   "is": "func_L39_006A4128",
+   "code": "the same"
+  },
+  "func_L39_006A74F8": {
+   "is": "func_L39_006A4CE8",
+   "code": "NTSC-U's own (872 bytes, PAL's 1040): each site in a run of the same instructions",
+   "sites": {
+    "+0x1E0": "+0x1E0",
+    "+0x20C": "+0x20C"
+   }
+  },
+  "func_L39_006A83B8": {
+   "is": "func_L39_006A5AA0",
+   "code": "NTSC-U's own (2632 bytes, PAL's 2688): each site in a run of the same instructions",
+   "sites": {
+    "+0xBC": "+0xBC",
+    "+0xD8": "+0xD8",
+    "+0x114": "+0x114",
+    "+0x22C": "+0x22C",
+    "+0x250": "+0x250",
+    "+0x26C": "+0x26C",
+    "+0x420": "+0x420",
+    "+0x430": "+0x430",
+    "+0x43C": "+0x43C"
+   }
+  },
+  "func_L39_006A8E38": {
+   "is": "func_L39_006A64E8",
+   "code": "the same"
+  },
+  "func_L39_006AE3D8": {
+   "is": "func_L39_006ABA88",
+   "code": "the same"
+  },
+  "func_L39_006B03E8": {
+   "is": "func_L39_006ADA98",
+   "code": "the same"
+  },
+  "func_L39_006C1730": {
+   "is": "func_L39_006BEC18",
+   "code": "the same"
+  },
+  "func_L39_006C20B0": {
+   "is": "func_L39_006BF598",
+   "code": "the same"
+  },
+  "func_L39_006C2C40": {
+   "is": "func_L39_006C0128",
+   "code": "the same"
+  },
+  "func_L39_006C30A0": {
+   "is": "func_L39_006C0588",
+   "code": "the same"
+  },
+  "func_L39_006C3670": {
+   "is": "func_L39_006C0B58",
+   "code": "the same"
+  },
+  "func_L39_006C38E0": {
+   "is": "func_L39_006C0DC8",
+   "code": "the same"
+  },
+  "func_L39_006C4148": {
+   "is": "func_L39_006C1630",
+   "code": "the same"
+  },
+  "func_L39_006C4360": {
+   "is": "func_L39_006C1848",
+   "code": "the same"
+  },
+  "func_L39_006C4448": {
+   "is": "func_L39_006C1930",
+   "code": "the same"
+  },
+  "func_L39_006CBC70": {
+   "is": "func_L39_006C9180",
+   "code": "the same"
+  },
+  "func_L39_006CC018": {
+   "is": "func_L39_006C9528",
+   "code": "the same"
+  },
+  "func_L39_006D4ED8": {
+   "is": "func_L39_006D2750",
+   "code": "NTSC-U's own, read by hand (release.json)"
+  },
+  "func_L39_006DEB68": {
+   "is": "func_L39_006DC008",
+   "code": "the same"
+  },
+  "func_L39_006DEDF8": {
+   "is": "func_L39_006DC298",
+   "code": "the same"
+  },
+  "func_L39_006DF640": {
+   "is": "func_L39_006DCAE0",
+   "code": "the same"
+  },
+  "func_L39_006DF760": {
+   "is": "func_L39_006DCC00",
+   "code": "the same"
+  },
+  "func_L39_006E0150": {
+   "is": "func_L39_006DD5F0",
+   "code": "the same"
+  },
+  "func_L39_006E0298": {
+   "is": "func_L39_006DD738",
+   "code": "the same"
+  },
+  "func_L39_006E05C0": {
+   "is": "func_L39_006DDA60",
+   "code": "the same"
+  },
+  "func_L39_006E0688": {
+   "is": "func_L39_006DDB28",
+   "code": "the same"
+  },
+  "func_L39_006E0730": {
+   "is": "func_L39_006DDBD0",
+   "code": "the same"
+  },
+  "func_L39_006E07E8": {
+   "is": "func_L39_006DDC88",
+   "code": "the same"
+  },
+  "func_L39_006E08A0": {
+   "is": "func_L39_006DDD40",
+   "code": "the same"
+  },
+  "func_L39_006E1108": {
+   "is": "func_L39_006DE5A8",
+   "code": "the same"
+  },
+  "func_L40_003D59B0": {
+   "is": "func_L40_003D5818",
+   "code": "the same"
+  },
+  "func_L40_003D6070": {
+   "is": "func_L40_003D5ED8",
+   "code": "the same"
+  },
+  "func_L40_003EDAB8": {
+   "is": "func_L40_003ED618",
+   "code": "the same"
+  },
+  "func_L40_003EE130": {
+   "is": "func_L40_003EDC90",
+   "code": "the same"
+  },
+  "func_L40_003EEE80": {
+   "is": "func_L40_003EE9D8",
+   "code": "the same"
+  },
+  "func_L40_003F0B28": {
+   "is": "func_L40_003F0680",
+   "code": "the same"
+  },
+  "func_L40_003F0B90": {
+   "is": "func_L40_003F06E8",
+   "code": "the same"
+  },
+  "func_L40_003F0C68": {
+   "is": "func_L40_003F07C0",
+   "code": "the same"
+  },
+  "func_L40_003F0CB0": {
+   "is": "func_L40_003F0808",
+   "code": "the same"
+  },
+  "func_L40_003F0E18": {
+   "is": "func_L40_003F0970",
+   "code": "the same"
+  },
+  "func_L40_0040B1D0": {
+   "is": "func_L40_0040AB18",
+   "code": "the same"
+  },
+  "func_L40_0040B9C0": {
+   "is": "func_L40_0040B308",
+   "code": "the same"
+  },
+  "func_L40_0040BCF0": {
+   "is": "func_L40_0040B638",
+   "code": "NTSC-U's own (2536 bytes, PAL's 2560): each site in a run of the same instructions",
+   "sites": {
+    "+0x92C": "+0x914",
+    "+0x938": "+0x920"
+   }
+  },
+  "func_L40_004132C8": {
+   "is": "func_L40_00412AA8",
+   "code": "the same"
+  },
+  "func_L40_004133A8": {
+   "is": "func_L40_00412B88",
+   "code": "the same"
+  },
+  "func_L40_00413978": {
+   "is": "func_L40_00413158",
+   "code": "the same"
+  },
+  "func_L40_0041B2D0": {
+   "is": "func_L40_0041AA98",
+   "code": "the same"
+  },
+  "func_L40_0041B820": {
+   "is": "func_L40_0041AFE8",
+   "code": "the same"
+  },
+  "func_L40_0041B9F0": {
+   "is": "func_L40_0041B1B8",
+   "code": "NTSC-U's own (6652 bytes, PAL's 6700): each site in a run of the same instructions",
+   "sites": {
+    "+0x88": "+0x88",
+    "+0x3DC": "+0x3DC",
+    "+0x638": "+0x638",
+    "+0x6F8": "+0x6F8",
+    "+0x734": "+0x734"
+   }
+  },
+  "func_L40_0041D5A8": {
+   "is": "func_L40_0041CD40",
+   "code": "the same"
+  },
+  "func_L40_00422870": {
+   "is": "func_L40_00421FA0",
+   "code": "the same"
+  },
+  "func_L40_00423310": {
+   "is": "func_L40_00422A40",
+   "code": "the same"
+  },
+  "func_L40_00423E90": {
+   "is": "func_L40_004235C0",
+   "code": "the same"
+  },
+  "func_L40_00424E00": {
+   "is": "func_L40_00424508",
+   "code": "the same"
+  },
+  "func_L40_00424E68": {
+   "is": "func_L40_00424570",
+   "code": "the same"
+  },
+  "func_L40_00424FD0": {
+   "is": "func_L40_004246D8",
+   "code": "the same"
+  },
+  "func_L40_004250A0": {
+   "is": "func_L40_004247A8",
+   "code": "the same"
+  },
+  "func_L40_004255A0": {
+   "is": "func_L40_00424CA8",
+   "code": "the same"
+  },
+  "func_L40_00425BF0": {
+   "is": "func_L40_004252F8",
+   "twin": "the HUD's update of a map (src/us/levels/shared: 3,924 bytes for 3,944): the only function of the maps 0.76 alike word for word, the same instructions but for the registers of its first half, between the same neighbours; the three loads of the team's colour are the same 34 instructions",
+   "code": "NTSC-U's own (3924 bytes, PAL's 3944): each site in a run of the same instructions",
+   "sites": {
+    "+0xEDC": "+0xEC8",
+    "+0xEE8": "+0xED4",
+    "+0xEF4": "+0xEE0"
+   }
+  },
+  "func_L40_00426B60": {
+   "is": "func_L40_00426250",
+   "code": "the same"
+  },
+  "func_L40_004301D8": {
+   "is": "func_L40_0042F750",
+   "code": "the same"
+  },
+  "func_L40_00430608": {
+   "is": "func_L40_0042FB80",
+   "code": "the same"
+  },
+  "func_L40_00430928": {
+   "is": "func_L40_0042FEA0",
+   "code": "the same"
+  },
+  "func_L40_00431338": {
+   "is": "func_L40_00430870",
+   "code": "the same"
+  },
+  "func_L40_004313A0": {
+   "is": "func_L40_004308D8",
+   "code": "the same"
+  },
+  "func_L40_004314C0": {
+   "is": "func_L40_004309F8",
+   "code": "the same"
+  },
+  "func_L40_00431568": {
+   "is": "func_L40_00430AA0",
+   "code": "the same"
+  },
+  "func_L40_00431768": {
+   "is": "func_L40_00430CA0",
+   "code": "the same"
+  },
+  "func_L40_00434270": {
+   "is": "func_L40_00433708",
+   "code": "the same"
+  },
+  "func_L40_00434418": {
+   "is": "func_L40_004338B0",
+   "code": "the same"
+  },
+  "func_L40_004349A0": {
+   "is": "func_L40_00433E38",
+   "code": "the same"
+  },
+  "func_L40_00434AB8": {
+   "is": "func_L40_00433F50",
+   "twin": "the only function of the program with the same instructions; rac3-decomp's map has no pair",
+   "code": "the same"
+  },
+  "func_L40_00434CD0": {
+   "is": "func_L40_00434168",
+   "twin": "the only function of the program with the same instructions; rac3-decomp's map has no pair",
+   "code": "the same"
+  },
+  "func_L40_0053E1A8": {
+   "is": "func_L40_0053B8F8",
+   "code": "the same"
+  }
+ }
+}

@@ -1,9 +1,9 @@
-/* Written by port/tools/hostgen/release_carry.py from rac2-ntsc's rac2_addresses.h. Do not edit. */
+/* Written by port/trespasser/translator/match/release_carry.py from rac2-ntsc's rac2_addresses.h. Do not edit. */
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * Going Commando's words the port's tools read, by the names of the decompilation's symbol table
- * (games/rac2/decomp/symbol_addrs/usa/symbol_addrs.txt), at this release's addresses (port/tools/hostgen/release_carry.py): each define is a name of that table with
+ * (games/rac2/decomp/symbol_addrs/usa/symbol_addrs.txt), at this release's addresses (port/trespasser/translator/match/release_carry.py): each define is a name of that table with
  * RAC2_ and its address, which test_regress.py checks against the table, so nothing here is a
  * number of its own. Below 0x1A7C80 every program shares the word; from there on it is the boot
  * program's, and the loaded level has its copy elsewhere (OPENRAC_DATA). */
@@ -23,8 +23,9 @@
 #define RAC2_g_weaponAmmo 0x00139708u       /* the ammunition by item number, s32 */
 #define RAC2_g_inventoryOwned 0x001A7B80u   /* whether he has the item, a byte by item number */
 #define RAC2_g_inventoryNewFlag 0x001A7BB8u /* the same, shown as new */
-#define RAC2_g_inventoryOrder 0x001A7BF0u  /* the 32 slots of the weapon lists: item | flag, 0xFF */
-#define RAC2_g_equippedItemSlots 0x001A7438u /* the eight slots, item numbers, 0 up then clockwise */
+#define RAC2_g_inventoryOrder 0x001A7BF0u /* the 32 slots of the weapon lists: item | flag, 0xFF */
+#define RAC2_g_equippedItemSlots                                                                   \
+    0x001A7438u /* the eight slots, item numbers, 0 up then clockwise */
 #define RAC2_g_levelStagingState 0x001A7300u /* the level archives' load: +0 its stage, 2 on read */
 #define RAC2_g_exitSceneMode 0x00152CA0u /* a short: how a program's load is drawn, 2 the flight */
 #define RAC2_g_loadingSceneVariant                                                                 \

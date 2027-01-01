@@ -14,6 +14,9 @@ inputs, and progress across all the games. Standard library only.
   python3 tools/openrac.py tables           refresh the generated tables (games, discs, checksums,
                                             progress, sources) in README.md, baserom/README.md,
                                             games/README.md and docs/SOURCES.md from game.json
+  python3 tools/openrac.py shipped [SYSTEM] the port's programs an installed launcher carries on
+                                            SYSTEM (windows, linux, macos, android; any when none
+                                            is named), from game.json's "ship", for CI's builds
 
 Discs are recognised by the boot file SYSTEM.CNF names, whatever the image
 is called, and checked against games/<game>/game.json: size and SHA-1, or
@@ -136,7 +139,7 @@ def place_toolchains(dest: Path) -> str:
     if dest.exists() or dest.is_symlink():
         return "exists, left alone"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.symlink_to(target, target_is_directory=True)
+    files.link_folder(target, dest)
     missing = [] if (ROOT / "toolchains").is_dir() else [" (toolchains/ is empty: see toolchains/README.md)"]
     return f"linked to {target}" + "".join(missing)
 
@@ -151,7 +154,10 @@ def place_symlink(target: Path, dest: Path) -> str:
     if not target.exists():
         return f"not linked: {target.relative_to(ROOT)} is missing (see toolchains/README.md)"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.symlink_to(rel, target_is_directory=target.is_dir())
+    if target.is_dir():
+        files.link_folder(rel, dest)
+    else:
+        dest.symlink_to(rel)
     return f"linked to {rel}"
 
 
@@ -417,7 +423,7 @@ def progress_box(versions) -> str:
     # GitHub sizes a table to its content, whatever its own width says: the columns' widths make
     # it as wide as the README's column.
     return ('<table>\n'
-            '  <tr><th align="left" width="260">Game</th><th align="left" width="270">Project</th>'
+            '  <tr><th align="left" width="330">Game</th><th align="left" width="200">Project</th>'
             '<th align="right" width="190">Code decompiled</th></tr>\n'
             + "\n".join(rows) + "\n</table>\n")
 
@@ -506,6 +512,11 @@ def main() -> None:
         progress(fetch="--fetch" in args)
     elif args[:1] == ["tables"]:
         tables()
+    elif args[:1] == ["shipped"] and len(args) <= 2:
+        try:
+            print(" ".join(games.shipped(args[1] if len(args) == 2 else None)))
+        except ValueError as e:
+            sys.exit(str(e))
     else:
         sys.exit(__doc__)
 

@@ -19,6 +19,11 @@ portOutdated: boolean,
  */
 portCleanReason: string | null, 
 /**
+ * Its game is there to be found and the player has not yet: Play is held back until then
+ * (actions.rs, `lock`).
+ */
+locked: boolean, 
+/**
  * `rac1/pal`: the key used everywhere (progress, actions, commit scopes).
  */
 key: string, game: string, 

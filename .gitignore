@@ -58,3 +58,7 @@ moby-picker.json
 
 # Release packages (NROs, checksums, ELFs for crash symbolizing)
 /dist/
+
+# Crow CI dev builds (.crow/scripts/dev-build.sh): tools, caches and outputs in the workspace.
+/.crow-cache/
+/.crow-out/

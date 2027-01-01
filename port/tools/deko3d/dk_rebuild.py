@@ -66,6 +66,9 @@ def main():
                 'glsl_sha256': sha(glsl), 'dksh_sha256': sha(output),
                 'previous_sha256': sha(previous), 'changed': sha(previous) != sha(output)})
         for twin, texts in twins(*((work / f'{prog.stem}.{stage}.glsl').read_text() for stage in ('vert', 'frag'))).items():
+            # Only the lighter stages the pack has: one made without `dk_pack.py --twins` has none.
+            if not any(args.pack.glob(f'{prog.stem}.{twin}.*.dksh')):
+                continue
             for stage, text in zip(('vert', 'frag'), texts):
                 if text is None:
                     continue

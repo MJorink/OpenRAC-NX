@@ -25,10 +25,12 @@
     "src"
   ],
   "defines": [
-    "OPENRAC_HAS_DISC=1"
+    "OPENRAC_HAS_DISC=1",
+    "VERSION_PAL_V1=1"
   ],
   "aliases": [
-    "include/names.h"
+    "include/names.h",
+    "include/versions/pal_v1.h"
   ],
   "places": "config/versions/pal_v1/functions.tsv",
   "split_places": "tables/split_places.tsv",
@@ -60,9 +62,7 @@
       "c1"
     ]
   },
-  "ps2_float": [
-    "func_001FA210"
-  ],
+  "ps2_float": "every",
   "level_hooks": [
     "func_001E92E8",
     "func_001E92F0",
@@ -179,6 +179,7 @@
   "data_allow": "checks/data_allow.tsv",
   "asm": {
     "enabled": true,
+    "level_variants": true,
     "dirs": [],
     "retail": {
       "exe": "baserom/pal_v1/SCES_509.16",
@@ -200,7 +201,10 @@
   "release": {
     "version": "pal_v1",
     "table": "release/release_names.json",
-    "splice": "src/versions/pal_v1"
+    "splice": [
+      "src/versions/pal_v1",
+      "src/versions/us_pal_v1"
+    ]
   },
   "names": {
     "code": [

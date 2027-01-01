@@ -10,7 +10,8 @@
 
 #include "frame_list_owner/game_protos.h"
 #include "openrac/frame.h"
-#include "renderer/frame/frame_record.h"
+#include "polaris/core/frame/frame_record.h"
+#include "standalone_recording.h"
 #include "tests/check.h"
 
 namespace {
@@ -27,6 +28,7 @@ constexpr std::uint32_t kSwapEffect = 0x34;
 
 // The C callbacks carry no context pointer; each synchronous fixture lends them its owned state.
 struct Fixture;
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): C callbacks get no context
 Fixture* g_fixture = nullptr;
 
 // Owns the invented game word and recorder without a runtime memory reservation or a game program.
@@ -61,10 +63,12 @@ struct Fixture {
     // Records a synthetic UI payload at the caller's invented reached cursor.
     void record_ui(std::uint32_t colour) {
         openrac::renderer::UiQuad quad;
+
         quad.rgba = colour;
         recorder.open().ui_quads.push_back(quad);
         recorder.set_anchor(kUi);
         openrac::renderer::FrameCommand command;
+
         command.op = openrac::renderer::FrameOp::UiQuad;
         recorder.push(command);
         recorder.close();
@@ -74,12 +78,14 @@ struct Fixture {
 // Reads the root selected after, not before, the real reset wrapper's delegated operation.
 void test_real_reset_wrapper_retires_old_ui() {
     Fixture fixture;
+
     func_002348E8();
     CHECK(fixture.init_calls == 1 && fixture.swap_calls == 0);
     CHECK(fixture.side_effect == kInitEffect);
     CHECK(fixture.recorder.open().list_root == kA);
     fixture.record_ui(kInitEffect);
     const std::uint32_t tags[]{kA, kUi};
+
     CHECK(fixture.recorder.match(kA, tags) != nullptr);
     const std::uint64_t generation = fixture.recorder.open().list_generation;
 
@@ -89,12 +95,13 @@ void test_real_reset_wrapper_retires_old_ui() {
     CHECK(fixture.init_calls == 2 && fixture.side_effect == kInitEffect);
     CHECK(fixture.recorder.open().list_generation != generation);
     CHECK(fixture.recorder.match(kA, tags) == nullptr);
-    CHECK(fixture.recorder.latest_unanchored() == nullptr);
+    CHECK(openrac::test::standalone_recording(fixture.recorder) == nullptr);
 }
 
 // Starts ownership in the newly selected buffer while the old submitted buffer remains intact.
 void test_real_swap_wrapper_preserves_delayed_submission() {
     Fixture fixture;
+
     func_002348E8();
     fixture.record_ui(kInitEffect);
     fixture.next = kB;
@@ -107,6 +114,7 @@ void test_real_swap_wrapper_preserves_delayed_submission() {
     const std::uint32_t a_tags[]{kA, kUi};
     const std::uint32_t b_tags[]{kB, kUi};
     const auto* delayed = fixture.recorder.match(kA, a_tags);
+
     CHECK(delayed != nullptr && delayed->ui_quads[0].rgba == kInitEffect);
     CHECK(fixture.recorder.match(kB, b_tags) == nullptr);
 }
@@ -114,10 +122,12 @@ void test_real_swap_wrapper_preserves_delayed_submission() {
 // Uses the C boundary's shared RAM normalization and rejects invalid roots without standalone escape.
 void test_root_alias_and_invalid_root_are_not_new_matching_heuristics() {
     Fixture fixture;
+
     fixture.next = GUEST_RAM_UNCACHED + kA;
     func_002348E8();
     fixture.record_ui(kInitEffect);
     const std::uint32_t tags[]{kA, kUi};
+
     CHECK(fixture.recorder.open().list_root == kA);
     CHECK(fixture.recorder.match(kA, tags) != nullptr);
     fixture.next = 0;
@@ -126,7 +136,7 @@ void test_root_alias_and_invalid_root_are_not_new_matching_heuristics() {
     fixture.recorder.close();
     CHECK(fixture.recorder.open().list_root == UINT32_MAX);
     CHECK(fixture.recorder.match(kB, tags) == nullptr);
-    CHECK(fixture.recorder.latest_unanchored() == nullptr);
+    CHECK(openrac::test::standalone_recording(fixture.recorder) == nullptr);
 }
 
 }  // namespace

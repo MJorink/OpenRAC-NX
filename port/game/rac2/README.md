@@ -25,7 +25,7 @@ Game facts the port relies on (level hooks, layouts, flights, credits, the Barlo
 
 ## Optional Greatest Hits corrections
 
-The earlier USA and PAL discs can enable two Greatest Hits behaviors in **Game fixes**:
+The earlier USA and PAL discs can enable two Greatest Hits behaviors in the launcher's game fixes:
 **Planet platinum bolts** shows collected/total bolts for the selected planet in the ship,
 including the Jamming Array in Maktar's count; **Mining vehicle reverse** uses the magnitude
 of acceleration for the second thrust normalization, allowing Circle to reverse. **Original**
@@ -35,16 +35,17 @@ These wrappers are in `host/gh_fixes.c`. The counter preserves the disc's locali
 the thrust correction applies only to the mining vehicle's paired vector operations. The
 counts and thrust guards are covered by `rac2_gh_fixes_test`. Greatest Hits compiles the same
 file but calls its own functions before reading a key, so `differences.json` marks both fixes
-`bypassed` on `ntsc2`: no setting there (docs/port/SETTINGS.md section 8).
+`bypassed` on `ntsc2`: no setting there (docs/port/SETTINGS.md section 7).
 
 ## Bolt totals past 9,999,999
 
 The HUD's counter panel has room for seven digits and the Load page clamps a slot's total to
-9,999,999. From 10,000,000 the HUD shows the full total in a smaller font (80% at eight digits,
-64% from nine), with the thousands marks moved to fit; the Load page shows it in millions to a
-tenth, `12.3M`. Below that nothing changes. `host/bolt_totals.c` wraps the panel draw,
-`host/save_marks.c` the Load page's slots (the font's printer swaps the clamped text), and
-`host/bolt_totals.h` holds the formatting, covered by `rac2_bolt_totals_test`. No setting: it
+9,999,999. From 10,000,000 the HUD shows the full total in a smaller font, as wide as seven digits
+at full size, with the thousands marks moved to fit; the Load page shows it in millions to a
+tenth, `12.3M`. A total past 2,147,483,647 wraps below zero, as on the PS2, and the HUD shrinks it
+the same way, without thousands marks. Other totals do not change. `host/bolt_totals.c` wraps the
+panel draw, `host/save_marks.c` the Load page's slots (the font's printer swaps the clamped text),
+and `host/bolt_totals.h` holds the formatting, covered by `rac2_bolt_totals_test`. No setting: it
 only differs where the stock display was wrong.
 
 ## Writing shared C
@@ -98,15 +99,15 @@ rac2/decomp`, docs/SOURCES.md "Build facts"). Without a build, the same commands
 published facts instead: only the discs are needed.
 
 ```sh
-python3 port/tools/versionmap/versionmap.py build rac2/ntsc rac2/<r> --out build/versionmap/rac2-ntsc--rac2-<r>.json \
+python3 port/trespasser/translator/catalogue/versionmap.py build rac2/ntsc rac2/<r> --out build/versionmap/rac2-ntsc--rac2-<r>.json \
     --entries port/game/rac2-ntsc/hostgen.json --entries port/game/rac2-ntsc/libraries.tsv
-python3 port/tools/hostgen/release.py build --game port/game/rac2-<r>/hostgen.json --source <rac2-decomp> \
+python3 port/trespasser/translator/catalogue/release.py build --game port/game/rac2-<r>/hostgen.json --source <rac2-decomp> \
     --map build/versionmap/rac2-ntsc--rac2-<r>.json
-python3 port/tools/hostgen/release_carry.py --game port/game/rac2-<r>/hostgen.json \
+python3 port/trespasser/translator/match/release_carry.py --game port/game/rac2-<r>/hostgen.json \
     --primary port/game/rac2-ntsc/hostgen.json --source <rac2-decomp> \
     --map build/versionmap/rac2-ntsc--rac2-<r>.json --version <v> \
     --primary-protos port/build/release/games/rac2-ntsc/gen/game_protos.h
-python3 port/tools/versionmap/data_moves.py write build/versionmap/rac2-ntsc--rac2-<r>.json port/game/rac2-<r>/release/data_moves.tsv
+python3 port/trespasser/translator/match/data_moves.py write build/versionmap/rac2-ntsc--rac2-<r>.json port/game/rac2-<r>/release/data_moves.tsv
 ```
 
 `release_carry.py` also writes `tables/call_copies.tsv`, `data_copies.tsv` and `level_twins.tsv`
@@ -140,9 +141,72 @@ overrides are not part of these hook declarations.
 
 ## Gameplay decision queries
 
-The proposed SDK 1.40 adds synchronous, unload-safe decision queries to twenty
+The proposed SDK 1.40 adds synchronous, unload-safe decision queries to twenty-two
 native source locations on all three discs. Unowned queries preserve the original
 game values. Source hashes and edit counts in `play_queries.json` are checked at
 build time; the decompilation remains untouched. See the
 [API contract](../../../sdk/docs/gameplay-queries.md) for ownership, contexts and
 fallback behavior. Mod settings, activation and seed state belong to the mod.
+
+## Interface
+
+- `host/rac2.h`: what every file of the host C shares: the disc's names (`rac2_version.h`), the
+  address macros and the game's memory.
+- `host/*.h`: each feature's C for the other host files and its test (`bolt_totals.h`,
+  `enemy_copies.h`, `weapon_shots.h`, `moby_pool.h`, `save_format.h`, ...), one subject each.
+- `host/follow_mouse.h`, `host/gui_texts.h`, `host/ui_quads.h`: what the host C hands the built-in
+  keyboard and mouse (the follow camera, the menus' texts, the 2D quads).
+- `keyboard_mouse/keyboard_mouse.h`: the built-in keyboard and mouse, as the port loads it;
+  `menus.hpp` and `places.hpp` are its logic apart from the game, for its test.
+- `profile.cpp`, `profile_releases.h`: the game's profile (`game/common/profile.h`) for the three
+  discs: what the window reads of the game's memory.
+- `script_binding.c`: the mods' script binding, generated from `sdk/bindings/rac2.json`.
+
+## Depends on
+
+The C contracts of `runtime/include/openrac/` and `game/common/include/openrac/`, the library
+replacements of `game/common/lib/`, and the generated C of each disc (hostgen's `gen/`). The
+C++ files use `game/common` (the profile, the keyboard and mouse core, key prompts), `scene` and
+`platform`. No third-party library of its own.
+
+## State and threads
+
+The host C's state is file-global (`static`) and touched only on the game's thread, as the game's
+own C runs. The keyboard and mouse runs from the mod hooks (assumed: the game's thread, as the
+hooks are called from the game's C). The profile is a constant the host calls from the window's
+thread only (`game/common/profile.h`).
+
+## Errors
+
+The host C answers the game's calls as the PS2 libraries would and has no failure of its own to
+report; a value from the game's memory it cannot use is passed over (`host/moby_checks.h`).
+Its developer traces (the `OPENRAC_*` switches below) print to stderr.
+
+## Configuration
+
+The game fixes of `differences.json` (the launcher's game fixes), and the `OPENRAC_*` variables
+read through `openrac/host_env.h`: `OPENRAC_DEVELOPER`, `OPENRAC_DIRECT`, `OPENRAC_MAP_WATCH`,
+`OPENRAC_MOBY_EXTRA`, `OPENRAC_PICK_TRACE`, `OPENRAC_PLAY_TRACE`, `OPENRAC_PLAY_TRACE_SAVE`,
+`OPENRAC_RAC2_DEATH_TRACE` and `OPENRAC_UI_LOG`; see
+[DEBUGGING.md](../../../docs/port/DEBUGGING.md).
+
+## Tests
+
+- `rac2_bolt_limit`, `rac2_bolt_totals`: the bolt pickup limit and the totals past 9,999,999.
+- `rac2_gh_fixes`: the optional Greatest Hits corrections.
+- `rac2_map_labels`: what v1.01's map draws after a label stays inside the map.
+- `rac2_effect_attachment`, `rac2_hero_attachments`: render anchors and the hero shadow rig.
+- `rac2_enemy_copies`, `rac2_weapon_shots`, `rac2_weapon_culling`: the mods' enemy copies, weapon
+  shots and target picks.
+- `rac2_options_language`, `rac2_save`: the options' language rows and the save reads.
+- `rac2_moby_view`: the profile's view of the mobys.
+- `keyboard_mouse_rac2`: the built-in keyboard and mouse.
+- `snd_client`: the native sound client's answers, with rac2's commands.
+
+## Further reading
+
+[RAC2_NOTES.md](../../../docs/port/RAC2_NOTES.md),
+[WIDE_SCENES.md](../../../docs/port/WIDE_SCENES.md),
+[KEYBOARD_MOUSE.md](../../../docs/port/KEYBOARD_MOUSE.md), and each disc's README
+([rac2-ntsc](../rac2-ntsc/README.md), [rac2-ntsc2](../rac2-ntsc2/README.md),
+[rac2-pal](../rac2-pal/README.md)).

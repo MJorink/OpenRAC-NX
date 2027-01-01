@@ -29,7 +29,9 @@ python3 port/tools/regress/regress.py run --game rac1-ntsc --build ../other/port
 
 - `--data` and `--level-data` default to the checkout's `build/data/pal` and
   `assets/port/rac1/pal` (PAL) or `build/ntsc-data` and `build/ntsc-levels`
-  (US); in a worktree, the main checkout's.
+  (US); in a worktree, the main checkout's. Europe v1.00 (`rac1-pal1`) reads
+  `build/pal1-data` and `build/pal1-levels`, Japan (`rac1-jp`)
+  `build/jp-data` and `build/jp-levels` (below).
 - `--jobs N` runs N levels at once (default 6).
 - `--env KEY=VALUE` gives every run a switch (the runner clears your own
   `OPENRAC_` variables). With no graphics card, as in a cloud container, use
@@ -65,6 +67,30 @@ a device parted from itself on several levels (moby counts, then the hero).
 With it, two runs of one build are the same tick for tick on every level
 that reaches control. A level that still parts between runs of one build is
 itself a finding.
+
+### Europe v1.00 and Japan
+
+`rac1-pal1` (Europe v1.00, `SCES_509.16`) and `rac1-jp` (Japan,
+`SCPS_150.37`) run the same routes as `rac1-pal`. Their data and levels are
+made from your own disc as the US version's are:
+
+```sh
+python3 tools/extractor.py <disc.iso> --game rac1 --proj-path build/pal1-data --extract --link-image
+python3 extractor/extract.py port build/pal1-data/iso_data/rac1/disc.iso build/pal1-levels
+```
+
+and the same with `jp-data` and `jp-levels`. The addresses of their steps
+(routes.json `addresses`) come from the version maps
+`build/versionmap/rac1-pal--rac1-pal1.json` and `rac1-pal--rac1-jp.json`
+([versionmap](../../port/trespasser/translator/match/README.md)), which pair every one
+`exact`: Europe v1.00 has the US addresses, Japan the Europe v2.00 ones.
+Japan confirms with Circle (Cross cancels), so its `title-new` presses
+Circle (a `rac1-jp` key). Europe v1.00 asks after New Game whether to create
+a save file, with Yes on Circle and Cross doing nothing, so its `title-new`
+presses Circle there (a `rac1-pal1` key). With Cross neither saves the new
+game. Their other title routes still press Cross. A card to prepare (`regress.py card --from`)
+can be the one `title-new` leaves in its run folder, from a routes file whose
+`title-new` has `"card": "empty"`.
 
 ## Comparing
 
@@ -144,12 +170,10 @@ python3 port/tools/regress/regress.py coverage latest:rac1-ntsc@wide [--top 25] 
 
 Shows what the game drew that the port did not, with no picture to compare
 against. Every run sets `OPENRAC_DRAW_COVERAGE` and writes `coverage.json` for
-each level. It counts the VU1 programs that no port renderer reads and the
+each level. It counts the VU1 programs the game still starts and the
 particles that `particle_quads` skips. `coverage` merges a run's levels into
 one list, ranked by how many routes saw each row
 ([draw_coverage.h](../../port/game/common/frontend/draw_coverage.h)).
-It also counts the GS states the game drew with (program, ALPHA, TEST and texture format) and
-how many of them the port never drew.
 
 ## Against the PS2 model
 
@@ -198,7 +222,7 @@ Routes are data, in [port/tools/regress/routes.json](../../port/tools/regress/ro
   128 centred, 0 left or up; the left stick is relative to the camera), and a
   `what` for the reader.
 - `levels`: each level's `name` and anything it changes: another `sequence`
-  or its own `steps`, a longer `length`. Keys under `rac1-pal` or `rac1-ntsc`
+  or its own `steps`, a longer `length`. Keys under a version's name (`rac1-ntsc`)
   apply to that version only (keep the versions' routes the same unless a
   version needs otherwise, or they no longer compare).
 - `versions` (under a level): what the two versions do differently there on
@@ -263,7 +287,7 @@ counted from control, at the version's own addresses (`routes.json`
 | `teleport` | the hero to `[x, y, z]` (10 frames, `hold_place` to change it), and to the yaw when a fourth number is there (50 frames); or a point's name |
 | `yaw` | the hero's yaw |
 | `give` | a list of `items` (`all`): owned and acquired, the ammo full |
-| `equip` | an item id into the hero's pending item (include/hero.h `pending_item[0]`): the game's own switch puts it in his hand |
+| `equip` | an item id into the hero's pending item (include/structs/hero.h `pending_item[0]`): the game's own switch puts it in his hand |
 | `health` | the hero's hit points (0 kills him) |
 | `write` | `{"address": "hero+0x22A8" or "0x...", "value": ..., "frames": N}` |
 | `each` | `{"at", "each": LIST, "every": N, "do": [steps]}`: the block once for every entry, `$` the entry |
@@ -282,11 +306,33 @@ also gives all items; Up Your Arsenal's has no item tool yet, so it only presses
 are not mapped, `addresses` is empty). A run of `rac3-pal` starts from `frame_rate = original`, so
 the presses land on the same game ticks each time. The multiplayer maps are not routes yet.
 
+`routes_rac4.json` holds Deadlocked's two sets: `rac4-tour`, a tour of each of the twelve story
+levels, and `rac4-missions`, the start of every mission their data holds (160 routes), entered with
+`OPENRAC_RAC4_NEXT` as the game's mission list enters one. No route places the hero: the game's own
+mission mobys do. The split-screen copies of the levels and the online maps are not routes.
+
 ```sh
 python3 port/tools/regress/regress.py run --game rac3-pal --set rac3-tour --build port/build/release \
     --data <data> --level-data <assets/port/rac3/pal> --only 01-tour
 python3 port/tools/regress/regress.py run --game rac2-ntsc --set rac2-tour
 ```
+
+### Size Matters' tour
+
+`routes_rac5.json` holds one `tour` route a level (`rac5-tour`: 19 levels, the four maps for two
+players among them). A level is entered as a player does, through the menu and a new game that
+`--level N` starts there, after the first films. The game draws its levels from the disc's own
+files, so there is no `--level-data`.
+
+```sh
+python3 port/tools/regress/regress.py run --game rac5-ntsc --set rac5-tour --data <data>
+```
+
+### The renderer's scorecard routes
+
+`scorecard` (rac1) and `rac2-scorecard` hold the renderer's fixed routes: the hero stands still
+and the view is held. `port/tools/scorecard` plays them to compare two builds' speed, memory
+and pictures ([its README](../../port/tools/scorecard/README.md)).
 
 ### The wide set
 
@@ -340,5 +386,5 @@ fresh copy of it in its run folder: the player's card is never touched.
 
 ```sh
 python3 -m unittest discover -s port/tools/regress    # comparing, merging reach files, routes, sets, the card, outcomes
-python3 -m unittest discover -s port/tools/hostgen     # the reach sites in the generated C
+python3 -m unittest discover -s port/trespasser/tests     # the reach sites in the generated C
 ```

@@ -5,12 +5,16 @@ package dev.openrac.launcher
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.os.Process
 import android.os.StatFs
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.activity.result.ActivityResult
@@ -26,6 +30,7 @@ import dev.openrac.game.GameActivity
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipInputStream
 import org.json.JSONObject
 
@@ -71,10 +76,14 @@ class DriverArgs {
   var id: String? = null
 }
 
-@InvokeArg
-class RendererArgs {
-  var renderer: String? = null
-}
+/** A game's own GPU driver pick in the Play action's environment (core actions.rs GPU_DRIVER_ENV). */
+private const val GPU_DRIVER_ENV = "OPENRAC_LAUNCHER_GPU_DRIVER"
+
+/** The setting that keeps the library of the game started last. */
+private const val PLAYING = "playing"
+
+/** How long a quit game's process has to end: longer than it gives itself (GameActivity). */
+private const val OLD_GAME_WAIT_MS = 5000L
 
 /**
  * What only Android's own APIs can do for the launcher (src-tauri/src/android.rs calls these):
@@ -85,22 +94,27 @@ class RendererArgs {
  *
  * A GPU driver package is the zip Android emulators take (Mesa's Turnip, Qualcomm's own drivers):
  * a meta.json naming the driver library ("libraryName") beside it. The launcher unpacks one into
- * files/gpu_drivers/<id>/; the one chosen is handed to the game, which loads it through
+ * files/gpu_drivers/<id>/; the one a game picked is handed to it, which loads it through
  * libadrenotools on Adreno (port/android/gpu_driver.cpp).
  */
 @TauriPlugin
 class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
   private val drivers: File get() = File(activity.filesDir, "gpu_drivers")
   private val selectedFile: File get() = File(drivers, "selected")
-  // The player's renderer: "gles" or "vulkan". Absent: the device's default (renderer()).
-  private val rendererFile: File get() = File(activity.filesDir, "renderer")
-  // The library of the game started last, while it runs.
-  @Volatile private var playing: String? = null
+  // The library of the game started last. On disk, as Android can end the launcher's process behind
+  // the game: the one started after it still knows which game runs.
+  private var playing: String?
+    get() = settings.getString(PLAYING, null)
+    set(library) = settings.edit().putString(PLAYING, library).apply()
+  private val settings get() = activity.getSharedPreferences("launcher", Activity.MODE_PRIVATE)
+  // A start waits for the last game's process to end (endOldGame).
+  private val starting = AtomicBoolean(false)
 
   // ---- files from the system's picker ----
 
-  /** The player picks their disc image; resolves to {fd, name, size} (an open file the Rust side
-   *  copies and closes), or {} when they cancelled. */
+  /** The player picks their disc image; resolves to {fd, name, size, free} (an open file the Rust
+   *  side copies and closes), or {} when they cancelled. {path}: the folder it is copied to (an SD
+   *  card's), whose free space is checked; none: the app's own storage. */
   @Command
   fun pickDisc(invoke: Invoke) {
     startActivityForResult(invoke, openDocument(), "discPicked")
@@ -118,7 +132,10 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
       // The copy goes into the app's own storage; a few hundred megabytes are left for the
       // levels the launcher writes next (about 1 GB, checked when they are written). A CHD is
       // unpacked into a larger plain image: the Rust side checks that size against `free`.
-      val free = StatFs(activity.filesDir.path).availableBytes
+      // A mod's .zip is picked with no arguments (android.rs pick_zip), which parse as null.
+      val args: FolderArgs? = invoke.parseArgs(FolderArgs::class.java)
+      val dest = args?.path?.let(::File) ?: activity.filesDir
+      val free = StatFs(generateSequence(dest) { it.parentFile }.first { it.exists() }.path).availableBytes
       val packed = name.endsWith(".chd", ignoreCase = true)
       if (!packed && size > 0 && size + (256L shl 20) > free) {
         invoke.reject("$name needs ${size shr 20} MB and the device has ${free shr 20} MB free")
@@ -135,6 +152,22 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
     } catch (e: Exception) {
       invoke.reject("cannot read the chosen file: ${e.message}")
     }
+  }
+
+  // ---- SD cards ----
+
+  /** {dirs}: the app's own folder on each SD card that is in and can be written (no permission
+   *  needed for it), the places games can be put besides the app's storage (core places.rs). */
+  @Command
+  fun sdCards(invoke: Invoke) {
+    val dirs = JSArray()
+    // The first one is the device's own shared storage; the rest are cards and USB drives.
+    activity.getExternalFilesDirs(null).drop(1).filterNotNull()
+      .filter { Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED }
+      .forEach { dirs.put(it.path) }
+    val out = JSObject()
+    out.put("dirs", dirs)
+    invoke.resolve(out)
   }
 
   // ---- saving a file where the player chooses ----
@@ -346,30 +379,38 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
     val environment = OpenracSetup.environment(activity).toMutableMap()
     // A package loads only on Adreno's kernel driver; elsewhere the system's driver, whatever is
     // chosen (the choice cannot be changed on such a device).
-    selectedDriver()?.takeIf { gpu() == "adreno" }?.let { (dir, meta) ->
+    // The game's own pick on its page ("system" or a package id), else the one picked before
+    // per-game drivers.
+    val picked = args.env.firstOrNull { it.startsWith("$GPU_DRIVER_ENV=") }?.substringAfter('=')
+    val driver = when (picked) {
+      null -> selectedDriver()
+      "system" -> null
+      else -> driverDir(picked)?.let { dir -> meta(dir)?.let { Pair(dir, it) } }
+    }
+    driver?.takeIf { gpu() == "adreno" }?.let { (dir, meta) ->
       environment["OPENRAC_GPU_DRIVER_DIR"] = dir.path
       environment["OPENRAC_GPU_DRIVER_LIBRARY"] = meta.getString("libraryName")
     }
-    // The renderer (renderer()): Vulkan's falls back to OpenGL ES by itself where the device has
-    // no Vulkan 1.3 (port/platform/window.cpp).
-    if (renderer() == "vulkan") environment["OPENRAC_GL_API"] = "vulkan"
-    // What the launcher's action adds; Enhanced graphics' OPENRAC_GL_API=vulkan among them, as
-    // only the Vulkan renderer has it.
+    // Vulkan crashed in Mali's compiler, and Samsung's Xclipse driver crashes and hangs in other
+    // apps; their OpenGL ES runs the game. A pick on the game's page comes after this and wins.
+    if (gpu() == "mali" || gpu() == "xclipse") environment["OPENRAC_GL_API"] = "es"
+    // What the launcher's action adds.
     args.env.forEach { entry ->
       val at = entry.indexOf('=')
-      if (at > 0) environment[entry.substring(0, at)] = entry.substring(at + 1)
+      if (at > 0 && entry.substring(0, at) != GPU_DRIVER_ENV) {
+        environment[entry.substring(0, at)] = entry.substring(at + 1)
+      }
     }
     // Already playing: back to the game as it is, not a second start (unknown which runs, it is
     // the same one). Another game waits for it to end: both run in one process, which ends with
     // its game (GameActivity.onDestroy), so a start now would end with it.
     gameTask()?.let {
       if (playing != null && playing != args.library) {
-        return invoke.reject("Another game is running: stop it first (Stop the game, in the menu on its page).")
+        return invoke.reject("Another game is running: quit it first.")
       }
       it.moveToFront()
       return invoke.resolve()
     }
-    playing = args.library
     // In a task of its own (the manifest's taskAffinity): the game and the launcher are two
     // windows in Recents, and going back to the launcher leaves the game where it was.
     val intent = Intent(activity, GameActivity::class.java)
@@ -377,12 +418,43 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
       .putExtra(GameActivity.EXTRA_LIBRARY, args.library)
       .putExtra(GameActivity.EXTRA_ARGUMENTS, args.args)
       .putExtra(GameActivity.EXTRA_ENVIRONMENT, environment.map { (k, v) -> "$k=$v" }.toTypedArray())
+    // Off the main thread: a game quit just now can take seconds to end.
+    if (!starting.compareAndSet(false, true)) return invoke.reject("A game is starting already.")
+    Thread {
+      try {
+        endOldGame()
+        playing = args.library
+        show(intent)
+        invoke.resolve()
+      } catch (e: Exception) {
+        invoke.reject("the game could not be started: ${e.message}")
+      } finally {
+        starting.set(false)
+      }
+    }.start()
+  }
+
+  /** Waits for the process of a game that was quit to end: a game started into it would end with
+   *  it (GameActivity.onDestroy). One that hangs is ended. */
+  private fun endOldGame() {
+    val manager = activity.getSystemService(ActivityManager::class.java)
+    val name = "${activity.packageName}:game"
+    val end = SystemClock.elapsedRealtime() + OLD_GAME_WAIT_MS
+    while (true) {
+      val old = manager.runningAppProcesses?.firstOrNull { it.processName == name } ?: return
+      if (SystemClock.elapsedRealtime() >= end) return Process.killProcess(old.pid)
+      Thread.sleep(50)
+    }
+  }
+
+  private fun show(intent: Intent) {
     // Recents keeps a picture of the launcher as it leaves: taken mid-way through the Play
     // animation, with the WebView's layers going away, it showed black blocks. Its card shows
     // the window's coal and the icon instead, until the launcher is back (MainActivity.onResume).
     if (Build.VERSION.SDK_INT >= 33) activity.setRecentsScreenshotEnabled(false)
-    activity.startActivity(intent)
-    invoke.resolve()
+    // The game's black window fades in over the launcher, and its logo intro fades in on it.
+    val fade = ActivityOptions.makeCustomAnimation(activity, android.R.anim.fade_in, android.R.anim.fade_out)
+    activity.startActivity(intent, fade.toBundle())
   }
 
   /** The game's task, while its activity runs. */
@@ -396,15 +468,13 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
       }
     }
 
-  /** {running, library}: whether the game is running, and which (unknown after the launcher's
-   *  own process was restarted while the game ran). */
+  /** {running, library}: whether the game is running, and which. */
   @Command
   fun gameStatus(invoke: Invoke) {
     val running = gameTask() != null
-    if (!running) playing = null
     val out = JSObject()
     out.put("running", running)
-    out.put("library", playing)
+    if (running) out.put("library", playing)
     invoke.resolve(out)
   }
 
@@ -419,7 +489,6 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun stopGame(invoke: Invoke) {
     gameTask()?.finishAndRemoveTask()
-    playing = null
     invoke.resolve()
   }
 
@@ -435,7 +504,6 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
     val out = JSObject()
     out.put("drivers", list)
     out.put("selected", selectedDriver()?.first?.name)
-    out.put("renderer", renderer())
     out.put("device", device())
     invoke.resolve(out)
   }
@@ -476,17 +544,6 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
       val dir = driverDir(id) ?: return invoke.reject("no driver package $id")
       drivers.mkdirs()
       selectedFile.writeText(dir.name)
-    }
-    invoke.resolve()
-  }
-
-  /** {renderer}: "vulkan" or "gles", what the game draws with from its next start. */
-  @Command
-  fun selectRenderer(invoke: Invoke) {
-    when (invoke.parseArgs(RendererArgs::class.java).renderer) {
-      "vulkan" -> rendererFile.writeText("vulkan")
-      "gles" -> rendererFile.writeText("gles")
-      else -> return invoke.reject("no such renderer")
     }
     invoke.resolve()
   }
@@ -534,15 +591,6 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
     } catch (e: Exception) {
       null
     }
-  }
-
-  // The player's choice, else Vulkan on Adreno and OpenGL ES elsewhere. Vulkan on Mali crashed in
-  // its compiler (vertex_clip_distance in port/renderer/vulkan/pipelines/shader_compiler.cpp), and
-  // Samsung's Xclipse Vulkan driver crashes and hangs in other apps; their OpenGL ES runs the game.
-  private fun renderer(): String {
-    val chosen = if (rendererFile.isFile) rendererFile.readText().trim() else ""
-    if (chosen == "gles" || chosen == "vulkan") return chosen
-    return if (gpu() == "mali" || gpu() == "xclipse") "gles" else "vulkan"
   }
 
   private fun selectedDriver(): Pair<File, JSONObject>? {

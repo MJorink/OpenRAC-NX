@@ -1,0 +1,4 @@
+# Calls whose C names another function than the disc's code calls: the two have one shape, and the
+# decompilation's match leaves call targets out. Columns are call_copies.tsv's; own is the function the
+# disc's code calls in the home level, words the jals (hostgen.json "misnamed_calls", port/trespasser/README.md).
+# caller	callee	home	canon	size	own	exe	words

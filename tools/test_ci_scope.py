@@ -4,43 +4,18 @@
 
 from pathlib import Path
 import subprocess
-import os
+import io
+import json
 import unittest
 from unittest.mock import patch
 
-from ci_scope import carried, decomp_games, docs_only, event_paths, ios_plan, plan, programs, pushed_paths
-
-
-class CiScopeTest(unittest.TestCase):
-    def test_only_documentation_can_skip_builds(self):
-        for diff, expected in (
-            (b"docs/port/HDR.md\0docs/SOURCES.md\0", True),
-            (b"docs/guide with spaces\nand newline.md\0", True),
-            (b"docs/port/DEBUGGING.md\0", False),
-            (b"docs/HDR.md\0port/renderer.cpp\0", False),
-            (b"docs/HDR.md\0docs/fixture.json\0", False),
-            (b"README.md\0", False),
-            (b"tools/ci_scope.py\0", False),
-            (b"", False),
-        ):
-            with self.subTest(diff=diff), patch("ci_scope.subprocess.run"), patch(
-                "ci_scope.subprocess.check_output", side_effect=[b"base\n", diff]
-            ) as output:
-                self.assertIs(docs_only("base"), expected)
-                self.assertIn("--no-renames", output.call_args.args[0])
-
-    def test_unverified_merge_runs_full_checks(self):
-        with patch("ci_scope.subprocess.run", side_effect=subprocess.CalledProcessError(1, "git")):
-            self.assertFalse(docs_only("base"))
-        with patch("ci_scope.subprocess.run"), patch(
-            "ci_scope.subprocess.check_output", return_value=b"other-base\n"
-        ) as output:
-            self.assertFalse(docs_only("base"))
-            output.assert_called_once()
+from ci_scope import carried, decomp_games, main, plan, programs, pushed_paths, ready_parts
 
 
 PROGRAMS = {"rac1-pal": False, "rac1-ntsc": False, "rac1-pal1": True, "rac2-ntsc": False,
             "rac2-pal": True, "rac3-ntsc": False}
+# Deadlocked's Windows part, once its game.json no longer says "unready".
+DEADLOCKED = ready_parts(["rac4-ntsc"])
 SHARED = ["common", "rac1-ntsc", "rac1-pal", "rac2-ntsc", "rac3-ntsc"]
 
 
@@ -53,7 +28,7 @@ class PlanTest(unittest.TestCase):
     def test_a_push_or_an_unclear_diff_runs_everything(self):
         self.check(None, launcher=True, pages=True, port=True, enhanced=True,
                    port_parts=["common", *sorted(PROGRAMS)])
-        for paths in ([".github/workflows/checks.yml"], ["tools/ci_scope.py", "README.md"]):
+        for paths in ([".crow/port-linux.yaml"], ["tools/ci_scope.py", "README.md"]):
             # Every check but the games' builds, which only a dev release or a manual run makes.
             self.check(paths, launcher=True, pages=True, port=True, enhanced=True, port_parts=["common"])
 
@@ -62,7 +37,7 @@ class PlanTest(unittest.TestCase):
         self.check(["README.md"], docs_only=False, launcher=False, port=False, port_parts=[])
 
     def test_markdown_anywhere_runs_no_build(self):
-        for path in ("docs/CODING_CONVENTIONS.md", "port/enhanced/lighting/README.md",
+        for path in ("docs/CODING_CONVENTIONS.md", "port/polaris/enhanced/lighting/README.md",
                      "sdk/docs/hooks.md", "launcher/release-notes/1.0.0.md", "extractor/MODDING.md"):
             self.check([path], launcher=False, pages=False, port=False, enhanced=False,
                        port_parts=[])
@@ -71,7 +46,7 @@ class PlanTest(unittest.TestCase):
         # The launcher's test wants every page actions.json links to exist.
         result = plan(["extractor/MODDING.md"], PROGRAMS, removed={"extractor/MODDING.md"})
         self.assertTrue(result["launcher"])
-        result = plan(["port/renderer/README.md"], PROGRAMS, removed={"port/renderer/README.md"})
+        result = plan(["port/polaris/core/README.md"], PROGRAMS, removed={"port/polaris/core/README.md"})
         self.assertEqual(result["port_parts"], ["common"])
 
     def test_the_launcher_alone_skips_the_port(self):
@@ -79,14 +54,25 @@ class PlanTest(unittest.TestCase):
                    enhanced=False, port_parts=[])
         self.check(["launcher/core/src/lib.rs"], launcher=True, pages=True, port_parts=[])
 
-    def test_a_games_own_folder_or_decomp_builds_nothing_until_the_night(self):
+    def test_a_games_own_folder_builds_nothing_until_the_night(self):
         for path in ("port/game/rac2-ntsc/host/x.c", "port/game/rac1-pal1/libraries.tsv",
-                     "port/game/rac1/host/hand.c", "games/rac2/src/x.c"):
+                     "port/game/rac1/host/hand.c", "games/rac2/VERSIONS.md"):
             self.check([path], port=False, enhanced=False, port_parts=[])
         self.check(["games/rac2/game.json"], launcher=True, port=False, port_parts=[])
 
+    def test_a_decomp_builds_its_own_game(self):
+        rac1 = ["rac1-ntsc", "rac1-pal", "rac1-pal1"]
+        for path, parts in (("games/rac2/decomp", ["rac2-ntsc", "rac2-pal"]),
+                            ("games/rac2/decomp-patches/0001-x.patch", ["rac2-ntsc", "rac2-pal"]),
+                            ("games/rac1/decomp", rac1), ("games/rac1/ntsc-decomp", rac1),
+                            ("games/rac1/ntsc-decomp-patches/0001-x.patch", rac1)):
+            self.check([path, "games/rac2/game.json"], port=False, enhanced=False, port_parts=parts)
+        # With the shared part, and with a change to CI itself.
+        self.check(["games/rac3/decomp", "port/trespasser/translate.py"], port=True, port_parts=["common", "rac3-ntsc"])
+        self.check(["games/rac3/decomp", "tools/ci_scope.py"], port_parts=["common", "rac3-ntsc"])
+
     def test_shared_code_builds_the_shared_part(self):
-        for path in ("port/renderer/frame.cpp", "port/game/common/main.cpp", "tools/build_port.py",
+        for path in ("port/polaris/core/frame.cpp", "port/game/common/main.cpp", "tools/build_port.py",
                      "extractor/mobys.py", "port/runtime/guest.cpp"):
             self.check([path], port=True, enhanced=True, port_parts=["common"])
 
@@ -116,58 +102,51 @@ class PlanTest(unittest.TestCase):
         self.assertIn("rac1-pal", shared_game_dirs(Path(__file__).resolve().parent.parent))
 
 
-RELEASES = {"rac1-pal1", "rac2-pal"}
+class WindowsAndLauncherTest(unittest.TestCase):
+    def test_windows_builds_with_everything(self):
+        self.assertFalse(plan(["port/polaris/core/frame.cpp"], PROGRAMS)["windows"])
+        self.assertTrue(plan(["port/polaris/core/frame.cpp"], PROGRAMS)["enhanced"])
+        self.assertTrue(plan(None, PROGRAMS)["windows"])
 
-
-class TierTest(unittest.TestCase):
-    def fast(self, paths, shared=frozenset()):
-        return plan(paths, PROGRAMS, shared, tier="fast", releases=RELEASES)
-
-    def test_the_fast_tier_leaves_the_slow_jobs_to_the_queue(self):
-        result = self.fast(["port/renderer/frame.cpp"])
-        self.assertEqual(result["port_parts"], ["common"])
-        self.assertFalse(result["enhanced"])
-        self.assertFalse(result["windows"])
-        full = plan(["port/renderer/frame.cpp"], PROGRAMS, tier="full", releases=RELEASES)
-        self.assertTrue(full["enhanced"])
-        self.assertFalse(full["windows"])
-        self.assertTrue(plan(None, PROGRAMS, releases=RELEASES)["windows"])
-
-    def test_up_your_arsenal_builds_on_windows_in_the_full_tier(self):
-        self.assertEqual(plan(None, PROGRAMS)["windows_parts"], ["rac1-pal", "rac3-pal", "rac3-ntsc"])
+    def test_up_your_arsenal_builds_on_windows_when_it_changes(self):
+        self.assertEqual(plan(None, PROGRAMS)["windows_parts"], ["rac1-pal", "rac2-pal", "rac3-pal", "rac3-ntsc", *DEADLOCKED, "rac5-ntsc"])
         for path in ("port/game/rac3-pal/host/mp_net.c", "port/game/rac3-ntsc/tables/x.tsv",
-                     "port/game/rac3/parity.tsv", "games/rac3/decomp", "port/tools/hostgen/asmc.py",
-                     "port/cmake/Games.cmake", "tools/build_port.py", "tools/openrac_common/proc.py",
-                     ".github/workflows/checks.yml", ".github/actions/clang-windows/action.yml"):
+                     "port/game/rac3/parity.tsv", "games/rac3/decomp"):
             result = plan([path], PROGRAMS)
             self.assertEqual(result["windows_parts"], ["rac3-pal", "rac3-ntsc"], path)
             self.assertTrue(result["windows"], path)
-            # Never on a pull request: its fast tier is the lint jobs.
-            self.assertEqual(self.fast([path])["windows_parts"], [], path)
-            self.assertFalse(self.fast([path])["windows"], path)
         for path in ("port/game/rac3-pal/README.md", "port/game/rac1-pal/host/x.c", "port/game/common/lib/x.c",
-                     "port/renderer/frame.cpp", "games/rac2/decomp", ".github/workflows/ios.yml",
-                     "docs/port/HDR.md", "launcher/src/App.svelte"):
+                     "port/polaris/core/frame.cpp", "docs/port/HDR.md", "launcher/src/App.svelte"):
             result = plan([path], PROGRAMS)
             self.assertEqual(result["windows_parts"], [], path)
             self.assertFalse(result["windows"], path)
 
-    def test_the_launcher_on_windows_runs_in_the_full_tier(self):
-        self.assertEqual(self.fast(["launcher/core/src/lib.rs"])["launcher_systems"], ["Linux"])
+    def test_a_game_that_is_not_ready_is_not_built_on_windows(self):
+        with patch("ci_scope.ready_parts", return_value=["rac1-pal", "rac4-ntsc"]):
+            self.assertEqual(plan(["port/game/rac4-ntsc/host/x.c"], PROGRAMS)["windows_parts"], ["rac4-ntsc"])
+        with patch("ci_scope.ready_parts", return_value=["rac1-pal"]):
+            self.assertEqual(plan(["port/game/rac4-ntsc/host/x.c"], PROGRAMS)["windows_parts"], [])
+            self.assertEqual(plan(None, PROGRAMS)["windows_parts"], ["rac1-pal"])
+
+    def test_the_other_games_build_on_windows_when_they_change(self):
+        for path in ("port/game/rac2-pal/host/x.c", "port/game/rac2-ntsc2/libraries.tsv", "games/rac2/decomp"):
+            self.assertEqual(plan([path], PROGRAMS)["windows_parts"], ["rac2-pal"], path)
+        for path in ("port/game/rac5-pal/host/x.c", "port/game/rac5/keyboard_mouse/x.cpp", "games/rac5/decomp"):
+            self.assertEqual(plan([path], PROGRAMS)["windows_parts"], ["rac5-ntsc"], path)
+        # What every game's Windows build reads builds them all.
+        for path in ("port/trespasser/translator/mips/asmc.py", "port/cmake/Games.cmake", "tools/build_port.py",
+                     "tools/openrac_common/proc.py", ".crow/scripts/lib.sh", ".crow/port-windows.yaml"):
+            self.assertEqual(plan([path], PROGRAMS)["windows_parts"], ["rac2-pal", "rac3-pal", "rac3-ntsc", *DEADLOCKED, "rac5-ntsc"],
+                             path)
+
+    def test_the_launcher_on_windows_runs_with_everything(self):
         self.assertEqual(plan(["launcher/core/src/lib.rs"], PROGRAMS)["launcher_systems"], ["Linux"])
         self.assertEqual(plan(None, PROGRAMS)["launcher_systems"], ["Linux", "Windows"])
-        self.assertEqual(self.fast(["port/renderer/frame.cpp"])["launcher_systems"], [])
+        self.assertEqual(plan(["port/polaris/core/frame.cpp"], PROGRAMS)["launcher_systems"], [])
+        self.assertTrue(plan(["tools/bundle_standalone.py"], PROGRAMS)["launcher"])
 
-    def test_the_fast_tier_runs_the_launcher_only_for_what_its_build_reads(self):
-        self.assertFalse(self.fast(["games/rac3/decomp-patches/x.patch"])["launcher"])
-        self.assertFalse(self.fast(["tools/asm_part.py"])["launcher"])
-        for path in ("launcher/src/App.svelte", "games/rac3/game.json", "port/game/rac1-ntsc/differences.json",
-                     "tools/build_port.py", "progress/summary.json", ".github/workflows/checks.yml"):
-            self.assertTrue(self.fast([path])["launcher"], path)
-        self.assertTrue(plan(["tools/asm_part.py"], PROGRAMS)["launcher"])
-
-    def test_a_push_runs_everything_in_the_full_tier(self):
-        result = plan(None, PROGRAMS, releases=RELEASES)
+    def test_everything_builds_every_part(self):
+        result = plan(None, PROGRAMS)
         self.assertEqual(result["port_parts"], ["common", *sorted(PROGRAMS)])
         self.assertTrue(result["windows"] and result["enhanced"])
 
@@ -176,63 +155,42 @@ class TierTest(unittest.TestCase):
         self.assertTrue({"rac2-pal", "rac2-ntsc2", "rac1-pal1", "rac1-jp"} <= found)
         self.assertNotIn("rac2-ntsc", found)
 
-    def test_each_event_picks_its_files_and_tier(self):
-        with patch.dict("os.environ", {"GITHUB_EVENT_NAME": "push"}):
-            os.environ.pop("PUSH_BEFORE", None)
-            self.assertEqual(event_paths(), (None, "full"))
-        with patch.dict("os.environ", {"GITHUB_EVENT_NAME": "push", "PUSH_BEFORE": "old"}), patch(
-                "ci_scope.subprocess.check_output", return_value=b"port/b.cpp\0") as output:
-            self.assertEqual(event_paths(), (["port/b.cpp"], "full"))
-            self.assertIn("old", output.call_args.args[0])
-        with patch.dict("os.environ", {"GITHUB_EVENT_NAME": "merge_group", "MERGE_BASE": "base"}), patch(
-                "ci_scope.subprocess.check_output", return_value=b"port/a.cpp\0") as output:
-            self.assertEqual(event_paths(), (["port/a.cpp"], "full"))
-            self.assertIn("base", output.call_args.args[0])
-        with patch.dict("os.environ", {"GITHUB_EVENT_NAME": "pull_request", "PR_BASE": "base"}), patch(
-                "ci_scope.changed_paths", return_value=["x"]):
-            self.assertEqual(event_paths(), (["x"], "fast"))
+    def test_the_command_line(self):
+        with patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(main([]), 0)
+        parts = json.dumps(["rac1-pal", "rac2-pal", "rac3-pal", "rac3-ntsc", *DEADLOCKED, "rac5-ntsc"])
+        self.assertIn(f"windows_parts={parts}", out.getvalue())
+        with patch("ci_scope.subprocess.check_output", return_value=b"docs/x.md\0") as git, \
+                patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(main(["--since", "base"]), 0)
+            self.assertIn("base", git.call_args.args[0])
+        self.assertIn("docs_only=true", out.getvalue())
+        with patch("ci_scope.subprocess.check_output", return_value=b"games/rac2/x.c\0"), \
+                patch("sys.stdout", new_callable=io.StringIO) as out:
+            main(["decomp-games", "--since", "base"])
+        self.assertEqual(out.getvalue(), 'games=["rac2"]\n')
 
     def test_decomp_tool_checks_follow_their_game(self):
         self.assertEqual(decomp_games(None), ["rac1", "rac2", "rac4", "rac5", "rac6"])
         self.assertEqual(decomp_games(["games/rac2/decomp-patches/0001-x.patch", "port/a.cpp"]), ["rac2"])
         self.assertEqual(decomp_games(["launcher/src/App.svelte"]), [])
-        self.assertEqual(decomp_games([".github/workflows/checks.yml"]), ["rac1", "rac2", "rac4", "rac5", "rac6"])
+        self.assertEqual(decomp_games([".crow/lint-repo.yaml"]), ["rac1", "rac2", "rac4", "rac5", "rac6"])
 
 
-class IosPlanTest(unittest.TestCase):
-    def check(self, paths, port, launcher):
-        self.assertEqual(ios_plan(paths, {"rac1"}), {"ios_port": port, "ios_launcher": launcher},
-                         paths)
+class SdkTest(unittest.TestCase):
+    def test_sdk_checks_when_a_change_touches_it(self):
+        self.assertTrue(plan(None, PROGRAMS)["sdk"])
+        for path in ("sdk/include/openrac/openrac_mod.h", "docs/port/MODS.md", ".crow/sdk-build.yaml",
+                     "port/game/common/mod_api/x.cpp", "port/game/rac2/host/play.c", ".crow/scripts/ci.sh"):
+            self.assertTrue(plan([path], PROGRAMS)["sdk"], path)
+        for path in ("port/polaris/core/frame.cpp", "launcher/src/App.svelte", "docs/port/HDR.md"):
+            self.assertFalse(plan([path], PROGRAMS)["sdk"], path)
 
-    def test_a_push_or_the_workflow_runs_both(self):
-        for paths in (None, [".github/workflows/ios.yml"], ["tools/ci_scope.py"]):
-            self.check(paths, True, True)
 
-    def test_unrelated_files_run_neither(self):
-        for path in ("launcher/src/App.svelte", "port/game/rac2-ntsc/host/x.c", "port/android/x.cpp",
-                     "port/tools/hostgen/hostgen.py", "port/renderer/README.md", "extractor/mobys.py",
-                     "docs/port/IOS.md", ".github/workflows/checks.yml"):
-            self.check([path], False, False)
-
-    def test_the_port_side(self):
-        for path in ("port/runtime/memory.cpp", "port/game/common/main.cpp", "port/game/rac1/profile.cpp",
-                     "port/platform/bindings.cpp", "port/enhanced/lighting/profiles/rac1-pal/a.json",
-                     "games/rac1/game.json", "launcher/src-tauri/tauri.conf.json"):
-            self.check([path], True, False)
-
-    def test_the_launcher_side(self):
-        for path in ("launcher/ios/src/lib.rs", "launcher/core/src/lib.rs", "launcher/Cargo.lock",
-                     ".github/actions/launcher-toolchain/action.yml", "launcher/src/lib/palettes.json"):
-            self.check([path], False, True)
-
-    def test_files_both_read(self):
-        for path in ("port/ios/launcher.mm", "port/platform/ios.h",
-                     "port/game/rac2/differences.json", "launcher/src-tauri/icons/icon.png"):
-            self.check([path], True, True)
-
+class PushedPathsTest(unittest.TestCase):
     def test_a_push_is_scoped_by_its_diff(self):
-        with patch("ci_scope.subprocess.check_output", return_value=b"port/ios/a.mm\0docs/x.md\0") as output:
-            self.assertEqual(pushed_paths("before"), ["port/ios/a.mm", "docs/x.md"])
+        with patch("ci_scope.subprocess.check_output", return_value=b"port/a.cpp\0docs/x.md\0") as output:
+            self.assertEqual(pushed_paths("before"), ["port/a.cpp", "docs/x.md"])
             self.assertIn("before", output.call_args.args[0])
         with patch("ci_scope.subprocess.check_output", side_effect=subprocess.CalledProcessError(1, "git")):
             self.assertIsNone(pushed_paths("before"))

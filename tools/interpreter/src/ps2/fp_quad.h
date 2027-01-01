@@ -5,8 +5,8 @@
  * The console's arithmetic (fp.h) on four fields at once, in the host's floating point where that
  * gives the same bits.
  *
- * With the host rounding towards zero, a product of two ordinary numbers is the console's product,
- * and a sum is the console's sum once the smaller operand has lost the bits the console's adder
+ * With the host rounding towards zero, a product of two ordinary numbers is the console's product
+ * but for the few whose low bits the console's multiplier gets wrong (fp_digits.h), and a sum is the console's sum once the smaller operand has lost the bits the console's adder
  * drops. That leaves the special values: operands with the smallest or largest exponent, and
  * results that leave the ordinary range. Each function works out which fields are ordinary; when a
  * field the caller needs is not, it returns false and the caller computes the instruction with fp.h
@@ -247,9 +247,22 @@ inline bool quad_mul(const u32* a, const u32* b, u32 dest, u32* out) {
         vceqq_u32(vandq_u32(vb, vdupq_n_u32(0x7FFFFFFFu)), vdupq_n_u32(0))
     );
 
+    /*
+     * The console's product can be one place below the host's only when bits 15 to 22 of the exact
+     * product are zero and the second factor has a bit below its bit 16.
+     */
+    const uint32x4_t fraction = vdupq_n_u32(0x7FFFFFu), one = vdupq_n_u32(0x800000u);
+    uint32x4_t low =
+        vmulq_u32(vorrq_u32(vandq_u32(va, fraction), one), vorrq_u32(vandq_u32(vb, fraction), one));
+    uint32x4_t may_differ = vandq_u32(
+        vceqzq_u32(vandq_u32(low, vdupq_n_u32(0x7F8000u))), vtstq_u32(vb, vdupq_n_u32(0xFFFFu))
+    );
+
     // A field is fine when both operands are usable and the product is in range or a zero.
     uint32x4_t ok =
         vandq_u32(vandq_u32(usable(va, ea), usable(vb, eb)), vorrq_u32(in_range, either_zero));
+
+    ok = vbicq_u32(ok, vbicq_u32(may_differ, either_zero));
 
     // A field the caller needs is not fine: leave the instruction to fp::mul.
     if (!none(vbicq_u32(fields(dest), ok))) {
@@ -278,6 +291,11 @@ inline bool quad_mul(const u32* a, const u32* b, u32 dest, u32* out) {
  */
 inline bool quad_add(const u32* a, const u32* b, u32 dest, u32* out, bool subtract = false) {
     using namespace quad_detail;
+
+    if (host_adder) {
+        return false;  // fp.h has the sum that is asked for
+    }
+
     uint32x4_t va = vld1q_u32(a), vb = vld1q_u32(b);
 
     // A difference is the sum with the second operand's sign bit flipped.

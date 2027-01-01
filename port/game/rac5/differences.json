@@ -1,0 +1,78 @@
+{
+  "about": "What the port of Size Matters does differently from the PS2 game. Read by the port's build (port/cmake/Differences.cmake: the game fixes' settings). docs/port/SETTINGS.md section 7 says how to add an entry.",
+  "game": "rac5",
+  "differences": [
+    {
+      "id": "wide-picture",
+      "kind": "port",
+      "name": "Wider pictures",
+      "discs": ["ntsc", "pal"],
+      "original": "A 4:3 picture, or the game's own 16:9 option, which opens the view for a television that stretches the picture.",
+      "port": "The port draws the picture at the window's own shape and opens the view that the game tests its world against by as much, so that nothing is missing at the sides. The game's own option has no effect.",
+      "refs": ["port/game/rac5-ntsc/host/wide_view.c", "port/game/rac5-ntsc/host/projection.c"]
+    },
+    {
+      "id": "wide-hud",
+      "kind": "port",
+      "name": "HUD on a wider picture",
+      "discs": ["ntsc", "pal"],
+      "original": "The HUD is laid out for a 4:3 picture.",
+      "port": "On a wider picture the HUD's parts stand at its edges or in the middle, by the HUD setting of the Video page. They keep their size and shape.",
+      "refs": ["port/game/rac5-ntsc/host/hud.c"]
+    },
+    {
+      "id": "frames-between-ticks",
+      "kind": "port",
+      "name": "Frames between ticks",
+      "discs": ["ntsc", "pal"],
+      "original": "The game draws every second vertical blank: 30 pictures a second, 25 on the PAL disc.",
+      "port": "The port shows as many pictures as the screen does: between two of the game's own, the cameras, the meshes, the particles and the shadows move on. The game itself runs at the console's rate.",
+      "refs": ["port/game/rac5-ntsc/host/mesh_motion.cpp", "port/game/rac5-ntsc/host/particle_motion.cpp", "port/game/rac5-ntsc/host/shadow_motion.cpp", "port/game/common/frontend/pacing.h"]
+    },
+    {
+      "id": "match-over-a-network",
+      "kind": "port",
+      "name": "A match over a network",
+      "discs": ["ntsc", "pal"],
+      "original": "Two players play on one screen. The disc has the pages and the texts of the PSP game's online mode, which no menu opens.",
+      "port": "Create Game and Join Game on the title menu open those pages, for a match between two computers with a code. Each player has a view of the whole picture.",
+      "refs": ["port/game/rac5-ntsc/host/coop_room.c", "port/game/rac5-ntsc/host/room_page.c", "port/game/rac5-ntsc/docs/MULTIPLAYER.md"]
+    },
+    {
+      "id": "online-texts",
+      "kind": "port",
+      "name": "Texts of the online pages",
+      "discs": ["pal"],
+      "original": "The disc lacks the texts of the online pages in Polish and in Croatian.",
+      "port": "The port has its own there.",
+      "refs": ["port/game/rac5-pal/host/missing_texts.c"]
+    },
+    {
+      "id": "languages",
+      "kind": "port",
+      "name": "More languages",
+      "discs": ["ntsc"],
+      "original": "The game is in English only. Its texts and the voices of its levels are on the disc in French, Spanish, German and Italian too.",
+      "port": "The port's menu has a row for the language (Game, Language).",
+      "refs": ["port/game/rac5-ntsc/host/options.c"]
+    },
+    {
+      "id": "remembered-options",
+      "kind": "port",
+      "name": "Options are remembered",
+      "discs": ["ntsc", "pal"],
+      "original": "The options go back to the game's own at power off, unless a save brings them.",
+      "port": "The port remembers them between runs, and the PAL disc's language.",
+      "refs": ["port/game/rac5-ntsc/host/options.c"]
+    },
+    {
+      "id": "button-names",
+      "kind": "port",
+      "name": "Buttons in texts",
+      "discs": ["ntsc", "pal"],
+      "original": "Texts show the controller's buttons.",
+      "port": "While the keyboard and the mouse are used they show the player's keys.",
+      "refs": ["port/game/rac5-ntsc/host/key_caps.c"]
+    }
+  ]
+}

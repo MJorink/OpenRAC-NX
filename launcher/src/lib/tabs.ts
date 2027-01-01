@@ -1,8 +1,8 @@
-// An action (use:tablist) for a row of tabs, as a tab list is used from the keyboard: Tab reaches
+// An attachment ({@attach tablist}) for a row of tabs, as a tab list is used from the keyboard: Tab reaches
 // the open tab only (the others have tabindex -1), and the arrows, Home and End move to another
-// and open it. A tab that cannot be opened now (aria-disabled) is passed over. A radio group's
-// radios move the same way.
-export function tablist(node: HTMLElement): { destroy: () => void } {
+// and open it. A list marked aria-orientation="vertical" moves with up and down. A tab that
+// cannot be opened now (aria-disabled) is passed over. A radio group's radios move the same way.
+export function tablist(node: HTMLElement): () => void {
   const key = (e: KeyboardEvent) => {
     const tabs = [...node.querySelectorAll<HTMLElement>('[role="tab"], [role="radio"]')].filter(
       (t) => t.getAttribute("aria-disabled") !== "true",
@@ -11,10 +11,13 @@ export function tablist(node: HTMLElement): { destroy: () => void } {
 
     if (at < 0 || !tabs.length) return;
     const n = tabs.length;
+    const vertical = node.getAttribute("aria-orientation") === "vertical";
+    const next = vertical ? "ArrowDown" : "ArrowRight";
+    const back = vertical ? "ArrowUp" : "ArrowLeft";
     const to =
-      e.key === "ArrowRight"
+      e.key === next
         ? (at + 1) % n
-        : e.key === "ArrowLeft"
+        : e.key === back
           ? (at - 1 + n) % n
           : e.key === "Home"
             ? 0
@@ -30,9 +33,7 @@ export function tablist(node: HTMLElement): { destroy: () => void } {
 
   node.addEventListener("keydown", key);
 
-  return {
-    destroy() {
-      node.removeEventListener("keydown", key);
-    },
+  return () => {
+    node.removeEventListener("keydown", key);
   };
 }

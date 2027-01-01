@@ -1,0 +1,82 @@
+/* Written by port/trespasser/translator/match/release_carry_rac5.py; do not edit. */
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
+ * Ratchet & Clank: Size Matters (PAL): where the modules are, and the offsets that the shared host code
+ * (port/game/rac5-ntsc/host) states as the USA release's. */
+#ifndef OPENRAC_RAC5_VERSION_H
+#define OPENRAC_RAC5_VERSION_H
+
+#define RAC5_FIELDS_A_SECOND 50
+#define RAC5_FIELD_MICROSECONDS 20000u
+#define RAC5_STEPS_A_SECOND 25
+#define RAC5_COOP_FAMILY "rac5-50-1"
+#define RAC5_LETTER_BYTES 5u
+#define RAC5_LANGUAGE_PAGE 0x00031390u
+#define RAC5_TEXT(number) ((number) + ((number) < 0x600 ? 0x1431 : (number) < 0x900 ? 0x123C : 0x1046))
+#define RAC5_BASE_00 0x00FD6780u
+#define RAC5_BASE_01 0x00D49F80u
+
+/* The place of the USA release's `offset` in the module `number` (two digits). */
+#define RAC5_AT(number, offset) RAC5_AT_(number, offset)
+#define RAC5_AT_(number, offset) RAC5_##number##_##offset
+
+#define RAC5_00_0x1974E0u 0x001580E0u
+#define RAC5_00_0x1E594Cu 0x001A654Cu
+#define RAC5_00_0x30574u 0x00031724u
+#define RAC5_00_0x305B8u 0x000317A8u
+#define RAC5_00_0x309F0u 0x00031BE0u
+#define RAC5_00_0x30A98u 0x00031C88u
+#define RAC5_01_0x001370u 0x000013A0u
+#define RAC5_01_0x001EF248u 0x001F06C8u
+#define RAC5_01_0x001EF254u 0x001F06D4u
+#define RAC5_01_0x001F3FB8u 0x001F5438u
+#define RAC5_01_0x001F61C0u 0x001F7640u
+#define RAC5_01_0x001F6244u 0x001F76C4u
+#define RAC5_01_0x001F629Cu 0x001F771Cu
+#define RAC5_01_0x001F63D0u 0x001F7850u
+#define RAC5_01_0x001F63D4u 0x001F7854u
+#define RAC5_01_0x001F67B1u 0x001F7C31u
+#define RAC5_01_0x001F68A8u 0x001F7D34u
+#define RAC5_01_0x001FBDD0u 0x001FD250u
+#define RAC5_01_0x001FEE58u 0x00200200u
+#define RAC5_01_0x001FEE5Cu 0x00200204u
+#define RAC5_01_0x001FEE6Cu 0x00200214u
+#define RAC5_01_0x00201604u 0x002029ACu
+#define RAC5_01_0x00201608u 0x002029B0u
+#define RAC5_01_0x00201614u 0x002029BCu
+#define RAC5_01_0x002049A4u 0x00205D4Cu
+#define RAC5_01_0x002049A8u 0x00205D50u
+#define RAC5_01_0x002049B8u 0x00205D60u
+#define RAC5_01_0x002049C8u 0x00205D70u
+#define RAC5_01_0x00206D90u 0x00208138u
+#define RAC5_01_0x00206D9Cu 0x00208144u
+#define RAC5_01_0x0020FD40u 0x002110C0u
+#define RAC5_01_0x0020FFE0u 0x00211360u
+#define RAC5_01_0x00210090u 0x00211410u
+#define RAC5_01_0x002109F8u 0x00211D78u
+#define RAC5_01_0x00210A38u 0x00211DB8u
+#define RAC5_01_0x00210A80u 0x00211E00u
+#define RAC5_01_0x00217DC0u 0x002191E0u
+#define RAC5_01_0x00229DC0u 0x0022B1F0u
+#define RAC5_01_0x00229DD0u 0x0022B200u
+#define RAC5_01_0x0022A430u 0x0022B860u
+#define RAC5_01_0x0022B8E0u 0x0022CD60u
+#define RAC5_01_0x0022BB80u 0x0022D000u
+#define RAC5_01_0x0022FBE8u 0x00231068u
+#define RAC5_01_0x002330F8u 0x00234578u
+#define RAC5_01_0x00235140u 0x002365C0u
+#define RAC5_01_0x00248060u 0x002494E0u
+#define RAC5_01_0x0025A060u 0x0025B4E0u
+#define RAC5_01_0x0028A190u 0x0028B610u
+#define RAC5_01_0x00294D98u 0x00296218u
+#define RAC5_01_0x00294DA0u 0x00296220u
+#define RAC5_01_0x00294DA8u 0x00296228u
+#define RAC5_01_0x0029AEF8u 0x0029C378u
+#define RAC5_01_0x00327A18u 0x00328E98u
+#define RAC5_01_0x00328A40u 0x00329EC0u
+#define RAC5_08_0x00257950u 0x00258DD0u
+#define RAC5_16_0x001D8EF8u 0x001DA218u
+#define RAC5_16_0x001D8F08u 0x001DA228u
+
+#endif /* OPENRAC_RAC5_VERSION_H */

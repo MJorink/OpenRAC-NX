@@ -1,0 +1,277 @@
+{
+  "version": 1,
+  "area_lights": [
+    {
+      "position": [57.94418, 103.34515, 47.23178],
+      "axis_u": [1.49993, 0, 0.01443],
+      "axis_v": [0.00544, -1.3894, -0.56528],
+      "radiance": [2.3, 8.3, 1.15]
+    },
+    {
+      "position": [67.95853, 108.93536, 47.51289],
+      "axis_u": [1.49939, 0, 0.04268],
+      "axis_v": [-0.00723, -1.47829, 0.25417],
+      "radiance": [2.5, 9, 1.3]
+    },
+    {
+      "position": [77.8327, 109.07853, 46.24804],
+      "axis_u": [1.48527, 0, -0.20966],
+      "axis_v": [-0.00448, -1.49966, -0.03175],
+      "radiance": [2.3, 8.3, 1.15]
+    },
+    {
+      "position": [56.09243, 118.95561, 48.44828],
+      "axis_u": [1.46697, 0, 0.31306],
+      "axis_v": [-0.04462, -1.48469, 0.20908],
+      "radiance": [2, 7.2, 1]
+    },
+    {
+      "position": [63.93333, 120.86748, 47.98343],
+      "axis_u": [1.49998, 0, -0.00865],
+      "axis_v": [0.00225, -1.4484, 0.39003],
+      "radiance": [2, 7.2, 1]
+    },
+    {
+      "position": [72.00134, 115.01147, 47.98174],
+      "axis_u": [1.49453, 0, 0.12799],
+      "axis_v": [-0.00871, -1.49652, 0.10169],
+      "radiance": [2.5, 9, 1.3]
+    },
+    {
+      "position": [32.12883, 121.21021, 49.02564],
+      "axis_u": [1.44833, 0, 0.3903],
+      "axis_v": [0.07687, -1.47062, -0.28525],
+      "radiance": [1.45, 5.2, 0.75]
+    },
+    {
+      "position": [31.92951, 128.89494, 47.62487],
+      "axis_u": [1.49991, 0, -0.0164],
+      "axis_v": [0.00366, -1.46209, 0.33508],
+      "radiance": [1.05, 3.8, 0.55]
+    },
+    {
+      "position": [31.9581, 135.09705, 47.19812],
+      "axis_u": [1.49943, 0, 0.04123],
+      "axis_v": [0.0019, -1.49841, -0.06907],
+      "radiance": [0.9, 3.3, 0.48]
+    },
+    {
+      "position": [30.16145, 141.25766, 48.71578],
+      "axis_u": [1.42647, 0, 0.46388],
+      "axis_v": [0.12071, -1.44833, -0.37118],
+      "radiance": [0.75, 2.7, 0.4]
+    },
+    {
+      "position": [52.07524, 139.04051, 44.0357],
+      "axis_u": [1.47447, 0, 0.2756],
+      "axis_v": [-0.00808, -1.49936, 0.04322],
+      "radiance": [0.42, 1.55, 0.24]
+    },
+    {
+      "position": [49.25, 131.5, 43.95],
+      "axis_u": [1.2, 0, 0],
+      "axis_v": [0, -1.2, 0],
+      "radiance": [0.95, 3.4, 0.5]
+    }
+  ],
+  "playable_space": {
+    "minimum_swim_depth": 0.85
+  },
+  "playable_areas": [
+    {
+      "minimum": [182.4375, 127.625, 62.9],
+      "maximum": [185.25, 130.5, 63.1]
+    },
+    {
+      "minimum": [180.9375, 127.4375, 61.9],
+      "maximum": [183.875, 129.625, 62.1]
+    },
+    {
+      "minimum": [180.1875, 128.875, 60.9],
+      "maximum": [183.125, 131.5625, 61.1]
+    }
+  ],
+  "environment_probes": {
+    "enabled": true,
+    "resolution": 64,
+    "maximum_probes": 512,
+    "filter_samples": 64,
+    "spacing": 24,
+    "box_distance": 64
+  },
+  "sky_intensity": 0.5,
+  "sky_weight": 0.3,
+  "terrain_vertex_albedo": true,
+  "dense_spacing": [
+    4,
+    4,
+    4
+  ],
+  "sunlight_direction": [
+    0.7774236798286438,
+    -0.3195972144603729,
+    -0.5417287349700928
+  ],
+  "water_sources": {
+    "version": 1,
+    "format": "sectioned_le32",
+    "image_bytes": 33554432,
+    "pool_spacing": [
+      1,
+      1
+    ],
+    "tables": [
+      {
+        "kind": "masked_tiles",
+        "source": 1,
+        "address": 1979584,
+        "count": 21,
+        "record_stride": 4496,
+        "mask_address": 2074000,
+        "mask_stride": 4,
+        "columns": 4,
+        "rows": 4,
+        "offset": [
+          -8,
+          -8
+        ],
+        "step": [
+          4,
+          4
+        ]
+      },
+      {
+        "kind": "triangle_strips",
+        "source": 2,
+        "flowing": true,
+        "flow": [
+          0,
+          0,
+          -1
+        ],
+        "address": 1978304,
+        "count": 8,
+        "record_stride": 96,
+        "pointer_offset": 0,
+        "count_offset": 12,
+        "vertex_stride": 16,
+        "position_offsets": [
+          0,
+          4,
+          8
+        ],
+        "second_height_offset": 12
+      },
+      {
+        "kind": "triangle_strips",
+        "source": 3,
+        "flowing": true,
+        "flow": [
+          0,
+          0,
+          -1
+        ],
+        "address": 1979264,
+        "count": 2,
+        "record_stride": 96,
+        "pointer_offset": 0,
+        "count_offset": 12,
+        "vertex_stride": 16,
+        "position_offsets": [
+          0,
+          4,
+          8
+        ],
+        "second_height_offset": 12
+      },
+      {
+        "kind": "triangle_strips",
+        "source": 4,
+        "flowing": true,
+        "flow": [
+          0,
+          0,
+          -1
+        ],
+        "address": 2079872,
+        "count": 4,
+        "record_stride": 96,
+        "pointer_offset": 0,
+        "count_offset": 12,
+        "vertex_stride": 16,
+        "position_offsets": [
+          0,
+          4,
+          8
+        ],
+        "height_offset": -0.45
+      },
+      {
+        "kind": "triangle_strips",
+        "source": 5,
+        "flowing": false,
+        "flow": [
+          0,
+          0,
+          0
+        ],
+        "address": 2108800,
+        "count": 1,
+        "record_stride": 96,
+        "pointer_offset": 0,
+        "count_offset": 12,
+        "vertex_stride": 16,
+        "position_offsets": [
+          0,
+          4,
+          8
+        ],
+        "second_height_offset": 12
+      },
+      {
+        "kind": "triangle_strips",
+        "source": 6,
+        "flowing": false,
+        "flow": [
+          0,
+          0,
+          0
+        ],
+        "address": 2108896,
+        "count": 1,
+        "record_stride": 96,
+        "pointer_offset": 0,
+        "count_offset": 12,
+        "vertex_stride": 16,
+        "position_offsets": [
+          0,
+          4,
+          8
+        ],
+        "second_height_offset": 12
+      },
+      {
+        "kind": "triangle_strips",
+        "source": 7,
+        "flowing": false,
+        "flow": [
+          0,
+          0,
+          0
+        ],
+        "address": 2108992,
+        "count": 1,
+        "record_stride": 96,
+        "pointer_offset": 0,
+        "count_offset": 12,
+        "vertex_stride": 16,
+        "position_offsets": [
+          0,
+          4,
+          8
+        ],
+        "second_height_offset": 12
+      }
+    ]
+  }
+}

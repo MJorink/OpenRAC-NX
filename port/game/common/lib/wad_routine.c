@@ -49,15 +49,21 @@ static _Noreturn void crash(const char* game, const char* problem) {
 
 int openrac_wad_routine(int source, int destination, const char* game) {
     const uint32_t from = (uint32_t)source & kPhysicalMask;
-    const uint32_t to = (uint32_t)destination & kPhysicalMask;
+    /* The port's own memory takes what has no place in the console's RAM (the skins of an online
+     * room's players past the tenth). Everything else is an address of the RAM. */
+    const int own = (uint32_t)destination - GUEST_PORT_LOW < GUEST_PORT_LOW_SIZE;
+    const uint32_t start = own ? GUEST_PORT_LOW : 0u;
+    const uint32_t size = own ? GUEST_PORT_LOW_SIZE : openrac_guest_ram_size;
+    const uint32_t to = own ? (uint32_t)destination : (uint32_t)destination & kPhysicalMask;
 
-    /* The whole header is read below, and the output has to start inside RAM. */
-    if (from > openrac_guest_ram_size - kHeaderBytes || to >= openrac_guest_ram_size) {
+    /* The whole header is read below, and the output has to start inside its memory. */
+    if (from > openrac_guest_ram_size - kHeaderBytes || to - start >= size) {
         crash(game, "buffer lies outside game RAM");
     }
 
     const uint8_t* data = (const uint8_t*)G(from);
     uint32_t compressed;
+
     memcpy(&compressed, data + kSizeOffset, sizeof compressed);
 
     /* The retail routine traps on a bad header; a size past RAM's end cannot be read. */
@@ -69,11 +75,12 @@ int openrac_wad_routine(int source, int destination, const char* game) {
     /* The routine checks the compressed size only between packets, so a stream whose header and
      * packets disagree (the map's cache can make one) is read on past it, as on the console. */
     uint32_t made = 0;
+
     const int decoded = openrac_lib_wad_decompress_as_game(
-        data, openrac_guest_ram_size - from, G(to), to, openrac_guest_ram_size - to, &made
+        data, openrac_guest_ram_size - from, G(to), to - start, size - (to - start), &made
     );
 
-    /* The routine traps on the stream's packets, or they would not fit in RAM after `to`. */
+    /* The routine traps on the stream's packets, or they would not fit in the memory after `to`. */
     if (!decoded) {
         crash(game, "decompression failed");
     }

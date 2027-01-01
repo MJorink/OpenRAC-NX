@@ -13,7 +13,7 @@
 #include <stb_truetype.h>
 
 #include "platform/switch/launcher_ui.h"
-#include "renderer/ui/logo.h"
+#include "polaris/features/ui/logo.h"
 #include "platform/switch/version.h"
 
 namespace openrac::platform::launcher_ui {

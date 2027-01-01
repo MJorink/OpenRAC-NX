@@ -120,7 +120,7 @@ alpha; then per kind:
 | 3 ribbon | a strip across the segment, normal from the cross product, two colours |
 
 Port: a line (kind 2) is drawn as an untextured effect quad in `particle_quads`
-(`port/game/common/frontend/world.cpp`): colour 1 at +0x04 (alpha included) at the
+(`port/game/common/frontend/particles.cpp`): colour 1 at +0x04 (alpha included) at the
 first end (+0x10), colour 2 at +0x0C (RGB; the alpha of end 2 is colour 1's, an
 inference, see below) at the second (+0x20), one screen pixel wide, culled only by
 the global far (500 units, on both ends). The renderer draws it with
@@ -136,7 +136,9 @@ Sky stars use the same program and packet ([SHRUB_SKY.md](../formats/SHRUB_SKY.m
 
 - Most types' meaning; which spawners other levels call; the ribbon normal's
   sign.
-- RAC2–RAC4: not measured.
+- RAC2's `PartProc` (v2.00 0x2BA340) sorts the same way, and RenderFrame sends the same TEST_1 before
+  it. The port draws both for RAC2 (`GameProfile::particles_write_depth`), not yet for RAC1.
+- RAC3 and RAC4: not measured.
 
 Sources: ReRAC (https://github.com/re-rac/rerac, ISC, Copyright (c) 2026
 ReRAC contributors), `docs/plan/particles.md` sections 1–10 and "Update types";

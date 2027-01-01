@@ -1,11 +1,12 @@
 {
-  "about": "What the port of Up Your Arsenal does differently from the PS2 game. Read by the port's build (port/cmake/Differences.cmake: the Game fixes settings). docs/port/SETTINGS.md section 8 says how to add an entry.",
+  "about": "What the port of Up Your Arsenal does differently from the PS2 game. Read by the port's build (port/cmake/Differences.cmake: the game fixes' settings). docs/port/SETTINGS.md section 7 says how to add an entry.",
   "game": "rac3",
   "differences": [
     {
       "id": "wide-moby-effects",
       "kind": "fix",
-      "name": "Wide-screen effects",
+      "group": "widescreen",
+      "name": "Glows and particles",
       "discs": ["pal", "ntsc"],
       "original": "A moby near the side of a picture wider than 4:3 counts as out of view for its effects.",
       "port": "MobyProc's drawn test runs against the wider picture, as Going Commando's: a moby drawn makes its effects, as it would on a wider console picture. Off, it runs against the 4:3 view, and the effects of mobys near the sides are missing.",
@@ -13,14 +14,271 @@
       "refs": ["port/game/rac3-pal/host/render.c"]
     },
     {
+      "id": "wide-nanotech-orbs",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Crate orbs",
+      "discs": ["pal", "ntsc"],
+      "original": "The glowing orb on a nanotech crate draws itself only while its centre is inside the game's 4:3 view.",
+      "port": "The orb's view test runs against the wider picture, as Going Commando's. Off, it runs against the 4:3 view, and orbs near the sides are missing.",
+      "setting": {"key": "fix_wide_nanotech_orbs", "default": true},
+      "refs": ["port/game/rac3-pal/host/wide_view.c"]
+    },
+    {
       "id": "wide-liquids",
       "kind": "fix",
-      "name": "Wide-screen scenery",
+      "group": "widescreen",
+      "name": "Scenery at the sides",
       "discs": ["pal", "ntsc"],
-      "original": "The draw callbacks cull what they send against the 4:3 view.",
-      "port": "Each draw callback list runs with the view tests opened as far as the picture is wider. Off, they run against the 4:3 view, and what they draw is missing near the sides.",
+      "original": "The draw callbacks cull what they send against the 4:3 view, and the open water (Florana's rivers and eleven more levels) lays its grid across the 4:3 view only. The black bars of a Vid-comic boss fight span the 4:3 view.",
+      "port": "Each draw callback list runs with the view tests opened as far as the picture is wider, the open water's grid spans the wider picture, and so do the Vid-comic bars. Off, they run against the 4:3 view: what they draw is missing near the sides, and the water and the bars end in straight lines at the 4:3 edges.",
       "setting": {"key": "fix_wide_liquids", "default": true},
+      "refs": ["port/game/rac3-pal/host/wide_view.c", "port/game/rac3-pal/host/water_plane.c"]
+    },
+    {
+      "id": "wide-scope",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Flux Rifle's scope",
+      "discs": ["pal", "ntsc"],
+      "original": "The scope's darkness is four quarters of a texture that end at the sides of a 4:3 picture.",
+      "port": "The texture's edge is carried on to the sides of a wider picture, in a split screen to the sides of the player's view; the lens keeps its shape and place in the middle. Off, the world is bright beside the 4:3 middle.",
+      "setting": {"key": "fix_wide_scope", "default": true},
+      "refs": ["port/game/rac3-pal/host/ui2d.c", "port/game/rac3-pal/host/scope_sides.h"]
+    },
+    {
+      "id": "wide-turret-guns",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Turret's guns",
+      "discs": ["pal", "ntsc"],
+      "original": "While Ratchet rides the turret of Marcadia and the Kerwan Ranger missions, its body is hidden and the sides of the 4:3 picture cut off the rear ends of its guns.",
+      "port": "In a wider picture, or with a wider Field of View, the guns are drawn nearer the camera, so that its sides still cut them off. Only the drawing changes: the shots come from the same place. Off, the guns float in the air with their open ends in view.",
+      "setting": {"key": "fix_wide_turret_guns", "default": true},
+      "refs": ["port/game/rac3-pal/profile.cpp"]
+    },
+    {
+      "id": "fov-marks",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Aim rings on targets",
+      "discs": ["pal", "ntsc"],
+      "original": "The game has one field of view. The 2D marks it lays over a point of the world (the ring on the enemy a weapon aims at, the lock-on reticle, lens flares, players' names) are placed with it.",
+      "port": "The marks are placed with the player's Field of View, so they stay on what they mark. Off, a changed Field of View leaves them beside it, further off the nearer it is to the picture's sides. At 100% nothing changes.",
+      "setting": {"key": "fix_fov_marks", "default": true},
       "refs": ["port/game/rac3-pal/host/wide_view.c"]
+    },
+    {
+      "id": "returning-crates",
+      "kind": "fix",
+      "group": "gameplay",
+      "name": "Crates that come back",
+      "discs": ["pal", "ntsc"],
+      "original": "A crate taken with the Suck Cannon or the Rift Inducer in a battle mission is left marked as one that comes back. From the next mission on, it returns each time it is broken and out of view, until the level is loaded again. Seen on Aridia.",
+      "port": "Such a crate stays broken for the rest of the mission, like the others. Off, it keeps coming back, as on the PS2.",
+      "setting": {"key": "fix_returning_crates", "default": false},
+      "refs": ["port/game/rac3-pal/host/returning_crates.c"]
+    },
+    {
+      "id": "mp-input-delay",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Multiplayer input lag",
+      "discs": ["pal", "ntsc"],
+      "original": "In a multiplayer match the pads of the console's own players reach the game late: 5 ticks with one or two players on the console (100 ms on PAL, 83 ms on NTSC-U), 2 with three or four. The pad's reader keeps its last seven samples and hands the game the one that many ticks old, and a local shot's event is stamped that much later for the other consoles.",
+      "port": "Local input always reaches the game immediately. Shots keep the original lead time and receivers queue them by the sender's timestamp.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-capture-counts",
+      "kind": "fix",
+      "group": "hud",
+      "name": "Capture counts",
+      "discs": ["pal", "ntsc"],
+      "original": "In Capture the Flag the two teams' counts start at the left edge of their boxes.",
+      "port": "Each count stands in the middle of its box. Off, they are where the disc puts them.",
+      "setting": {"key": "fix_mp_capture_counts", "default": true},
+      "refs": ["port/game/rac3-pal/host/hud.c"]
+    },
+    {
+      "id": "mp-camera-ease",
+      "kind": "fix",
+      "group": "gameplay",
+      "name": "Multiplayer camera",
+      "discs": ["pal", "ntsc"],
+      "original": "The multiplayer camera eases into a turn by a small step a tick: 15 ticks (0.3 s on PAL) to full tilt's speed, about 11 below full tilt, 20 to look up or down at full speed. It stops at once.",
+      "port": "The camera takes steps three times as large, so a turn reaches the stick's speed in 5, 4 and 7 ticks; the speeds themselves and the stop are the game's. Off, the game's ease-in.",
+      "setting": {"key": "fix_mp_camera_ease", "default": true},
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-camera-profile",
+      "kind": "fix",
+      "group": "gameplay",
+      "name": "Camera profile",
+      "discs": ["pal", "ntsc"],
+      "original": "A new multiplayer profile starts in third-person mode with the camera's up/down and left/right movement inverted. A camera setting changed in a match's pause menu lasts that match only: the next match takes the profile's again, and only the profile editor changes those.",
+      "port": "A new profile, local or online, starts in lock-strafe mode with up/down and left/right movement normal in every mode. A camera setting changed in a match's pause menu (mode, movement, rotation speed) is written into the player's profile, so the next match keeps it; it reaches the memory card the next time the profile is saved. A guest player's changes last the match. Off, the game's defaults, and the pause menu's changes last the match.",
+      "setting": {"key": "fix_mp_camera_profile", "default": true},
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c", "port/game/rac3-pal/host/mp_standins.c"]
+    },
+    {
+      "id": "mp-dead-shooting",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Shooting while dead",
+      "discs": ["pal", "ntsc"],
+      "original": "In multiplayer a player with no health left can still fire: the weapon's update does not look at the health.",
+      "port": "A dead player's fire button does nothing.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-dead-jumping",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Jumping while dead",
+      "discs": ["pal", "ntsc"],
+      "original": "In multiplayer a player whose health runs out while walking or attacking can still jump: only some of the hero's states look at the health before the jump.",
+      "port": "A dead player cannot jump or crouch.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-kill-credit",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Kill credit",
+      "discs": ["pal", "ntsc"],
+      "original": "A hit on a multiplayer player who has no health left, but has not fallen yet, replaces the attacker the kill is counted for.",
+      "port": "The kill stays with the player whose hit took the last health.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-flux-light",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Flux Rifle's light",
+      "discs": ["pal", "ntsc"],
+      "original": "In multiplayer the Flux Rifle's red muzzle light lasts 25 ticks. A shot within that time forgets the light still lit, which then never goes out.",
+      "port": "The light still lit is put out before the next shot makes its own.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-mine-landing",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Mines",
+      "discs": ["pal", "ntsc"],
+      "original": "Each console flies its own copy of a thrown mine. One that lies more than about 3.9 units from where the thrower's landed blows up, and an event for a mine not thrown there yet is lost, so mines explode early or lie elsewhere for other players.",
+      "port": "Every copy goes to where the thrower's mine landed. An event that comes before its mine is kept for it.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-morph-sound",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Morph-o-Ray's sound",
+      "discs": ["pal", "ntsc"],
+      "original": "The sound of a finished morph starts again on every tick while the ray still holds a player.",
+      "port": "The sound plays once a target.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-shot-queue",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Lost shots online",
+      "discs": ["pal", "ntsc"],
+      "original": "A multiplayer weapon event put between others in a player's queue cuts off those after it. They are never played and keep their places, ten in all.",
+      "port": "The event is put in without losing the ones after it.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-weapon-change",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Changing weapon early",
+      "discs": ["pal", "ntsc"],
+      "original": "In multiplayer, changing weapon after a shot on the run with a weapon such as the mine glove can leave the hero firing with nothing in hand. The game then reads in front of its weapon table for his animation.",
+      "port": "The shot ends when its weapon leaves the hand.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-droid-owner",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Shock Droid's owner",
+      "discs": ["pal", "ntsc"],
+      "original": "When a Shock Droid attacks a player, that player's console takes charge of it. The code that tells the other consoles never runs, because it tests for 8 after a loop that ends at 4, so two consoles can both steer the droid.",
+      "port": "Every console gives the droid to the attacked player's console.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-unit-freeze",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Unknown online units",
+      "discs": ["pal", "ntsc"],
+      "original": "A network message that creates a unit whose class the map does not have yet is tried again without end, and the game freezes.",
+      "port": "The message waits for a later tick while the others go on, and is dropped in the end if the class never comes.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-metropolis-base",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Jumping in a base",
+      "discs": ["pal", "ntsc"],
+      "original": "On Metropolis the bases lie below the height at which a player dies. After a respawn in a base the game does not know that the player is in one, and a jump there kills.",
+      "port": "A player below that height with ground in reach counts as in a base. A fall off the map still kills.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-camera-start",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Camera's first frame",
+      "discs": ["pal", "ntsc"],
+      "original": "When a multiplayer match starts, the camera follows the player's feet, because its own direction is not set yet. In Aquatos Sewers the feet can be under a puddle, and the picture then stays blue.",
+      "port": "The camera starts at the head.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "centred-bars",
+      "kind": "always",
+      "group": "hud",
+      "name": "Centred EXP bars",
+      "discs": ["pal"],
+      "original": "The fill of the EXP bar and of the bar in the middle of the quick select sits above the middle of its slot: the game places it on whole lines, half a line high, and the frame around it at its exact place.",
+      "port": "The fill keeps its exact place too, so it sits in the middle of its slot.",
+      "refs": ["port/game/rac3-pal/host/ui2d.c"]
+    },
+    {
+      "id": "armour-frame",
+      "kind": "always",
+      "group": "hud",
+      "name": "Whole frame in the armor vendor",
+      "discs": ["pal"],
+      "original": "The armor vendor cuts off the bottom of the frame around the chosen item: the PAL game scales the frame to its taller picture, but only a part of the area it draws the items in.",
+      "port": "The whole area is scaled, so the frame is drawn to its end.",
+      "refs": ["port/game/rac3-pal/host/ui2d.c"]
+    },
+    {
+      "id": "pal-60-hz",
+      "kind": "port",
+      "name": "60 Hz on the PAL disc",
+      "discs": ["pal"],
+      "original": "The PAL game runs at 50 Hz, with the timers, speeds and animations of its code and its levels set for 50 ticks a second.",
+      "port": "The port runs the PAL game at 59.94 ticks a second in its own 60 Hz mode, and gives the 50 Hz numbers of its code and data the NTSC-U game's values, so that both games last and move the same.",
+      "refs": ["port/game/rac3-pal/host/pal60.c", "port/game/rac3-pal/host/pal60_data.c", "port/game/rac3-pal/tables/pal60.tsv"]
+    },
+    {
+      "id": "mp-staging-list",
+      "kind": "port",
+      "name": "Online staging room",
+      "discs": ["pal", "ntsc"],
+      "original": "The staging room lists up to 8 players, each with the skill icon, voice mark, team colour, skin and ready mark, and the game itself keeps the list.",
+      "port": "The port keeps the room's players, so that a PAL room can hold more than 8, and draws the room on a screen of its own in the game's style: every player's team, skin and ready mark, the map and the game's rules, and the chat. A longer list scrolls.",
+      "refs": ["port/mpui/front/screens/staging.cpp", "port/game/rac3-pal/host/mp_room.c"]
     },
     {
       "id": "wide-picture",
@@ -28,8 +286,26 @@
       "name": "Wider pictures",
       "discs": ["pal", "ntsc"],
       "original": "A 4:3 picture, or the game's own 16:9 option, which narrows the vertical view and leaves the television to stretch it.",
-      "port": "A wider picture keeps the game's vertical field of view and shows more of the world to the sides. The game's 16:9 option has no meaning in a window, and the port keeps it off; the title Options' 16:9 row is the port's Video page instead.",
+      "port": "A wider picture keeps the game's vertical field of view and shows more of the world to the sides. The port replaces the 16:9 switch with a Video page. Open it from Options on the title screen or from Pause > Options > Audio / Visual during a single-player game.",
       "refs": ["port/game/rac3-pal/host/view.c", "port/game/rac3-pal/host/options.c"]
+    },
+    {
+      "id": "split-screen-rate",
+      "kind": "port",
+      "name": "Smooth split screen",
+      "discs": ["pal", "ntsc"],
+      "original": "With two players on one screen the game draws 30 pictures a second and runs two ticks for each.",
+      "port": "The port draws a picture for every tick, as with one player, and more between the ticks when the frame rate allows. The game's speed is the same.",
+      "refs": ["port/game/rac3-pal/host/mp_maps.c", "port/game/common/frontend/split_views.cpp"]
+    },
+    {
+      "id": "sly-2-demo",
+      "kind": "port",
+      "name": "Hidden Sly 2 demo",
+      "discs": ["pal", "ntsc"],
+      "original": "L1, L2, R1 and R2 held on the main menu start a playable demo of Sly 2, a separate PS2 program on the disc.",
+      "port": "The port does not have that program. The screen says so, and the main menu comes back.",
+      "refs": ["port/game/rac3-pal/host/sly_demo.c"]
     }
   ]
 }

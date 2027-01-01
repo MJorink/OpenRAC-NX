@@ -4,7 +4,7 @@ OpenRAC runs on Android phones, tablets and handhelds with:
 
 - a 64-bit ARM CPU (arm64-v8a),
 - Android 9 (API 28) or newer,
-- a Mali or Adreno GPU with OpenGL ES 3.2.
+- a GPU with Vulkan 1.1 or newer (Adreno, Mali, Xclipse), or with OpenGL ES 3.2.
 
 There is no emulation. The APK holds the same translated game code as the
 desktop build, compiled with the Android NDK, and the game data comes from
@@ -23,8 +23,9 @@ and device tests are in [port/android/README.md](../../port/android/README.md).
 - A controller works everywhere; touch controls appear when you touch the
   screen.
 - The launcher updates itself from GitHub releases.
-- The game draws with its Vulkan renderer by default, else OpenGL ES. The
-  Vulkan renderer can use a custom Adreno driver (Turnip).
+- The game draws with Vulkan. Phones with a Mali or Xclipse GPU, or without Vulkan 1.1, start with
+  OpenGL ES. The player can pick either for each game. On Adreno, Vulkan can use a custom driver
+  (Turnip).
 
 ## One APK, two parts
 
@@ -48,7 +49,7 @@ library (`libopenrac-rac1-pal.so`, whose `main` SDL calls as `SDL_main`). It
 runs in its own process (`:game`), because it reserves 4 GB of address space
 and quits with `exit()`, and in its own task, so the game and the launcher
 are two windows in Recents. While the game runs, its page in the launcher
-offers *Return to game* and *Stop the game*.
+offers *Resume* and *Quit game*, and Play is greyed out for the other games.
 
 ## Building and running the game
 
@@ -58,20 +59,14 @@ offers *Return to game* and *Stop the game*.
   `libopenrac-shaders.so`, which every game loads, so the APK has them once.
   `tools/build_android.py` copies them into the launcher's `jniLibs/arm64-v8a`. The preset links with ThinLTO
   (`OPENRAC_PORT_LTO`).
-- **Graphics.** The renderer targets desktop OpenGL 4.1 and asks for an
-  OpenGL ES 3.2 context on Android:
-  - the two missing functions (`glClearDepth`, `glPolygonMode`) are replaced
-    in `renderer/gl/gl.cpp`;
-  - shaders are written in GLSL 4.10 and turned into GLSL ES 3.20
-    (`es_source` in `renderer/gl/shader.cpp`);
-  - without `GL_NV_shader_noperspective_interpolation` some values are
-    interpolated with perspective, and without `GL_EXT_clip_cull_distance`
-    the 2D layer's widescreen crop is skipped;
-  - `OPENRAC_GL_API=es` runs the same path on a desktop, which is how CI
-    tests it on Mesa.
+- **Graphics.** The Vulkan renderer of every platform
+  ([renderer/vulkan](../../port/polaris/backends/vulkan/README.md)).
 - **Files.** The launcher passes every path on the command line and in the
   environment (`--data`, `--levels`, `HOME`, `XDG_DATA_HOME`), so `main.cpp`
   has no Android paths.
+- **Online play.** A process of its own (`:player`, `LauncherLink.java`) keeps
+  the player's profile and signs in. The game binds it, so it runs as long as
+  the game, even when Android ends the launcher in the background.
 - **Older Android.** bionic has `backtrace()` only from Android 13 (API 33);
   Android 9 to 12 use a replacement built on `_Unwind_Backtrace`
   (`port/android/compat`). `memfd_create` goes through `syscall` below
@@ -92,7 +87,7 @@ a full diagonal runs; a stick that already reports a square is left as it is
 (`platform/pad.h`).
 
 The on-screen pad (`platform/touch_pad.h`, drawn by one shader in
-`renderer/ui/touch_overlay.cpp`):
+`polaris/features/ui/touch_overlay.cpp`):
 
 - appears when you touch the screen, and hides when you use a controller or
   leave the screen alone for ten seconds;
@@ -144,16 +139,13 @@ replaces it with the link when it starts (`install::tidy`).
 **The setup** is the desktop's: `tools/extractor.py`, `extractor/extract.py port`
 for the levels, then the game's `--check-levels`, with their output in the
 launcher. These steps name Android in `launcher/actions.json`; building the
-game does not, as the APK carries it. Going Commando adds one: the part of its
-code still in assembly is compiled on the device from the disc by the Clang and
-lld the APK carries (`tools/asm_part.py`, `port/game/rac2-ntsc/README.md`).
+game does not, as the APK carries it.
 Rebuild, in the game's menu, reads the levels again and checks them. Android runs programs only from an app's native
 library folder, so the APK carries them as libraries:
 
 | Library | What it is |
 |---|---|
 | `libpython3.13.so`, `libopenrac-python.so` | CPython for Android from [Chaquopy](https://github.com/chaquo/chaquopy) (MIT, pinned from Maven Central), and a small `python3` around it (`port/android/python_main.c`) |
-| `libopenrac-zig.so` | [Zig](https://ziglang.org)'s static AArch64 Linux release (MIT, pinned by SHA-256): Clang and lld (`zig clang`, `zig ld.lld`), which build Going Commando's part from the disc on the device (`tools/asm_part.py`) |
 | `libopenrac-<id>-cli.so` | the game without a window, for `--check-levels`: a few lines (`port/android/game_cli.c`) that call the main of `libopenrac-<id>.so`, so each game's code is in the APK once |
 | `libopenrac-enhanced-baker.so` | Enhanced graphics' probe baker, with Embree built by the NDK (the release `tools/build_port.py` pins) |
 
@@ -271,18 +263,14 @@ signed with it ([RELEASING.md](../../launcher/docs/RELEASING.md)).
 The kinds of driver Android emulators (Skyline, Yuzu's successors, Eden,
 Citron, Winlator Bionic) use, and what they mean here:
 
-| Driver | GPUs | How you get it | In OpenRAC |
-|---|---|---|---|
-| The system's OpenGL ES driver | Mali, Adreno | every app has it | with OpenGL ES |
-| An updated system driver | the vendor's | Android's updatable graphics drivers | works as is |
-| ANGLE (OpenGL ES on Vulkan) | both | Developer options, "ANGLE preferences" | works as is; helps where the GLES driver is broken |
-| A custom Vulkan driver (Mesa Turnip, newer Qualcomm drivers) | Adreno | a zip with a `meta.json` (`name`, `author`, `vendor`, `driverVersion`, `minApi`, `libraryName`: Eden's format), loaded by [libadrenotools](https://github.com/bylaws/libadrenotools) (BSD-2-Clause) | needs the Vulkan renderer |
+| Driver | GPUs | How you get it |
+|---|---|---|
+| The system's Vulkan driver | all | every phone has it |
+| An updated system driver | the vendor's | Android's updatable graphics drivers |
+| A custom Vulkan driver (Mesa Turnip, newer Qualcomm drivers) | Adreno | a zip with a `meta.json` (`name`, `author`, `vendor`, `driverVersion`, `minApi`, `libraryName`: Eden's format), loaded by [libadrenotools](https://github.com/bylaws/libadrenotools) (BSD-2-Clause) |
 
-Custom drivers work only with Vulkan: libadrenotools hooks the Vulkan loader,
-nothing does that for OpenGL ES, and ANGLE cannot use another Vulkan driver
-without patching. Mali has no replacement drivers worth loading (Eden offers
-them only where `/dev/kgsl-3d0` exists), so there the choices are the first
-three rows. The custom-driver
+Mali and Xclipse have no replacement drivers worth loading (Eden offers them only where
+`/dev/kgsl-3d0` exists), so there the choices are the first two rows. The custom-driver
 path has three parts:
 
 1. **Packages** (`OpenracPlugin.kt`, "GPU driver" in Settings). An imported
@@ -295,32 +283,28 @@ path has three parts:
    or why it was refused. Elsewhere, or on failure, the system driver is used.
    On Android 9 it writes the patched system libraries to the package's
    `patched/` folder, as memfds are not certain there.
-3. **The Vulkan renderer** (`port/renderer/vulkan/`) carries out the small
-   set of OpenGL calls the renderers use (`renderer/gl/gl.h`,
-   `renderer/world/gl_world.h`) on Vulkan 1.3: shaders through glslang,
-   pipelines cached by state, buffers streamed through a per-frame ring.
-   It is the default except on Mali GPUs, where OpenGL ES is until Vulkan
-   is played on one: Mali's shader compiler crashes on any clip distance
-   write, which the vertex stages leave out there (`shader_compiler.cpp`,
-   `vertex_clip_distance`). Samsung's Xclipse GPUs (Exynos 2200 and later,
-   found by `Build.SOC_MANUFACTURER`) also start on OpenGL ES: their Vulkan
-   driver crashes and hangs in other apps. "Renderer" in Settings picks either (the
-   launcher sets `OPENRAC_GL_API=vulkan` for Vulkan); if Vulkan 1.3 cannot
-   start, the game falls back to OpenGL ES.
+3. **The renderer** (`port/polaris/backends/vulkan/`) needs Vulkan 1.1 or later
+   (tier T1 below 1.3, `polaris/backends/vulkan/README.md`). A device without it
+   draws with OpenGL ES 3.2 (`port/polaris/backends/opengl/`), which the player can also pick. A driver without dynamic rendering is drawn on with
+   render pass objects.
 
-**Decided:** the Vulkan renderer stays a translation layer, measured before
-any part becomes native Vulkan. `--debug-dump` writes its numbers per frame
-(`vk_*`: draws, pipelines made, ring use, flushes, CPU time drawing,
-presenting and waiting), and the costliest paths are rewritten first. A
-patched ANGLE was considered and not chosen. The drawing tests also run on
-Vulkan (`*_vulkan`, with validation, on Mesa's lavapipe in CI).
+**Known driver risks.** Mali's shader compiler crashes on any clip distance
+write, so the vertex stages leave it out there (`driver_quirks.h`,
+`no_clip_distance`). Samsung's Xclipse driver (Exynos 2200 and later)
+crashes and hangs in other apps. Neither GPU has been played on yet.
+Qualcomm's driver below Vulkan 1.3 drew a level in flat black and white on an
+Adreno 642L. The material pages are the likely cause, so there each mesh binds
+its own textures (`no_material_pages`). That is not checked on a phone yet.
 
-**Why Vulkan and custom drivers gain less here than in an emulator.** An
+`--debug-dump` writes the renderer's numbers per frame (`vk_*`: draws,
+pipelines made, ring use, flushes, CPU time drawing, presenting and waiting).
+
+**Why custom drivers gain less here than in an emulator.** An
 emulator is held back by the GPU, drawing the console's picture at several
 times its size. The port draws a PS2 game natively, which a current Adreno
 does with time to spare, so the frame waits on the CPU: the game's code and
-the renderer's calls. A better driver changes neither; ThinLTO helps both
-renderers. `OPENRAC_FRAME_COST` (`scene`, `submit`, `gpu`, `show`) and the
+the renderer's calls. A better driver changes neither; ThinLTO helps both.
+`OPENRAC_FRAME_COST` (`scene`, `submit`, `gpu`, `show`) and the
 `vk_*` numbers show where a device's frame goes.
 
 ## Building and CI
@@ -329,11 +313,11 @@ renderers. `OPENRAC_FRAME_COST` (`scene`, `submit`, `gpu`, `show`) and the
 the libraries and SDL's Java code into the launcher's Android project, the
 copy of OpenRAC, and the APK (`yarn tauri android build`).
 
-In CI (`.github/workflows/launcher.yml`) Android is a row of the build matrix
-on `ubuntu-latest`, which has the SDK and NDK: `build_android.py --no-apk`,
-then the APK, kept with the other installers and added to the draft release
-on a `launcher-v*` tag. `checks.yml` runs the port's OpenGL ES tests on Mesa
-and the Android launcher pages in a headless browser (`yarn test:android`).
+In CI (`.crow/dev-build-android.yaml`) Android is a build of its own on a
+Linux agent, which installs the pinned SDK and NDK: `build_android.py --no-apk`,
+then the APK, kept with the other installers and added to a stable release
+(`.crow/stable-release.yaml`). The checks run the Android launcher pages in a
+headless browser (`yarn test:android`).
 
 **Signing.** With the repository's `ANDROID_KEYSTORE` secrets the APK has the
 launcher's key; without them a throwaway debug key, so each build installs

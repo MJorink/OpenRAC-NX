@@ -7,9 +7,8 @@ in a window knows where to look first. Nothing here was reproduced in OpenRAC:
 each entry is a lead (a symptom a player would see, the cause in the game's
 code as far as it is understood, and the files and functions in this tree
 where the cause would show up or is already dealt with). Where the cause is
-only a guess, the entry says so. The practical side (build, run, find the
-cause of a gameplay bug) is [RAC1_PAL_BUGFIX_GUIDE.md](RAC1_PAL_BUGFIX_GUIDE.md);
-the switches for looking inside a running game are [DEBUGGING.md](DEBUGGING.md).
+only a guess, the entry says so. Finding the cause of a gameplay bug is
+[WORKFLOW.md](WORKFLOW.md); the switches for looking inside a running game are [DEBUGGING.md](DEBUGGING.md).
 
 ## How addresses are given
 
@@ -21,7 +20,7 @@ the same address against the name hostgen gave it, so `0x1F9838` is
 `game_FUN_001f4a58` there. Names in `FUN_L<level>_<address>` form are the
 NTSC decomp's own for code that exists in one level's overlay. A PAL address
 for the same function comes from `build/versionmap/rac1-ntsc--rac1-pal.json`
-([versionmap](../../port/tools/versionmap/README.md)); a `near` pair changed
+([versionmap](../../port/trespasser/translator/match/README.md)); a `near` pair changed
 between the versions, so PAL's behaviour is a hint there, not a guarantee.
 
 Levels are numbered as the discs number them. The ones named here: 0 Veldin,
@@ -49,13 +48,14 @@ Levels are numbered as the discs number them. The ones named here: 0 Veldin,
 - **Where.** The request travels through the game's command batch, which
   `game_FUN_0012dc80` (`func_0012DDC0` in `port/game/rac1/host/hand.c`, the replacement of
   snd_FlushSoundCommands) hands to `openrac_sound_command` and then to
-  `openrac_sound_play` (`port/game/common/lib/sound_engine.cpp`). Set
+  `openrac_sound_play` (`port/game/common/lib/sound_engine.cpp`), which asks the engine
+  (`port/taunter/control/registry.cpp`). Set
   `OPENRAC_SOUND_LOG=1` to see each command and its reply.
 - **Port today.** Handled: `openrac_sound_play` returns 0 for a negative id
-  or an unknown bank, and `SoundPlayer::play` (`port/audio/sound_player.cpp`)
+  or an unknown bank, and `Registry::play` (`port/taunter/control/registry.cpp`)
   checks the id against the bank's size. The game then sets parameters on
   handle 0, which `openrac_sound_set_params` also refuses. Worth keeping a
-  test of "play id -1" in `port/tests/audio/`.
+  test of "play id -1" in `port/tests/taunter/`.
 
 ### 1.2 Kalebo III: a crash in the landing scene with a widened view (level 16)
 
@@ -75,7 +75,7 @@ Levels are numbered as the discs number them. The ones named here: 0 Veldin,
   terrain part and has no level-of-detail raise yet
   ([SETTINGS.md](SETTINGS.md), section 5), so the trigger may not exist until
   the game's own visibility is carried over. Try the scene at 4:3 and at
-  `aspect = 21:9` with `OPENRAC_GUARD` (RAC1_PAL_BUGFIX_GUIDE) when it can be
+  `aspect = 21:9` with `OPENRAC_GUARD` ([DEBUGGING.md](DEBUGGING.md)) when it can be
   reached.
 
 ### 1.3 Hoven: the ice around Ratchet is cut open (level 12)
@@ -87,8 +87,8 @@ Levels are numbered as the discs number them. The ones named here: 0 Veldin,
   the draw lists the frame runs before the moby pass (Hoven's water) belong
   before the mobys, the rest after. Mobys drawn first, or all lists drawn
   last, cover it wrongly.
-- **Where.** The order of passes in `port/renderer/renderer.cpp`
-  and the moby drawing under `port/renderer/`; the game's side is the
+- **Where.** The order of passes in `port/polaris/core/renderer.cpp`
+  and the moby drawing under `port/polaris/`; the game's side is the
   moby pass `FUN_0020d460` (US 0x250038) and the lists drawn around it.
 - **Port today.** Unknown: the renderer draws mobys in separate passes for
   solid, glow and translucent parts ([SETTINGS.md](SETTINGS.md)); nobody has
@@ -164,8 +164,8 @@ See 4.3.
   in the graphics chip's registers (ALPHA, TEST); a renderer that reads the
   texture's alpha but not the blend mode draws it opaque or black.
 - **Where.** The state arrives in the game's packets as the GS register
-  words `port/renderer/direct/gs.h` decodes; the blend choice is in
-  `port/renderer/direct/direct.cpp` and `port/renderer/shaders/direct.frag`.
+  words `port/polaris/features/direct/gs.h` decodes; the blend choice is in
+  `port/polaris/features/direct/direct.cpp` and `port/polaris/shaders/direct.frag`.
 - **Port today.** Partly: the direct renderer applies the GS blend modes for
   the 2D and for effects; whether the three level effects use only modes it
   knows has not been checked.
@@ -221,7 +221,7 @@ See 4.3.
   from the decomp does not, and nothing clamps. For a jumpy camera, trace
   the camera block's words (`FUN_001edaa8`, US 0x1ED0A8, update_camera, and its
   collision sweep `FUN_L00_001ed6a8`, US 0x1ED6A8) for a NaN first
-  (RAC1_PAL_BUGFIX_GUIDE: `OPENRAC_WATCH` and `OPENRAC_GUARD`).
+  (`OPENRAC_WATCH` and `OPENRAC_GUARD`, [DEBUGGING.md](DEBUGGING.md)).
 
 ### 2.3 The camera stops following for a second after a strafe
 
@@ -336,9 +336,8 @@ See 4.3.
   state that class code reads (an enemy that only acts when drawn), so a
   host that draws more than the game decided leaves the logic on the old
   answer.
-- **Where.** The renderer's own world passes in `port/renderer/world/`
-  (`tie_lod.cpp`, `tfrag_lod.cpp`, `world_frame.cpp`) and the aspect in
-  `frontend.cpp`.
+- **Where.** The level scene (`port/polaris/features/scene/level_renderer.h`) and the aspect
+  in `frontend.cpp`.
 - **Port today.** Open: the port draws everything and does not touch the
   game's flags, which keeps the logic faithful but means a wide picture shows
   objects whose class never ran. The vertical field-of-view factor is still
@@ -353,7 +352,7 @@ See 4.3.
 - **Cause.** Several effects (Aridia's sand sea is one) upload new texture
   pixels each frame. A host that keeps every upload it ever converted runs
   out of space on the card.
-- **Where.** `port/renderer/textures/texture_pool.cpp` and `.h`: uploads are converted
+- **Where.** `port/polaris/assets/textures/texture_uploads.cpp`: uploads are converted
   by base pointer in `m_uploads`.
 - **Port today.** Handled in design: conversions of game uploads that no
   draw has used are dropped once a frame (the "may be dropped" mark in the
@@ -363,7 +362,7 @@ See 4.3.
 ### 3.5 Particles and effects drawn in the wrong order or not at all
 
 See 1.3 and 1.6. The particle program and its packets go through the
-direct renderer's effect path (`port/renderer/effects/effects.cpp`); the game's own
+direct renderer's effect path (`port/polaris/features/effects/effects.cpp`); the game's own
 particle code is `FUN_00217a30` (allocate) and `FUN_00217b88` (update),
 carried from PAL in `hand/`.
 
@@ -382,11 +381,9 @@ before its bank has loaded returns handle 0 and the game goes on.
   music goes on while the main one is busy for a long frame. A port whose
   sound is advanced by the game's own frames goes silent when the game
   thread stalls.
-- **Where.** `port/platform/audio.h` (the pull callback model) and
-  `port/game/common/lib/sound_engine.cpp`: `mix_streams` and
-  `SoundPlayer::render` are called from the output's own thread, and disc
-  reads (`openrac_sound_load_bank_from_disc`, the VAG decode) happen outside
-  `g_lock`.
+- **Where.** `port/taunter/output/output.h` and `port/taunter/mix/renderer.h`:
+  the mix has a thread of its own, recordings are read ahead by another
+  (`port/taunter/streams/decode_worker.h`), and neither waits for the game.
 - **Port today.** Handled by structure: the audio thread mixes on the
   device's clock, whatever the game thread is doing. Two things to watch.
   A game held by the debug overlay (F5) may keep its music mixing
@@ -401,7 +398,7 @@ before its bank has loaded returns handle 0 and the game goes on.
 - **Cause.** The pause menu pauses its sounds by group
   (`snd_PauseAllSoundsInGroup`, US row `FUN_0012e3e8` in `libraries.tsv`) and
   the streams by handle (`snd_PauseVAGStream`, `FUN_0012ec70`).
-- **Where.** `openrac_sound_pause_groups` in `sound_engine.cpp` pauses the
+- **Where.** `openrac_sound_pause_groups` (the engine's `pause_groups`) pauses the
   player's groups only; `openrac_stream_pause` pauses one stream by handle;
   a `Stream` has a `group` field the group call does not read.
 - **Port today.** Partly: if the game pauses dialogue by group alone, the

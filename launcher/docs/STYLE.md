@@ -10,8 +10,8 @@ follows the same rules.
 ## In short
 
 - One look for every game: the gold (`--amber`) and warm coals below (user
-  decision). A game keeps only its picture, its card gradient, its title's
-  typeface and the light under the bar, in its own colour (`--glow`, the only
+  decision). A game keeps only its picture, its card gradient and the light under
+  the bar, in its own colour (`--glow`, the only
   key of its `palettes.json` `accents`). No second accent colour.
 - No grey, no brown and no white mix as a fill (`rgb(255 255 255 / …)`). The
   only neutrals are the blacks and coals below; a thin `--line` only splits
@@ -25,9 +25,9 @@ follows the same rules.
   Android's rail on the left has no ground of its own: the page's runs under it. Pure black is the OLED
   theme's alone.
 - The light under the bar: a soft glow of `--glow` (the picked game's colour,
-  gold for Ratchet & Clank) laid over the window from the bar down
-  (`body::after` in app.css: two radial gradients, 13 % and 7 %, screen
-  blend, so it only lightens), fading out by about two thirds down. It eases
+  gold for Ratchet & Clank), screen blend, so it only lightens (`body::after`
+  in app.css): only a narrow band at the top, 4 %, desktop and Android (user
+  decision: the tall light was too much). It eases
   from game to game, on every theme (OLED too, user decision). The game's menu window has the
   same light along its top (8 %, see below).
 - Text is an off white (`--text` `#e6e6eb`, about 15:1 on the page), not a
@@ -58,7 +58,7 @@ follows the same rules.
 - Badges, tags, count chips and progress tracks sit on `--ink-deep`, with no
   border.
 - Corners: 6 px (`--radius-sm`) for buttons, fields, chips, tabs and small
-  boxes; 4 px (`--radius-xs`) for badges; 12 px (`--radius`) for cards, panels,
+  boxes; 4 px (`--radius-xs`) for badges; 8 px (`--radius`, as on openrac.dev) for cards, panels,
   pictures and dialogs. Round only for what is really round (dots, switches,
   avatars, count bubbles, icon-only circles).
 - Focus on a field: a 2 px gold ring inside it. Other controls keep the
@@ -80,6 +80,15 @@ follows the same rules.
   darkened at the top and fading out below, with no edge (never shown at a
   page's top). The game's menu bar on the desktop looks the same (see below),
   without icons.
+- The title bar (Settings, General, Title bar: Seamless or System): by default
+  (Seamless) the header is the window's title bar on every desktop. The window
+  buttons sit at its
+  ends and look like the system's own, not the launcher's: Windows 11's caption
+  buttons (46 × 32 px in the top right corner, red Close), GNOME's round buttons in the
+  layout GNOME is set to, and macOS' real buttons. Their colours are the
+  systems' (`--system-glyph`, `--windows-close`, `--mac-*` in app.css). A
+  press on a tab or the logo drags the window once it moves. Code: WindowControls.svelte,
+  titleBar.svelte.ts, src-tauri/src/title_bar.rs.
 - A main button (Play, the drawer's Resume over the game) is a flat
   `--amber` fill with dark text, no stripes, no edge.
 - A game's title box on its page is the launcher's own: `--panel` at 92 % over
@@ -109,7 +118,7 @@ follows the same rules.
 | `--control`, `--control-hi`              | `#24221e`, `#2e2c28`                 | plain controls on the page                            |
 | `--control-card`, `--control-card-hi`    | `#2e2c28`, `#363430`                 | plain controls on a card                              |
 | `--on-fill`, `--on-fill-hi`              | the accent at 22 % / 28 % on ink     | a control that is on or picked                        |
-| `--radius`, `--radius-sm`, `--radius-xs` | 12, 6, 4 px                          | cards; controls; badges                               |
+| `--radius`, `--radius-sm`, `--radius-xs` | 8, 6, 4 px                           | cards; controls; badges                               |
 | `--bar-stripe`, `--bar-stripe-alt`       | `#c99222`, `#bd8619`                 | the header bar's stripes                              |
 | `--bar-ink`, `--bar-ink-deep`            | `#2a1800`, `#1b1206`                 | text on gold (desktop: `--ink-deep`)                  |
 | `--bar-name`                             | `#000`                               | the logo on the bar (desktop: `--ink-deep`)           |
@@ -193,15 +202,17 @@ ears stick out above.
 
 ## Type
 
-| Token          | Font                   | Use                                                |
-| -------------- | ---------------------- | -------------------------------------------------- |
-| `--font-brand` | Audiowide              | the "OpenRAC" wordmark; RAC1's titles              |
-| `--font-head`  | Orbitron               | headings, section numbers; the other games' titles |
-| `--font-sans`  | Inter                  | everything else                                    |
-| `--font-mono`  | the system's monospace | paths, commands, job output                        |
+One typeface, Inter, as on openrac.dev (user decision): headings and game
+titles in weight 600, white, the rest as before.
 
-The fonts are bundled from npm (`@fontsource/audiowide`,
-`@fontsource-variable/orbitron`, `@fontsource-variable/inter`), imported in
+| Token          | Font                   | Use                                     |
+| -------------- | ---------------------- | --------------------------------------- |
+| `--font-brand` | Inter                  | kept for the places that used Audiowide |
+| `--font-head`  | Inter                  | headings, section numbers, game titles  |
+| `--font-sans`  | Inter                  | everything else                         |
+| `--font-mono`  | the system's monospace | paths, commands, job output             |
+
+Inter is bundled from npm (`@fontsource-variable/inter`), imported in
 `src/main.ts`: no font or style loads from the network.
 
 ## Pieces taken from the site
@@ -216,21 +227,21 @@ The fonts are bundled from npm (`@fontsource/audiowide`,
 The launcher's own additions keep to the same palette: pills (a dot and a
 word on a tint of their state's colour, 4 px corners), buttons with 6 px
 corners (the primary one a flat fill in the accent), panels as fills with no
-border and 12 px corners.
+border and 8 px corners.
 
 ## A game's colours
 
 `src/lib/themes.ts` holds each game's `theme` from the site's
 `src/lib/projects.ts`, under OpenRAC's ids:
 
-| OpenRAC | Site         | Title font   |
-| ------- | ------------ | ------------ |
-| `rac1`  | `rac1`       | Audiowide    |
-| `rac2`  | `gc`         | Orbitron 600 |
-| `rac3`  | `uya`        | Orbitron 600 |
-| `rac4`  | `deadlocked` | Orbitron 700 |
-| `rac5`  | `sm`         | Orbitron 600 |
-| `rac6`  | `sac`        | Orbitron 600 |
+| OpenRAC | Site         |
+| ------- | ------------ |
+| `rac1`  | `rac1`       |
+| `rac2`  | `gc`         |
+| `rac3`  | `uya`        |
+| `rac4`  | `deadlocked` |
+| `rac5`  | `sm`         |
+| `rac6`  | `sac`        |
 
 `themeStyle(id)` turns a theme into the custom properties the cards use
 (`--box`, `--bd`, `--tx`, `--tx2`, `--from`, `--to`, `--title-font`,
@@ -275,11 +286,15 @@ shows through it soft, as through frosted glass.
   the page under the rail) and gives a short push, as after one turn of the
   wheel down.
 - Right: year and region, the name in the game's title font, its newest save
-  or progress, notes (crash, mods), then Play (A), Game page (Y) and "..."
+  or progress, notes (crash, mods), then Play (A), Game page (an icon, also Y; user decision) and "..."
   (`src/lib/gameMenu.svelte.ts`), and the Mods switch under them, the same pill as on the desktop's game page (X turns it).
+  While a game runs, its button says Resume, and Play is greyed out for the others. No green
+  "Running" label (user decision).
   The buttons and the pad's glyphs are filled (`--control-card`), never see-through.
   With game colours on, the disc picked brings its game's colours. Sizes scale with the window height (`clamp()`).
-- Top right: What's new chips, hidden when empty. Foot: the running job and
+  Up Your Arsenal, and Deadlocked once it can be played, has **Play online** beside Play (user decision), and Game page and "..." on a
+  row under the switches.
+- Top right: What's new chips, hidden when empty; over the wheel on a low screen. Foot: the running job and
   the pad hints.
 
 Play puts the disc into a console (`DiscLaunch.svelte`, our own drawing, no
@@ -289,7 +304,71 @@ the click puts it back. With reduced motion the game starts at once.
 On Android a game's page has no Play, Mods switch or menu (they are beside the
 disc); its band has a "‹ Games" button.
 
-## A game's picture
+## The update screen
+
+A new launcher has a screen of its own over the whole window, the same on a
+desktop and on Android (`UpdateScreen.svelte`), modelled on Android's Games:
+
+- In the middle, one under the other: our logo, small and in gold, the channel,
+  "New launcher", the new build with its date and size, the build you have, then
+  Update and Later, together exactly as wide as the line with the date. No disc
+  or other picture (user decision). A development build goes by its commit, never
+  its number.
+- Beside them (under them on a tall window): what the update changes, commit by
+  commit (`UpdateChanges.svelte`). The list scrolls slowly by itself; a player
+  who scrolls has it to themselves until they leave it alone for five seconds.
+  Without a list the words have the middle.
+- Behind it: near-black dark (`--update-ground`) and Games' wave (`App.svelte`,
+  `.wave-ground`), on a desktop too: brighter than on Games, always in the
+  launcher's gold, sharp from edge to edge, and low enough to pass under the
+  words. Never any snow (user decisions). The page fades out under it and comes
+  back as it was after Later.
+- Everything scales with the window (`--u`), about half as fast as it grows, so
+  a big screen gets more room rather than huge letters.
+- Update turns into the download's bar (`src/lib/updateMotion.ts`). Nothing
+  jumps: the bar follows the download softly, and one text fades into the next.
+
+## Christmas theme
+
+Settings, General, **Christmas mode** (on by default): snow falls behind the
+pages and a string of soft gold lights hangs along the top
+(`Snowfall.svelte`, `lib/snow.ts`). On Android the lights hang instead on a
+short wire across the picked disc that turns with it (`DiscGarland.svelte`,
+`lib/discGarland.ts`): each light hangs on a string and swings as a pendulum
+when the disc turns or the wheel moves; lights that meet knock with a soft glass
+"tink" (`lib/baubleSound.ts`), more often and a little louder the faster the
+disc turns, never loud. About two in five flakes fall behind Games' wave, for
+depth. The launcher keeps its own colours (user decision: palettes that repaint
+the UI were rejected). It must never get in the way:
+
+- Behind every panel and control. Text is never under a flake.
+- A light snow of small, faint flakes (about 70 in a usual window, user
+  decision; `--text` at 28 to 48 %, so they never read as text), three depths and a few slowly turning crystals. Never a big flake.
+- On desktop the wire hangs in even loops (about 220 px each) from Settings to the site's links
+  (openrac.dev and Discord), the lights spread evenly, and it fades at each
+  end. What sits between (a job, an update) hides the lights behind it; the
+  wire runs on under it. No light hangs behind the logo or tabs.
+- The lights are three soft golds, the launcher's own, small, and fade slowly
+  between 55 and 100 %. Never a blink.
+- As the wheel of discs turns, the snow drifts with it and falls faster, as the
+  wave does.
+- On desktop a click on a light rings it with the same soft glass sound and
+  sets it swinging on its short string. A click on a button or link never
+  does. Five of them unlock a game that is there to be found (INTEGRATION.md).
+- Turning it on or off never pops: the snow fades (1.2 s in, 0.7 s out), the
+  hat drops onto the logo and lifts off. The disc's lights come up as the
+  wheel brings a disc to the middle and go as it leaves.
+- The disc's lights lie inside the disc, so they move with it exactly. Their
+  strings always hang down on screen, even while the wheel tilts the disc.
+- Light on weak devices: the snow draws at most 30 frames a second and the
+  page sleeps between them (a timer, not a frame loop that skips). Its canvas
+  has at most 3 million pixels. If drawing gets slow or frames come late, the
+  snow thins out, down to 30 flakes. The disc's lights draw every frame only
+  while the disc moves or a light swings, else 30 a second. Resizing keeps
+  the flakes where they are.
+- When the window loses focus the snow slows to a stop in about a second and
+  nothing is drawn; hidden, it stops at once.
+- With the system's reduced motion on, the snow and the lights stand still.
 
 Each game has three pictures in `public/img/`, under the site's names (`rac1`,
 `gc`, `uya`, `deadlocked`, `size-matters`, `sac`), listed in `src/lib/media.ts`:
@@ -316,10 +395,15 @@ faded edges, so it only adds light.
 pictures; `python3 scripts/media.py still RECORDING GAME --at S` writes a
 picture, its tile (without a logo) and its thumbnail from a frame of a
 recording of your own play. `node scripts/steam_art.mjs` makes Steam's pictures
-of the launcher (`src-tauri/steam/`) again after `rac1-bg.webp` or the logo
-changes; `bash scripts/steam_game_art.sh` (ffmpeg) makes each game's own, for
-its entry from the game's page (`src-tauri/steam/games/<game>/`), from its
-picture and its name in Orbitron, after a game's picture changes.
+(`src-tauri/steam/`) again after a game's name, a colour or the logo changes.
+They look like openrac.dev, with no game pictures (user decision): the
+launcher's coal with the game's light (`--glow`) soft from the top, OpenRAC's
+logo, the lombax faint behind, and the game's name as the site writes a
+headline (Audiowide, its first part in gold). Only these pictures use
+Audiowide (`scripts/fonts/`); the launcher stays Inter only. A hero is the
+ground alone (Steam puts the logo picture on it: OpenRAC's logo over the
+game's name); a game's icon is the gold lombax on its ground. The script lists the old
+pictures' hashes in `core/src/steam_retired.txt`, so a player's Steam gets the new ones.
 
 The band shows no moving clip: one was planned (an animated WebP under the
 picture), and taken out on 2026-10-20 with the old `*-gameplay.gif` files,
@@ -343,21 +427,47 @@ there when it is added.
   its name, a number in `--font-head` and one line. The picked tile is
   `--on-fill` with its name in `--amber`; its panel opens under the row, full
   width.
+- The Logs panel reads like Saves: Delete all in its header, the last crash in
+  a card tinted `--err`, the list always open, Detailed logs as a settings
+  switch row. A notice beside cards has their 22 px inset.
 - The desktop's band (user decision): the name on the left, the actions in a
   column on the right: Play and its menu (48 px), under them Mods and Textures,
   half the column each (40 px, short names). No "Last played" line. On
   Android's Games tab the two switches also split the width of the buttons
   above them.
+- The year and region over a game's name (`RegionChip.svelte`, "2002 · PAL")
+  look the same on the desktop and Android. When two discs of the game are
+  known, it is a chip with a caret that opens the list of regions.
+  Beside it the renderer chip (`RendererChip.svelte`, "Vulkan") picks what the
+  game draws with: Automatic, Vulkan or OpenGL. On Android with an Adreno GPU the
+  same list has a "GPU driver" group (one chip, not two), and the chip reads
+  "Vulkan · Turnip". Its list is dense (32 px rows). The chips stand out of the line above and below, so the line
+  keeps 4 px more room under it than the words alone.
 - A state is a dot and a few words, or a tick; a pill only where a list of
   states has to be scanned (the developer pages, Tasks).
 - What only a contributor reads (serials, percentages, file names, paths) is
-  shown with developer tools on.
+  shown with Developer details on (Develop, Environment). Develop is always in
+  the header.
+- Settings has four tabs: General, Controls, Updates, Advanced. Folders are
+  not there: a game's Storage tile lists its space, its disc image per region
+  and every folder, and the game's menu has the same Storage tab. A new view
+  slides in when a tab or page inside Settings changes.
+- Storage rows keep one order: what the game needs, then what the player
+  added, then logs. Nothing is removed while a game runs: delete buttons are
+  off, and the game's own Storage tab has none.
+- A setting's row keeps its height when a note, a problem or a hint shows: the
+  one small line under the name changes, nothing moves. A number has a field
+  with small up and down buttons beside its slider.
 - A task done in a few steps in order is a numbered list (`ol.steps` in
   `app.css`: the Mods tab's level editor, models and textures): each step a
   row, its name and one line on the left, its controls on the right.
 - A page with several jobs gives each a tab of its own (the Mods tab: My
   mods, Level editor, Models and textures, Audio), so every one can be seen from the
   top; the main action stays in the page's head, above the tabs.
+- The save editors use Settings' tabs for their parts (`SaveEditorNav.svelte`),
+  one part at a time, with a count and the amber dot for changes. Advanced is
+  the last tab, there only with the Settings switch on. Short windows keep the
+  tabs in one row.
 - A setting is a row: its name and at most one short line on the left, its
   control on the right (`.setting` in `app.css`). On/off is a switch
   (`input.switch`), two or three choices a segmented control (`.segmented`),

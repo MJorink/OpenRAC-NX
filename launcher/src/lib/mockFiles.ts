@@ -1,4 +1,4 @@
-// The browser preview's Settings > Files places (core/src/files.rs) and keyboard shortcuts
+// The browser preview's Storage places (core/src/files.rs) and keyboard shortcuts
 // (core/src/key_shortcuts.rs), kept in memory. Values are taken as given; the real checks are the
 // core's.
 
@@ -115,6 +115,7 @@ const SHORTCUTS: [string, string, string, string][] = [
   ["frame_counter", "Frame counter", "Game", "F2"],
   ["enhanced_graphics", "Enhanced graphics", "Game", "F4"],
   ["texture_pack", "Show or hide the texture pack", "Game", "Ctrl+F2"],
+  ["photo_mode", "Photo mode", "Game", "Ctrl+F11,Ctrl+F12"],
   ["stats_panel", "Stats panel", "Developer", "F3"],
   ["record_diagnostics", "Record diagnostics", "Developer", "Ctrl+F3"],
   ["pause", "Pause and resume", "Developer", "F5"],
@@ -122,6 +123,11 @@ const SHORTCUTS: [string, string, string, string][] = [
   ["slower", "Slower", "Developer", "F7"],
   ["faster", "Faster", "Developer", "F8"],
   ["level_select", "Level select", "Developer", "F1"],
+  ["chat", "Open chat", "Multiplayer", "Enter"],
+  ["team_chat", "Team chat", "Multiplayer", "KeyT"],
+  ["quick_chat", "Quick chat", "Multiplayer", "KeyY"],
+  ["push_to_talk", "Push to talk", "Multiplayer", "KeyB"],
+  ["team_ping", "Team ping", "Multiplayer", "KeyG"],
 ];
 
 const bound = new Map<string, string>();

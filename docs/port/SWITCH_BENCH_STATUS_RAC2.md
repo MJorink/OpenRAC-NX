@@ -1,5 +1,7 @@
 # Switch performance: Going Commando, where it stands
 
+**Measured on v0.5.1. Launcher v1.3.0's renderer (Polaris) replaced what most of this tuned: see the top of
+[SWITCH_BENCH_STATUS.md](SWITCH_BENCH_STATUS.md) before using a number below.**
 How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines. Ratchet & Clank's page, with what was
 tried in the renderer both games share: [SWITCH_BENCH_STATUS.md](SWITCH_BENCH_STATUS.md) (read it before renderer work).
 ## Next step

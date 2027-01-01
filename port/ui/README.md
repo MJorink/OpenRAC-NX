@@ -17,6 +17,7 @@ section 6.
 - `openrac_ui_scissor`: the game's own 2D scissor, in its screen pixels.
 - `openrac_ui_image`: an image of one of the game's tables, through its adapter.
 - `openrac_ui_place_begin` / `_end`: nested HUD placement carried as native item data.
+- `openrac_ui_place_hold`: a part of a placement that stays in the picture's middle.
 
 ## Depends on
 
@@ -35,6 +36,6 @@ section 6.
 It checks adapter screen defaults, rejection of invalid dimensions, native texture flags,
 flat rectangles, nested HUD placement, recorder failures and full-target scissor requests.
 `renderer_gif_test` also checks native HUD-part grouping and displacement directly from recorder
-items, including centred/unplaced items and repeated finish, without any graphics packet input.
+items, including centred/unplaced items and repeated finish.
 `rac3_mp_images_test` checks Up Your Arsenal's multiplayer images as its SendImage copies hand them
 over and let go with the executable, and its 2D screen, origin and view corner.

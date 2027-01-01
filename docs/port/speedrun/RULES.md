@@ -53,7 +53,7 @@ Two independent reasons.
 | | |
 |---|---|
 | **No loading.** | The port reads no disc at runtime. The console's loading costs a PS2 run around eight minutes (<https://www.speedrun.com/rac1/guides/gnz18>). |
-| **60 Hz on PAL.** | The port runs the PAL game at 60 Hz (`port/game/common/main.cpp:138-142`); a PAL console runs it at 50 Hz. The game's own logic takes a different branch (`SetVideoModeTiming`, `games/rac1/decomp/src/game/mobyutil.c:1115-1136`) and different tricks become possible — the community's version-differences note says the Orxon 1 Clank proxy cannot be done at 50 Hz. |
+| **60 Hz on PAL.** | The port runs the PAL game at 60 Hz (`port/game/common/main.cpp:138-142`); a PAL console runs it at 50 Hz. The game's own logic takes a different branch (`set_video_timing`, `games/rac1/decomp/src/game/moby/mobyutil.c:924-946`) and different tricks become possible: the community's version-differences note says the Orxon 1 Clank proxy cannot be done at 50 Hz. |
 | **The build is a different program.** | OpenRAC is a decompilation recompiled for the PC, not the retail program. It is a different executable with the same behaviour, and the community's rule is about the game, not the executable. |
 
 So a port run is not a faster console run. It is a different race.
@@ -112,7 +112,7 @@ rules must be rewritten for the platform.
 | **"The run is timed from the video."** | The site's own rule. Stating it removes any argument about the timer. |
 | **"No save states, no re-recording, no frame advance."** | The site's rule, and it means the port's practice tooling is not a run tool. |
 | **"Video required; verification required."** | As on the console boards. |
-| **"The tick rate is 60 Hz; the PAL and NTSC-U discs are separate categories or a variable."** | The port runs both discs at 60 Hz, but the *discs* are different games in practice: different level scripts, different assets, different strats. The community's `Storage` variable (obsolete but still used) shows it already tracks such distinctions. |
+| **"The tick rate is 59.94 Hz; the PAL and NTSC-U discs are separate categories or a variable."** | The port runs both discs at 59.94 Hz, but the *discs* are different games in practice: different level scripts, different assets, different strats. The community's `Storage` variable (obsolete but still used) shows it already tracks such distinctions. |
 | **"The in-game timer may not be used for the hoverboard races."** | The console's races use the in-game timer, which the category rules mandate. In the port the game's tick count is exact and the mod can read it, so a race's time should be **the game's tick count**, not the game's own race timer. This needs a decision, because the in-game timer and the tick count are not the same measurement. |
 
 ### 3.3 What the port can offer a moderator that an emulator cannot

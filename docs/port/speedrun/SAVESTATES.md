@@ -1,12 +1,12 @@
 # Save states
 
-The port exposes generic snapshot primitives for an **optional RAC1 PAL/NTSC
-savestate mod**. Project Save Clank owns save/load policy, controls, slot files
-and labels. With that mod absent or disabled, the game follows its normal code
-path. The snapshot API supports warm restores and cross-launch restores made
-with the same exact OpenRAC build and matching disc. Cold restore means loading
-a state into a new process; it does not mean changing OpenRAC builds or game
-revisions.
+The port exposes generic snapshot primitives for an **optional savestate mod**,
+in Ratchet & Clank, Going Commando and Up Your Arsenal (single player), on every
+disc. The mod owns save/load policy, controls, slot files and labels: `save-states`
+in openrac-mods for all three games, or Project Save Clank for the first. With that mod absent or disabled, the game follows its normal code
+path. The snapshot API supports warm restores, restores in a later run (a cold
+restore: a new process), and restores in another OpenRAC build that makes the same
+kind of snapshot (section 4, "After an update"). The disc is always the same one.
 
 ## 1. What exists, and what it is not
 
@@ -23,7 +23,7 @@ easy to confuse.
 The RAM dump remains a debugging aid, not the mod's state format. The snapshot
 API captures backed guest regions, allocation maps, essential game/runtime
 fields, and the emulated IOP/interrupt state. The separate mod persists these
-opaque bytes. OpenRAC validates game, disc, and exact build identity before
+opaque bytes. OpenRAC validates the game, the disc and the kind of snapshot before
 accepting them.
 
 ## 2. Why a save state is unusually feasible here
@@ -119,7 +119,7 @@ static gaddr next = GUEST_STATICS;              // guest.cpp:176
 ```
 
 The translated game code caches them too: hostgen emits a per-call-site
-`static gaddr` (`port/tools/hostgen/lower.py:704-708`), and `GSTR` caches in
+`static gaddr` (`port/trespasser/translator/lower/lower.py:704-708`), and `GSTR` caches in
 `guest.h:140-147`.
 
 - **A warm restore** must keep newer guest static/string allocations at their
@@ -137,6 +137,10 @@ generation so each generated call site and `GSTR` refreshes its process-local
 address before use. Warm loads keep post-snapshot allocations and cached
 addresses intact.
 
+The mods' blocks (`openrac_guest_block`, 380 KB of main RAM at `GUEST_MOD_BLOCKS`)
+follow the same rules: the snapshot records each block's owner, name, address and
+size, and a warm load keeps the bytes of blocks made after it.
+
 ### 3.3 The renderer
 
 Most of the world's content is **derived from guest RAM every frame**
@@ -145,9 +149,9 @@ correct world. But four pieces of renderer state are not re-derivable:
 
 - the **texture pool** — the port's model of the GS's memory: uploads by base
   pointer, loaded CLUTs, placements, converted textures
-  (`port/renderer/textures/texture_pool.h:182-194`);
+  (`port/polaris/assets/textures/texture_pool.h:182-194`);
 - the **GIF/2D drawing registers**, which carry across frames
-  (`port/renderer/direct/direct.h:314-341`);
+  (`port/polaris/features/direct/direct.h:314-341`);
 - the **frame snapshot** the game reads back (the pause menu's picture over
   the frozen frame) (`direct.h:146-150`, `frontend.cpp:1326-1398`);
 - the frontend's **interpolation cache** and which level's geometry is
@@ -166,15 +170,14 @@ serialised and must not be: they are rebuildable from the pool and the level.
 
 ### 3.4 The audio
 
-`SoundPlayer` banks and master volume groups, and VAG streams (music and
+Sound banks and master volume groups, and VAG streams (music and
 speech), are host-side. The snapshot records loaded bank files, their game
 handles, and group volumes so a restored level does not use another planet's
 banks. It does not record active grain scripts, voices, or stream positions:
 
-- `port/audio/sound_player.h:131-143` — the voice and bank state;
-- `port/game/common/lib/sound_engine.cpp:84-100` — `Stream::position` is a
-  **sample offset** into the decoded track, which is the only faithful way to
-  resume music mid-track.
+- `port/taunter/control/snapshot.h`: what is recorded;
+- `port/taunter/streams/positions.h`: how far each stream is, a **frame** of the decoded track,
+  which is the only faithful way to resume music mid-track.
 
 **Restore:** the port rebuilds the saved banks under their original handles,
 restores group volumes, and stops transient voices and streams. The game's own
@@ -182,9 +185,10 @@ idea of "what is playing" is asked of the engine
 (`openrac_sound_playing`, `port/game/common/include/openrac/sound_engine.h:35`),
 so effects and music can restart from game logic. A song does not resume at its
 saved sample position.
+A help text of Up Your Arsenal that was on the screen closes soon after a load.
 
-The engine lock (`sound_engine.cpp:31`) excludes the audio thread while the
-bank set is replaced. Exact mid-sound restoration would also need to serialize
+The mixer's thread takes the new set at one frame of its mix, as any command of the game
+(`port/taunter/control/lanes.h`). Exact mid-sound restoration would also need to serialize
 grain scripts, voice envelopes, and each stream's decoded position.
 
 ### 3.5 Also worth knowing
@@ -219,6 +223,51 @@ so restoring does not re-run the restored tick's handlers.
 Hotkeys live in the separate mod (Shift + Numpad 0–9 saves, Ctrl + Numpad
 0–9 loads), and do not change F5 pause or F6 step.
 
+### Where a state goes back
+
+The game's C runs on the host's own stack, which a snapshot does not hold. So a
+state goes back only where the game's loop waits as it did when it was saved:
+
+- the host stack is as deep at the tick boundary as it was then
+  (`SavestateRuntime::stack_depth`, measured from where the program started);
+- the game says that the state's level fits (`openrac_game_snapshot_fits`). Going
+  Commando and Up Your Arsenal run each level's loop in its own call, so there it is
+  the same level only. The first game's loop is one for all of its levels;
+- no memory card command is on its way (`openrac_mc_busy`).
+
+Any other load is refused with nothing changed. To load a state of another level,
+a mod goes to that level first (`play_travel`, `play_start`), then loads it.
+
+What a game's host keeps outside guest memory it saves in
+`openrac_game_snapshot_state` and forgets in `openrac_game_snapshot_restored`.
+Statics of the port's own C (`openrac_guest_static`) keep this run's bytes in a cold
+load; anything game memory points at takes a static site
+(`openrac_guest_static_site`), which has the same address in every run.
+
+### After an update
+
+Most of a state does not depend on the build: guest memory has the PlayStation 2's
+own addresses, and strings and translated statics are found by their text and their
+site id. What does depend on it is replaced or left out when the header names
+another build:
+
+| What | In another build |
+|---|---|
+| The host stack's depth | Not compared. The state fits where the player had control when it was saved and has it now, in the same level. |
+| The game's stack frames, and the stack pointer | This run's stay: a build lays out its frames in its own way. |
+| The port's own statics (`openrac_guest_static`) | This run's stay, as in every cold load. |
+| A translated static | Found by its unit, function and name, not its place in the source. One the older build did not have, or of another size, starts over. |
+| Sound requests on their way | Kept by the name of the call that answers them (`OPENRAC_SND_ANSWER`). |
+
+`kSnapshotVersion` (`mods.cpp`) says which builds go together. **Move it on when an
+older state could not go on in the new build**: the snapshot's header, what a payload
+means, or how the port uses game memory in a level has changed. A payload of another
+size does it by itself. `openrac_api.savestate_format` gives mods the number, so a mod
+can say that a state is too old before it tries.
+
+This is as good as that rule is kept: no check can find every change of meaning.
+States are for practice; the memory card is what keeps a game.
+
 ## 5. A design
 
 ### The persistent state file (Project Save Clank)
@@ -229,7 +278,7 @@ openrac-savestate-<game>-<version>.state
 
 A small mod-owned header (disc, planet label, payload length and checksum)
 followed by OpenRAC's opaque snapshot payload. Slot naming and UI remain in the
-mod. The port header validates game, disc and exact OpenRAC build before any
+mod. The port header validates game, disc and kind of snapshot before any
 snapshot is applied. Allocation metadata records guest strings and stable
 hostgen static-local site IDs/addresses; these rebind process-local caches on
 the first call in the new process. The payload also carries the selected
@@ -250,13 +299,14 @@ struct SaveStateHeader {
 };
 ```
 
-This format is intentionally private and build-specific. A state is rejected
-after changing the executable build, selected disc, or game identity. The
+This format is private to the port. A state is rejected after changing the disc,
+the game, or to a build of another kind of snapshot. The
 snapshot restores game memory, tick/display state, allocator records, overlay
 program bytes, IOP/RPC/interrupt state, loaded sound banks and group volumes,
 and resets renderer/audio playback state for reconstruction. GPU resources,
 audio voices/stream positions, open memory-card handles, host file descriptors,
-window/device state, and external mod-owned state are not serialized. Therefore
+window/device state, and external mod-owned state are not serialized. Up Your
+Arsenal's multiplayer program has no snapshots. Therefore
 restored music may restart and memory-card operations already in flight are
 outside the supported save boundary.
 
@@ -299,19 +349,19 @@ the regression harness runs with `OPENRAC_UNCAPPED=1` and
 ## 6. Verdict
 
 Warm and cross-launch save/load are implemented as optional mod-facing
-infrastructure for RAC1 PAL and NTSC. The blob is private to an exact port
-build and disc, not a portable format across builds.
+infrastructure for Ratchet & Clank, Going Commando and Up Your Arsenal. The blob is private to the port and the disc.
+Builds of one `savestate_format` load each other's.
 
 | | |
 |---|---|
 | **Implemented** | Backed guest regions, stack pointer, tick/display state, allocation maps, selected overlay program bytes, IOP stash/RPC/interrupt state, overlay mirror and pacing rebase; renderer caches are invalidated and audio is stopped. |
 | **Mod-owned** | Persistent slot files, checksums, planet labels, Shift/Ctrl+Numpad 0–9 controls and the Savestates developer menu in `project-save-clank`. |
-| **Known limits** | States require the exact same OpenRAC build and disc. Audio resumes from the game's subsequent requests; exact stream position/voices, open memory-card handles and other mod-owned host state are not restored. |
-| **Out of scope** | Cross-build or cross-disc blobs, portable interchange formats, and exact host audio/device serialization. |
+| **Known limits** | States need the same disc and an OpenRAC build of the same `savestate_format`. Audio resumes from the game's subsequent requests; exact stream position/voices, open memory-card handles and other mod-owned host state are not restored. |
+| **Out of scope** | Cross-disc blobs, portable interchange formats, and exact host audio/device serialization. |
 
 The implementation uses the 4 GB reservation and the region map in `guest.h`;
 the runtime copies those regions and its associated allocation/service metadata
-while the mod stores the opaque build-specific blob.
+while the mod stores the opaque blob.
 
 ## 7. Related reading
 

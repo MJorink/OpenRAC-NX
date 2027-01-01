@@ -8,12 +8,13 @@
  * Evidence: the per-disc addresses are (documented) by those decompilations; the structure offsets
  * below are (assumed) where a comment gives no other source.
  */
-#ifndef KBM_DISCS_H
-#define KBM_DISCS_H
+
+#pragma once
 
 #include <stdint.h>
 
-typedef struct kbm_disc {
+/* One disc's addresses and function names, as the keyboard and mouse reads them. */
+struct KbmDisc {
     const char* version; /* openrac_api.version */
     /* The executable's: used as they are. */
     uint32_t hero;         /* the hero (Hero) */
@@ -42,6 +43,10 @@ typedef struct kbm_disc {
      * (update_menu_entry_actions). */
     const char* grid_update;
     const char* list_update;
+    /* The update of a choice list (update_menu_choice_list): rows of a label and a value, the
+     * selected one at +0x38. The Camera page's, and the pause Video page's and the mods' pause
+     * pages', which are copies of it. */
+    const char* choice_update;
     /* The executable's, through relocate_data: an item grid icon's width and height (two floats, in
      * the units of the frame the grid is laid out in; draw_menu_item_grid). */
     uint32_t grid_icon_size;
@@ -53,89 +58,96 @@ typedef struct kbm_disc {
     uint32_t vendor;
     /* The executable's, through relocate_data: the map screen's state (MapState, map_state.h). */
     uint32_t map_state;
-} kbm_disc;
+};
 
 /* A menu page (page_menu +4): its focused widget, its widgets, the widget it moves to next. */
-#define KBM_PAGE_FOCUS 0x40u
-#define KBM_PAGE_WIDGETS 0x44u /* 14 pointers, 0 for none */
-#define KBM_PAGE_WIDGET_COUNT 14
-#define KBM_PAGE_PENDING 0x80u
+#define OPENRAC_KBM_PAGE_FOCUS 0x40u
+#define OPENRAC_KBM_PAGE_WIDGETS 0x44u /* 14 pointers, 0 for none */
+#define OPENRAC_KBM_PAGE_WIDGET_COUNT 14
+#define OPENRAC_KBM_PAGE_PENDING 0x80u
 /* A widget: its rectangle on the screen, written each frame (x, y, w, h, s32), and a text list's
  * data (flags, items, the selected one). An item is 12 bytes, its s16 text 0 at the list's end. */
-#define KBM_WIDGET_RECT 0x18u
-#define KBM_LIST_FLAGS 0x30u
-#define KBM_LIST_ITEMS 0x34u
-#define KBM_LIST_SELECTED 0x40u
-#define KBM_LIST_ITEM_SIZE 12u
+#define OPENRAC_KBM_WIDGET_RECT 0x18u
+#define OPENRAC_KBM_LIST_FLAGS 0x30u
+#define OPENRAC_KBM_LIST_ITEMS 0x34u
+#define OPENRAC_KBM_LIST_SELECTED 0x40u
+#define OPENRAC_KBM_LIST_ITEM_SIZE 12u
+/* A choice list (MenuChoiceListData, games/rac1 pause.c): its rows at +0x34, 0x18 bytes each (a
+ * label, the value's address, its value names), ended by a row with no label; the selected row. */
+#define OPENRAC_KBM_CHOICE_ITEM_SIZE 0x18u
+#define OPENRAC_KBM_CHOICE_SELECTED 0x38u
 /* The links the d-pad moves the focus along (games/rac1 pause.c, MenuItemGridData and
  * MenuTextListData): an item grid's up, down, left and right; a text list's up and down. 0 for
  * none. */
-#define KBM_GRID_LINKS 0x4Cu
-#define KBM_GRID_LINK_COUNT 4
+#define OPENRAC_KBM_GRID_LINKS 0x4Cu
+#define OPENRAC_KBM_GRID_LINK_COUNT 4
 /* An item grid (MenuItemGridData, draw_menu_item_grid): its flags, margins (two floats), selected
  * cell, rows and columns; and the frame it is laid out in, its menu moby's (+0x14): the moby's
  * +0x78 points at it, whose +0x40 is its width and height (two floats). */
-#define KBM_GRID_FLAGS 0x30u
-#define KBM_GRID_MARGINS 0x34u
-#define KBM_GRID_SELECTED 0x3Cu
-#define KBM_GRID_ROWS 0x40u
-#define KBM_GRID_COLS 0x44u
-#define KBM_WIDGET_MOBY 0x14u
-#define KBM_MENU_MOBY_FRAME 0x78u
-#define KBM_FRAME_SIZE 0x40u
-#define KBM_LIST_UP 0x38u
-#define KBM_LIST_DOWN 0x3Cu
+#define OPENRAC_KBM_GRID_FLAGS 0x30u
+#define OPENRAC_KBM_GRID_MARGINS 0x34u
+#define OPENRAC_KBM_GRID_SELECTED 0x3Cu
+#define OPENRAC_KBM_GRID_ROWS 0x40u
+#define OPENRAC_KBM_GRID_COLS 0x44u
+#define OPENRAC_KBM_WIDGET_MOBY 0x14u
+#define OPENRAC_KBM_MENU_MOBY_FRAME 0x78u
+#define OPENRAC_KBM_FRAME_SIZE 0x40u
+#define OPENRAC_KBM_LIST_UP 0x38u
+#define OPENRAC_KBM_LIST_DOWN 0x3Cu
 
 /* The camera block (cameras): the current camera, and the follow camera's up. */
-#define KBM_CAMERAS_CURRENT 0x180u
-#define KBM_CAMERAS_UP 0x1B0u
+#define OPENRAC_KBM_CAMERAS_CURRENT 0x180u
+#define OPENRAC_KBM_CAMERAS_UP 0x1B0u
 /* A camera: its rows (+0 the way it looks, in first person), its type's state, its id (0 the
  * follow camera behind Ratchet, 4 the first-person view). */
-#define KBM_CAMERA_STATE 0x70u
-#define KBM_CAMERA_ID 0x86u
-#define KBM_CAMERA_FIRST_PERSON 4
+#define OPENRAC_KBM_CAMERA_STATE 0x70u
+#define OPENRAC_KBM_CAMERA_ID 0x86u
+#define OPENRAC_KBM_CAMERA_FIRST_PERSON 4
 /* The follow camera's state: the eye (where it was put last), the point it orbits, the orbit (from
  * that point to the eye) and its smoothed copy the eye is placed by; the tilt's eased target w and
  * its rate; the turn's and tilt's locks (bit 0: no turning by the stick, bit 1: the tilt held by
  * the game). */
-#define KBM_FOLLOW_EYE 0x00u
-#define KBM_FOLLOW_TARGET 0x90u
-#define KBM_FOLLOW_ORBIT 0x130u
-#define KBM_FOLLOW_ORBIT_SMOOTH 0x140u
-#define KBM_FOLLOW_TILT 0x1B0u
-#define KBM_FOLLOW_TILT_RATE 0x1B4u
-#define KBM_FOLLOW_LOCKS 0x1B8u
+#define OPENRAC_KBM_FOLLOW_EYE 0x00u
+#define OPENRAC_KBM_FOLLOW_TARGET 0x90u
+#define OPENRAC_KBM_FOLLOW_ORBIT 0x130u
+#define OPENRAC_KBM_FOLLOW_ORBIT_SMOOTH 0x140u
+#define OPENRAC_KBM_FOLLOW_TILT 0x1B0u
+#define OPENRAC_KBM_FOLLOW_TILT_RATE 0x1B4u
+#define OPENRAC_KBM_FOLLOW_LOCKS 0x1B8u
 /* The first-person view's state: how far it looks down (radians). */
-#define KBM_FIRST_PERSON_TILT 0x10u
+#define OPENRAC_KBM_FIRST_PERSON_TILT 0x10u
 
 /* The vendor's state (VendorMenu, vendor_menu.h): open (1) or not, the strip's slide, the
  * selected row, the purchase under way (0 none) and the rows. */
-#define KBM_VENDOR_STATE 0x00u
-#define KBM_VENDOR_OPEN 1
-#define KBM_VENDOR_SCROLL 0x4Cu
-#define KBM_VENDOR_CURSOR 0x58u
-#define KBM_VENDOR_PURCHASE 0x5Cu
-#define KBM_VENDOR_ROWS 0x210u
+#define OPENRAC_KBM_VENDOR_STATE 0x00u
+#define OPENRAC_KBM_VENDOR_OPEN 1
+#define OPENRAC_KBM_VENDOR_SCROLL 0x4Cu
+#define OPENRAC_KBM_VENDOR_CURSOR 0x58u
+#define OPENRAC_KBM_VENDOR_PURCHASE 0x5Cu
+#define OPENRAC_KBM_VENDOR_ROWS 0x210u
 
 /* The map screen's state (MapState): whether a map is there, the loaded map (-1 none), and each
  * map's zoom (0.65..4) and pan (16.15 fixed point, 0..0x10000000; update_map_zoom_and_pan). */
-#define KBM_MAP_READY 0x24u
-#define KBM_MAP_ZOOM 0xB4u
-#define KBM_MAP_PAN_X 0x104u
-#define KBM_MAP_PAN_Y 0x154u
-#define KBM_MAP_LOADED 0x228u
-#define KBM_MAP_COUNT 20
+#define OPENRAC_KBM_MAP_READY 0x24u
+#define OPENRAC_KBM_MAP_ZOOM 0xB4u
+#define OPENRAC_KBM_MAP_PAN_X 0x104u
+#define OPENRAC_KBM_MAP_PAN_Y 0x154u
+#define OPENRAC_KBM_MAP_LOADED 0x228u
+#define OPENRAC_KBM_MAP_COUNT 20
 
 /* In the hero, on both discs. */
-#define KBM_HERO_FACING 0x98u    /* f32: the way he faces (rot.z) */
-#define KBM_HERO_ITEM 0x10B8u    /* i32: the item in hand (items[0].item_id) */
-#define KBM_HERO_MOBY 0x2080u    /* u32: his moby; +0xE0 his up (the first person's turn's axis) */
-#define KBM_HERO_VEHICLE 0x20A4u /* u8: 0 on foot */
-#define KBM_HERO_PENDING 0x20B8u /* i32: the item to take next (what the Quick Select writes) */
+#define OPENRAC_KBM_HERO_FACING 0x98u /* f32: the way he faces (rot.z) */
+#define OPENRAC_KBM_HERO_ITEM 0x10B8u /* i32: the item in hand (items[0].item_id) */
+/* His moby (u32); its +0xE0 is his up (the first person's turn's axis). */
+#define OPENRAC_KBM_HERO_MOBY 0x2080u
+#define OPENRAC_KBM_HERO_VEHICLE 0x20A4u /* u8: 0 on foot */
+/* The item to take next (i32; what the Quick Select writes). */
+#define OPENRAC_KBM_HERO_PENDING 0x20B8u
 
-/* One field a line, in kbm_disc's order. */
+/* One field a line, in KbmDisc's order. */
 /* clang-format off */
-static const kbm_disc k_kbm_discs[] = {
+/* NOLINTNEXTLINE(readability-identifier-naming): test_kbm_discs.py reads the table by this name. */
+static const KbmDisc k_kbm_discs[] = {
     {"pal",
      0x0013F450u,
      0x00141FA0u,
@@ -152,6 +164,7 @@ static const kbm_disc k_kbm_discs[] = {
      "func_L00_002E9DC8",
      "func_0021C840",
      "func_0021BB90",
+     "func_002222F8",
      0x00160390u,
      0x0015F560u,
      0x0018D540u,
@@ -173,6 +186,7 @@ static const kbm_disc k_kbm_discs[] = {
      "FUN_L00_002e8918",
      "FUN_0021b858",
      "FUN_0021abf8",
+     "FUN_002212b8",
      0x00160290u,
      0x0015F460u,
      0x0018D440u,
@@ -198,6 +212,7 @@ static const kbm_disc k_kbm_discs[] = {
      "func_L00_002E82C0",
      "func_0021B350",
      "func_0021A6F0",
+     "func_00220DB8",
      0x00160250u,
      0x0015F460u,
      0x0018D3C0u,
@@ -219,6 +234,7 @@ static const kbm_disc k_kbm_discs[] = {
      "func_L00_002EA988",
      "func_0021D6A0",
      "func_0021CA48",
+     "func_002230E8",
      0x00160390u,
      0x0015F560u,
      0x0018D540u,
@@ -227,4 +243,98 @@ static const kbm_disc k_kbm_discs[] = {
 };
 /* clang-format on */
 
-#endif /* KBM_DISCS_H */
+/* The other menu widgets of Ratchet & Clank the mouse tells apart: a widget's update (+0), or for
+ * some its draw (+4). */
+enum KbmMenuFunction {
+    OPENRAC_KBM_FN_SOUND,
+    OPENRAC_KBM_FN_OPTIONS,
+    OPENRAC_KBM_FN_ICONS,
+    OPENRAC_KBM_FN_TEXT_DRAW,
+    OPENRAC_KBM_FN_SAVE,
+    OPENRAC_KBM_FN_LOAD,
+    OPENRAC_KBM_FN_SAVE2,
+    OPENRAC_KBM_FN_RING,
+    OPENRAC_KBM_FN_MISSIONS,
+    OPENRAC_KBM_FN_EPILOGUE,
+    OPENRAC_KBM_FN_SKETCHBOOK,
+    OPENRAC_KBM_FN_PLANET_HINTS,
+    OPENRAC_KBM_FN_QUIT,
+    OPENRAC_KBM_FN_PROMPT,
+    OPENRAC_KBM_FN_COUNT
+};
+
+#define OPENRAC_KBM_WIDGET_DRAW 4u
+
+struct KbmMenuFunctions {
+    const char* version;
+    const char* names[OPENRAC_KBM_FN_COUNT];
+};
+
+/* clang-format off */
+static const KbmMenuFunctions k_kbm_menu_functions[] = {
+    {"pal", {
+        "func_0021DB30", /* sound_options_menu */
+        "func_00221E60", /* update_menu_option_list */
+        "func_0021AD68", /* update_menu_icon_list */
+        "func_0021E4B0", /* draw_menu_text_list */
+        "func_00224040", /* saving_data_menu */
+        "func_002243E8", /* loading_data_menu */
+        "func_00224728", /* saving_data_menu2 */
+        "func_0021D7A0", /* update_menu_item_slots */
+        "func_0021D4C0", /* update_menu_mission_list */
+        "func_00222E98", /* update_menu_cycle_selection */
+        "func_00222DB0", /* handle_cyclic_menu_selection_input */
+        "func_002229B0", /* handle_menu_action_buttons */
+        "func_0021F898", /* draw_quit_game_menu */
+        "func_00222B98", /* draw_prompt_box */
+    }},
+    {"ntsc", {
+        "FUN_0021cb30", /* sound_options_menu */
+        "FUN_00220e28", /* update_menu_option_list */
+        "FUN_00219e10", /* update_menu_icon_list */
+        "FUN_0021d4a8", /* draw_menu_text_list */
+        "FUN_00222f88", /* saving_data_menu */
+        "FUN_002232d8", /* loading_data_menu */
+        "FUN_002235b8", /* saving_data_menu2 */
+        "FUN_0021c7a0", /* update_menu_item_slots */
+        "FUN_0021c4c0", /* update_menu_mission_list */
+        "FUN_00221e50", /* update_menu_cycle_selection */
+        "FUN_00221d68", /* handle_cyclic_menu_selection_input */
+        "FUN_00221968", /* handle_menu_action_buttons */
+        "FUN_0021e890", /* draw_quit_game_menu */
+        "FUN_00221b50", /* draw_prompt_box */
+    }},
+    {"pal1", {
+        "func_0021C628", /* sound_options_menu */
+        "func_00220928", /* update_menu_option_list */
+        "func_00219908", /* update_menu_icon_list */
+        "func_0021CFA0", /* draw_menu_text_list */
+        "func_00222A88", /* saving_data_menu */
+        "func_00222DD8", /* loading_data_menu */
+        "func_002230B8", /* saving_data_menu2 */
+        "func_0021C298", /* update_menu_item_slots */
+        "func_0021BFB8", /* update_menu_mission_list */
+        "func_00221950", /* update_menu_cycle_selection */
+        "func_00221868", /* handle_cyclic_menu_selection_input */
+        "func_00221468", /* handle_menu_action_buttons */
+        "func_0021E388", /* draw_quit_game_menu */
+        "func_00221650", /* draw_prompt_box */
+    }},
+    {"jp", {
+        "func_0021E990", /* sound_options_menu */
+        "func_00222C50", /* update_menu_option_list */
+        "func_0021BC50", /* update_menu_icon_list */
+        "func_0021F310", /* draw_menu_text_list */
+        "func_00224DD0", /* saving_data_menu */
+        "func_00225178", /* loading_data_menu */
+        "func_002254B8", /* saving_data_menu2 */
+        "func_0021E600", /* update_menu_item_slots */
+        "func_0021E320", /* update_menu_mission_list */
+        "func_00223C88", /* update_menu_cycle_selection */
+        "func_00223BA0", /* handle_cyclic_menu_selection_input */
+        "func_002237A0", /* handle_menu_action_buttons */
+        "func_002206B0", /* draw_quit_game_menu */
+        "func_00223988", /* draw_prompt_box */
+    }},
+};
+/* clang-format on */

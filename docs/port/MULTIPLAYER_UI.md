@@ -1,178 +1,731 @@
-# Native multiplayer screens
+# The online menus
 
-How OpenRAC draws the multiplayer menus' lists, staging room and scoreboards as native screens
-that look like the game's own, and how a server can change them. The core is
-[port/mpui](../../port/mpui/README.md); the games reach it through
-[openrac/mp_ui.h](../../port/game/common/include/openrac/mp_ui.h).
+How the menus of Up Your Arsenal's online play and Local Play are built, and how to change them: add
+a screen, a popup, a setting, a match option or a filter, and try it without a server or with two
+players on one computer.
 
-## 1. Shape
+The port draws these screens itself, in the game's own style: the disc's fonts, menu shapes and map
+pictures, on the native 2D layer. The game's lobby (level 39) still runs, unseen, and does
+the online work. Its own screens, the lobby's rules and the calls we make into it are in
+[MULTIPLAYER_LOBBY.md](MULTIPLAYER_LOBBY.md); the packets are in
+[MP_PROTOCOL.md](../../port/game/rac3-pal/docs/MP_PROTOCOL.md).
+
+- [1. Where to look](#1-where-to-look)
+- [2. How a frame works](#2-how-a-frame-works)
+- [3. Screens, popups and messages](#3-screens-popups-and-messages)
+- [4. Common changes](#4-common-changes)
+- [5. Laying out a screen](#5-laying-out-a-screen)
+- [6. The controls](#6-the-controls)
+- [7. Buttons, keyboard, mouse and touch](#7-buttons-keyboard-mouse-and-touch)
+- [8. The game's side](#8-the-games-side)
+- [9. Trying a change](#9-trying-a-change)
+- [10. Another game](#10-another-game)
+- [11. Not done yet](#11-not-done-yet)
+
+## 1. Where to look
+
+| To change | Open |
+| --- | --- |
+| A text, in any language | `port/mpui/words_table.cpp` |
+| What a screen shows and where | `port/mpui/front/screens/<screen>.cpp` |
+| A colour, a text height, a row's height, a speed | `port/mpui/front/theme.h` |
+| What a game tells the menus, what the menus ask for | `port/mpui/front/contract.h` |
+| What a value on a screen comes from | `port/game/rac3-pal/host/mp_front_state.c` |
+| What happens when the player chooses something | `port/game/rac3-pal/host/mp_front_drive.c` |
+| The options of a new game | `port/game/rac3-pal/host/mp_front_create.c` |
+| The online settings | `port/game/common/lib/mp_front_settings.c` |
+| The filters of FIND GAME and the host's rules | `port/game/rac3-pal/host/mp_filters.c`; the filters' rows `port/game/common/lib/mp_filter_rows.c` |
+| The made-up server the demo shows | `port/game/common/lib/mp_front_demo.c` |
+| Friends, clans and invitations as rows | `port/game/common/lib/mp_front_people.c` |
+| The pad, keyboard, mouse and touch | `port/game/common/lib/mp_front_input.c` |
+| Deadlocked's values, commands and new game | `port/game/rac4-ntsc/host/mp_front_state.c`, `_drive.c`, `_create.c` |
+
+The screens, all in `port/mpui/front/screens/`:
+
+| Screen | File | Opens from |
+| --- | --- | --- |
+| ONLINE PLAY, the menu | `online.cpp` | the login |
+| FIND GAME and its filters | `find.cpp` | the menu |
+| CREATE GAME | `create.cpp` | the menu |
+| LOBBY, the server's chat rooms | `lobby.cpp` | the menu |
+| FRIENDS, and inviting them | `friends.cpp` | the menu |
+| CLAN | `clan.cpp` | the menu |
+| STATS and SETTINGS | `stats.cpp` | the menu |
+| SERVERS | `servers.cpp` | the menu |
+| STAGING, a game's room, and the team and skin picker | `staging.cpp` | joining or creating a game |
+| GAME OVER, the results | `results.cpp` | the end of a match |
+| A player's card, reports, bans and mutes | `person.cpp` | any player's name |
+| Chat, quick chat, a line of text, yes or no | `popups.cpp` | several screens |
+| A server's rules, to accept or to read | `rules.cpp` | the way into a server, SERVERS |
+| A page the server describes | `server.cpp` | the menu, Select on other screens, or by itself |
+
+## 2. How a frame works
 
 ```
- server UI description (JSON, versioned)          game's lobby flow (level 39, translated)
-            |  UI packet (Server, id 10)                       |  screen ids, pad events, data
-            v                                                  v
- port/mpui  (openrac::mpui, C++, knows no game)       port/game/rac3-pal/host/mp_ui.c (C)
-   Description  -- parse + validate, vanilla default     binding: hooks, reads game data,
-   Model        -- tables of rows (games, players)       maps actions onto the game's own controls
-   Screen tree  -- components, layout, focus             skin: draws with level 39's own routines
-   Navigator    -- events -> focus, scroll, actions             ^
-            ^                                                  |
-            +---- C contract openrac/mp_ui.h (game/common/mp_ui.cpp) ----+
+ the game's memory, the server, the launcher's account
+        |  mp_front_state.c, _create.c, _records.c, _settings.c, _drive.c (messages)
+        v
+ openrac_front_state          plain C: everything the menus can show this frame
+        |  openrac_front_frame()
+        v
+ port/mpui/front              C++: draws the screen, reads the input, knows no game
+        |  openrac_front_take()
+        v
+ openrac_front_command        plain C: what the player asked for
+        |  rac3_front_command(), kept until the lobby can take it
+        v
+ mp_front_drive.c             carries it out: a lobby call, a packet, a saved setting
 ```
 
-- **Core** (`port/mpui/`, target `openrac_mpui`, layer 2, depends on `common` only): no drawing API,
-  no game address. Unit-tested on its own.
-- **Contract** (`port/game/common/include/openrac/mp_ui.h`, implemented in `game/common/mp_ui.cpp`):
-  C types only; the game's C feeds events and rows and gets back draw commands and actions.
-- **Per game**: a *skin* (fonts, colours, panel and highlight drawing, sounds, through the game's own
-  routines) and a *binding* (which game screen each native screen sits on, where its rows come from,
-  how each action reaches the game). rac4 writes only these two files.
+The rule that keeps this simple: **state goes in, commands come out.** A screen never calls the
+game and never changes the state it is given. It draws the state and sends a command; what the
+command changed shows in a later frame's state. The menus therefore run the same on a real server,
+on the demo's made-up one and in the unit test.
 
-## 2. Components (core)
+The layers inside `port/mpui/front`, each using only the ones below it:
 
-| Component | What | Scales by |
-|---|---|---|
-| `Screen` | title, a column of components, footer hints; replaces or overlays one game screen | |
-| `Label` / `Text` | a line or wrapped text (announcements, MOTD) | |
-| `Button` | Cross runs its action | |
-| `Choice` | Left/Right step values (game options, server options) | |
-| `Table` | rows x columns of a model table, a cursor, a window of `rows` visible, scroll arrows, "n / m" | any row count: window + L1/R1 pages |
-| `PlayerList` | a `Table` of the room's players (name, skill, team, skin, ready, ping) | 24+ |
-| `Scoreboard` | a `Table` sorted by a column, team groups | 24+ |
-| `Dialog` | modal message / yes-no over a screen | |
+| Layer | Files | What it does |
+| --- | --- | --- |
+| `screens/` | one file a screen | cuts the picture into areas, draws them, sends commands |
+| `Front` | `front.h` | which screen and popups are open, what they remember, the commands |
+| shared parts | `common.h`, `chrome.h` | names, team marks, chat, option lists, popups; the frame, boxes, headings |
+| `Ui` | `ui.h` | the controls and the selection |
+| `Painter` | `painter.h` | text, lines, fills, icons, pictures, clipping, fading |
+| `Canvas` | `canvas.h` | what a game implements; the unit test has one that records |
 
-Layout is a vertical stack in the game's 512x448 picture: each component asks the skin for its
-height (font line height, row pitch), the screen places them inside its panel rectangle. A table's
-visible rows = what fits (or the description's `rows`), never a fixed 8.
+`port/game/common/lib/mp_front.cpp` is the canvas on the native 2D layer. It also puts together the
+letters the disc's fonts lack (Polish, Czech, Turkish) from a base letter and its mark.
 
-## 3. Data model
+## 3. Screens, popups and messages
 
-`Model` holds named tables (`games`, `players`, `scores`, server-defined ones), each a list of rows of
-string cells keyed by column field (`name`, `players`, `map`, `mode`, `skill`, `team`, `skin`,
-`ready`, `ping`, ...), plus a stable row key (world id, client id) so the cursor stays on the same
-game or player when the list refreshes. The binding refills tables each frame (cheap: diffed by key).
+**The stage** says where the game is; `current_stage()` in `mp_front_state.c` reads it from the
+lobby's own screen:
 
-## 4. Navigation and input
+| Stage | When | The menus show |
+| --- | --- | --- |
+| `STAGE_NONE` | before the login, in a match | nothing: the game's own screens |
+| `STAGE_MENU` | logged in, or in local play, in no game | the screen the player opened, ONLINE PLAY first; CREATE GAME in local play |
+| `STAGE_ROOM` | in a game's room | STAGING |
+| `STAGE_RESULTS` | after a match | GAME OVER |
 
-Events are the game's own (`Up Down Left Right Cross Circle Triangle Square L1 R1 Start Select`); the
-binding converts the game's event (rac3: 0x00686138's codes) to them. The navigator moves focus over
-focusable components, the cursor inside a table (wraps, keeps it visible), L1/R1 page a table, and
-plays the skin's sounds (move, select, back, denied). An event the native screen does not use goes
-on to the game unchanged (Triangle back, Square, Start), so the original flow keeps working.
+`Front::follow_stage()` changes the screen when the stage changes. No command opens STAGING: joining
+a game changes the stage, and the screen follows.
 
-## 5. Server UI description (schema 1)
+**Local play** has the same CREATE GAME, STAGING and GAME OVER. `state.local` is 1 there, and a screen
+leaves out what needs a server: chat, invites, ready, cards, the host's rules. `mp_front_local.c`
+fills the room and works the game's own screens underneath. The second player keeps the game's
+buttons: Circle joins, Triangle leaves, L1/R1 change the team, L2/R2 the skin, left and right the
+profile.
 
-JSON, at most 32 KB, `"schema": 1`. Unknown keys are refused (a newer server's extras must bump
-`schema`), every string is limited (titles 40, labels 32, text 512 characters), counts capped
-(screens 16, columns 8, items 24, choices 16). A description that fails validation is dropped whole
-and the client keeps the vanilla one; the reason is logged.
+**Screens** are a stack. `front.open(screen)` puts one on top, `front.back()` removes it. Triangle
+that no control took calls `back()`, so a screen needs no code for it.
 
-```json
-{
-  "schema": 1, "name": "OpenRAC", "revision": 4,
-  "limits": { "max_players": 24 },
-  "text": { "motd": "Welcome", "announcements": ["Double XP weekend"] },
-  "modes": [ { "id": 2, "name": "SIEGE" }, { "id": 101, "name": "KING OF THE HILL", "base": 2 } ],
-  "maps":  [ { "id": 40, "name": "BAKISI ISLES", "modes": [1, 2, 3] } ],
-  "options": [ { "key": "no_v2s", "label": "WEAPON V2S", "choices": ["ON", "OFF"], "scope": "game" },
-               { "key": "vote_map", "label": "NEXT MAP", "choices": ["BAKISI", "HOVEN"] } ],
-  "screens": [
-    { "id": "game_list", "title": "FIND GAME", "rows": 10,
-      "columns": [ { "field": "name", "label": "GAME", "width": 50 }, { "field": "players", "label": "PLAYERS", "width": 20 } ] },
-    { "id": "staging", "rows": 12, "columns": [ ... ] },
-    { "id": "rules", "title": "SERVER RULES", "on": "lobby",
-      "items": [ { "kind": "text", "label": "No spawn camping" },
-                 { "kind": "button", "label": "ACCEPT", "action": "back" } ] }
-  ]
+**Popups** lie over the screen: `front.show(Popup::CHAT)`, `front.close_popup()`. The top one alone
+reads input. Two are ready-made, for any screen:
+
+```cpp
+// Asks for a line of text, then sends the command with it.
+front.ask("ADD A FRIEND", "Their name on this server.", {.kind = OPENRAC_FRONT_DO_ADD_FRIEND});
+
+// Asks yes or no, then sends the command.
+front.confirm("LEAVE GAME", "Your place goes to the next player.",
+              {.kind = OPENRAC_FRONT_DO_LEAVE_GAME});
+```
+
+**Messages** (`openrac_front_state::notice`) come from the game: an error, a question, a server's
+password, a wait with CANCEL. One shows at a time, over everything. In `mp_front_drive.c`, `say()`
+shows one and `wait_for()` starts a wait. Every message with a new `id` is a new message.
+
+**A server's rules** (`openrac_front_state::rules`) come from the game too, on the way into a server.
+They lie over everything but a message, and before the menus when the first login stops at them. The
+answer is `OPENRAC_FRONT_DO_ANSWER_RULES`.
+
+**The server's pages** are screens too, all with the number `OPENRAC_FRONT_PAGE`. What a server can
+put on one is in [MULTIPLAYER_LOBBY.md](MULTIPLAYER_LOBBY.md#4-what-a-server-describes).
+
+- `openrac_front_describe()` takes the description, which `mp_ui_server.c` gets from the server.
+- `ServerPages` (`server_pages.h`) keeps it, with what the player has set, and paces what goes back.
+- `screens/server.cpp` lays a page out as rows of one list and draws it with the usual controls.
+- `Front::run()` carries out an item's action. A `server:` action reaches the game as
+  `OPENRAC_FRONT_DO_SERVER`.
+- `Front::offer_page()` puts the page for a screen on its command bar, `online.cpp` in the menu.
+
+A new kind of item needs a reader in `port/mpui/description.cpp`, its drawing in `server.cpp`, the
+same check in the server's `PageSchema.java`, and a row in the table of kinds.
+
+**Invitations** (`invitation`) show on ONLINE PLAY, and as a card over the other screens; Select
+opens it.
+
+**What is kept.** `Memory` in `front.h` holds what a screen must remember between frames, such as
+the open tab. It is cleared when the menus go away: at the logout and when a match starts. Do not
+keep such things in a `static`: it would outlive the player's session.
+
+## 4. Common changes
+
+### A new text
+
+The menus, the messages and the match's HUD follow the game's language: English, French, German,
+Spanish and Italian on PAL, English, French and Spanish on NTSC-U.
+
+1. Write the text in English where it is shown, through `say()` (C++, `mpui/front/words.h`) or
+   `openrac_say()` (C, `mpui/words.h`). Labels of option rows and messages go through it already.
+2. Add its row to `port/mpui/words_table.cpp`, with all four translations. A text without a row
+   stays English in every language.
+3. Look at it in German and French, the longest: section 9.
+
+- **Values** go in `{0}`, `{1}`: `say("Joining {0}...", name)`. Never join a sentence from pieces;
+  the order of words differs.
+- **Counts** need two texts: `say_count(n, "{0} player", "{0} players")`.
+- **One English word with two translations** gets its place before a bar: `"maps|Any"` and `"Any"`.
+- Use the words the game itself uses for maps, modes and weapons, and say "tu", "du" and "tú".
+- What goes over the wire, into the log or into the settings stays English: translate where a player
+  reads it. Names and texts from players and servers are shown as they are.
+
+### Room for names
+
+A name, a server's text or a translation can be as long as its field. `Painter::text()` prints a long
+text narrower, then smaller, then with "...", so give every text its own area:
+
+- Two texts on one line share it by `second_width()` (`painter.h`): the second gets what it wants, and
+  the first keeps at least half.
+- Text in a box starts at `draw_text_box()` or `begin_message()`, never at the box's edge.
+- `test_long_texts_stay_apart` (`mpui_front_test`) fills every name to its last byte and fails when
+  two texts meet.
+
+### A new option of CREATE GAME
+
+In `mp_front_create.c`:
+
+1. Add its number to the `NEW_…` list and its value to `g_new`; set its first value in `KEPT` or `start()`.
+2. List it in `list_rules()`, `list_weapons()` or `list_advanced()`: `add()` with a label of ours,
+   or `add_named()` with one of the game's texts, which is then in the player's language.
+3. Change it in `rac3_front_create_step()`, or `rac3_front_create_text()` for a text.
+4. Send it. An option of the game's own goes to `write_block()` (what the match reads) **and**
+   `pack_options()` (what the list shows of the game). One the server checks is a host rule: see
+   the next part. Local play has its own place for it: `rac3_front_create_local()`.
+5. To keep it for the next game, local or online, add its row to `KEPT`. The name, the password and
+   the players on this screen are not kept.
+
+The screen needs no change: it draws whatever is listed. Rules that depend on the map or the mode
+(`has_siege()`, `wants_nodes()`) belong in small functions that both the list and the hosting ask.
+`g_new` keeps what the player chose even while the map rules it out.
+
+### A new filter, or a rule the host sets
+
+Both are rows of one table in `common/lib/mp_filter_rows.c`, for both games: `mp_filter_name()`,
+`mp_filter_value()` and `mp_filter_choice()` (with its default) with `host` 0 for the filters of
+FIND GAME and 1 for the host's rules. A row shows up at once in the filters, in CREATE GAME
+(PLAYERS), in SETTINGS and in the port's Multiplayer tab, and is saved.
+
+Rows are saved by their number (`game_list_filter_N`): **add new rows at the end**, or players'
+saved choices move to other rows. When the default is not 0, name the row in `filter_default()` in
+`mp_front_state.c` too, or the list says "filtered" when it is not.
+
+MAP, WITH FRIENDS ONLY and HIDE STARTED GAMES are not in the table: `mp_front_state.c` keeps them
+for the session only.
+
+### A new online setting
+
+The window adds Graphics, Enhanced, Game and Controls to the online tabs.
+`debug/online_settings.cpp` takes the rows from `menu_catalog.cpp`. The window supplies current
+values and applies the commands through `debug/menu_items.cpp` and `debug/menu_controls.cpp`.
+Keep each option's bounds, choices, availability and save action there. Add translations for its
+label, values and help to `mpui/words_table.cpp`. MORE SETTINGS opens the window for bindings,
+files and other editors. The window's own shortcut still works.
+
+For settings specific to multiplayer, follow the steps below.
+
+In `mp_front_settings.c`: a number in `enum setting_id`, before the headings, and a row in
+`options[]` with `SWITCH`, `CHOICE` or `SLIDER`:
+
+```c
+[SPEAKERS] = SWITCH(
+    DISPLAY, "game_voice_overlay", "SHOW SPEAKERS", "Show who is speaking during a game.", 1
+),
+```
+
+The game's code reads it with `openrac_game_option("game_voice_overlay", 1)`. Use the same key and
+the same default as the port's Multiplayer tab (`port/game/common/debug/voice.cpp`,
+`debug/chat.cpp`), so that both show one setting. `disabled()` returns the sentence shown when a
+setting cannot be used now. A choice needs its texts in `describe_option()`.
+
+### A new value on a screen
+
+1. Add the field to its struct in `contract.h`, with a comment that says its unit and what "not
+   known" looks like.
+2. Fill it in `mp_front_state.c`, in the matching `fill_…` function.
+3. Give the demo a value for it in `mp_front_demo.c`.
+4. Draw it.
+
+Every text in the state is UTF-8. Text from the game's memory is not: copy it with `copy_guest()`,
+or with `rac3_front_text()` for one of the game's numbered texts.
+
+### A new command
+
+1. Add it to `enum openrac_front_command_kind`, with a comment that says what `id`, `value`, `key`
+   and `text` hold. Add it at the end of its group; the numbers are not saved or sent anywhere.
+2. Send it: `front.send(OPENRAC_FRONT_DO_INVITE, 0, 0, person.key);`
+3. Carry it out in `mp_front_drive.c`: in `person_command()` when it is about a player, else in
+   `carry_out()`.
+4. Answer it in `rac3_front_demo_command()` when the demo should react.
+
+A `key` names a player, a server or a game while the lists change under the player. Turn it back
+with `rac3_front_player()`, `rac3_front_server()` or `rac3_front_world()`, and expect "gone".
+
+### A new screen
+
+1. `contract.h`: an `OPENRAC_FRONT_…` in `enum openrac_front_screen_id`, before
+   `OPENRAC_FRONT_SCREENS`.
+2. `front.cpp`: its title in `screen_title()` and its case in `Front::draw_screen()`.
+3. `front.h`: `void draw_news(Front& front, Area body);`
+4. `screens/news.cpp`, and the file in the `openrac_mpui` list of `port/CMakeLists.txt`.
+5. A way in: a row in `kCommands` in `screens/online.cpp`, with its sentence in `help_text()`.
+6. `mp_front_drive.c`, `open_screen()`: what to ask the server for when it opens.
+7. `mp_front_demo.c`: a row in `SCREENS`, so `OPENRAC_RAC3_FRONT_DEMO=news` opens it.
+
+The unit test draws every number up to `OPENRAC_FRONT_SCREENS`, so the new screen is tested, empty
+and full, at both widths, without a new line of test.
+
+A whole screen:
+
+```cpp
+// NEWS: the server's texts of the day, one row each.
+void draw_news(Front& front, Area body) {
+    const openrac_front_state& state = front.state();
+    Ui& ui = front.ui();
+    Area box = draw_box(ui, body);
+    box = draw_heading(ui, box, "NEWS");
+
+    const ListSpec spec{
+        .name = "news",
+        .count = state.news_count,
+        .key = [&](int n) { return state.news[n].key; },
+        .empty = "This server has no news.",
+    };
+    const ListResult list = ui.list(box, spec, [&](const ListRow& row) {
+        front.paint().text(
+            row.area.inset(theme::kPad, 0.0f),
+            state.news[row.index].title,
+            kBodyText,
+            row.item.focused ? theme::kBright : theme::kGold
+        );
+    });
+
+    if (list.chosen >= 0) {
+        front.send(OPENRAC_FRONT_DO_READ_NEWS, 0, 0, state.news[list.chosen].key);
+    }
+
+    ui.hints({{PRESS_ACCEPT, "READ", list.cursor >= 0}, {PRESS_BACK, "BACK"}});
 }
 ```
 
-Custom content sits on the game's own: a mode or map with `base` is a server's custom one that
-runs on that stock mode or level (a map's `modes` may force its mode). An option's `scope` says
-whose it is: `server` (the default) is the player's own choice, sent with `ACTION`; `game` is a rule
-of one game, which its host sets in the staging room and every member gets. These follow what the
-existing private servers for these games offer: custom modes over stock ones, custom maps loading a
-stock level, and a host-set block of game rules shared with the room (the Horizon Private Server
-project, https://github.com/Horizon-Private-Server/horizon-server and its UYA plugin, read for
-reference only; no code was taken). OpenRAC's descriptions carry them as data, never as code.
+### A new popup
 
-Actions are a closed set: `back`, `open:<screen>`, `game:<name>` (the binding's own: `join`,
-`select`, `ready`, `team`, `skin`, `start`, `leave`, `create`), `server:<key>` (sends `UI ACTION key value` to the
-server). Screens with an id the binding knows (`game_list`, `staging`, `scoreboard`) sit on the
-game's screen; others are extra native screens opened by `open:` or shown on a hook (`on`).
+1. `front.h`: a value in `enum class Popup` and `void draw_news_popup(Front& front);`
+2. `front.cpp`: its case in `Front::draw_popup()`.
+3. The function, in the file of the screen it belongs to, or in `popups.cpp`:
 
-**Vanilla fallback**: the client carries a built-in description equal to UYA's own layout (its
-columns, eight rows a page as the game shows, no extras). With no server description it is used,
-so a player sees the original screens.
+```cpp
+void draw_news_popup(Front& front) {
+    Ui& ui = front.ui();
+    Area area = begin_popup(front, "news", 380.0f, 160.0f, "NEWS");
+    front.paint().wrapped(area, front.memory().news, kBodyText, theme::kGold, 18.0f);
 
-**Wire** (Server, `:common` enums): packet `UI` (id 10), feature bit 32. Opcodes: `GET` (client:
-family) -> `DESCRIPTION` (server: revision int, JSON bytes), `ACTION` (client: key string, value
-int) -> `NOTICE` (server: text string, shown as a dialog) or a new `DESCRIPTION`. The server reads
-`ui/<family>.json` from `UI_DIRECTORY` (validated at start, rejected files logged), falling back to
-its built-in vanilla description.
+    ui.hints({{PRESS_BACK, "CLOSE"}});
 
-## Modal screens and notices
+    if (ui.take(PRESS_BACK)) {
+        ui.sound(SOUND_BACK);
+        front.close_popup();
+    }
 
-A screen opened by an `open:` action, or a server's `NOTICE`, is drawn modally over whatever is up,
-on a panel of its own (a field and a one-pixel edge in the game's colours). It takes every event; Back closes it, and the game's screen under it never sees the press.
-A notice is its text, wrapped, over an OK button.
+    ui.end_layer();
+}
+```
 
-## Trying descriptions and long lists
+Every popup answers Triangle itself and ends with `end_layer()`. Without the first the player is
+stuck in it; without the second everything drawn after it lands in its layer.
 
-`OPENRAC_RAC3_MP_UI=FILE` makes the lobby use a description file in place of the vanilla one until a
-server sends its own, and `OPENRAC_RAC3_MP_UI_MOCK=N` adds `N` made-up players to the staging and
-score lists, to try their paging past eight rows before the game's tables hold more
-([DEBUGGING.md](DEBUGGING.md)).
+### A new icon
 
-## 6. Binding to rac3's lobby (level 39, PAL; NTSC-U carried)
+Add it to `enum class Icon` in `icons.h`, before `COUNT`, and its SVG paths at the same place in
+`icons.cpp`. The sheet has 64 places, eight across. Draw it on a square of 24 units with lines
+about 2 wide, like the others, and look at it at 13 units: that is how large it is beside a text.
 
-| Hook (mp/libraries.tsv wrap) | Why |
-|---|---|
-| 0x00686138 menu event from the pad | read the event first: a native screen takes what it uses, the rest goes on; injects `Cross` for mapped actions |
-| 0x006862D0 screen manager update | after it, note the current screen id (mgr+0x1C0[mgr+0x270]) and hide the game widgets the native screen replaces |
-| 0x00686768 screen manager draw | hide the game widgets the native screen replaces for this draw alone, so the game's focus still reaches them |
-| 0x005D69C0 GUI element render | place the native cursor's bar (the game's own element) before it, print the native text after it |
+## 5. Laying out a screen
 
-Bound screens: staging (0x21: the player rows, widgets 0xF+n..0x57+n, become a `PlayerList` of up
-to 24 from the port's room, `host/mp_room.c`), the two game lists (0x0F, 0x19: widget 8 becomes a
-`Table` of the lobby's records) and the end-of-match scoreboard. JOIN on native row k sets the game
-list's cursor (widget vtable +0x88) and focus (screen+0x290 = 8), then injects Cross, so the game's
-own join path runs.
+The picture is 448 units high. It is 597.33 wide at 4:3 and up to 796.4 at 16:9, so every screen has
+to work at both. A unit is as wide as it is high. `front.wide()` tells whether there is room for a
+third column. A new screen gets `body`, the inside of the main panel.
 
-The staging room and the scoreboard are the room's, in every room on the PAL disc: its players
-(their names, clans, teams, skins and READY), READY on Circle, START (the Start button, or Cross on
-the game's START widget, which the room grants when every joiner is ready and then hands to the
-game's own START), the countdown and the results. The room's design is in
-[rac3-mp-wide-rooms.md](../handoff/notes/rac3-mp-wide-rooms.md) section 9. The binding's game
-actions for it: `game:select` on a staging row (the player's own row opens the description's
-`player` screen modally), `game:team` and `game:skin` (choices, their value the room's) and
-`game:ready`. A text item with a `key` is one the binding writes: the staging screen's `status`
-(`READY n/m`, `STARTING IN n`). For these the contract has `openrac_mp_ui_open_modal`,
-`openrac_mp_ui_set_value` (what a choice shows) and `openrac_mp_ui_set_text`.
+A screen cuts its area into pieces and never adds up coordinates itself:
 
-The end-of-match scoreboard is level 39's results screen (0x12), which the map hands its results in
-a core block (0x001FD7E8): with a description's `scoreboard` screen its rows become a `scores`
-table (name, score as kills less suicides, kills, deaths, team; best first) that scrolls and pages
-past eight; Cross and Triangle stay the game's (continue, leave).
+```cpp
+const Area left = body.cut_left(front.wide() ? 340.0f : 262.0f);
+body.cut_left(theme::kGap);        // the gap between two boxes
+const Area entry = body.cut_bottom(24.0f);
+```
 
-## 7. Drawing: one draw layer
+`cut_top`, `cut_bottom`, `cut_left` and `cut_right` return the piece and shrink the rest. `inset`
+returns a smaller copy. `draw_box()` draws a box and returns its inside, `draw_heading()` its
+heading, and `cut_tabs()` cuts the row of tabs off the top.
 
-The core draws through one layer the game supplies (`openrac_mp_ui_skin`): text, filled rectangles,
-the game's images (sprites, by the skin's own numbering) and the highlight bar, with the font's
-measures, the panel's colours and the menu sounds. Nothing in the core knows how they reach the
-screen, so a game's skin can move to the port's native 2D path without touching the screens.
+What makes a screen look like the game's own:
 
-rac3's skin today prints with level 39's FontPrint (font via FontSelect 0x00591BA0, widths
-FontTextWidth 0x00591F98) in the menus' gold 0x8066CCFF, focused pulse to 0x66D6EEFA over 0x25
-frames, disabled 0x80808080, and places the game's own highlight-bar element (0x00689F00); sounds
-are 0x00688340 (3 move, 4 select, 0x17 back). Rectangles are the port's GS-free 2D items
-(`openrac_game_ui_item`, through `openrac/ui.h`). Images draw nothing yet: no screen of the core
-asks for one (`Skin::sprite` has no caller), though level 39's HUD bank images they would draw
-from are kept as the game sent them (`host/textures.c`). Button tokens are the SDK 1.31
-characters (`\x10` Cross ...).
+- **The frame is the game's.** `draw_frame()` draws the disc's own plates and brackets, and
+  `begin_popup()` its popup panel. They stretch between their corners. Do not draw another frame.
+- **Gold on amber.** `theme.h` has every colour. Text is `kGold`, the selected row `kBright`, a
+  second thought `kMuted`. Green, orange and violet mean friends, trouble and whispers and nothing
+  else. A meaning never rests on a colour alone: teams have shapes too, a bad ping has fewer bars.
+- **Rows** are 22.5 units (`theme::kRow`), the game's own pitch, with a line under each.
+- **Two fonts.** `kHeadingText` is the wide capitals of the game's menus, for our own words.
+  `kBodyText` and `kSmallText` are the plain font, for everything players write: the wide one has
+  no small letters.
+- **One sentence of help.** The selected option explains itself in a box, in words a player uses.
+- **Text that may not fit** is cut with "..." by `paint().text()`. `draw_sliding()` slides it.
+  `paint().wrapped()` breaks it into lines. Try it with a 32-letter name.
+- **Movement** goes through `ui.glide()`, with the times in `theme.h`. A screen never waits for a
+  movement to end.
 
-## 8. rac4 reuse
+## 6. The controls
 
-rac4 adds `port/game/rac4-*/host/mp_ui.c` with its skin (its font and box routines) and binding
-(its screen ids and widget numbers). The core, the contract, the schema and the Server side are
-shared; the server keys descriptions by game family, so `rac4-*.json` sits beside `rac3-*.json`.
+A control is a call each frame: it draws itself, takes part in the selection, and returns at once
+what the player did with it. There are no control objects to create or destroy.
+
+| Call | Draws | Returns |
+| --- | --- | --- |
+| `ui.command(area, "FIND GAME")` | a menu's row, wide capitals in the middle | chosen |
+| `ui.action(area, "ADD FRIEND")` | the same from the left, for a player's card | chosen |
+| `ui.button(area, "OK")` | an answer of a message box, in capitals | chosen |
+| `ui.option(area, "MAP:", value)` | `MAP:  < Bakisi Isles >` | -1 or 1 for a step, 2 for Cross |
+| `ui.toggle(area, "FULL GAMES:", on)` | a switch | changed |
+| `ui.slider(area, "VOLUME:", share, step, "80%")` | a track | changed |
+| `ui.tabs(area, labels, current)` | tabs, on L1 and R1 | the tab shown |
+| `ui.list(area, spec, row)` | a list that scrolls, any length | the selected row, the chosen row |
+| `ui.reading(area, name, count, pitch, row)` | a text to read that scrolls, no selection | whether it is too long for the area |
+| `ui.text_field(area, "name", text, hint, most)` | a line to type in | finished |
+| `ui.item(id, area)` | the bar only, for a control of your own | focused, hovered, chosen |
+| `ui.hints({{PRESS_ACCEPT, "JOIN"}, …})` | the commands at the bottom | |
+
+`draw_options()` in `common.h` draws a whole list of `openrac_front_option`: CREATE GAME, the
+filters and the settings are that one call.
+
+Four things to know:
+
+- **Names must be different** within a screen. A control is known by its label or name; in a loop,
+  give the row's number or key too: `make_id("quick", n)`.
+- **Give a list a `key`** when its rows come and go, as players and games do. The selection then
+  stays on the same player when somebody above leaves.
+- **`take()` uses a press up.** `ui.take(PRESS_CIRCLE)` is true once, for the first who asks. Draw
+  the controls first and ask for the screen's own buttons after them.
+- **A command that cannot be used is shown, not hidden**: pass `enabled` as false. It turns grey and
+  makes the game's "no" sound.
+
+## 7. Buttons, keyboard, mouse and touch
+
+Every device moves the same selection. The prompts follow the device used last.
+
+| Button | Everywhere |
+| --- | --- |
+| Cross | choose |
+| Triangle | back, close |
+| L1, R1 | tabs, the page of a list or of a text |
+| L2 held | talk; with voice chat switched off, an offer to switch it on |
+| Select | open the invitation that waits |
+
+| Screen | Circle | Square | Start | Other |
+| --- | --- | --- | --- | --- |
+| ONLINE PLAY | your card | settings | | R1 joins the invitation |
+| FIND GAME | refresh | filters | | |
+| CREATE GAME | create | settings | create | |
+| SERVERS | refresh | favourite | its rules, or remove one you added | |
+| LOBBY | quick chat | the player's card | | L1, R1 the chat room |
+| FRIENDS | | add by name | | |
+| STAGING, CO-OP STAGING | ready | settings | start, for the host | R1 opens quick chat |
+| CLAN, STATS, CO-OP HOST | | settings | | |
+| Up Your Arsenal match pause | | settings | | Triangle returns to pause |
+| GAME OVER | play again | chat | play again | |
+
+On a keyboard: the arrows, Enter, Escape, Tab, Page Up and Page Down, Home and End; T opens the
+chat. The other buttons have keys too: F is Square, R Circle, G Start, Q and E are L1 and R1, V is
+L2, C is R2 and I is Select. A click or a tap chooses, the right button goes back, the wheel
+scrolls. Each command at the bottom can be clicked. While a text is typed the letters are letters,
+and with a pad the on-screen keys open.
+
+A screen gets all of this from the controls. It names presses (`PRESS_CIRCLE`), never a device's
+buttons.
+
+**The keys** are one table, `port/mpui/front/keys.h`: the key, its press, and the name a prompt
+gives it. They are the menus' own and do not follow the keys a player binds for play. While these
+menus read the keys and mouse directly, the keyboard table and the built-in mod keep them off the
+first player's pad. A pad press stops any key repeat. A click or a move of more than two picture
+units from the resting point gives the selection back to the mouse.
+
+L2 has two jobs. Where there is voice chat it talks, and R2 alone looks back through the chat.
+Elsewhere L2 and R2 look back and forward.
+
+## 8. The game's side
+
+All in `port/game/rac3-pal/host/`; the NTSC-U version builds the same files.
+
+| File | What it does |
+| --- | --- |
+| `mp_front.c` | the disc's fonts, the input, the frame |
+| `mp_front_pictures.c` | the maps' photos and plans and the menu's art, read from the disc |
+| `mp_front_shapes.c` | the game's menu shapes, posed |
+| `mp_front_state.c` | players, servers, games, the room, chat, the results |
+| `mp_front_create.c` | the game being made, and hosting it |
+| `mp_front_local.c` | local play: its room, its players, its commands |
+| `mp_front_records.c` | the player's record and the rankings |
+| `mp_front_settings.c` (common/lib) | the online settings |
+| `mp_front_drive.c` | the commands, the messages, the waits |
+| `mp_pause_hud.c` | the pause menu's way to the multiplayer settings |
+| `mp_loading.c` | a match's LOADING screen, over the game's sliding picture |
+| `mp_front_demo.c` (common/lib) | the made-up server |
+| `mp_ui.c` | where the lobby calls the above; with `mp_ui_*.c`, the game's own screens ([MULTIPLAYER_LOBBY.md](MULTIPLAYER_LOBBY.md#1-what-the-port-adds)) |
+
+**When a command runs.** The lobby's calls are safe only in its own update, when no screen of its is
+changing. So `rac3_front_command()` keeps commands (32 at most), and `rac3_front_update()` runs one
+per update once the lobby is quiet. Three do not wait: the answer to a message, CANCEL and the talk
+button.
+
+**Calls that take long.** Joining and creating a game draw frames until the server answers. Between
+`begin_call()` and `end_call()` the wait shows with CANCEL. `end_call()` also shows the reason when
+the server refuses.
+
+**The lobby's own questions.** The lobby still opens its message box and its keyboard, unseen.
+`mp_front_drive.c` replaces both (`mp_func_L39_006872E8`, `mp_func_L39_00687450`): the menus show the
+question, and the answer presses the lobby's button. A question of the lobby that you add no code
+for therefore still reaches the player.
+
+**Lists that keep fresh.** `refresh_lists()` asks again for the games and players of the open screen.
+`open_screen()` asks once when it opens. Neither asks for what no screen shows.
+
+**Friends, requests and the clan** come from the launcher, which answers from its own copy so the game
+never waits for the network. A reading of a copy older than 8 seconds makes the launcher renew it from
+the hub, on a thread of its own (`launcher/core/src/social/shared.rs`). `read_profile()` therefore
+reads twice, 1.5 seconds apart, every 10 seconds. A standalone run has no such lists.
+
+**Both versions of the game.** PAL and NTSC-U have different addresses:
+
+- Write an address as `RAC3_MADDR(0x00241460u)`, the PAL one. The build turns it into the other.
+- A file that uses `RAC3_PAL` includes `<rac3_version.h>` itself. Without it the PAL half is left out
+  without a word.
+- A call to a game function nobody called before (`mp_func_…`), or a new address, needs its NTSC-U
+  partner in `port/game/rac3-ntsc/release/mp_pairs.json`. Make it with
+  `port/trespasser/translator/match/rac3_mp_pairs.py`, which needs both discs' data. The NTSC-U build stops with
+  the name of the function when one is missing.
+- `mp_func_L39_006872E8` and its keyboard twin take their arguments in another order on NTSC-U.
+
+### The map behind the menus
+
+In **Graphics > Picture**, **Live map backdrop** changes the online menus immediately.
+Desktop starts with it on. Android, Low effects detail and installations without usable
+map exports keep the scrolling picture. Low detail preserves the player's saved choice.
+
+With extracted levels, the online front end visits Bakisi Isles through Marcadia Palace
+(levels 40 to 49), spending 23 seconds on each. CREATE GAME follows the current map option
+and staging follows the room's map. Each repeats its own flight. A missing selection uses
+the original image. The tour skips missing maps until the next visit. For a repeatable
+view, see [OPENRAC_RAC3_BACKDROP](DEBUGGING.md#environment-variables-the-probes).
+
+`rac3_front_draw()` calls `rac3_backdrop_draw(level)` after the game's scrolling image and
+before the first panel, with the level of the map the open screen shows. The hook anchors
+`openrac_frame_backdrop` at the lobby's list cursor. A frame with no request returns to
+the program's normal world, including a match on the map the menu was showing.
+
+The window reads a single successor on a worker. It keeps the current view until that
+read succeeds, fades the scenery through black during the upload, then brings the next
+view up under the panels. Only sky, terrain, ties and shrubs come from the map.
+`bake-inputs/gameplay.bin` supplies its atmosphere. On maps with an ocean object a
+static sheet at the exported waterline stands in for the water drawn during play.
+The lobby retains its own 2D and skin cameras. No map program runs in the menu.
+
+`host/mp_backdrop.c` stores five eye and aim pairs per map. A table of distances along
+the eye spline gives a constant travel speed. `rac3_mp_backdrop_test` checks the paths,
+the two tick rates, interrupted choices, missing data and long reads.
+
+### LOADING
+
+When the room starts its match, the game draws its own LOADING routine (`func_L39_0067A4E0`) while the
+map is read. `mp_loading.c` replaces what it shows:
+
+1. The game's sliding picture stays, with a third copy at the left, so it covers a wide window.
+2. `rac3_front_draw_loading()` draws the screen `OPENRAC_FRONT_MAP_LOADS` over it. The map and the
+   players are those of the room's last frame. The goal, the rules and the weapons come from the
+   game's own record of the match (`rac3_front_fill_loading()`): first the rules the game itself
+   lists, then the usual ones it leaves out.
+3. By now the match's level stands where the lobby's was. The four shapes of the frame are kept from
+   the lobby (`rac3_front_shapes_kept()`), and the pictures are the textures of the pack the game
+   loads for this screen. The weapons' symbols are among them only here, so the made-up LOADING of
+   the demo screens shows other pictures in their places.
+4. It reads no input. The front end is closed again before the match draws its first frame.
+
+Started without the menus (`rac3_front_loads()` returns 0), the game draws its own screen.
+
+### The HUD in a match
+
+A match does not use the menus' code: its HUD is the game's own, made of widgets, plus what the port
+adds. Each part goes out to the sides of a picture wider than 4:3 (the player's "HUD: Edges").
+
+| Part | Drawn by | Moved out by |
+| --- | --- | --- |
+| weapon, bars, timer, radar | the game's widgets | `hud.c`, around the draw of all of them |
+| health, map | the game's widgets | nothing: `hud.c` holds them in the middle, whatever they touch |
+| kill lines, who left | the game | `hud.c`, one by one |
+| chat, who is talking, voice warnings | `mp_chat_hud.c` | itself |
+| team shapes on the radar, pings | `mp_ping_hud.c` | itself |
+| scoreboard, composer, Players | `mp_chat_hud.c` | nothing: they stand in the middle |
+
+- Something new at a side of the picture adds `mp_hud_side(width)` to its place. It is 0 in a 4:3
+  picture, with "HUD: Centre", and in a split-screen view that has only part of the width.
+- `port/tools/game_checks/rac3/widgets.py` lists the game's widgets, with their places and anchors,
+  from a memory dump (`OPENRAC_DUMP_RAM`). Start there when one stands in the wrong place.
+- The maps share much of level 39's code. An address in it is found on a map through that routine's
+  copy there. When a map runs the wrong copy, a widget takes a neighbour's values;
+  `mp/copies.py` finds and corrects such pairs.
+
+## 9. Trying a change
+
+**The unit test**, seconds, no disc:
+
+```sh
+cd port
+cmake --build --preset release --target mpui_front && ctest --preset release -R mpui_front
+```
+
+It draws every screen at both widths, empty and full, presses buttons in every order, and fails when
+a text leaves the picture. Add a test when a screen sends a command that matters, as
+`test_an_admins_act_has_a_reason` does.
+
+**The demo**, no server and no second player. From the game's MULTIPLAYER menu, choose online play:
+
+```sh
+OPENRAC_RAC3_FRONT_DEMO=staging <the game>
+OPENRAC_RAC3_FRONT_DEMO=settings-graphics <the game>
+```
+
+The names are `online`, `servers`, `find`, `create`, `lobby`, `staging`, `results`, `friends`,
+`clan`, `stats`, `settings` and `page`, the first page of the description `OPENRAC_RAC3_MP_UI` names.
+With a game window, `settings-graphics`, `settings-game` and `settings-controls` open the matching
+tab. The demo reads and saves the same preferences as the game.
+Everything can be pressed; nothing reaches a server. `game_language = 2` in the settings
+file starts in French, 3 in Spanish, 4 in German, 5 in Italian.
+
+**Two players on one computer**, against a server of your own, about two minutes:
+
+```sh
+python3 port/tools/game_checks/rac3/online.py match \
+    --server-jar openrac-server.jar --exe <the game> --data <its data> --out run
+```
+
+One hidden client hosts, the other joins, and it fails unless both are in the match. `serve` and
+`play` run one client with presses of your choice: `play Nova "0:down,40:cross"` opens FIND GAME.
+Each client's log and pictures are in `run/<name>/`. `--env NAME=VALUE` sets a debug variable for
+both ([DEBUGGING.md](DEBUGGING.md)). `--help` says the rest.
+
+**Signed in.** Friends, clans, records and staff roles need an account, which the launcher holds.
+`play_signed` is the launcher's account code without its window. It goes in the game's place, and
+makes a profile of its own in `SIGNED_HOME` on the first run. With an empty `SIGNED_NAME` it makes
+none, and the game asks for one:
+
+```sh
+cargo build --manifest-path launcher/Cargo.toml -p openrac-launcher-core --example play_signed
+port/tools/game_checks/rac3/online.py play Clank "0:down,40:cross" --out run --data DATA \
+  --exe launcher/target/debug/examples/play_signed --env SIGNED_GAME=GAME --env SIGNED_NAME=Clank \
+  --env SIGNED_HOME=$PWD/run/clank --env SIGNED_HUB=PORT
+```
+
+`PORT` is the server's port plus 7. For staff roles, start the server with
+`SERVER_OWNER_KEY=KEY ADMIN_ACTIONS=true` in the environment; `play_signed` prints the account's
+public key after the profile opens.
+
+**Profile walk.** On a test build configured with `-DOPENRAC_PROFILE_CHECK=ON`, use
+`profile_walk.py` with a fresh disposable loopback hub, the default menus and a release build
+of `play_signed`. From the repository root run
+
+```sh
+python3 port/tools/game_checks/rac3/profile_walk.py --play-signed launcher/target/release/examples/play_signed \
+  --exe GAME --data DATA --version pal --hub PORT
+```
+
+The walk starts with an empty home. `OPENRAC_PRESS` chooses the network. The test pad then
+follows the profile pages, types on the on-screen keys, opens PROFILE on the online menu,
+logs out and restores the same profile. It checks the name on both visits and keeps the code
+in memory. Each milestone starts a new 60-second wait. On failure the driver reports the next
+step, the last visible page, the top disc screen and the state of the lobby, hub, cities and
+stats requests. It only prints known labels and counts. The walk can accept rules on the
+disposable server. Discard the server data afterwards. Normal builds omit the driver.
+
+**Voice.** `OPENRAC_VOICE_TONE=1` sends a tone in place of the microphone. What the other player hears
+is in a recording of the computer's own output; `OPENRAC_AUDIO_DUMP` leaves voices out. After a second the encoder
+takes a steady tone for background noise and sends only short bits of it: judge the first second. A
+hidden window talks only in a run with `OPENRAC_KEYS`.
+
+**The log.** `OPENRAC_RAC3_NET_LOG=1` prints what the menus did (`rac3: online: …`), and
+`OPENRAC_RAC3_MP_SCREENS=1` the lobby's own screen under them. Look at the second first when the
+menus do nothing: a command waits as long as the lobby has a popup open.
+
+**Before a pull request**, look at the screen itself:
+
+- at 4:3 and at 16:9;
+- in German and in French;
+- with nothing in its lists, and with more rows than fit;
+- with the longest names, and one in another alphabet;
+- with a pad, a keyboard and a mouse;
+- with an error: the server gone, a full game, a wrong password.
+
+Change `contract.h` only while no build of the game runs: the C and the C++ sides must be compiled
+from the same one.
+
+## 10. Another game
+
+`port/mpui/front` knows no game. Two use it: Up Your Arsenal and Deadlocked. Another one needs:
+
+1. an `openrac_front_host` (`openrac/mp_front.h`): its glyphs and kerning, its fonts' pages, its
+   pictures, its menu shapes; then `openrac_front_install()`;
+2. a call to `openrac_front_frame()` from its 2D pass, with the input (`mp_front_input.c`);
+3. code that fills `openrac_front_state`, and code that carries the commands out;
+4. a look: a row of `front/look.h`, with its colours, its frame, how it draws a box, and the widest
+   picture it fills. Up Your Arsenal's is in `chrome.cpp`, Deadlocked's in `look_deadlocked.cpp`.
+
+What a game does not have stays empty: a list with no rows shows its `empty` text, and `social` 0
+turns friends and clans off. `modes` lists the game's modes, one tab of FIND GAME each; with NULL
+they are Up Your Arsenal's three. Up to `OPENRAC_FRONT_TEAMS` (10) teams have a name and a colour.
+
+**Deadlocked** opens the menus in place of page 14 of its main menu: `mp_front.c` wraps
+`mp_menu_change_page`, keeps the page manager still meanwhile and lets the game draw its own
+background. The disc gives the fonts, the maps' photos, the names of maps, modes and skins, and the
+weapon icons. There is no hidden lobby behind it: `mp_front_drive.c` calls the port's own client
+(`mp_client.h`, `mp_match.h`).
+
+**Pictures of every page without the game.** `mpui_shots` draws the made-up server's pages with a
+small software renderer and Deadlocked's own fonts and pictures, read from your disc:
+
+```
+cmake --build build --target mpui_shots
+python3 extractor/extract.py pictures DISC.iso assets/rac4-pictures
+python3 port/tools/mpui_shots/pack.py DISC.iso assets/rac4-pictures PACK
+python3 port/tools/mpui_shots/sheet.py build/mpui_shots PACK OUT --widths 43,169,219 --language 1
+```
+
+`--only staging-full,results-teams` draws just those, `--touch` as a phone shows them. A name that ends
+in `-full`, `-alone` or `-teams` has 24 players: in two teams, without teams, in all ten.
+
+**Against a server on this computer**, still without the game. `rac4_mp_front_live_test` drives the same
+screens over the real client, one process for each console:
+
+```
+python3 port/tests/rac4_mp_front_live.py build/rac4_mp_front_live_test openrac-server.jar --only hub,staff
+```
+
+It starts the server itself (Python needs `cryptography`) and runs the hub's list and sign-in, a
+locked server, chat rooms, a room of 24, the staff's actions, and the ranking after a match.
+
+**A list with 24 rows** closes its rows up before it scrolls, but never under 25 units on a touch
+screen. STAGING, LOADING and GAME OVER do this.
+
+## 11. Not done yet
+
+- **The login and the profiles** are still the game's own screens.
+- **A server's pages** have no pictures.
+- **The menus' keys** cannot be changed by the player.

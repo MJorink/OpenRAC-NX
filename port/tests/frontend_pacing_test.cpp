@@ -2,20 +2,18 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The frontend's pacing arithmetic (game/common/frontend/pacing.h): the refresh a frame is shown
-// at, how far between ticks the scene is at a refresh for the PAL and NTSC tick rates, and when the
-// frame cap lets a frame start. Characterisation tests: they pin what the functions return, so a
-// change to them cannot move a value unseen. Each expected value is written as the arithmetic that
-// gives it. The clock is never read: every time is an offset from a fixed point.
+// at, how far between ticks the scene is at a refresh for the PAL and NTSC tick rates, how long a
+// picture lasts that a game may show for several ticks, and when the frame cap lets a frame start.
+// Characterisation tests: they pin what the functions return, so a change to them cannot move a
+// value unseen. Each expected value is written as the arithmetic that gives it. The clock is never
+// read: every time is an offset from a fixed point.
 
 #include <chrono>
 #include <cmath>
-#include <cstdio>
-#include <memory>
 
 #include "check.h"
 #include "game/common/frame_pacing.h"
 #include "game/common/frontend/pacing.h"
-#include "pacing_model.h"
 
 namespace {
 
@@ -25,12 +23,12 @@ using openrac::frontend::CapEdge;
 using openrac::frontend::frame_may_start;
 using openrac::frontend::kLagTicks;
 using openrac::frontend::kLowLatencyLagTicks;
+using openrac::frontend::may_skip_late_frame;
+using openrac::frontend::PictureClock;
 using openrac::frontend::present_lead;
 using openrac::frontend::shown_at;
 using openrac::frontend::tick_alpha;
 using openrac::frontend::tick_slip;
-using openrac::frontend::tick_frame_may_start;
-using openrac::frontend::tick_frame_tolerance;
 using std::chrono::duration;
 using std::chrono::duration_cast;
 using std::chrono::milliseconds;
@@ -66,29 +64,28 @@ bool near(float a, float b) {
     return (a > b ? a - b : b - a) <= kTolerance;
 }
 
-// With no refresh interval, or no swap that waited, a frame is shown when it is drawn.
-void test_a_frame_without_a_refresh_is_shown_when_drawn() {
-    const auto now = start();
-    CHECK(shown_at(now, kCost, 0.0, now - milliseconds(5)) == now + span(kCost));
-    CHECK(shown_at(now, kCost, kRefresh, steady_clock::time_point{}) == now + span(kCost));
+// A recording keeps every late picture, while ordinary play skips at most three in a row.
+void test_recording_keeps_late_frames() {
+    constexpr int kSkipLimit = 3;
+    constexpr auto kPeriod = milliseconds(20);  // One tick at 50 Hz.
+    constexpr auto kLate = kPeriod + milliseconds(1);
+
+    CHECK(!may_skip_late_frame(kPeriod, kPeriod, 0, false));
+
+    // Each of these frames could be dropped during ordinary play.
+    for (int skipped = 0; skipped < kSkipLimit; ++skipped) {
+        CHECK(may_skip_late_frame(kLate, kPeriod, skipped, false));
+        CHECK(!may_skip_late_frame(kLate, kPeriod, skipped, true));
+    }
+
+    CHECK(!may_skip_late_frame(kLate, kPeriod, kSkipLimit, false));
 }
 
-// A frame is shown at the first refresh after it is drawn, counted from the last swap that waited.
-void test_a_frame_is_shown_at_the_next_refresh() {
+// A frame is shown when it is drawn.
+void test_a_frame_is_shown_when_drawn() {
     const auto now = start();
-    // Drawn 5 + 4 = 9 ms after the last swap: the first refresh, 16.7 ms after it.
-    const auto swap = now - milliseconds(5);
-    CHECK(shown_at(now, kCost, kRefresh, swap) == swap + span(1 * kRefresh));
-    // Drawn 40 + 4 = 44 ms after it: the third refresh (44 / 16.7 = 2.64, rounded up).
-    const auto old_swap = now - milliseconds(40);
-    CHECK(shown_at(now, kCost, kRefresh, old_swap) == old_swap + span(3 * kRefresh));
-}
 
-// A frame drawn before the last swap's time is still shown no sooner than the refresh after it.
-void test_a_frame_is_shown_one_refresh_after_the_swap_at_least() {
-    const auto now = start();
-    const auto swap = now + milliseconds(10);
-    CHECK(shown_at(now, kCost, kRefresh, swap) == swap + span(1 * kRefresh));
+    CHECK(shown_at(now, kCost) == now + span(kCost));
 }
 
 // The scene is at the last tick until half a tick has passed, and at the kept one a tick later.
@@ -97,6 +94,7 @@ void test_the_alpha_is_held_at_the_edges_of_a_tick() {
     for (const int rate : kTickRates) {
         const duration<double> period{1.0 / rate};
         const auto tick = start();
+
         // Before the tick and up to the lag, 0.
         CHECK(tick_alpha(tick - milliseconds(1), tick, period) == 0.0f);
         CHECK(tick_alpha(tick, tick, period) == 0.0f);
@@ -113,6 +111,7 @@ void test_the_alpha_runs_over_a_tick() {
     for (const int rate : kTickRates) {
         const duration<double> period{1.0 / rate};
         const auto tick = start();
+
         // One tick on is half a tick past the lag: 0.5.
         CHECK(near(tick_alpha(tick + span(1.0 / rate), tick, period), 0.5f));
         // A quarter of a tick past the lag: 0.25.
@@ -127,6 +126,7 @@ void test_the_alpha_without_a_lag_reaches_the_kept_tick() {
     for (const int rate : kTickRates) {
         const duration<double> period{1.0 / rate};
         const auto tick = start();
+
         CHECK(tick_alpha(tick, tick, period, kLowLatencyLagTicks) == 0.0f);
         CHECK(near(tick_alpha(tick + span(0.5 / rate), tick, period, kLowLatencyLagTicks), 0.5f));
         CHECK(near(tick_alpha(tick + span(1.0 / rate), tick, period, kLowLatencyLagTicks), 1.0f));
@@ -158,6 +158,7 @@ void test_a_cap_holds_a_frame_until_it_is_due() {
 
         const auto step = span(1.0 / cap);
         const auto started = start();
+
         // The first capped frame drew in 1 ms: the next is due a step after it started.
         const auto due =
             openrac::frontend::frame_pacing::next_due({}, started, started + milliseconds(1), step);
@@ -171,42 +172,24 @@ void test_a_cap_holds_a_frame_until_it_is_due() {
 
 // With the lag, frames between ticks stop at the refresh the next tick is shown at that much later.
 void test_frames_between_ticks_stop_a_lag_after_the_next_tick() {
+    // PAL's tick and NTSC's.
     for (const int rate : kTickRates) {
         const duration<double> period(1.0 / rate);
         const auto next_tick = start() + span(period.count());
         const auto lagged = next_tick + duration_cast<steady_clock::duration>(period * kLagTicks);
-        CHECK(between_limit(next_tick, period, kLagTicks, kCost, kRefresh, start()) == lagged);
-        CHECK(between_limit(next_tick, period, kLagTicks, kCost, 0.0, {}) == lagged);
+
+        CHECK(between_limit(next_tick, period, kLagTicks, kRefresh) == lagged);
+        CHECK(between_limit(next_tick, period, kLagTicks, 0.0) == lagged);
     }
 }
 
-// Low-latency frames on a 120 Hz display with NTSC's 60 ticks a second, the swap counting the
-// refreshes: the tick's own frame is swapped 9 ms after the tick (its game logic and drawing), and
-// the next frame, due a refresh after the tick and costing 4 ms, is for the refresh 17.3 ms after
-// it, past the next tick but before the next tick's own frame (at 25.6 ms). It is drawn: left out,
-// the display showed one frame a tick (60 frames a second), the regression this pins.
-void test_low_latency_frames_reach_the_refresh_before_the_next_tick_frame() {
-    constexpr double kFast = 1.0 / 120.0;
-    const duration<double> period(1.0 / 60.0);
-    const auto tick = start();
-    const auto next_tick = tick + span(period.count());
-    const auto swap = tick + span(0.009);
-    const auto display = shown_at(tick + span(kFast), kCost, kFast, swap);
-    CHECK(display == swap + span(kFast));
-    CHECK(display > next_tick);
-    const auto limit = between_limit(next_tick, period, kLowLatencyLagTicks, kCost, kFast, swap);
-    CHECK(display < limit);
-    // The next tick's own frame's refresh is the limit: a frame for it would be shown with it.
-    CHECK(limit == shown_at(next_tick, kCost, kFast, swap));
-    CHECK(!(shown_at(next_tick - span(0.001), kCost, kFast, swap) < limit));
-}
-
-// Low-latency frames without a refresh to count from stop at the next tick, as before.
-void test_low_latency_frames_without_refreshes_stop_at_the_next_tick() {
+// Low-latency frames stop at the next tick when its own frame's time is not known.
+void test_low_latency_frames_stop_at_the_next_tick() {
     const duration<double> period(1.0 / 60.0);
     const auto next_tick = start() + span(period.count());
-    CHECK(between_limit(next_tick, period, kLowLatencyLagTicks, kCost, 0.0, start()) == next_tick);
-    CHECK(between_limit(next_tick, period, kLowLatencyLagTicks, kCost, kRefresh, {}) == next_tick);
+
+    CHECK(between_limit(next_tick, period, kLowLatencyLagTicks, 0.0) == next_tick);
+    CHECK(between_limit(next_tick, period, kLowLatencyLagTicks, kRefresh) == next_tick);
 }
 
 // The render thread on Vulkan, whose swaps do not tell the refreshes, on a 120 Hz display at 60
@@ -220,23 +203,23 @@ void test_render_thread_frames_reach_the_refresh_before_the_next_tick_frame() {
     const auto next_tick = start() + span(period.count());
     const double first_shown = 0.0092;
     const auto display = start() + span(first_shown + kFast);
+
     CHECK(display > next_tick);
-    const auto limit =
-        between_limit(next_tick, period, kLowLatencyLagTicks, kCost, kFast, {}, first_shown);
+    const auto limit = between_limit(next_tick, period, kLowLatencyLagTicks, kFast, first_shown);
+
     CHECK(display < limit);
     // Half a refresh before the next tick's own frame: a frame for that refresh is left out.
     CHECK(limit == next_tick + span(first_shown - kFast / 2.0));
     CHECK(!(next_tick + span(first_shown) < limit));
     // Its own frame shown less than half a refresh after the tick: the next tick is the limit.
-    CHECK(
-        between_limit(next_tick, period, kLowLatencyLagTicks, kCost, kFast, {}, 0.003) == next_tick
-    );
+    CHECK(between_limit(next_tick, period, kLowLatencyLagTicks, kFast, 0.003) == next_tick);
 }
 
 // Held by its start, a frame starts at its time; held by its showing, its lead before it, the lead
 // being its cost, three times its spread and half a millisecond, no more than the cap's frame.
 void test_a_frame_held_by_its_showing_starts_its_lead_early() {
     const auto due = start();
+
     CHECK(cap_start(CapEdge::Start, due, 0.003) == due);
     CHECK(cap_start(CapEdge::Present, due, 0.003) == due - span(0.003));
     CHECK(cap_start(CapEdge::Present, {}, 0.003) == steady_clock::time_point{});
@@ -248,6 +231,7 @@ void test_a_frame_held_by_its_showing_starts_its_lead_early() {
 // tick, or what leaves the tick's work done by half a tick after its time, the least of them.
 void test_the_tick_waits_for_a_frame_no_longer_than_its_work_allows() {
     const double period = 1.0 / 60.0;
+
     CHECK(tick_slip(1.0 / 144.0, period, kLagTicks, 0.001) == 1.0 / 144.0);
     CHECK(tick_slip(1.0 / 60.0, period, kLagTicks, 0.0) == 0.5 * period);
     CHECK(
@@ -257,357 +241,274 @@ void test_the_tick_waits_for_a_frame_no_longer_than_its_work_allows() {
     CHECK(tick_slip(1.0 / 144.0, period, kLowLatencyLagTicks, 0.001) == 0.0);
 }
 
-// ---- Session 55: the tick's own frame against the frame cap ----
+// A picture every `ticks` ticks, each as many units further, shown at `rate` refreshes a second:
+// every frame has moved on by the time since the last one, across all of the picture's ticks, with
+// the refreshes' `jitter` in seconds too. Each picture is seen a little after its tick was due.
+// `counted`: a tick without a picture is a frame of the run.
+void check_long_picture_motion(int ticks, int rate, double jitter, bool counted) {
+    constexpr double kTicks = 60.0;
+    constexpr double kSeen = 0.006;
+    const duration<double> period(1.0 / kTicks);
+    const duration<double> seen(kSeen);
+    const auto gap = static_cast<std::uint64_t>(counted ? ticks : 1);
+    PictureClock clock;
 
-// The tick frame's tolerance: half a cap frame when the cap is at least the tick rate and no frame
-// was drawn between ticks since; the 1 ms otherwise.
-void test_the_tick_frame_tolerance() {
-    const duration<double> t60{1.0 / 60}, t50{1.0 / 50};
-    const auto ms1 = steady_clock::duration(milliseconds(1));
-    CHECK(tick_frame_tolerance(60.0, t60, false) == span(1.0 / 120));
-    CHECK(tick_frame_tolerance(60.0, duration<double>(0.016666), false) == span(1.0 / 120));  // tick_pacing's 16666 us
-    CHECK(tick_frame_tolerance(60.0, t50, false) == span(1.0 / 120));
-    CHECK(tick_frame_tolerance(120.0, t60, false) == span(1.0 / 240));
-    CHECK(tick_frame_tolerance(144.0, t50, false) == span(1.0 / 288));
-    CHECK(tick_frame_tolerance(30.0, t60, false) == ms1);  // a cap under the tick rate chooses ticks
-    CHECK(tick_frame_tolerance(30.0, t50, false) == ms1);
-    CHECK(tick_frame_tolerance(60.0, t60, true) == ms1);   // a frame between ticks took the slot
-    CHECK(tick_frame_tolerance(0.0, t60, false) == ms1);
-    CHECK(tick_frame_tolerance(60.0, duration<double>(0.0), false) == ms1);
-    CHECK(tick_frame_tolerance(1000.0, t60, false) == ms1);  // never under the 1 ms
+    // A picture before the first refresh, held as long as the others: from then on it is known.
+    CHECK(!clock.capture(true, 1, start() - span(ticks / kTicks), period, seen));
 
-    const auto now = start();
-    CHECK(tick_frame_may_start(0.0, now + std::chrono::seconds(1), now, t60, false));
-    CHECK(tick_frame_may_start(60.0, steady_clock::time_point{}, now, t60, false));
-    CHECK(tick_frame_may_start(60.0, now + milliseconds(8), now, t60, false));
-    CHECK(!tick_frame_may_start(60.0, now + milliseconds(9), now, t60, false));
-    CHECK(!tick_frame_may_start(60.0, now + milliseconds(8), now, t60, true));
-    CHECK(!tick_frame_may_start(30.0, now + milliseconds(2), now, t60, false));
-    CHECK(tick_frame_may_start(30.0, now + milliseconds(1), now, t60, false));
-}
-
-namespace pm = pacing_model;
-
-// The busiest second's frame starts (what the cap holds; a second's window holds both ends, so a
-// steady 60 a second counts 61).
-int most_starts_in_a_second(const pm::Result& r) {
-    int most = 0;
-    std::size_t j = 0;
-    for (std::size_t i = 0; i < r.starts.size(); ++i) {
-        while (r.starts[i] - r.starts[j] >= std::chrono::seconds(1)) {
-            ++j;
-        }
-        most = std::max(most, static_cast<int>(i - j + 1));
+    for (int held = 1; held < ticks; ++held) {
+        CHECK(!clock.hold());
+        CHECK(clock.stands());
     }
-    return most;
-}
 
-// The shortest gap between two frame starts, in ms.
-double closest_starts(const pm::Result& r) {
-    return pm::minimum(r.gaps(1, true));
-}
+    int tick = -1;
+    float shown = 0.0f;
+    double last = 0.0;
 
-// Session 54's gameplay, as the log shows it: cap 60, ticks 60, vsync 0, the render thread, between
-// frames declined (behind), each tick's work 2.5-11 ms, its render job 3-5 ms with a 12 ms one now
-// and then, and a 40 ms tick every 150 (a hitch: the cap's schedule then starts from a late frame).
-pm::Config session54(bool reference, std::uint32_t seed, int hitch_ms = 40) {
-    pm::Config c;
-    c.reference = reference;
-    auto work = std::make_shared<pm::Lcg>(seed);
-    auto render = std::make_shared<pm::Lcg>(seed + 100);
-    c.work = [work, hitch_ms](int i) {
-        return i % 150 == 75 ? steady_clock::duration(milliseconds(hitch_ms)) : work->us(2500, 11000);
-    };
-    c.render = [render](int i) { return i % 37 == 0 ? steady_clock::duration(milliseconds(12)) : render->us(3000, 5000); };
-    return c;
-}
+    // A second of refreshes, the first a little after a picture is seen.
+    for (int n = 0; n < rate; ++n) {
+        const double time = (n + 0.3) / rate + jitter * ((n * 7) % 5 - 2);
 
-// The old rules reproduce what session 54 counted: tick frames held back after a hitch, some never
-// drawn (declined behind), the others drawn late. The new ones hold back only the tick run at once
-// after a late one, whose frame the next tick's replaces; none is declined; the swaps are more even.
-void test_session54_tick_frames_held_back_and_lost() {
-    for (const std::uint32_t seed : {1u, 2u, 3u}) {
-        const pm::Result old = pm::run(session54(true, seed), 3600);
-        const pm::Result now = pm::run(session54(false, seed), 3600);
-        std::printf("session54 model seed %u: reference drawn %d deferred %d lost %d (behind %d) p95 %.1f ms; "
-                    "new drawn %d deferred %d lost %d (next tick %d) p95 %.1f ms\n",
-                    seed, old.drawn, old.deferred, old.lost(), old.lost_behind, pm::p95(old.gaps(60)),
-                    now.drawn, now.deferred, now.lost(), now.lost_superseded, pm::p95(now.gaps(60)));
-        CHECK(old.lost_behind > 0);             // the drops the log counted, reproduced
-        CHECK(old.deferred > 600);              // and the held-back frames drawn late
-        CHECK(now.lost_behind == 0);
-        CHECK(now.lost_worker == 0 && now.lost_late == 0);
-        CHECK(now.deferred <= 2 * (3600 / 150) + 2);  // the catch-up ticks after each hitch only
-        CHECK(now.lost() == now.lost_superseded);
-        CHECK(now.lost() <= old.lost() + 2);
-        CHECK(pm::p95(now.gaps(60)) < pm::p95(old.gaps(60)) - 5.0);
-        CHECK(most_starts_in_a_second(now) <= 61);  // never above the cap
-        CHECK(closest_starts(now) >= 1000.0 / 120 - 2.0);
-        // The game's time is the tick schedule's either way: the same ticks in the same time.
-        CHECK(now.tick_starts.back() - now.tick_starts.front() == old.tick_starts.back() - old.tick_starts.front());
-    }
-    // A shorter hitch (25 ms): the old rules still lose frames to the decline; the new lose at most
-    // one in the whole run.
-    for (const std::uint32_t seed : {1u, 2u}) {
-        const pm::Result old = pm::run(session54(true, seed, 25), 3600);
-        const pm::Result now = pm::run(session54(false, seed, 25), 3600);
-        std::printf("session54 model, 25 ms hitches, seed %u: lost %d -> %d, deferred %d -> %d\n", seed,
-                    old.lost(), now.lost(), old.deferred, now.deferred);
-        CHECK(old.lost() >= 3);
-        CHECK(now.lost() <= 1);
-        CHECK(now.lost() < old.lost());
-    }
-}
+        // The ticks up to this refresh: a picture, then none.
+        while (tick < static_cast<int>(time * kTicks)) {
+            ++tick;
 
-// One stall of any length, then even ticks with time to spare: the frames are even again half a second
-// later. Left the phase the stall gave it, the cap's schedule stood half a step from the ticks after
-// some of them, and drew and held back their frames in turn (dk-69 on Veldin, ticks 1151 to 1294).
-void test_the_cap_comes_back_to_the_ticks_after_a_stall() {
-    int uneven_before = 0;
-    for (int stall_us = 17000; stall_us <= 120000; stall_us += 500) {
-        for (const bool pull : {false, true}) {
-            pm::Config c;
-            c.pull = pull;
-            auto work = std::make_shared<pm::Lcg>(static_cast<std::uint32_t>(stall_us));
-            c.work = [work, stall_us](int i) {
-                return i == 75 ? steady_clock::duration(std::chrono::microseconds(stall_us)) : work->us(3000, 4500);
-            };
-            const pm::Result r = pm::run(c, 400);
-            const std::vector<double> gaps = r.gaps(120, true);
-            const bool even = pm::maximum(gaps) < 19.0 && pm::minimum(gaps) > 14.0;
-            if (pull) {
-                CHECK(even);
-                CHECK(most_starts_in_a_second(r) <= 62);
-            } else if (!even) {
-                ++uneven_before;
+            if (tick % ticks == 0) {
+                CHECK(clock.capture(true, gap, start() + span(tick / kTicks), period, seen));
+                CHECK(clock.several_ticks());
+            } else {
+                CHECK(clock.hold() && !clock.stands());
             }
         }
+
+        const float from = static_cast<float>(tick - tick % ticks);
+        const float place =
+            from + static_cast<float>(ticks) * clock.alpha(start() + span(kSeen + time));
+
+        // The picture kept at tick 0 starts at 0, a unit a tick.
+        CHECK(std::abs(place - shown - static_cast<float>((time - last) * kTicks)) < 1e-3f);
+        shown = place;
+        last = time;
     }
-    std::printf("one stall: uneven after it without cap_pull for %d of 207 lengths\n", uneven_before);
-    CHECK(uneven_before > 0);
 }
 
-// Ticks whose picture is done a little before or after the next tick's time (Veldin's heavier
-// stretches: about 8.3 ms to the frame's start, 8.3 ms to record it): with the grace the swaps are even,
-// without it many wait out the next tick. The game's time stays the schedule's.
-void test_a_picture_just_late_is_shown_before_the_tick() {
-    CHECK(openrac::frontend::picture_grace(60.0, duration<double>(1.0 / 60)) == span(0.15 / 60));
-    CHECK(openrac::frontend::picture_grace(60.0, duration<double>(1.0 / 50)) == steady_clock::duration::zero());
-    CHECK(openrac::frontend::picture_grace(120.0, duration<double>(1.0 / 60)) == steady_clock::duration::zero());
-    CHECK(openrac::frontend::picture_grace(0.0, duration<double>(1.0 / 60)) == steady_clock::duration::zero());
-    const auto late = [](const std::vector<double>& gaps) {
-        return std::count_if(gaps.begin(), gaps.end(), [](double v) { return v > 20.0; });
-    };
-    for (const std::uint32_t seed : {1u, 2u, 3u}) {
-        pm::Result r[2];
-        for (const bool grace : {false, true}) {
-            pm::Config c;
-            c.grace = grace;
-            c.hold = false;
-            auto work = std::make_shared<pm::Lcg>(seed);
-            auto render = std::make_shared<pm::Lcg>(seed + 100);
-            c.work = [work](int) { return work->us(7800, 8600); };
-            c.render = [render](int) { return render->us(7800, 8800); };
-            r[grace] = pm::run(c, 3600);
+// A game's picture that lasts several ticks moves evenly over all of them, whatever the display's
+// rate.
+void test_a_long_picture_moves_evenly() {
+    constexpr double kJitter = 0.0004;
+
+    // Displays at the tick's rate, at whole multiples of it, and one that is neither.
+    for (const int rate : {60, 120, 144, 240}) {
+        check_long_picture_motion(2, rate, 0.0, true);
+        check_long_picture_motion(2, rate, kJitter, false);
+        check_long_picture_motion(3, rate, kJitter, true);
+    }
+}
+
+// Pictures that are seen late, each by as much and by more than a tick, move over the whole time until
+// the next one is seen.
+void test_late_pictures_move_until_the_next() {
+    const duration<double> period(1.0 / 60.0);
+    const duration<double> late(0.020);
+    auto due = start();
+    PictureClock clock;
+
+    CHECK(!clock.capture(true, 1, due, period, late));
+
+    // Ten pictures: the first of them is known to last two ticks.
+    for (int n = 0; n < 10; ++n) {
+        due += span(2.0 / 60.0);
+        clock.hold();
+        CHECK(clock.capture(true, 1, due, period, late));
+        CHECK(clock.alpha(due + span(0.020)) < 1e-5f);
+        CHECK(std::abs(clock.alpha(due + span(0.020 + 1.0 / 60.0)) - 0.5f) < 1e-5f);
+    }
+}
+
+// One late picture among others that are in time moves the next ones by a part of its lateness.
+void test_a_late_picture_moves_the_others_little() {
+    const duration<double> period(1.0 / 60.0);
+    const duration<double> span_of_two = 2 * period;
+    auto due = start();
+    PictureClock clock;
+
+    CHECK(!clock.capture(true, 1, due, period, {}));
+
+    // The second to last is 8 ms late.
+    for (const double late : {0.0, 0.0, 0.008, 0.0}) {
+        due += span(2.0 / 60.0);
+        clock.hold();
+        CHECK(clock.capture(true, 1, due, period, duration<double>(late)));
+    }
+
+    // A quarter of it, then three quarters of that.
+    CHECK(std::abs(clock.alpha(due + span(0.0015)) - 0.0f) < 1e-5f);
+    CHECK(std::abs(clock.alpha(due + span(0.0015 + 1.0 / 60.0)) - 0.5f) < 1e-5f);
+    CHECK(clock.span() == span_of_two);
+}
+
+// A picture that is held for longer than the last one moves on for a tick, as it was seen late, then
+// stands, and the next one is taken to last as long.
+void test_a_longer_picture_stands() {
+    const duration<double> period(1.0 / 60.0);
+    PictureClock clock;
+
+    CHECK(!clock.capture(true, 1, start(), period, {}));
+    CHECK(!clock.hold());
+    CHECK(clock.capture(true, 1, start() + span(2.0 / 60.0), period, {}));
+    CHECK(clock.hold() && !clock.stands());
+    CHECK(clock.hold() && !clock.stands());
+    CHECK(!clock.hold() && clock.stands());
+    CHECK(clock.alpha(start() + span(4.5 / 60.0)) == 1.0f);
+    CHECK(clock.capture(true, 1, start() + span(6.0 / 60.0), period, {}));
+    CHECK(clock.span() == 4 * period);
+}
+
+// A game that starts to draw every tick has one-tick pictures at once, each from the one before.
+void test_a_picture_every_tick_lasts_one() {
+    const duration<double> period(1.0 / 60.0);
+    PictureClock clock;
+
+    CHECK(!clock.capture(true, 1, start(), period, {}));
+    CHECK(!clock.hold());
+    CHECK(clock.capture(true, 2, start() + span(2.0 / 60.0), period, {}));
+    CHECK(clock.several_ticks());
+    CHECK(clock.capture(true, 1, start() + span(3.0 / 60.0), period, {}));
+    CHECK(!clock.several_ticks());
+    CHECK(clock.span() == period);
+}
+
+// A picture left out, or a long wait, leaves the next with nothing to move from.
+void test_a_gap_ends_a_pictures_motion() {
+    const duration<double> period(1.0 / 60.0);
+    PictureClock clock;
+
+    CHECK(!clock.capture(true, 1, start(), period, {}));
+    // Two frames on without a tick held between: a picture was left out.
+    CHECK(!clock.capture(true, 2, start(), period, {}));
+
+    // One tick more than a picture lasts.
+    for (int held = 0; held < PictureClock::kMostTicks; ++held) {
+        CHECK(!clock.hold());
+    }
+
+    CHECK(!clock.capture(true, PictureClock::kMostTicks + 1, start(), period, {}));
+}
+
+// A game that never shows a picture for several ticks: one tick each, as if the clock were not
+// there.
+void test_other_pictures_keep_one_tick() {
+    const duration<double> period(1.0 / 60.0);
+    PictureClock clock;
+
+    CHECK(clock.capture(false, 1, start(), period, {}));
+    CHECK(!clock.active());
+    CHECK(!clock.hold());
+    CHECK(!clock.continuing() && !clock.stands());
+    // Ticks that are no frames of the run come between no two pictures, however many they are.
+    CHECK(!clock.hold() && !clock.active());
+    CHECK(clock.capture(false, 1, start(), period, {}));
+    // The tick after a held one is not next to the last picture, as the tick numbers say.
+    CHECK(!clock.capture(false, 2, start(), period, {}));
+    CHECK(!clock.several_ticks());
+    CHECK(clock.span() == period);
+}
+
+// Feed pictures moving two units every two blanks. The 144 Hz refresh walks across both
+// blank boundaries. With jitter, distance must still track display time, not frame number.
+void test_split_steps(int hz, bool jitter) {
+    const duration<double> period{1.0 / 60.0};
+    openrac::frontend::SplitClock clock;
+    CHECK(!clock.capture(true, 1, start() - span(2 * period.count()), period, {}));
+    CHECK(!clock.hold());
+
+    int blank = -1;
+    float previous = 0.0f;
+    double last = 0.0;
+
+    for (int n = 0; n < hz; ++n) {
+        const double offset = jitter ? 0.0004 * ((n * 7) % 5 - 2) : 0.0;
+        const double t = (n + 0.3) / hz + offset;
+
+        while (blank < static_cast<int>(t * 60.0)) {
+            ++blank;
+            if (blank % 2 == 0) {
+                CHECK(clock.capture(true, 2, start() + span(blank / 60.0), period, {}));
+                CHECK(clock.two_ticks());
+            } else {
+                CHECK(clock.hold());
+            }
         }
-        const auto before = late(r[0].gaps(60)), after = late(r[1].gaps(60));
-        std::printf("pictures just late, seed %u: swaps over 20 ms %d -> %d\n", seed, int(before), int(after));
-        CHECK(before > 100);
-        CHECK(after <= 3);  // a rare one runs past the grace too
-        CHECK(r[1].drawn == 3600);
-        CHECK(std::abs(duration<double>(r[1].tick_starts.back() - r[0].tick_starts.back()).count()) < 0.003);
+
+        const float from = static_cast<float>(blank - blank % 2);
+        const float to = from + 2.0f;
+        const float x = from + (to - from) * clock.alpha(start() + span(t));
+        CHECK(x > previous);
+        CHECK(near(x - previous, static_cast<float>((t - last) * 60.0)));
+        previous = x;
+        last = t;
     }
 }
 
-// Ticks whose work and picture take a little more than a tick together (Novalis: about 17.1 ms), then
-// lighter ones: without PictureHold the pictures miss the tick again and again, with it once, and after the
-// heavy stretch they are swapped before the tick again. No frame is lost.
-void test_pictures_that_miss_the_tick_are_swapped_evenly() {
-    openrac::frontend::PictureHold hold;
-    CHECK(!hold.held());
-    hold.missed();
-    for (int i = 1; i < openrac::frontend::PictureHold::kInTime; ++i) CHECK(hold.keeps(true));
-    CHECK(hold.keeps(false));  // one not in time starts the count again
-    for (int i = 1; i < openrac::frontend::PictureHold::kInTime; ++i) CHECK(hold.keeps(true));
-    CHECK(!hold.keeps(true) && !hold.held());
-    // With the player's switch_steady_frames it stays, and ends at once when that is turned off.
-    hold.missed();
-    for (int i = 0; i < 3 * openrac::frontend::PictureHold::kInTime; ++i) CHECK(hold.keeps(true, true));
-    CHECK(!hold.keeps(true) && !hold.held());
-
-    const auto late = [](const std::vector<double>& gaps) {
-        return std::count_if(gaps.begin(), gaps.end(), [](double v) { return v > 20.0; });
-    };
-    for (const std::uint32_t seed : {1u, 2u, 3u}) {
-        pm::Result r[2];
-        for (const bool on : {false, true}) {
-            pm::Config c;
-            c.hold = on;
-            auto work = std::make_shared<pm::Lcg>(seed);
-            auto render = std::make_shared<pm::Lcg>(seed + 100);
-            c.work = [work](int i) { return i < 1800 ? work->us(9300, 10000) : work->us(6000, 7000); };
-            c.render = [render](int i) { return i < 1800 ? render->us(7000, 7600) : render->us(5000, 6000); };
-            r[on] = pm::run(c, 3600);
-        }
-        const auto before = late(r[0].gaps(60)), after = late(r[1].gaps(60));
-        const auto last = [](const pm::Result& x) { return duration<double, std::milli>(x.presents.back() - x.tick_starts.back()).count(); };
-        std::printf("pictures that miss the tick, seed %u: swaps over 20 ms %d -> %d\n", seed, int(before), int(after));
-        CHECK(before > 100);
-        CHECK(after <= 2);
-        CHECK(r[1].drawn == 3600 && r[1].lost() == 0);
-        CHECK(std::abs(last(r[1]) - last(r[0])) < 0.001);  // the hold has ended
-        CHECK(std::abs(duration<double>(r[1].tick_starts.back() - r[0].tick_starts.back()).count()) < 0.003);
+void test_split_cadence() {
+    for (int hz : {60, 120, 144, 240}) {
+        test_split_steps(hz, false);
+        test_split_steps(hz, true);
     }
-}
 
-// Without hitches, every tick frame is drawn at once, render thread or not, and the game runs at
-// 60 ticks a second.
-void test_cap_60_ticks_60_every_frame_drawn() {
-    for (const bool worker : {true, false}) {
-        pm::Config c = session54(false, 7);
-        auto work = std::make_shared<pm::Lcg>(7);
-        c.work = [work](int) { return work->us(2500, 11000); };
-        c.worker = worker;
-        const pm::Result r = pm::run(c, 3600);
-        CHECK(r.drawn == 3600 && r.lost() == 0);
-        if (worker) {
-            CHECK(r.deferred == 0);
-        }
-        CHECK(most_starts_in_a_second(r) <= 61);
-        CHECK(closest_starts(r) >= 1000.0 / 120 - 2.0);
-        // 3599 tick periods of tick_pacing's 16666 us, the slow ticks caught up.
-        const double wall = duration<double>(r.tick_starts.back() - r.tick_starts.front()).count();
-        CHECK(wall > 3599 * 0.016666 - 0.01 && wall < 3599 * 0.016666 + 0.05);
-    }
-}
+    const duration<double> period{1.0 / 60.0};
+    openrac::frontend::SplitClock clock;
+    CHECK(!clock.capture(true, 1, start(), period, {}));
+    CHECK(!clock.hold());
+    // The port supplied now instead of the due time after a late loop.
+    const auto due = start() + span(2.0 / 60.0);
+    CHECK(clock.capture(true, 2, due + milliseconds(20), period, milliseconds(20)));
+    CHECK(clock.hold());
+    CHECK(near(clock.alpha(due + milliseconds(20)), 0.6f));
+    CHECK(near(clock.alpha(due + milliseconds(30)), 0.9f));
+    CHECK(clock.alpha(due + milliseconds(34)) == 1.0f);
 
-// PAL's 50 ticks under a cap of 60: every tick frame drawn, 50 a second, never two inside half a
-// cap frame; render thread on and off.
-void test_cap_60_ticks_50() {
-    for (const bool worker : {true, false}) {
-        pm::Config c = session54(false, 11);
-        auto work = std::make_shared<pm::Lcg>(11);
-        c.work = [work](int) { return work->us(2500, 14000); };
-        c.rate = [](int) { return 50; };
-        c.worker = worker;
-        const pm::Result r = pm::run(c, 3000);
-        CHECK(r.drawn == 3000 && r.lost() == 0);
-        CHECK(most_starts_in_a_second(r) <= 51);
-        CHECK(closest_starts(r) >= 1000.0 / 120 - 2.0);
-    }
-}
+    // A console drawing every update switches back to one period immediately.
+    CHECK(clock.capture(true, 2, due + span(2.0 / 60.0), period, {}));
+    CHECK(clock.capture(true, 1, due + milliseconds(50), period, {}));
+    CHECK(!clock.two_ticks());
+    CHECK(near(clock.alpha(due + milliseconds(60)), 0.6f));
 
-// A cap of 30 under 60 ticks keeps 30 a second (every other tick), with no burst.
-void test_cap_30_ticks_60() {
-    for (const bool reference : {false, true}) {
-        for (const bool worker : {true, false}) {
-            pm::Config c = session54(reference, 13);
-            auto work = std::make_shared<pm::Lcg>(13);
-            c.work = [work](int) { return work->us(2500, 9000); };
-            c.cap = 30.0;
-            c.worker = worker;
-            const pm::Result r = pm::run(c, 3600);  // 60 s
-            CHECK(r.drawn >= 1790 && r.drawn <= 1801);
-            CHECK(most_starts_in_a_second(r) <= 31);
-            CHECK(closest_starts(r) >= 1000.0 / 60 - 1.0);
-        }
-    }
-}
-
-// The game's time base changing from 50 to 60 ticks a second (the first level after the title),
-// under a cap of 60: every tick frame drawn, no burst at the change, each rate's time kept.
-void test_50_then_60_ticks() {
-    pm::Config c = session54(false, 17);
-    auto work = std::make_shared<pm::Lcg>(17);
-    c.work = [work](int) { return work->us(2500, 10000); };
-    c.rate = [](int i) { return i < 500 ? 50 : 60; };
-    const pm::Result r = pm::run(c, 1100);
-    CHECK(r.drawn == 1100 && r.lost() == 0);
-    CHECK(closest_starts(r) >= 1000.0 / 120 - 2.0);
-    CHECK(most_starts_in_a_second(r) <= 61);
-    const double wall50 = duration<double>(r.tick_starts[500] - r.tick_starts[0]).count();
-    const double wall60 = duration<double>(r.tick_starts[1099] - r.tick_starts[500]).count();
-    CHECK(wall50 > 9.99 && wall50 < 10.03);   // 500 ticks at 50
-    CHECK(wall60 > 9.97 && wall60 < 10.01);   // 599 ticks at 60
-}
-
-// A load or a pause (a 500 ms stop): the tick schedule and the cap start again after it; no burst
-// of ticks or frames to catch up, and every frame after it drawn. A tick that waited for a picture
-// (picture_grace) is followed by one that much sooner, no more.
-void test_a_stop_brings_no_burst() {
-    for (const auto& [reference, grace] : {std::pair{false, false}, {true, false}, {false, true}}) {
-        const auto sooner = grace ? openrac::frontend::picture_grace(60.0, duration<double>(1.0 / 60))
-                                  : steady_clock::duration::zero();
-        pm::Config c = session54(reference, 19);
-        c.grace = grace;
-        auto work = std::make_shared<pm::Lcg>(19);
-        c.work = [work](int i) { return i == 600 ? steady_clock::duration(milliseconds(500)) : work->us(2500, 8000); };
-        const pm::Result r = pm::run(c, 1200);
-        CHECK(most_starts_in_a_second(r) <= 61);
-        for (std::size_t i = 603; i < r.tick_starts.size(); ++i) {
-            CHECK(r.tick_starts[i] - r.tick_starts[i - 1] >= milliseconds(16) - sooner);
-        }
-        if (!reference) {
-            CHECK(r.drawn == 1200);
-        }
-    }
-}
-
-// Delayed frames (the render job past the next tick now and then): no frame lost to the cap, none
-// two inside half a cap frame.
-void test_delayed_render_jobs() {
-    pm::Config c = session54(false, 23);
-    auto work = std::make_shared<pm::Lcg>(23);
-    c.work = [work](int) { return work->us(2500, 9000); };
-    c.render = [](int i) { return steady_clock::duration(milliseconds(i % 10 == 0 ? 20 : 4)); };
-    const pm::Result r = pm::run(c, 1200);
-    CHECK(r.lost() == 0);
-    CHECK(most_starts_in_a_second(r) <= 61);
-    CHECK(closest_starts(r) >= 1000.0 / 120 - 2.0);
-}
-
-// OPENRAC_EVEN_PRESENT=1 makes the swaps of session 54's model more even still, with no frame lost.
-void test_even_present() {
-    pm::Config c = session54(false, 29);
-    const pm::Result plain = pm::run(c, 3600);
-    c.even_present = true;
-    const pm::Result even = pm::run(c, 3600);
-    std::printf("even present: p95 %.1f -> %.1f ms, min %.1f -> %.1f ms\n", pm::p95(plain.gaps(60)),
-                pm::p95(even.gaps(60)), pm::minimum(plain.gaps(60)), pm::minimum(even.gaps(60)));
-    CHECK(even.drawn == plain.drawn);
-    CHECK(pm::p95(even.gaps(60)) < pm::p95(plain.gaps(60)));
-    CHECK(pm::minimum(even.gaps(60)) > pm::minimum(plain.gaps(60)));
-    CHECK(most_starts_in_a_second(even) <= 61);
+    // Neither a skipped capture nor a loading wait counts as an intervening blank.
+    CHECK(!clock.capture(true, 2, start(), period, {}));
+    CHECK(!clock.hold());
+    CHECK(!clock.hold());
+    CHECK(!clock.capture(true, 3, start(), period, {}));
+    CHECK(!clock.capture(false, 1, start(), period, {}));
+    CHECK(clock.capture(false, 1, start(), period, {}));
+    CHECK(!clock.hold());
+    CHECK(!clock.capture(false, 2, start(), period, {}));
 }
 
 }  // namespace
 
+// Runs the frontend's frame and tick pacing checks.
 int main() {
-    test_a_frame_without_a_refresh_is_shown_when_drawn();
-    test_a_frame_is_shown_at_the_next_refresh();
-    test_a_frame_is_shown_one_refresh_after_the_swap_at_least();
+    test_a_long_picture_moves_evenly();
+    test_late_pictures_move_until_the_next();
+    test_a_late_picture_moves_the_others_little();
+    test_a_longer_picture_stands();
+    test_a_picture_every_tick_lasts_one();
+    test_a_gap_ends_a_pictures_motion();
+    test_other_pictures_keep_one_tick();
+    test_split_cadence();
+    test_recording_keeps_late_frames();
+    test_a_frame_is_shown_when_drawn();
     test_the_alpha_is_held_at_the_edges_of_a_tick();
     test_the_alpha_runs_over_a_tick();
     test_the_alpha_without_a_lag_reaches_the_kept_tick();
     test_no_cap_lets_a_frame_start();
     test_a_cap_holds_a_frame_until_it_is_due();
     test_frames_between_ticks_stop_a_lag_after_the_next_tick();
-    test_low_latency_frames_reach_the_refresh_before_the_next_tick_frame();
-    test_low_latency_frames_without_refreshes_stop_at_the_next_tick();
+    test_low_latency_frames_stop_at_the_next_tick();
     test_render_thread_frames_reach_the_refresh_before_the_next_tick_frame();
     test_a_frame_held_by_its_showing_starts_its_lead_early();
     test_the_tick_waits_for_a_frame_no_longer_than_its_work_allows();
-    test_the_tick_frame_tolerance();
-    test_session54_tick_frames_held_back_and_lost();
-    test_the_cap_comes_back_to_the_ticks_after_a_stall();
-    test_a_picture_just_late_is_shown_before_the_tick();
-    test_pictures_that_miss_the_tick_are_swapped_evenly();
-    test_cap_60_ticks_60_every_frame_drawn();
-    test_cap_60_ticks_50();
-    test_cap_30_ticks_60();
-    test_50_then_60_ticks();
-    test_a_stop_brings_no_burst();
-    test_delayed_render_jobs();
-    test_even_present();
+
     return openrac::test::result();
 }

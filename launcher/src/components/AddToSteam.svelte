@@ -38,18 +38,24 @@
   <div class="setting">
     <span class="text">
       <strong>{T.title}</strong>
-      <small
-        >{steam === "flatpakSteam"
+      <small>
+        {steam === "flatpakSteam"
           ? T.flatpak
-          : steam === "noUser"
-            ? T.noUser
-            : steam === "added"
-              ? T.inLibrary
-              : T.line}</small
-      >
+          : steam === "startedBySteam"
+            ? T.startedBySteam
+            : steam === "noUser"
+              ? T.noUser
+              : steam === "added"
+                ? T.inLibrary
+                : T.line}
+      </small>
     </span>
     <button
-      disabled={busy || steam === "flatpakSteam" || steam === "noUser" || steam === "added"}
+      disabled={busy ||
+        steam === "flatpakSteam" ||
+        steam === "startedBySteam" ||
+        steam === "noUser" ||
+        steam === "added"}
       onclick={() => void add()}
     >
       {#if busy}<span class="spinner"></span>{/if}{steam === "added"

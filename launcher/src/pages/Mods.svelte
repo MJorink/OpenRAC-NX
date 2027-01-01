@@ -6,8 +6,8 @@
   // gameplay mods, PluginsPanel; the packs, PacksPanel, the player's own texture pack first; with
   // many, ModsToolbar finds, filters by kind and sorts), Level editor (open a level in OpenRAC Editor, pack
   // the changes), Models and textures (AssetsPanel, and the texture pack's steps) and, for a game whose sound can be changed, Audio (AudioPanel). A game the editor cannot open but that plays has My mods alone; one the editor
-  // cannot open yet says so, and where to follow it. A game it reads in early access (Going
-  // Commando, Up Your Arsenal, Deadlocked: no pack or play action of theirs yet) says so in a line.
+  // cannot open yet says so, and where to follow it. A game it reads in early access
+  // (Deadlocked: no pack or play action yet) says so in a line.
   // Making happens on the tabs (Level editor, Models and textures, Audio); what the game loads is
   // all on My mods. Without tabs (Android, no level editor) the texture pack's steps are a fold
   // under the lists. The words are lib/modsText.ts's. The disc image is never changed.
@@ -34,7 +34,7 @@
   import PluginsPanel from "$components/PluginsPanel.svelte";
   import TexturePacksBlock from "$components/TexturePacksBlock.svelte";
   import { type ActionView, api, type GameView, onAndroid, type VersionView } from "$lib/api";
-  import { app, guardShown, jobs, openFilesSettings, pickVersion, run } from "$lib/app.svelte";
+  import { app, guardShown, jobs, openStorage, pickVersion, run } from "$lib/app.svelte";
   import { changeSet } from "$lib/deepLink.svelte";
   import type { EntryState } from "$lib/labels";
   import { EDITOR_DOCS_URL, SITE_URL } from "$lib/links";
@@ -298,7 +298,7 @@
       <div class="page" style={themeStyle(shown.id)} in:fly={arrive()}>
         <div class="intro">
           <div class="grow">
-            <h1 class:plain={onAndroid}>{onAndroid ? "Mods" : shown.title}</h1>
+            <h1 class={{ plain: onAndroid }}>{onAndroid ? "Mods" : shown.title}</h1>
             {#if v ? !early(v) : played}<p class="muted lead">{PAGE.lead}</p>{/if}
           </div>
           {#if onAndroid}
@@ -365,16 +365,16 @@
             <h2>{PAGE.noneTitle}</h2>
             <p class="muted">{PAGE.noneLine}</p>
             <p>
-              <button class="link" onclick={() => void guardShown(api.openUrl(SITE_URL))}
-                >{PAGE.noneLink}<Icon name="external" size={14} /></button
-              >
+              <button class="link" onclick={() => void guardShown(api.openUrl(SITE_URL))}>
+                {PAGE.noneLink}<Icon name="external" size={14} />
+              </button>
             </p>
           </section>
         {:else}
-          {@const scope = { kind: "version" as const, key: v.key }}
-          {@const adder = action(v, "overrides-add")}
-          {@const dirs = folders(v)}
-          {@const current = shownTab(v)}
+          {const scope = $derived({ kind: "version" as const, key: v.key })}
+          {const adder = $derived(action(v, "overrides-add"))}
+          {const dirs = $derived(folders(v))}
+          {const current = $derived(shownTab(v))}
 
           {#if early(v) && !playable(v)}
             <!-- Honest about early access, in a line: what works, what comes later. -->
@@ -382,11 +382,16 @@
               <strong>{PAGE.earlyTitle}</strong><span class="muted">{PAGE.earlyLine}</span>
             </p>
           {:else if early(v)}
-            <!-- A game that plays, whose level edits are not packed back yet (Going Commando): what works. -->
+            <!-- A game that plays, whose level edits are not packed back yet: what works. -->
             <p class="muted">{PAGE.packLaterLine}</p>
           {/if}
 
-          {#if !onModPage}<div class="tabs" role="tablist" aria-label={PAGE.tabsLabel} use:tablist>
+          {#if !onModPage}<div
+              class="tabs"
+              role="tablist"
+              aria-label={PAGE.tabsLabel}
+              {@attach tablist}
+            >
               {#snippet tabButton(t: (typeof TABS)[number])}
                 <button
                   role="tab"
@@ -394,9 +399,11 @@
                   aria-controls="mods-panel"
                   aria-selected={current === t.id}
                   tabindex={current === t.id ? 0 : -1}
-                  class:on={current === t.id}
-                  onclick={() => (tab = t.id)}><Icon name={t.icon} size={16} />{t.label}</button
+                  class={{ on: current === t.id }}
+                  onclick={() => (tab = t.id)}
                 >
+                  <Icon name={t.icon} size={16} />{t.label}
+                </button>
               {/snippet}
               <!-- My mods is the hub for every mod (textures and sounds too); the rest are tools
                    that make them, set apart behind a line and their own label. -->
@@ -457,7 +464,8 @@
                 />
               {:else if current === "editor"}
                 <EditorFlow game={shown} version={v} onchanged={() => reload++} />
-                {#if v.game === "rac1"}
+                <!-- Play with Mods on prepares them itself: the report is a contributor's. -->
+                {#if v.game === "rac1" && developer}
                   <ModLoadSummary
                     version={v}
                     refreshKey={`${reload}:${jobsOf(v, ["editor-pack", "overrides-stack"])
@@ -511,12 +519,12 @@
                 ]}
               />
               <div class="row">
-                <button class="small" onclick={openFilesSettings}
-                  ><Icon name="folder" size={14} />{EDITOR.folders}</button
-                >
-                <button class="small" onclick={() => void guardShown(api.openUrl(EDITOR_DOCS_URL))}
-                  ><Icon name="book" size={14} />{EDITOR.docs}</button
-                >
+                <button class="small" onclick={openStorage}>
+                  <Icon name="folder" size={14} />{EDITOR.folders}
+                </button>
+                <button class="small" onclick={() => void guardShown(api.openUrl(EDITOR_DOCS_URL))}>
+                  <Icon name="book" size={14} />{EDITOR.docs}
+                </button>
               </div>
             </details>
           {/if}

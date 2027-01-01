@@ -20,7 +20,8 @@ OpenRAC/
 ├── extractor/              level extractor (OpenRAC Editor reads levels with it)
 ├── launcher/               desktop app to set up, build and play every game (Tauri)
 ├── port/                   the native PC port: runtime, hostgen, materials, renderer, platform, the games' programs
-│   ├── renderer/graph/     CPU-only frame dependencies and barrier planning
+│   ├── polaris/            the renderer: interface, backends, scene, 2D, Enhanced
+│   ├── taunter/            the audio in one folder: engine, output, sound formats, the port's sounds
 │   └── tools/shader_compiler/ build-time Vulkan SPIR-V, reflection and variant recipes
 ├── sdk/                    the mod SDK: headers, CMake package, templates, tools, the generated catalogue
 ├── tools/                  repository-wide tools: openrac.py, extractor.py, sources.py
@@ -65,6 +66,8 @@ what readers see.
 | You are adding | Put it in |
 |---|---|
 | The native port's code | `port/` ([its README](../port/README.md)): a game's own part in `port/game/<game>/`, following [its coding conventions](CODING_CONVENTIONS.md) |
+| The port's sound: a format, an effect, the engine, the output | [`port/taunter/`](../port/taunter/README.md), its tests in `port/tests/taunter/`; what its rebuild, Taunter, measured and decided in `docs/taunter/` |
+| The port's shared TCP client | [`port/game/common/net/`](../port/game/common/net/README.md) for transport, with each game's packets under `port/game/<game>/` |
 | A study or decision for the native port | `docs/port/` ([its README](port/README.md)) |
 | Launcher code, or a game's actions in the launcher | `launcher/` (a game's actions: `launcher/actions.json`) |
 | Editor code | `extractor/`; a helper two or more of its modules need in `tools/openrac_common` if other tools need it too, else in `extractor/util.py` (one that raises `FormatError` in `formats.py`), with a test |
@@ -101,7 +104,7 @@ The arrangement follows OpenGOAL's (`jak-project`):
 |---|---|---|
 | `goal_src/<game>` | `games/<game>/decomp` | the decompiled game code |
 | `game/` (kernel, graphics, sound, overlord) | `port/` (runtime, renderer, audio, platform) | the PC runtime that hosts it |
-| `goalc/` | `port/tools/hostgen` | what makes the game code a PC program |
+| `goalc/` | `port/trespasser` | what makes the game code a PC program |
 | `out/<game>/` | `assets/port/<game>/<version>`, `build/` | what is built from your disc |
 
 One difference shapes the rest. OpenGOAL edits its decompiled source for the

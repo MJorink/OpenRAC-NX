@@ -36,7 +36,7 @@
     {#if line}<small>{line}</small>{/if}
   </span>
   {@render extra?.()}
-  <span class="arrow" class:open><Icon name="down" size={18} /></span>
+  <span class={["arrow", { open }]}><Icon name="down" size={18} /></span>
 </button>
 
 <style>
@@ -44,8 +44,11 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    width: 100%;
-    padding: 0;
+    /* Room around the words inside the fill a hover gives it; the negative margin keeps
+       them in line with the text around. */
+    width: calc(100% + 24px);
+    padding: 8px 12px;
+    margin: -8px -12px;
     min-height: 0;
     border: 0;
     background: none;

@@ -5,6 +5,7 @@
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
+use std::net::{IpAddr, Ipv6Addr};
 
 /// The environment variable the game is started with: the player's name, valid
 /// ([`is_valid`]).
@@ -82,7 +83,7 @@ fn seed() -> u64 {
 /// dot-separated labels of letters, digits and hyphens (1 to 63 each, no hyphen at either end,
 /// 253 characters in all).
 pub fn is_valid_host(host: &str) -> bool {
-    if host.parse::<std::net::IpAddr>().is_ok() {
+    if host.parse::<IpAddr>().is_ok() {
         return true;
     }
     let name = host.strip_suffix('.').unwrap_or(host);
@@ -110,6 +111,45 @@ pub fn address(host: &str, port: u16) -> String {
     }
 }
 
+/// The port an address without one means: a game server's.
+const GAME_PORT: u16 = 7770;
+
+/// The host and the port that `input` names: `host`, `host:port`, an IPv6 address or
+/// `[v6]:port`. The host comes back in one spelling (small letters, no dot at the end, IPv6 in
+/// its short form), so equal servers compare equal.
+pub(crate) fn endpoint(input: &str) -> Result<(String, u16), String> {
+    const BAD: &str = "Enter a hostname or IP address, optionally with a port. Use [IPv6]:port for IPv6.";
+    let text = input.trim();
+    let (host, port) = if let Some(v6) = text.strip_prefix('[') {
+        let (ip, tail) = v6.split_once(']').ok_or(BAD)?;
+        ip.parse::<Ipv6Addr>().map_err(|_| BAD)?;
+        (ip, if tail.is_empty() { None } else { Some(tail.strip_prefix(':').ok_or(BAD)?) })
+    } else if text.parse::<Ipv6Addr>().is_ok() {
+        (text, None)
+    } else {
+        text.split_once(':').map_or((text, None), |(h, p)| (h, Some(p)))
+    };
+    let port = match port {
+        None => GAME_PORT,
+        Some(p) if p.len() <= 5 && p.bytes().all(|c| c.is_ascii_digit()) => p.parse::<u16>().map_err(|_| BAD)?,
+        Some(_) => return Err(BAD.into()),
+    };
+    if !is_valid_host(host) || !is_valid_port(port.into()) {
+        return Err(BAD.into());
+    }
+    let host = host
+        .parse::<IpAddr>()
+        .map(|v| v.to_string())
+        .unwrap_or_else(|_| host.trim_end_matches('.').to_ascii_lowercase());
+    Ok((host, port))
+}
+
+/// `text` as [`endpoint`] reads it, written as [`address`] writes it.
+pub(crate) fn normalize(text: &str) -> Result<String, String> {
+    let (host, port) = endpoint(text)?;
+    Ok(address(&host, port))
+}
+
 /// The server the settings name, as the game gets it ([`SERVER_ENV`]): the official one when the
 /// saved host or port is not valid (a settings file edited by hand).
 pub fn server(config: &crate::config::Config) -> String {
@@ -122,10 +162,8 @@ pub fn server(config: &crate::config::Config) -> String {
     }
 }
 
-/// Whether a server answers at `host:port`: a TCP connection made within `timeout` (for each
-/// address the name resolves to), and closed at once. Says why not otherwise.
+/// Checks the same TLS handshake and pin that a login uses. Closes without sending a login.
 pub fn reachable(host: &str, port: u32, timeout: std::time::Duration) -> Result<(), String> {
-    use std::net::{TcpStream, ToSocketAddrs};
     let host = host.trim();
     if !is_valid_host(host) {
         return Err(format!("\"{host}\" is not a host name or an IP address"));
@@ -133,19 +171,9 @@ pub fn reachable(host: &str, port: u32, timeout: std::time::Duration) -> Result<
     if !is_valid_port(port) {
         return Err(format!("{port} is not a port (1 to 65535)"));
     }
-    let addrs: Vec<_> =
-        (host, port as u16).to_socket_addrs().map_err(|e| format!("cannot find {host}: {e}"))?.collect();
-    if addrs.is_empty() {
-        return Err(format!("cannot find {host}"));
-    }
-    let mut last = String::new();
-    for addr in addrs {
-        match TcpStream::connect_timeout(&addr, timeout) {
-            Ok(_) => return Ok(()),
-            Err(e) => last = e.to_string(),
-        }
-    }
-    Err(format!("no answer from {}: {last}", address(host, port as u16)))
+    crate::transport::connect(host, port as u16, timeout)
+        .map(|_| ())
+        .map_err(|e| format!("Cannot connect to {}: {e}", address(host, port as u16)))
 }
 
 /// Whether a key could be one of [`new_key`]'s: what the game sends and a save's note keeps.
@@ -193,6 +221,20 @@ mod tests {
     }
 
     #[test]
+    fn normalizes_ipv6_and_accepts_full_dns_names() {
+        assert_eq!(normalize("[::1]:9999").unwrap(), "[::1]:9999");
+        assert_eq!(normalize("::1").unwrap(), "[::1]:7770");
+        let host = format!("{}.{}.{}.{}", "a".repeat(63), "b".repeat(63), "c".repeat(63), "d".repeat(61));
+        assert_eq!(host.len(), 253);
+        assert_eq!(normalize(&host).unwrap(), format!("{host}:7770"));
+        for bad in
+            ["[host]:500", "::bad::", ":7770", "name:0", "example:65536", "example:", "[::1]foo", &format!("{host}x")]
+        {
+            assert!(normalize(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn the_server_is_host_colon_port_or_the_official_one() {
         let mut config = crate::config::Config::default();
         assert_eq!(server(&config), "hub.openrac.dev:7177");
@@ -209,13 +251,23 @@ mod tests {
     }
 
     #[test]
-    fn a_listening_server_is_reachable_and_a_closed_port_is_not() {
+    fn a_tls_server_is_reachable_and_a_closed_port_is_not() {
         let timeout = std::time::Duration::from_secs(2);
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = u32::from(listener.local_addr().unwrap().port());
-        assert_eq!(reachable("127.0.0.1", port, timeout), Ok(()));
-        drop(listener);
-        assert!(reachable("127.0.0.1", port, timeout).is_err());
+        let server = crate::transport::tests::serve(listener, 1, |_| {});
+        let home = tempfile::tempdir().unwrap();
+        crate::saves::with_data_home(home.path(), || assert_eq!(reachable("127.0.0.1", port, timeout), Ok(())));
+        server.join().unwrap();
+        // Another test may take the freed port at once (tests run side by side): one of a few
+        // freed ports must answer nothing.
+        let closed = std::iter::once(port)
+            .chain((0..9).map(|_| {
+                let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                u32::from(listener.local_addr().unwrap().port())
+            }))
+            .any(|port| reachable("127.0.0.1", port, timeout).is_err());
+        assert!(closed);
         assert!(reachable("not a host", 7770, timeout).unwrap_err().contains("not a host name"));
         assert!(reachable("localhost", 0, timeout).unwrap_err().contains("not a port"));
     }

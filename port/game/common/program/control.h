@@ -33,6 +33,9 @@ bool quitting();
 // command holds. Buttons are active low, as the pad reports them; sticks right x, y, left x, y.
 void pad(std::uint16_t& buttons, std::uint8_t analog[4]);
 
+// The same for the pad of port 1 to 3, the other local players': what a step's "others" holds.
+void other_pad(int port, std::uint16_t& buttons, std::uint8_t analog[4]);
+
 // The file a picture of the window goes to, once, as the next frame is drawn (debug_overlay.cpp), or
 // empty.
 std::string take_shot();

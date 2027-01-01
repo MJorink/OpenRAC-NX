@@ -31,6 +31,8 @@ int func_0013B818(void) {
  * reached them is replaced, so nothing should call them. A call is said once and answered 0. */
 static void unreachable(const char* what, int command) {
     static int said;
+
+    /* The warning is printed once, however often a call arrives. */
     if (!said) {
         fprintf(
             stderr,
@@ -42,6 +44,7 @@ static void unreachable(const char* what, int command) {
     }
 }
 
+/* Answers a stray snd_SendCommandSync: says so once and returns 0. */
 int func_0013C348(int command, int bytes, int data) {
     (void)bytes;
     (void)data;
@@ -49,15 +52,18 @@ int func_0013C348(int command, int bytes, int data) {
     return 0;
 }
 
+/* Answers a stray snd_QueueCommandToRing: says so once and returns 0. */
 int func_0013C578(int command, int bytes, int data, int callback, long long argument) {
     (void)bytes;
     (void)data;
     (void)callback;
     (void)argument;
     unreachable("snd_QueueCommandToRing", command);
+
     return 0;
 }
 
+/* Answers the start request by starting the shared sound system. */
 static int answer_start(const int32_t* args) {
     (void)args;
     return openrac_lib_snd_StartSoundSystem();
@@ -74,21 +80,28 @@ int func_0013B3F8(int options) {
  * a second call answers 0, as its flag of the first answer (0x001D4DAC) has it. */
 static int streams_ready;
 
+/* Answers the streams request: native streams are always ready. */
 static int answer_streams(const int32_t* args) {
     (void)args;
     return 1;
 }
 
+/* Sets the streams up on the first call. A later call answers 0. */
 int func_0013CA30(int a, int b, int c, int d) {
     (void)a;
     (void)b;
     (void)c;
     (void)d;
+
+    /* The library asks once; a second call answers 0, as its own flag does (seen in game code:
+     * 0x0013CA30). */
     if (streams_ready) {
         return 0;
     }
+
     (void)openrac_lib_snd_StreamSafeCdSync(0);
     streams_ready = openrac_snd_request_sync(answer_streams, NULL);
+
     return streams_ready;
 }
 
@@ -99,43 +112,57 @@ void rac3_sound_reset(void) {
     streams_ready = 0;
 }
 
+/* Answers with handle `args[0]` while its stream or sound plays, 0 once it has ended. */
 static int answer_still_playing(const int32_t* args) {
     const uint32_t handle = (uint32_t)args[0];
     const int live = openrac_stream_live(handle) || openrac_sound_playing(handle);
+
+    /* With OPENRAC_SOUND_LOG set, each answer is logged. */
     if (openrac_env_string("OPENRAC_SOUND_LOG") != NULL) {
         fprintf(stderr, "[debug] sound still playing %#x -> %d\n", handle, live);
     }
+
     return live ? (int)handle : 0;
 }
+
+OPENRAC_SND_ANSWER(answer_still_playing)
 
 /* snd_SoundIsStillPlaying_CB (0x0013C200): (handle, callback, argument); the callback is told the
  * handle while it plays and 0 once it has ended, at the next pump. */
 int func_0013C200(int handle, int callback, long long argument) {
     const int32_t args[1] = {handle};
+
     openrac_snd_request(answer_still_playing, args, 1, (gaddr)callback, argument);
     return 1;
 }
 
-static int answer_time_left(const int32_t* args) {
-    return openrac_stream_remaining_ms((uint32_t)args[0]);
+/* Answers with the number of tracks stream `args[0]` holds, the playing one included. */
+static int answer_track_count(const int32_t* args) {
+    return openrac_stream_track_count((uint32_t)args[0]);
 }
 
+OPENRAC_SND_ANSWER(answer_track_count)
+
 /* The music tick's question of each stream (0x0013CC70, func_003A2120): (handle, callback, argument),
- * the callback told the milliseconds left at the next pump, kept at the stream's +0x14. The fade
- * between tracks (func_003A2580) compares it with a quarter of snd_GetVAGStreamTimeRemaining_CB's
- * first answer, so it is milliseconds left as well; answered 0, the fade took the old track as
- * ended at once and cut it off. */
+ * the callback told how many tracks the stream holds at the next pump, kept at the stream's +0x14
+ * (seen in game code: command 0x30 of the disc's 989snd module counts them). The multiplayer
+ * program's music tick (mp_update_streams) queues another song once fewer than two are left and the
+ * playing one has under three seconds to go. */
 int func_0013CC70(int handle, int callback, long long argument) {
     const int32_t args[1] = {handle};
-    openrac_snd_request(answer_time_left, args, 1, (gaddr)callback, argument);
+
+    openrac_snd_request(answer_track_count, args, 1, (gaddr)callback, argument);
     return 1;
 }
 
+/* Stops every stream when the request is sent. */
 static int answer_stop_streams(const int32_t* args) {
     (void)args;
     openrac_lib_snd_StopAllStreams();
     return 0;
 }
+
+OPENRAC_SND_ANSWER(answer_stop_streams)
 
 /* snd_StopAllStreams (0x0013CAE8): a request of no words, so at once when nothing is waiting. */
 int func_0013CAE8(void) {
@@ -143,43 +170,61 @@ int func_0013CAE8(void) {
     return 1;
 }
 
-/* The IOP mixer's settings the game sends, which the native mixer has no equivalent of: a block of
- * effect settings (0x0013BF68), the voice ranges (0x0013C028), the voice allocation mode
- * (0x0013C068) and a three-word setting of the mixer's (0x0013C230). The reverb (0x0013CF80) goes
- * to the native reverb. */
-int func_0013BF68(int value, gaddr settings) {
-    const int32_t args[2] = {value, (int32_t)settings};
-    openrac_snd_request(NULL, args, 2, 0, 0);
+/* A ducker of the library's (command 0x60), when the request is sent: its number, then what it does. */
+static int answer_ducker(const int32_t* a) {
+    openrac_sound_set_ducker((uint32_t)a[0], a[1], (uint32_t)a[2], a[3], a[4], a[5]);
+    return 0;
+}
+
+/* Sets ducker `index` (0x0013BF68): while the volume group of the block's first word sounds, the groups of its second go down
+ * to its third, over its fourth, and back over its fifth. The game sets one as it starts its sound: the messages during
+ * play (group 6) turn the music and the effects down to 0.4. */
+int func_0013BF68(int index, gaddr settings) {
+    openrac_snd_request_ducker(answer_ducker, index, settings);
     return 1;
 }
 
+/* The IOP mixer's settings the game sends, which the native mixer has no equivalent of: the voice
+ * ranges (0x0013C028), the voice allocation mode (0x0013C068) and a three-word setting of the
+ * mixer's (0x0013C230). The reverb (0x0013CF80) goes to the native reverb. */
+
+/* Takes the voice ranges as a request with nothing to do. */
 int func_0013C028(int a, int b, int c) {
     const int32_t args[3] = {a, b, c};
+
     openrac_snd_request(NULL, args, 3, 0, 0);
     return 1;
 }
 
+/* Takes the voice allocation mode as a request with nothing to do. */
 int func_0013C068(int mode) {
     const int32_t args[1] = {mode};
+
     openrac_snd_request(NULL, args, 1, 0, 0);
     return 1;
 }
 
-/* snd_SetReverbEx(core, type, depth, delay, feedback): the native reverb (audio/reverb.h) takes the
- * effect when the request is sent. */
+/* snd_SetReverbEx(core, type, depth, delay, feedback): the native reverb (taunter/effects/reverb.h)
+ * takes the effect when the request is sent. */
 static int answer_reverb(const int32_t* a) {
     openrac_sound_set_reverb(a[0], a[1], a[2], a[3], a[4]);
     return 0;
 }
 
+OPENRAC_SND_ANSWER(answer_reverb)
+
+/* Sends the reverb settings to the native reverb as a request. */
 int func_0013CF80(int core, int type, int depth, int delay, int feedback) {
     const int32_t args[5] = {core, type, depth, delay, feedback};
+
     openrac_snd_request(answer_reverb, args, 5, 0, 0);
     return 1;
 }
 
+/* Takes the mixer's three-word setting as a request with nothing to do. */
 int func_0013C230(int a, int b, int c) {
     const int32_t args[3] = {a, b, c};
+
     openrac_snd_request(NULL, args, 3, 0, 0);
     return 1;
 }
@@ -193,35 +238,44 @@ int func_0013D080(int a, int b, int c, int d, int e, int f) {
     (void)d;
     (void)e;
     (void)f;
+
     return openrac_snd_request_sync(NULL, NULL);
 }
 
+/* Answers the movie's 0x0013D0F8 request with nothing to do. */
 int func_0013D0F8(void) {
     return openrac_snd_request_sync(NULL, NULL);
 }
 
+/* Answers the movie's 0x0013D120 request with nothing to do. */
 int func_0013D120(int a, int b, int c, int d, int e) {
     (void)a;
     (void)b;
     (void)c;
     (void)d;
     (void)e;
+
     return openrac_snd_request_sync(NULL, NULL);
 }
 
+/* Answers the movie's 0x0013D158 request with nothing to do. */
 int func_0013D158(void) {
     return openrac_snd_request_sync(NULL, NULL);
 }
 
+/* Stops sound `args[0]` when the request is sent. */
 static int answer_stop(const int32_t* args) {
     openrac_lib_snd_StopSound(args[0]);
     return 0;
 }
 
+OPENRAC_SND_ANSWER(answer_stop)
+
 /* snd_StopSound as a request (the multiplayer program's 0x00193D98, which the port leaves to its
  * library as retail does): the sound ends when its request is sent. */
 int rac3_snd_stop_request(int handle) {
     const int32_t args[1] = {handle};
+
     openrac_snd_request(answer_stop, args, 1, 0, 0);
     return 1;
 }
@@ -232,9 +286,13 @@ int rac3_snd_stop_request(int handle) {
  * (func_003A1580) storing the handle where the menu's sounds find it. */
 void func_0013BAB8(int sector, int offset, int callback, long long argument) {
     const unsigned int handle = openrac_lib_snd_BankLoadByLoc(sector, offset);
+
+    /* With OPENRAC_SOUND_LOG set, each bank loaded is logged. */
     if (openrac_env_string("OPENRAC_SOUND_LOG") != NULL) {
         fprintf(stderr, "[debug] sound bank at sector %#x + %#x: %#x\n", sector, offset, handle);
     }
+
+    /* A load with no callback has nobody to tell the handle. */
     if (callback != 0) {
         GFN(void (*)(int, long long), (gaddr)callback)((int)handle, argument);
     }

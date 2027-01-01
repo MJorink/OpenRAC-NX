@@ -2,12 +2,21 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "openrac/game_lib.h"
 #include "openrac/game_host.h"
 static unsigned char memory[8192];
 uint8_t* openrac_guest_base = memory;
 const char* openrac_game_card_dir;
 int openrac_game_no_card;
+/* What mc.c asks of the game's program: no play host, nobody told of a save, no variable set. */
+const openrac_game_play* openrac_game_play_host;
+void (*openrac_game_save_written)(const char* path, int players);
+void (*openrac_game_save_read)(const char* path, int slot);
+int (*openrac_lib_clock)(struct tm* out);
+int openrac_game_active_destination = -1; /* the campaign */
+const char* openrac_game_loaded_mods = "[]";
+const char* openrac_env_string(const char* name) { (void)name; return NULL; }
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "%d: %s\n", __LINE__, #x); return 1; } } while (0)
 static int result(void) {
     if (openrac_lib_sceMcSync(0, 4096, 4100) != 1) return -999;

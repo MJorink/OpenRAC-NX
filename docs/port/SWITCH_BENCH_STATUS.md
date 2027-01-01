@@ -1,7 +1,14 @@
 # Switch performance: where it stands
 
 How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
-## Next step
+## Launcher v1.3.0's renderer (Polaris), merged 2027-01-01: not measured yet
+Everything below was measured on v0.5.1 (`main`). Polaris replaced the renderer those gains were in, so the
+merge has none of: `PictureHold`/steady frames, late-picture skipping, prepared poses and particles, glyph pages, packed vertices, terrain hiding ties, ties' depth first, lighter shader stages, uniform-buffer joints and lights, the block sound mixer. Kept: Zcull, compression, tile fit, the render worker on its own core, the translucent culling.
+`bench run` needs the pacing ring (`OPENRAC_PACING_RING`) and the graph (`OPENRAC_FRAME_GRAPH`), which went too:
+put the ring back in `frontend/interpolation.cpp` first, then measure, then port what the numbers ask for.
+The four-lane pose arithmetic (`common/ps2_lanes.h` at v0.5.1) multiplies by the old rule: v1.3.0's product can be one
+place lower and minds the order of its factors. Use `openrac_ps2_mul4_` (`openrac/ps2points.h`) if it comes back.
+## Next step (v0.5.1)
 1. Parked by the player (2026-12-28), to look at again later, not to apply now: `temp-logs/bench/tools/ties-nearest-first.patch`
    (see Tried): about 0.6 fps on novalis, but 1-11 pixels a picture change where ties meet at equal depth.
 2. The GPU is still the limit in the heavy stretches at stock. `OPENRAC_DK_PASS_CUT` times a pass without its fragments. Short
@@ -10,12 +17,8 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
    translucent passes draw the same 43k triangles twice (0.44 ms of vertices each), and the mobys' lighting (0.3 ms).
    With Zcull, whole novalis: mobys 1.75, shrubs 1.53 (solid .31, cutout .65, translucent .58), ties 1.52 + .83 depth, terrain 1.05, present .5, effects .5.
    Left on novalis (`tools/spikes.py RUN.log`): only 2998 and 5410, the bench's own: speech read on the game thread (`OPENRAC_AUDIO_TICKED`);
-   the others were `PictureHold` ending and beginning again (the swap moves 5-9 ms): with `switch_steady_frames` (on by default, the player's choice, 2027-01-01) it does not end.
-   Off -> on: novalis over 1.25 7-8 -> 4, even 97.2-97.6 -> 99.4-99.5% (three runs), veldin 10-12 -> 5-6, 84-85 -> 99.6% (two); `--set switch_steady_frames=0` for off.
-   With fewer misses the GPU's span can climb to 16.6 ms (2 of 3 runs, none before): it waits for a free screen image, finished pictures queue up. Perhaps a
-   frame more input delay. Not clock drift; most likely a late picture puts all after it a refresh later until one is skipped. Not proven (no display times in the log).
-
-SD card: do not use a run with `grep -E 'cannot (be )?read|a WAD (output|stream)' run.log` (four had; none since it was reseated).
+   the others were `PictureHold` ending and beginning again (the swap moves 5-9 ms); steady frames (2027-01-01) kept it on.
+   Off -> on: novalis over 1.25 7-8 -> 4, even 97.2-97.6 -> 99.4-99.5% (three runs), veldin 10-12 -> 5-6, 84-85 -> 99.6% (two).
 ## Baseline
 Handheld, folders in `temp-logs/bench`. Stock: 2026-12-30, dd657fc89, three runs each (the range where they differ),
 `*-zcull-frame` (before: `*-palette-frame`, 59.26-59.34 and 59.35 fps). Raised: 2026-12-28, 5fe9bbcd1, one run each, `*-packed-frame`.
@@ -54,7 +57,7 @@ image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing bui
 - Kept: a page of text's distance field in half the time (`glyph_field.cpp`; 12 -> 7-8 uneven swaps). Guessing where its time went failed three times: looped
   300 times with `OPENRAC_PC_SAMPLES=5` it showed at once. GCC narrows a vector to bytes a number at a time (`store_bytes`).
 - Kept: Zcull (`OPENRAC_DK_ZCULL=0` without; gpu -1.2 to -1.6 ms on both routes). A new way to write a depth image must set
-  `need_zcull_invalidate`; prove it with `OPENRAC_DK_SELFTEST=1`, whose depth scenes must hash the same with Zcull off (`tools/zfuzz.sh`).
+  `need_zcull_invalidate`.
 - Kept: the strip clipper and shadow volumes reuse their memory (short novalis: recording 9.9 -> 8.8 ms, even 82 -> 96%): the worker waited
   for the allocator's lock, shared with the game thread. Groups out of view left alone in `draw_layer`: -0.15 ms.
   A change to `renderer.h`, `shadow_volume.h` or `gl.h` rebuilds nearly everything (7 min; one .cpp: 1 min).
@@ -65,7 +68,6 @@ image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing bui
   down to 16 bytes: `v[i][j & 3]` reads `v[i].x`. Look at a run's pictures before its times: that wrong version was fast too.
 - Kept: the solid ties' depth ahead of the terrain and sky (`OPENRAC_DEPTH_FIRST=0` without; gpu passes on novalis 12.72 -> 11.72
   ms, recording +0.4). With the terrain in it too: slower (56.9 for 58.2 fps short).
-  Without the ties that cover few pixels a triangle (`ties-depth-cover.patch`): no gain; nearest-first was measured without it.
 - Kept: no render graph for raster passes (`OPENRAC_RASTER_GRAPH=1` with; recording 10.7 -> 9.8 ms on short novalis); a group's uniforms sent only when they change (-0.3 ms).
 - Kept: lighter shader stages for the static layers and the lit mobys (`TWINS` in `dk_pack.py`; short novalis 53.7 -> 57.8
   fps; `OPENRAC_DK_TWINS_OFF=3` for the old ones; in use when `grep 'drawn with its lighter' run.log` finds them). Veldin's
@@ -75,5 +77,4 @@ image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing bui
 - Taken out, no gain on recording (short novalis, patches in `temp-logs/bench/tools`): fewer cache misses in the visibility loop and
   effect quads told apart sooner (`groups-quads-no-gain.patch`), effect uploads compared by hash (`upload-hash-no-gain.patch`, two runs).
 - Taken out, no gain: the tiled cache (effects the same, +2 ms a frame in geometry); effect quads' texture alpha tested first (6.77 -> 6.83 ms).
-- Taken out, no gain: one vertex buffer binding (`share-bindings.patch`); the sound mixer's direct path; direct field reads in `read_live_moby`. Triangles reordered for vertex reuse gained 0.3 fps but changed single pixels at equal depth.
 - Look at a result that is too good: a field in `Primitive` (`scene/level.h`) changes the level cache's layout, and the game then runs with a black world at 60 fps (`grep 'world is black' run.log`).

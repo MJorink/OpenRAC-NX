@@ -11,6 +11,7 @@ import struct
 
 from disc import LEVEL_HEADER_SIZE, SECTOR, Disc
 from formats import FormatError, Texture, overlay_sections, span, unpack, wad
+from scene_cameras import rac2_scene_cameras
 import games
 
 # The level data header: eleven (offset, size) pairs, names from Wrench's
@@ -102,6 +103,15 @@ class Level:
     # Up Your Arsenal: the moby classes its scenes load (scene_classes): class number to (class
     # blob, the texture numbers of its slots).
     scene_classes: dict[int, tuple[bytes, list[int]]] = field(default_factory=dict)
+    # Deadlocked: the classes the game loads for the hero, the texture slots of each set of ready-made
+    # pictures (1 to 3) and every choice of the first, and the online skins (deadlocked.read).
+    hero_packs: list[bytes] = field(default_factory=list)
+    ready_made: dict[int, list[int]] = field(default_factory=dict)
+    paints: list[list[int]] = field(default_factory=list)
+    skins: dict[int, tuple[bytes, list[int]]] = field(default_factory=dict)
+    # Deadlocked: its missions (missions.Mission), whose moby classes are in scene_classes.
+    missions: list = field(default_factory=list)
+    cutscene_cameras: list[tuple[float, float, float]] = field(default_factory=list)
     # The sky's core block where the index cannot name it: Up Your Arsenal's loading screen keeps
     # its sky at the data base itself (offset 0, which the index's +0x10 reads as no sky).
     sky_at: int | None = None
@@ -191,7 +201,7 @@ def textures(level: Level, gs: bytes) -> dict[tuple[str, int], Texture]:
         count, offset = unpack("<II", level.index, 0x00)
         gs_table = [span(level.index, offset + i * 16, 16) for i in range(count + max(extra, 0))]
         if extra > 0:
-            stash, = unpack("<i", gs_table[count], 8)
+            stash = stash_at(level.index)
             classes, at = set(), unpack("<I", level.index, 0xac)[0]
             while (class_id := unpack("<h", level.index, at)[0]) >= 0:
                 classes.add(class_id)
@@ -209,16 +219,17 @@ def textures(level: Level, gs: bytes) -> dict[tuple[str, int], Texture]:
             if palette * 256 not in clut32:
                 raise FormatError(f"{group} texture {i} uses an unknown palette")
             if group == "moby" and i in stashed:
+                # In row order in Deadlocked too: they go to the GS as 8-bit pictures (func_00462A78).
                 data = span(gs, stash + pixels, width * height)
             else:
                 data = span(level.core, base + pixels, width * height)
-            if fmt.swizzled_textures:
-                data = unswizzle(data, width)
+                if fmt.swizzled_textures:
+                    data = unswizzle(data, width)
             result[(group, i)] = Texture(width, height, data, span(gs, palette * 256, 1024))
-    # Ratchet & Clank's shrub billboards: a shrub class entry's last 16 bytes are its billboard's
+    # Ratchet & Clank and Going Commando shrub billboards: a shrub class entry's last 16 bytes are its billboard's
     # width, height, mip count and the GS RAM blocks (256 bytes each) of its CLUT and pixels, keyed
     # ("billboard", class id). A class without a billboard has no size.
-    if fmt.game == "rac1":
+    if fmt.game in ("rac1", "rac2"):
         for entry in level.table(0x28, 48):
             class_id, = unpack("<I", entry, 4)
             width, height, _levels, palette, pixels = unpack("<5h", entry, 32)
@@ -226,17 +237,28 @@ def textures(level: Level, gs: bytes) -> dict[tuple[str, int], Texture]:
                     and pixels * 256 + width * height <= len(gs) and palette * 256 + 1024 <= len(gs)):
                 result[("billboard", class_id)] = Texture(width, height, span(gs, pixels * 256, width * height),
                                                           span(gs, palette * 256, 1024))
-    # The chrome (128 x 128) and glass (64 x 64) maps the metal packets are drawn with: byte offsets
-    # into the GS RAM lump of their PSMT8 pixels and CLUT, at core index 0x90 / 0x94 and 0x98 / 0x9C
-    # (ReRAC moby_skinning_lighting.md 9, "Texture"). Blurry environment pictures, alpha 13..0x80.
-    # Going Commando's pixels are the first two pictures of the stash, offsets 0 and 0x4000 in
-    # every level (the stashed moby textures follow from 0x5000): the GS RAM table's first entry
-    # past its count is a 128 x 128 picture at stash offset 0, the next a 64 x 64 one at 0x4000.
-    # The game sends them to GS block 0xB00 and 0xC00 (PSMT8H, seen in level 0's and level 1's GS
-    # memory, byte for byte the lump from the stash's address). Offset 0 of the texture data is
-    # the first terrain texture, another picture. The CLUTs are the lump's first two, at 0 and 0x400.
-    for key, at, size in ((("metal", -2), 0x90, 128), (("metal", -3), 0x98, 64)):
-        pixels, palette = unpack("<II", level.index, at)
+    result.update(metal_maps(fmt, level.index, gs, stash))
+    return result
+
+
+# The chrome (128 x 128) and glass (64 x 64) maps the metal packets are drawn with: byte offsets
+# into the GS RAM lump of their PSMT8 pixels and CLUT, at core index 0x90 / 0x94 and 0x98 / 0x9C
+# (ReRAC moby_skinning_lighting.md 9, "Texture"). Blurry environment pictures, alpha 13..0x80.
+# Going Commando's pixels are the first two pictures of the stash, offsets 0 and 0x4000 in
+# every level (the stashed moby textures follow from 0x5000): the GS RAM table's first entry
+# past its count is a 128 x 128 picture at stash offset 0, the next a 64 x 64 one at 0x4000.
+# The game sends them to GS block 0xB00 and 0xC00 (PSMT8H, seen in level 0's and level 1's GS
+# memory, byte for byte the lump from the stash's address). Offset 0 of the texture data is
+# the first terrain texture, another picture. The CLUTs are the lump's first two, at 0 and 0x400.
+METAL_MAPS = ((("metal", -2), 0x90, 128), (("metal", -3), 0x98, 64))
+
+
+def metal_maps(fmt, index: bytes, gs: bytes, stash: int) -> dict[tuple[str, int], Texture]:
+    """The chrome and glass maps a level's core index places in its GS RAM lump GS, keyed
+    ("metal", -2) and ("metal", -3); STASH is where the lump's stashed textures start."""
+    result = {}
+    for key, at, size in METAL_MAPS:
+        pixels, palette = unpack("<II", index, at)
         if fmt.maps_in_textures:
             if stash and stash + pixels + size * size <= len(gs) and palette + 1024 <= len(gs):
                 result[key] = Texture(size, size, span(gs, stash + pixels, size * size),
@@ -244,6 +266,15 @@ def textures(level: Level, gs: bytes) -> dict[tuple[str, int], Texture]:
         elif pixels and pixels + size * size <= len(gs) and palette + 1024 <= len(gs):
             result[key] = Texture(size, size, span(gs, pixels, size * size), span(gs, palette, 1024))
     return result
+
+
+def stash_at(index: bytes) -> int:
+    """Where a core index's stashed moby texture blocks start in its GS RAM lump (Going Commando
+    on, textures()): the address of the GS RAM table's first entry past its count, or 0 when the
+    level stashes none (index +0x84)."""
+    extra, = unpack("<i", index, 0x84)
+    count, offset = unpack("<II", index, 0x00)
+    return unpack("<i", index, offset + count * 16 + 8)[0] if extra > 0 else 0
 
 
 def record_texture(data: bytes, at: int) -> Texture:
@@ -263,7 +294,7 @@ def unswizzle(pixels: bytes, width: int, inverse: bool = False) -> bytes:
     out in its memory: each 32-byte run of a pair of rows holds blocks of four columns by four
     rows, every other run turned by one byte. The mapping is Wrench's map_pixel_index_rac4
     (src/core/texture.cpp, GPL-3.0-or-later), written out again: stored byte i is pixel (x, y).
-    INVERSE: pixel i is stored byte (x, y), the way Wrench reads Deadlocked's sky textures."""
+    INVERSE: pixel i is stored byte (x, y), the inverse permutation used to swizzle rows."""
     out = bytearray(len(pixels))
     for i, value in enumerate(pixels):
         pair = i // (width * 2)
@@ -284,6 +315,22 @@ def unswizzle(pixels: bytes, width: int, inverse: bool = False) -> bytes:
     return bytes(out)
 
 
+def wad_level_data(source, entry: dict) -> dict[str, bytes]:
+    """A later game's level's data sections (wads.DATA_SECTIONS: the code overlay, core index, GS
+    RAM lump, core data...) by name, as stored: one of a wads.WadDisc's levels()."""
+    import wads  # here: wads imports disc, as this module does, and nothing else needs it
+
+    part = entry["level"]
+    ranges = wads.level_ranges(part["header"], source.version)
+    data = source.disc.sectors(part["lba"] + ranges["data"]["sector"], ranges["data"]["sectors"])
+    stored = {}
+    for i, name in enumerate(wads.DATA_SECTIONS[len(part["header"])]):
+        offset, size = unpack("<ii", data, i * 8)
+        if size > 0:
+            stored[name] = span(data, offset, size)
+    return stored
+
+
 def load_wad_level(source, entry: dict) -> Level:
     """A Going Commando, Up Your Arsenal or Deadlocked level (one of a wads.WadDisc's levels()):
     its level data (the code overlay, core index, GS RAM lump and core data), its gameplay file
@@ -294,13 +341,8 @@ def load_wad_level(source, entry: dict) -> Level:
     part = entry["level"]
     ranges = wads.level_ranges(part["header"], version)
     disc = source.disc
-    data = disc.sectors(part["lba"] + ranges["data"]["sector"], ranges["data"]["sectors"])
-    stored, sections = {}, {}
-    for i, name in enumerate(wads.DATA_SECTIONS[len(part["header"])]):
-        offset, size = unpack("<ii", data, i * 8)
-        if size > 0:
-            stored[name] = span(data, offset, size)
-            sections[name] = decoded(stored[name])
+    stored = wad_level_data(source, entry)
+    sections = {name: decoded(raw) for name, raw in stored.items()}
     for name in ("core_index", "core_data", "gs_ram"):
         if name not in sections:
             raise FormatError(f"{version.game} level {entry['id']} has no {name} section")
@@ -332,8 +374,21 @@ def load_wad_level(source, entry: dict) -> Level:
     level.textures = textures(level, sections["gs_ram"])
     if version.hero_packs:
         hero_files(level, source)
+    if version.missions:
+        import deadlocked  # here: they import this module
+        import missions
+
+        deadlocked.read(level, source)
+        missions.read(level, source.mission_files(entry))
     if version.scene_classes:
         scene_classes(level, source.scene_class_lumps(entry))
+    scene = entry.get(wads.SCENE)
+    if level.game == "rac2" and scene is not None:
+        level.cutscene_cameras = rac2_scene_cameras(
+            scene["header"], scene["sectors"],
+            lambda start, count: disc.sectors(scene["lba"] + start, count),
+            pal=version.key == "pal",
+        )
     return level
 
 
@@ -343,16 +398,18 @@ PIF_SIZE, PIF_CLUT, PIF_PIXELS = 0x08, 0x20, 0x420
 
 
 def scene_classes(level: Level, lumps: list[bytes]) -> None:
-    """Up Your Arsenal's scenes play with moby classes of their own, which the scene loads into
+    """Up Your Arsenal's and Deadlocked's scenes play with moby classes of their own, which the scene loads into
     free class slots while it plays (Veldin's first: Clank as class 10, slot 153, and the gun the
     Ranger hands over, 7322, slot 154). Each lump (wads.WadDisc.scene_class_lumps) opens with
     16-byte entries up to a word -1: the class number, the offset of its pictures (0 for none),
     the offset of its blob, 0. The pictures are a count and each one's offset from there (PIF).
     A class without pictures is Clank's, class 10 in every scene: its GS blocks were seen holding
     his picture's TEX0 (0x001D4BA8), as class 601's do. Each class is taken once, from the first
-    scene that loads it, and only where the level has no class of that number of its own."""
+    scene that loads it, and only where the level, or a mission of Deadlocked's, has no class of that
+    number of its own."""
     own = {unpack("<i", entry, 4)[0] for entry in level.table(0x18, 32)}
-    place = SCENE_TEXTURES
+    # Past the pictures of Deadlocked's missions, which come first.
+    place = max((n + 1 for kind, n in level.textures if kind == "moby" and n >= SCENE_TEXTURES), default=SCENE_TEXTURES)
     for raw in lumps:
         try:
             lump = decoded(raw)
@@ -375,27 +432,38 @@ def scene_classes(level: Level, lumps: list[bytes]) -> None:
             if class_id in own or class_id in level.scene_classes:
                 continue
             blob = lump[start:bounds[bounds.index(start) + 1]]
+            if not pictures and level.game == "rac4":
+                level.scene_classes[class_id] = (blob, [255] * 16)  # none (func_004640A0)
+                continue
             if not pictures:
                 if ("moby", CLANK_TEXTURE) not in level.textures:
                     continue
                 level.scene_classes[class_id] = (blob, [CLANK_TEXTURE] * 16)
                 continue
-            count, = unpack("<i", lump, pictures)
-            keys = []
-            for offset in unpack(f"<{count}i", lump, pictures + 4) if 0 < count <= 16 else ():
-                pif = pictures + offset
-                width, height, fmt = unpack("<3i", lump, pif + PIF_SIZE)
-                if lump[pif:pif + 4] != b"2FIP" or fmt != 0x13:
-                    break
-                level.textures[("moby", place)] = Texture(width, height,
-                                                          span(lump, pif + PIF_PIXELS, width * height),
-                                                          span(lump, pif + PIF_CLUT, 1024))
-                keys.append(place)
-                place += 1
+            keys = class_pictures(level, lump, pictures, place)
+            place += len(keys)
             if not keys:
                 level.problems.append(f"scene class {class_id}: pictures not read")
                 continue
             level.scene_classes[class_id] = (blob, keys + [keys[-1]] * (16 - len(keys)))
+
+
+def class_pictures(level: Level, lump: bytes, pictures: int, place: int) -> list[int]:
+    """The pictures a class loaded at run time brings (a count and each one's offset from there,
+    PIF), put among the level's moby textures from PLACE on: their texture numbers, up to the
+    first that is not one."""
+    count, = unpack("<i", lump, pictures)
+    keys = []
+    for offset in unpack(f"<{count}i", lump, pictures + 4) if 0 < count <= 16 else ():
+        pif = pictures + offset
+        width, height, fmt = unpack("<3i", lump, pif + PIF_SIZE)
+        if lump[pif:pif + 4] != b"2FIP" or fmt != 0x13:
+            break
+        level.textures[("moby", place + len(keys))] = Texture(width, height,
+                                                              span(lump, pif + PIF_PIXELS, width * height),
+                                                              span(lump, pif + PIF_CLUT, 1024))
+        keys.append(place + len(keys))
+    return keys
 
 
 # The title world: the space flight behind the title and the main menu (the boot program's
@@ -516,11 +584,18 @@ def hero_files(level: Level, source) -> None:
 # the boot program's: three shells, the stars and the galaxy, turned by SkyDraw (0x003CE568) each
 # pass. Exported as level 97 with those classes, that sky and Ratchet's pack, for the window to draw
 # the loading screen's sky and mobys with (rac3-pal/profile.cpp); the caption is the game's draw.
+# The trips to and from levels 16, 20, 26, 27, 28 and 29 have scenes of their own: level_load
+# (0x003BD3E8) picks one by the trip, and 0x003BBDC0 reads the pack its number names, five of them
+# before the ship's. Exported as levels 92 to 96. Level 27's, under water, has a terrain (bit 1): word 6
+# its block at the data base, 7 and 8 its textures.
+# Deadlocked's have the same header, read by 0x004F2728, and are levels 95 to 97 (wads.RAC4_NTSC).
 LOADING_ID = 97
 
 
-def load_wad_loading(source) -> Level:
-    lump = decoded(source.loading_pack(source.version.loading_ship_pack))
+def load_wad_loading(source, scene: int | None = None) -> Level:
+    last = source.version.loading_scenes - 1
+    before_ship = last - (last if scene is None else scene)
+    lump = decoded(source.loading_pack(source.version.loading_ship_pack - before_ship))
 
     def h(i: int) -> int:
         return unpack("<i", lump, i * 4)[0]
@@ -542,19 +617,47 @@ def load_wad_loading(source) -> Level:
     table(0x18, 0xa, 0xc)      # moby classes
     table(0x38, 0xe, 0xf)      # moby textures
     put(0x60, h(0x17))         # texture data
+    if h(0) & 2:
+        put(0x08, h(6))        # tfrags
+        table(0x30, 7, 8)      # tfrag textures
     data = lump[base:]
     put(0x8c, len(data))
     index = bytes(header) + lump[:base]
-    level = Level(LOADING_ID, b"", {}, index, data, bytes(0x100), {"entry_point": 0, "sections": []})
+    level = Level(LOADING_ID - before_ship, b"", {}, index, data, bytes(0x100), {"entry_point": 0, "sections": []})
     level.game, level.version = source.version.game, source.version.key
     level.boundaries = core_boundaries(level)
-    level.textures = textures(level, lump[gs_at:base])
-    level.no_terrain = True
+    gs = lump[gs_at:base]
+    level.textures = textures(level, gs)
+    # The maps the metal packets are drawn with (Ratchet's armour, Clank, the ship's trim and
+    # canopy). The chrome map is the pack's own: 0x003BBDC0 makes the packets' TEX0 from words 0x15
+    # and 0x16, its pixels' and CLUT's offsets in the GS RAM lump (the levels' chrome map, byte for
+    # byte). The pack has no glass map: that TEX0 (0x001D9F78) stays as the level before left it,
+    # and every level's is one picture, read here from the first level's lump.
+    chrome, palette = h(0x15), h(0x16)
+    if 0 <= chrome <= len(gs) - 128 * 128 and 0 <= palette <= len(gs) - 1024:
+        level.textures[("metal", -2)] = Texture(128, 128, span(gs, chrome, 128 * 128), span(gs, palette, 1024))
+    level.textures.update((key, texture) for key, texture in first_level_maps(source).items()
+                          if key not in level.textures)
+    level.no_terrain = not h(0) & 2
+    level.terrain_as_stored = True  # 0x003BBDC0 lights no terrain, unlike a level's load
     if h(0) & 1:
         level.sky_at = h(9)
     if source.version.hero_packs:
         hero_files(level, source)
     return level
+
+
+def first_level_maps(source) -> dict[tuple[str, int], Texture]:
+    """The chrome and glass maps (metal_maps) of the first level on a later game's disc, from its
+    core index and GS RAM lump alone; none if it has no level."""
+    entry = next((e for e in source.levels() if "level" in e), None)
+    if entry is None:
+        return {}
+    stored = wad_level_data(source, entry)
+    if "core_index" not in stored or "gs_ram" not in stored:
+        return {}
+    index = decoded(stored["core_index"])
+    return metal_maps(games.FORMATS[source.version.game], index, decoded(stored["gs_ram"]), stash_at(index))
 
 
 def load_wad_flight(source, number: int) -> Level:

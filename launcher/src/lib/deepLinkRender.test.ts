@@ -85,6 +85,7 @@ describe("the change set", () => {
     changeSet.result = {
       done: ["ammo-max"],
       packs: [],
+      maps: [],
       failed: null,
       skipped: [],
       notOn: [],
@@ -104,6 +105,7 @@ describe("the change set", () => {
     changeSet.result = {
       done: ["camera-tweaks"],
       packs: [],
+      maps: [],
       failed: { kind: "upstreamBad", modId: "lock-strafe", detail: "sha", action: null },
       skipped: [],
       notOn: [],
@@ -112,8 +114,8 @@ describe("the change set", () => {
     };
     const out = html();
 
-    expect(out).toMatch(/Installed 1 of \d+\. Lock-strafe failed/);
-    expect(out).toMatch(/couldn(&#39;|')t be verified/);
+    expect(out).toMatch(/Installed 1 of \d+\. Lock-strafe couldn(&#39;|')t be installed/);
+    expect(out).toMatch(/isn(&#39;|')t the file its author published/);
   });
 
   it("shows nothing until there is a link", () => {

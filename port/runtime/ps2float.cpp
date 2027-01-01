@@ -13,26 +13,95 @@
 
 #include "common/ps2_float.h"
 
+#if defined(__x86_64__)
+#include <xmmintrin.h>
+#endif
+
 namespace {
 
 namespace ps2 = openrac::ps2;
 
+// Returns the bit pattern the float `x` carries.
 std::uint32_t bits(float x) {
     return std::bit_cast<std::uint32_t>(x);
 }
 
+// Returns a float carrying the bit pattern `x`.
 float value(std::uint32_t x) {
     return std::bit_cast<float>(x);
 }
 
-// The order of the EE's comparisons: sign and magnitude, every zero (exponent 0) equal.
+// Returns where `x` sorts in the EE's comparisons: by sign and magnitude, every zero (exponent 0)
+// equal.
 std::int64_t key(float x) {
     const std::uint32_t u = bits(x);
+
+    // Every zero, of either sign and any fraction, sorts as one value.
     if ((u & 0x7F800000u) == 0) {
         return 0;
     }
+
     const auto magnitude = static_cast<std::int64_t>(u & ps2::kMax);
+
     return (u & ps2::kSign) != 0 ? -magnitude : magnitude;
+}
+
+// Hides a value from the optimizer, which could move the operation on it out of the scope of a
+// NearestMode or work it out itself.
+template <typename T>
+inline void opaque(T& x) {
+#if defined(__x86_64__)
+    __asm__ __volatile__("" : "+x"(x));
+#elif defined(__aarch64__)
+    __asm__ __volatile__("" : "+w"(x));
+#endif
+}
+
+// While it lives, the thread rounds to nearest and keeps denormals; then its own mode is back.
+class NearestMode {
+public:
+    NearestMode() {
+#if defined(__x86_64__)
+        saved_ = _mm_getcsr();
+        // Rounding is bits 13 and 14, flush to zero bit 15, denormals are zero bit 6.
+        _mm_setcsr(saved_ & ~0xE040u);
+#elif defined(__aarch64__)
+        __asm__ __volatile__("mrs %0, fpcr" : "=r"(saved_));
+        // Rounding is bits 22 and 23, flush to zero bit 24.
+        const std::uint64_t nearest = saved_ & ~(std::uint64_t{7} << 22);
+        __asm__ __volatile__("msr fpcr, %0" : : "r"(nearest));
+#endif
+    }
+
+    ~NearestMode() {
+#if defined(__x86_64__)
+        _mm_setcsr(saved_);
+#elif defined(__aarch64__)
+        __asm__ __volatile__("msr fpcr, %0" : : "r"(saved_));
+#endif
+    }
+
+    NearestMode(const NearestMode&) = delete;
+    NearestMode& operator=(const NearestMode&) = delete;
+
+private:
+#if defined(__aarch64__)
+    std::uint64_t saved_ = 0;
+#else
+    std::uint32_t saved_ = 0;
+#endif
+};
+
+// Returns `operation` of two doubles, rounded to nearest.
+template <typename Operation>
+double nearest(double a, double b, Operation operation) {
+    const NearestMode mode;
+    opaque(a);
+    opaque(b);
+    double result = operation(a, b);
+
+    opaque(result);
+    return result;
 }
 
 }  // namespace
@@ -89,6 +158,31 @@ float openrac_ps2_itof(std::int32_t i) {
 
 std::int32_t openrac_ps2_ftoi(float x) {
     return ps2::ftoi(bits(x), 0);
+}
+
+double openrac_ps2_dadd(double a, double b) {
+    return nearest(a, b, [](double x, double y) { return x + y; });
+}
+
+double openrac_ps2_dsub(double a, double b) {
+    return nearest(a, b, [](double x, double y) { return x - y; });
+}
+
+double openrac_ps2_dmul(double a, double b) {
+    return nearest(a, b, [](double x, double y) { return x * y; });
+}
+
+double openrac_ps2_ddiv(double a, double b) {
+    return nearest(a, b, [](double x, double y) { return x / y; });
+}
+
+float openrac_ps2_dtof(double x) {
+    const NearestMode mode;
+    opaque(x);
+    auto result = static_cast<float>(x);
+
+    opaque(result);
+    return result;
 }
 
 }  // extern "C"

@@ -20,10 +20,12 @@ import type { ControlsView } from "./generated/ControlsView";
 import type { Detected } from "./generated/Detected";
 import type { Differences } from "./generated/Differences";
 import type { DifferenceView } from "./generated/DifferenceView";
+import type { DiscRow } from "./generated/DiscRow";
 import type { EditorInstall } from "./generated/EditorInstall";
 import type { EditorState } from "./generated/EditorState";
 import type { ExportedSaves } from "./generated/ExportedSaves";
 import type { GameView } from "./generated/GameView";
+import type { InstallPlace } from "./generated/InstallPlace";
 import type { InstallState } from "./generated/InstallState";
 import type { InterfaceRun } from "./generated/InterfaceRun";
 import type { InterfaceRunsView } from "./generated/InterfaceRunsView";
@@ -39,6 +41,7 @@ import type { Platform } from "./generated/Platform";
 import type { PluginInstalled } from "./generated/PluginInstalled";
 import type { PluginStatus } from "./generated/PluginStatus";
 import type { PluginView } from "./generated/PluginView";
+import type { ProfileVisibility } from "./generated/ProfileVisibility";
 import type { Progress } from "./generated/Progress";
 import type { Rac2ExtraFields } from "./generated/Rac2ExtraFields";
 import type { Rac2ExtraView } from "./generated/Rac2ExtraView";
@@ -49,6 +52,7 @@ import type { Rac2WriteResult } from "./generated/Rac2WriteResult";
 import type { Rac3SaveFields } from "./generated/Rac3SaveFields";
 import type { Rac3SaveView } from "./generated/Rac3SaveView";
 import type { Rac3WriteResult } from "./generated/Rac3WriteResult";
+import type { Rac4SaveFields } from "./generated/Rac4SaveFields";
 import type { RemoteInstalled } from "./generated/RemoteInstalled";
 import type { RemotePreview } from "./generated/RemotePreview";
 import type { ReportEntry } from "./generated/ReportEntry";
@@ -65,11 +69,15 @@ import type { Scope } from "./generated/Scope";
 import type { Shared } from "./generated/Shared";
 import type { SharePreview } from "./generated/SharePreview";
 import type { Started } from "./generated/Started";
+import type { StoragePart } from "./generated/StoragePart";
+import type { StorageView } from "./generated/StorageView";
 import type { TexturePackView } from "./generated/TexturePackView";
+import type { TitleBarView } from "./generated/TitleBarView";
 import type { UpdateChannel } from "./generated/UpdateChannel";
 import type { VersionStatus } from "./generated/VersionStatus";
 import type { VersionView } from "./generated/VersionView";
 import type { WantedMod } from "./generated/WantedMod";
+import type { WindowButton } from "./generated/WindowButton";
 import type { WriteResult } from "./generated/WriteResult";
 import {
   mockControlsCopy,
@@ -79,7 +87,7 @@ import {
   mockControlsSet,
   mockControlsView,
 } from "./mockControls";
-import { mockEnhanced } from "./mockEnhanced";
+import { mockEnhanced, mockEnhancedNotReady } from "./mockEnhanced";
 import { mockFilePlaces, mockResetShortcuts, mockSetShortcut, mockShortcuts } from "./mockFiles";
 import {
   mockApply,
@@ -92,7 +100,8 @@ import {
   mockUpdates,
 } from "./mockIndex";
 import { mockRac2Extra, mockWriteRac2Extra } from "./mockRac2Extra";
-import { RAC3_GATE } from "./rac3Gate";
+import { mockSaveRac4, mockUndoRac4, mockWriteRac4 } from "./mockSaveRac4";
+import { deadlockedSaves } from "./saves";
 import type { UpdateInfo, UpdateProgressCallback } from "./updates";
 
 // ---- the files, as the Rust side parses them --------------------------------------
@@ -126,6 +135,8 @@ interface RawVersion {
   setup?: string;
   build?: { host?: string; readme?: string };
   source?: { name: string; repo: string; license?: string; commit?: string; date?: string };
+  unready?: string;
+  ship?: string[];
 }
 
 interface RawGame {
@@ -134,6 +145,10 @@ interface RawGame {
   year?: number;
   short?: string;
   titles?: Record<string, string>;
+  /** Why its port is not offered yet (core/src/catalog.rs, unready); a version may say it alone. */
+  unready?: string;
+  /** There to be found (core/src/catalog.rs, locked). */
+  locked?: boolean;
   versions: Record<string, RawVersion>;
 }
 
@@ -161,7 +176,8 @@ const manifests = import.meta.glob<RawGame>("../../../games/*/game.json", {
 /** port/game/<game>/differences.json, as core/src/differences.rs reads it. */
 interface RawDifferences {
   game: string;
-  differences: (Omit<DifferenceView, "on" | "refs" | "setting"> & {
+  differences: (Omit<DifferenceView, "on" | "refs" | "setting" | "group"> & {
+    group?: DifferenceView["group"];
     discs: string[];
     refs?: string[];
     setting?: { key: string; default: boolean };
@@ -187,6 +203,7 @@ function mockDifferences(game: string, version: string): Differences {
       .map((d) => ({
         id: d.id,
         kind: d.kind,
+        group: d.group ?? null,
         name: d.name,
         original: d.original,
         port: d.port,
@@ -201,6 +218,39 @@ const actions = actionsFile as {
   repository: RawAction[];
   versions: Record<string, RawAction[] | undefined>;
 };
+
+/** The port's steps, which a game that is not ready has none of (core/src/actions.rs, PORT_STEPS). */
+const PORT_STEPS = new Set([
+  "disc-files",
+  "port-build",
+  "port-rebuild",
+  "port-part",
+  "probe-bake",
+  "interface-export",
+  "interface-run",
+  "play-edited",
+]);
+
+/** A version's steps without its port's, its Play planned (core/src/actions.rs, hold_back). */
+function holdBack(list: RawAction[], why: string): RawAction[] {
+  return list
+    .filter((a) => !PORT_STEPS.has(a.id))
+    .map((a) =>
+      a.kind === "play" ? { ...a, state: "planned", todo: why, warning: undefined } : a,
+    );
+}
+
+// As the core does when it reads the file.
+for (const { id, unready: whole, versions } of Object.values(manifests)) {
+  for (const [version, { unready: own }] of Object.entries(versions)) {
+    const unready = whole ?? own;
+    const key = `${id}/${version}`;
+    const list = actions.versions[key];
+
+    if (!unready || !list) continue;
+    actions.versions[key] = holdBack(list, unready);
+  }
+}
 
 /** OpenRAC Editor in the preview: downloaded unless ?noeditor (core/src/editor_install.rs). */
 let editorChosen = false;
@@ -289,11 +339,39 @@ const summary = summaryFile as RawSummary;
 
 // ---- made-up state -------------------------------------------------------------------
 
+const previewParams = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
 const platform: Platform = onAndroid
   ? "android"
-  : new URLSearchParams(typeof location === "undefined" ? "" : location.search).has("macos")
+  : previewParams.has("macos")
     ? "macos"
-    : "linux";
+    : previewParams.has("windows")
+      ? "windows"
+      : "linux";
+
+/** The title bar the preview draws (titleBar.svelte.ts): the launcher's, unless ?systembar.
+ *  ?layout= is a GNOME button layout ("appmenu:minimize,maximize,close"); ?win10 is Windows 10. */
+function mockTitleBar(): TitleBarView {
+  const layout = previewParams.get("layout") ?? "appmenu:close";
+  const side = (part: string): WindowButton[] =>
+    part
+      .split(",")
+      .map((b) => b.trim())
+      .filter((b): b is WindowButton => b === "minimize" || b === "maximize" || b === "close");
+  const [start = "", end = ""] = layout.split(":");
+
+  return {
+    custom: platform !== "android" && !previewParams.has("systembar"),
+    platform,
+    layout:
+      platform === "windows"
+        ? { start: [], end: ["minimize", "maximize", "close"] }
+        : platform === "macos"
+          ? { start: ["close", "minimize", "maximize"], end: [] }
+          : { start: side(start), end: side(end) },
+    windows11: !previewParams.has("win10"),
+    restart: false,
+  };
+}
 
 /** ?android: the Android launcher's GPU driver packages. */
 const turnip: GpuDriver = {
@@ -310,7 +388,6 @@ const turnip: GpuDriver = {
 let gpu: GpuDrivers = {
   drivers: [turnip],
   selected: null,
-  renderer: "gles",
   device: { model: "Google Pixel (preview)", api: 35, soc: "Qualcomm SM8650", gpu: "adreno" },
 };
 
@@ -325,14 +402,14 @@ const STABLE = {
   repository: REPOSITORY,
   fork: REPOSITORY !== "OpenRAC/OpenRAC",
   channel: null,
-  manifest: `https://github.com/${REPOSITORY}/releases/latest/download/latest.json`,
-  page: `https://github.com/${REPOSITORY}/releases`,
+  manifest: `https://git.openrac.dev/${REPOSITORY}/releases/download/launcher-stable/latest.json`,
+  page: `https://git.openrac.dev/${REPOSITORY}/releases`,
 };
 const DEV = {
   ...STABLE,
   channel: "launcher-dev-develop",
-  manifest: `https://github.com/${REPOSITORY}/releases/download/launcher-dev-develop/latest.json`,
-  page: `https://github.com/${REPOSITORY}/releases/tag/launcher-dev-develop`,
+  manifest: `https://git.openrac.dev/${REPOSITORY}/releases/download/launcher-dev-develop/latest.json`,
+  page: `https://git.openrac.dev/${REPOSITORY}/releases`,
 };
 
 /** A fork's branches with development builds, as the preview has them (updates.ts, devBranches). */
@@ -354,19 +431,19 @@ let config: Config = {
     typeof location === "undefined" ? "" : location.search,
   ).has("advanced"),
   incrementalBuilds: false,
-  rac3Dev: new URLSearchParams(typeof location === "undefined" ? "" : location.search).has("rac3"),
   // ?setup opens the first-run screen.
   setupComplete: !new URLSearchParams(typeof location === "undefined" ? "" : location.search).has(
     "setup",
   ),
   installDir: "/home/you/.local/share/dev.openrac.launcher",
+  installPlace: null,
   saveDir: null,
   // ?discs: a games folder is chosen.
   discsDir: new URLSearchParams(typeof location === "undefined" ? "" : location.search).has("discs")
     ? "/home/you/Games/PS2"
     : null,
   lastVersion: null,
-  discordRpc: true,
+  discordRpc: previewParams.has("discord"),
   checkUpdates: true,
   // ?modupdates: the mods are looked at when the launcher starts, and the lock-strafe has an update.
   // Off otherwise, so its prompt does not cover every page of the preview.
@@ -383,14 +460,15 @@ let config: Config = {
   gameColors: !new URLSearchParams(typeof location === "undefined" ? "" : location.search).has(
     "gold",
   ),
+  // ?nosnow: the Christmas theme off.
+  christmasTheme: !new URLSearchParams(typeof location === "undefined" ? "" : location.search).has(
+    "nosnow",
+  ),
   detailedGameLog: false,
-  // ?vulkan: the desktop's Vulkan renderer is chosen (Settings, Advanced).
-  renderer: new URLSearchParams(typeof location === "undefined" ? "" : location.search).has(
-    "vulkan",
-  )
-    ? "vulkan"
-    : "opengl",
+  gameRenderers: {},
+  gameGpuDrivers: {},
   safeRendering: false,
+  titleBar: "custom",
   // ?mods: the Mods switch under Play is on.
   playWithMods: new URLSearchParams(typeof location === "undefined" ? "" : location.search).has(
     "mods",
@@ -410,6 +488,12 @@ let config: Config = {
   trustedAuthors: [],
   modsIntroSeen: typeof location === "undefined" || !location.search.includes("modsintro"),
   checkedOnly: false,
+  // ?unlocked: the games there to be found are found (unlock.ts).
+  gamesUnlocked: new URLSearchParams(typeof location === "undefined" ? "" : location.search).has(
+    "unlocked",
+  )
+    ? ["rac5"]
+    : [],
 };
 
 /** A used slot as an exported file names it (Export and Import saves). */
@@ -434,6 +518,16 @@ function mockTransferSlot(
 }
 
 const query = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
+
+/** ?discord=invisible turns sharing on with a profile hidden from friends. */
+let visibility = (query.get("discord") ?? "guest") as ProfileVisibility;
+const visibilityListeners = new Set<(value: ProfileVisibility) => void>();
+
+export function mockVisibilityListen(handler: (value: ProfileVisibility) => void) {
+  visibilityListeners.add(handler);
+
+  return () => visibilityListeners.delete(handler);
+}
 
 /** The preview's logs and crash reports: ?crash makes Play stop with a crash; ?nologs shows none. */
 const now = Math.floor(Date.now() / 1000);
@@ -522,12 +616,148 @@ const BUILT_DONE = new Set([
   "port-levels-check",
 ]);
 
+/** Where each game was put (put_game, move_game); none: the install folder. ?sdmissing: the
+ *  first game is on an SD card that was taken out. */
+const gamePlaces: Record<string, string | undefined> = {};
+const missingPlace = query.has("sdmissing")
+  ? "/storage/1A2B-3C4D/Android/data/dev.openrac.launcher/files/games"
+  : null;
+
+/** ?places: a second drive (an SD card with ?android), so the "Install to" dialog shows. */
+function mockPlaces(): InstallPlace[] {
+  const install = config.installDir ?? "";
+  const gb = 1 << 30;
+  const places: InstallPlace[] = [
+    {
+      path: install,
+      label: onAndroid ? "Internal storage" : "This computer (default)",
+      free: 21 * gb,
+      removable: false,
+      default: true,
+      fat32: false,
+      problem: null,
+    },
+  ];
+
+  if (query.has("places")) {
+    places.push(
+      onAndroid
+        ? {
+            path: "/storage/1A2B-3C4D/Android/data/dev.openrac.launcher/files/games",
+            label: "SD card",
+            free: 180 * gb,
+            removable: true,
+            default: false,
+            fat32: true,
+            problem: null,
+          }
+        : {
+            path: "/media/you/Games/OpenRAC",
+            label: "Games",
+            free: 640 * gb,
+            removable: true,
+            default: false,
+            fat32: false,
+            problem: null,
+          },
+    );
+
+    // A small FAT32 stick: the dialog's warnings.
+    if (!onAndroid) {
+      places.push({
+        path: "/media/you/STICK/OpenRAC",
+        label: "STICK",
+        free: 3 * gb,
+        removable: true,
+        default: false,
+        fat32: true,
+        problem: null,
+      });
+    }
+  }
+
+  // ?longplace: folders picked before, shown by their path: a deep one, and one that went read only.
+  if (query.has("longplace") && !onAndroid) {
+    const deep =
+      "/home/you/Documents/Very long folder names happen/Ratchet and Clank collection 2002 to 2005/OpenRAC games";
+
+    places.push(
+      {
+        path: deep,
+        label: deep,
+        free: 75 * gb,
+        removable: false,
+        default: false,
+        fat32: false,
+        problem: null,
+      },
+      {
+        path: "/media/you/OLD_BACKUP/Games",
+        label: "/media/you/OLD_BACKUP/Games",
+        free: 2 * gb,
+        removable: false,
+        default: false,
+        fat32: false,
+        problem: "/media/you/OLD_BACKUP/Games is read only: choose another folder",
+      },
+    );
+  }
+
+  return places;
+}
+
+/** A game's space as a set-up rac1 or rac2 takes it (measured sizes, openrac-android-storage). */
+function mockStorage(game: string): StorageView {
+  const mb = 1 << 20;
+  const part = (id: string, label: string, help: string, size: number): StoragePart => ({
+    id,
+    label,
+    help,
+    bytes: Math.round(size * mb),
+  });
+  const parts = installs[game]
+    ? [
+        part("image", "Disc image", "A copy of your disc, kept to read its levels again.", 4310),
+        part(
+          "levels",
+          "Game levels",
+          "The levels from your disc, changed into the format OpenRAC plays.",
+          950,
+        ),
+        part(
+          "disc-files",
+          "Game program",
+          "The game's own program and files, unpacked from your disc.",
+          610,
+        ),
+        part("lighting", "Enhanced lighting", "Lighting baked for Enhanced graphics.", 96),
+        part("saves", "Saves", "Your memory cards for this game.", 0.25),
+        part("textures", "Texture packs", "Texture and model packs.", 820),
+        part("mods", "Mods", "This game's mods.", 41),
+        part("logs", "Logs and crash reports", "A log each time you play, and crash reports.", 6.4),
+      ]
+    : [];
+
+  return {
+    parts,
+    total: parts.reduce((a, p) => a + p.bytes, 0),
+    shared: [
+      part("cache", "Shader cache", "Saved shaders, so games start and run smoothly.", 212),
+      part("mod-data", "Mod files", "Files mods keep for themselves.", 3.1),
+    ],
+    free: 21 * 1024 * mb,
+  };
+}
+
 function installState(game: string): InstallState {
+  const missing = !!missingPlace && game === "rac1";
+
   return {
     dir: `${config.installDir ?? ""}/active/${game}/data`,
-    extracted: installs[game] ?? null,
+    extracted: missing ? null : (installs[game] ?? null),
     decompiled: false,
     compiled: built && !!installs[game],
+    place: { place: missing ? missingPlace : (gamePlaces[game] ?? null), missing },
   };
 }
 
@@ -583,10 +813,7 @@ function view(action: RawAction, st: VersionStatus | null, version?: string): Ac
     : platform !== "android" || action.kind === "play";
   const blockers: string[] = [];
 
-  if (version?.startsWith("rac3/") && !config.rac3Dev) {
-    // As core/src/actions.rs (RAC3_GATE): first, before even "not connected".
-    blockers.push(RAC3_GATE);
-  } else if (state === "planned") {
+  if (state === "planned") {
     blockers.push("not connected to the launcher yet");
   } else {
     if (!thisPlatform) {
@@ -608,7 +835,7 @@ function view(action: RawAction, st: VersionStatus | null, version?: string): Ac
         artifact: artifactMissing,
       };
       const words: Record<string, string> = {
-        disc: "your disc image (baserom/)",
+        disc: "your disc image (choose it in Storage)",
         inputs: "the inputs Place inputs puts in the game",
         toolchains: "the compilers in toolchains/",
         python: "Python (Settings)",
@@ -679,6 +906,10 @@ function library(): Library {
       const versions: VersionView[] = Object.entries(g.versions).map(([name, v]) => {
         const key = `${g.id}/${name}`;
         const st = status(key, v);
+        // core/src/catalog.rs, locked.
+        const locked =
+          !!g.locked && !!v.ship?.includes(platform) && !config.gamesUnlocked.includes(g.id);
+        const steps = versionActions(key);
 
         return {
           key,
@@ -724,11 +955,12 @@ function library(): Library {
             : null,
           progress: progress(key),
           status: st,
-          actions: versionActions(key)
+          actions: (locked ? holdBack(steps, "The PC port is not ready yet.") : steps)
             .filter(shown)
             .map((a) => view(a, st, key)),
           portOutdated: false,
           portCleanReason: null,
+          locked,
         };
       });
 
@@ -759,7 +991,7 @@ function mockEditorInstall(): EditorInstall {
     chosen: editorChosen,
     version: editorInstalled ? "v1.0.0" : null,
     problem: null,
-    repository: "https://github.com/OpenRAC/OpenRAC-Editor",
+    repository: "https://git.openrac.dev/OpenRAC/openrac-editor",
   };
 }
 
@@ -768,8 +1000,12 @@ function mockEditorInstall(): EditorInstall {
 type Listener = (event: JobEvent) => void;
 const listeners = new Set<Listener>();
 let nextJob = 0;
-let gameRunning =
-  typeof location !== "undefined" && new URLSearchParams(location.search).has("playing");
+/** `?playing`: rac1/pal runs beside the launcher; `?playing=rac2-ntsc` another, `=unknown` one
+ *  whose name was lost. */
+const playing = query.get("playing");
+let gameRunning = playing !== null;
+const runningLibrary =
+  playing === "unknown" ? null : `openrac-${playing === "" ? "rac1-pal" : playing}`;
 const timers = new Map<number, ReturnType<typeof setInterval>>();
 
 export function mockListen(handler: Listener): () => void {
@@ -1189,7 +1425,7 @@ function mockPreview(url: string): RemotePreview {
         games: { rac2: ["ntsc"] },
         api: "1.0",
         compatible: false,
-        why: "Not for this game.",
+        why: "This mod is for another game.",
         asset: null,
         tag: null,
         installed: null,
@@ -1246,7 +1482,7 @@ let mockPlugins: PluginView[] = query.has("nomods")
               crouch: "ControlRight,KeyN",
               strafe: "ShiftRight",
               first_person: "KeyU,MouseBack",
-              r2: "KeyY,MouseForward",
+              r2: "Semicolon,MouseForward",
               map: "KeyM,Backslash",
               camera_reset: "KeyO",
               pause: "Escape,KeyP",
@@ -1878,6 +2114,26 @@ let mockPlugins: PluginView[] = query.has("nomods")
             description:
               "Circle in menus and dialogs, where the game asks for it: yes to creating save data or formatting a memory card, the Quit page's quit, a value stepped back. On the map, Enter and a click already travel.",
             value: "KeyE",
+          },
+          {
+            key: "menu_page_prev",
+            name: "Previous page (L2)",
+            section: "Menus",
+            type: "keybind",
+            default: "PageUp",
+            group: "menu",
+            description: "L2 in menus: the page or tab before.",
+            value: "PageUp",
+          },
+          {
+            key: "menu_page_next",
+            name: "Next page (R2)",
+            section: "Menus",
+            type: "keybind",
+            default: "PageDown",
+            group: "menu",
+            description: "R2 in menus: the page or tab after.",
+            value: "PageDown",
           },
         ],
         hooks: ["FollowCamera_ApplyOverrides"],
@@ -2521,8 +2777,8 @@ function samplePack(name: string): PackView {
 /** What a picked PCSX2 pack holds, as the preview pretends. */
 const mockPcsx2Check: Pcsx2PackCheck = {
   usable: 1840,
-  skipped: 212,
-  warning: "212 of 2052 pictures can't be used yet (212 4-bit).",
+  skipped: 12,
+  warning: "12 of 1852 pictures can't be used yet (12 other formats).",
 };
 
 /** A PCSX2 pack's row, as the preview pretends. */
@@ -2933,6 +3189,32 @@ const RAC2_ITEMS: [
   [54, "Charge Boots", "gadget", null, null, null, false],
   [55, "Hypnomatic", "gadget", null, null, null, false],
 ];
+
+/** The platinum bolt bytes each Going Commando level uses (core/src/save_edit_rac2.rs). */
+const RAC2_PLATINUM: Record<number, number[]> = {
+  1: [1, 2],
+  2: [1],
+  3: [1, 3],
+  4: [0, 1],
+  5: [0],
+  6: [0, 1, 2],
+  7: [0, 1],
+  8: [0, 1, 2],
+  9: [1, 3],
+  10: [0],
+  11: [0, 1],
+  12: [0, 1, 2],
+  13: [0, 1, 3],
+  14: [0],
+  15: [0],
+  16: [0],
+  17: [1, 2],
+  18: [0, 1],
+  19: [1, 2, 3],
+  20: [1, 2],
+  26: [1],
+};
+
 const RAC2_LEVELS: [number, string][] = [
   [0, "Aranos Tutorial"],
   [1, "Oozla"],
@@ -3048,6 +3330,82 @@ const RAC3_WEAPONS: [number, string, number][] = [
   [16, "Plasma Coil", 15],
 ];
 
+/** The skill points' names and goals (core/src/save_edit_rac2.rs and save_edit_rac3.rs). */
+const RAC2_SKILLS: [string, string][] = [
+  ["That's impossible!", "Win the impossible challenge."],
+  ["Wrench Ninja: Blade to Blade", "Defeat Chainblade with only the wrench."],
+  ["Speed demon", "Beat 2:10 in Hoverbike Race."],
+  ["How fast was that?", "Beat 2:27 in Hoverbike Race."],
+  ["No shocking developments", "Ride the grind rail without a scratch."],
+  ["Heal your chi", "Find all Crystals."],
+  ["Be a Moon Child", "Mine all moonstones."],
+  ["Midtown Insanity", "Go grinding and don't get hurt."],
+  ["Dukes Up", "Defeat Mech with Melee Only."],
+  ["Nothing to see here", "Destroy all Megacorp rockets along the tour."],
+  ["You're my Hero", "Save all the tourists."],
+  ["Moving Violation", "Shoot down 14 ships."],
+  ["Old Skool", "Defeat all the enemies with RC1 weapons."],
+  ["Prehistoric Rampage", "Shoot 4 Pterodactyls."],
+  ["Vandalize", "Bust up the Maktar Resort."],
+  ["Smash and Grab", "Smash up the Megacorp store."],
+  ["You can break a Snow Dan", "Destroy the Snow Dan."],
+  ["Planet Buster", "Destroy the big floating globe."],
+  ["Wrench Ninja II: Massacre", "Take out all the enemies with only the wrench."],
+  ["2B or not 2B hit", "Defeat B2 Brawler without a scratch."],
+  ["Bye bye birdies", "Take out 12 birds"],
+  ["Destroy all breakables", "Smash up the Circular City."],
+  ["Try to Sleep", "Turn 16 squirrels into sheep."],
+  ["Nano to the max!", "Max out Ratchet's nanotech!"],
+  ["Robo Rampage", "Turn Lunar City into a parking lot."],
+  ["Clank needs a new pair of shoes", "Win 300 bolts from a slot machine."],
+  ["Weapon Envy", "Got all weapons. Got all upgrades."],
+  ["Safety Deposit", "Save all the tourists in the bank."],
+  ["Operate Heavy Machinery", "Smash 10 robots using the crane."],
+  ["Nice Ride", "Upgrade all parts of Ratchet's Ship."],
+];
+
+const RAC3_SKILLS: [string, string][] = [
+  ["Go for hang time", "Get 2 Seconds of air with the Turbo Slider"],
+  ["Stay squeaky clean", "Complete the Path of Death without a hit"],
+  ["Strive for arcade perfection", "Get 100% in all Qwark vid-comics"],
+  ["Beat Helga's best time", "Complete the VR Hypershot training in under 0:50"],
+  ["Turn up the heat", "Purchase the Infernox Armor"],
+  ["Monkeying Around", "Hit Skrunch with the wrench onboard the Phoenix"],
+  ["Reflect on how to score", "Kill 25 enemies with the Refractor"],
+  ["Bugs to Birds", "Turn 15 Floranian Blood Flies into ducks"],
+  ["Bash the bug", "Beat Scorpio using only the wrench"],
+  ["Be an eight time champ", "Beat all the Gauntlet challenges"],
+  ["Flee Flawlessly", "Complete the Gauntlet without taking a hit"],
+  ["Lights, camera, action!", "Destroy 5 Floating Cameras in the gauntlet."],
+  ["Search for sunken treasure", "Blow up 40 underwater crates"],
+  ["Be a sharpshooter", "Snipe 10 Tyhrranoids in the towers"],
+  ["Get to the belt", "Get onto the floating asteroid ring"],
+  ["Bash the party", "Kill 20 enemies using only the wrench"],
+  ["Feeling Lucky?", "Win the jackpot on the slot machines"],
+  ["You break it, you win it", "Smash up the Robot Base"],
+  ["2002 was a good year in the city", "Destroy the blimp in Metropolis"],
+  ["Suck it up !", "Kill 40 enemies using only the Suck Cannon"],
+  ["Aim High", "Kill 10 Skreeducks"],
+  ["Zap back at ya'", "Kill 10 enemies with the Refractor"],
+  ["Break the Dan", "Break the Dan"],
+  ["Spread your germs", "Infect 30 enemies"],
+  ["Hit the motherload", "Collect all the Sewer Crystals"],
+  ["Set a new record for Qwark", "Beat 2:40 In vid-comic 1"],
+  ["Set a new record for Qwark", "Beat 4:45 In vid-comic 4"],
+  ["Set a new record for Qwark", "Beat 2:10 In vid-comic 2"],
+  ["Set a new record for Qwark", "Beat 1:50 In vid-comic 3"],
+  ["Set a new record for Qwark", "Beat 2:00 In vid-comic 5"],
+];
+
+/** Up Your Arsenal levels with titanium bolts and the save bytes they use (core/src/save_edit_rac3.rs). */
+const RAC3_TITANIUM: [number, string, number[]][] = [
+  [2, "Florana", [1, 2]],
+  [3, "Starship Phoenix", [0, 1, 2, 3, 4, 5, 6]],
+  [4, "Marcadia", [1, 2, 3]],
+  [8, "Aquatos", [1, 2, 3]],
+  [28, "Aquatos Sewers", [1, 2]],
+];
+
 const savedRac3: Record<string, Rac3SaveFields> = {};
 
 /** An Up Your Arsenal slot: on Veldin, with the wrench, the Shock Blaster and the Nitro Launcher. */
@@ -3060,6 +3418,8 @@ function mockSaveRac3(serial: string, slot: number): Rac3SaveView {
       owned: owned.has(id),
       ammo: owned.has(id) ? ammo : 0,
     })),
+    skillPoints: Array.from({ length: 30 }, (_, k) => k % 9 === 0),
+    planets: RAC3_TITANIUM.map(([id]) => ({ id, titanium: Array<boolean>(8).fill(false) })),
   };
 
   return {
@@ -3079,6 +3439,9 @@ function mockSaveRac3(serial: string, slot: number): Rac3SaveView {
       xp: 0,
     })),
     maxBolts: 2_147_483_647,
+    planets: RAC3_TITANIUM.map(([id, name, places]) => ({ id, name, titaniumPlaces: places })),
+    skillPoints: RAC3_SKILLS.map(([name, goal]) => ({ name, goal })),
+    titaniumSpent: 0,
   };
 }
 
@@ -3132,11 +3495,16 @@ function mockSaveRac2(serial: string, slot: number): Rac2SaveView {
       worn: false,
       holdable: kind === "weapon" && ![9, 31, 45].includes(id),
     })),
-    planets: RAC2_LEVELS.map(([id, name]) => ({ id, name })),
+    planets: RAC2_LEVELS.map(([id, name]) => ({
+      id,
+      name,
+      platinumPlaces: RAC2_PLATINUM[id] ?? [],
+    })),
     maxBolts: 2_147_483_647,
     maxXp: 67_108_863,
     challengeMode: 1,
     bootsEditable: true,
+    skillPoints: RAC2_SKILLS.map(([name, goal]) => ({ name, goal })),
     flags: RAC2_FLAGS.map(([id, level, name, description, confidence]) => ({
       id,
       level,
@@ -3328,9 +3696,15 @@ export async function mockCall(
   args: Record<string, unknown> = {},
 ): Promise<unknown> {
   switch (command) {
+    case "title_bar_view":
+    case "title_bar_apply":
+      return mockTitleBar();
+    case "window_control":
+      return undefined;
     case "app_info":
       return delay<AppInfo>({
-        version: `${packageFile.version}-preview`,
+        version: query.has("devbuild") ? "1.2.1-dev.1037600" : `${packageFile.version}-preview`,
+        commit: query.has("devbuild") ? "136cfa544" : null,
         platform,
         configFile: "~/.config/dev.openrac.launcher/launcher.json",
         // ?standalone shows an installed launcher's pages: no checkout, nothing to find.
@@ -3436,7 +3810,7 @@ export async function mockCall(
 
     case "scan_discs": {
       // ?discs: the games folder holds the first game's PAL disc; ?discs=both, its NTSC-U disc too,
-      // which with developer tools on offers the disc switch (core/src/disc_choice.rs).
+      // which offers the region switch (core/src/disc_choice.rs).
       const asked = new URLSearchParams(location.search).get("discs");
       const disc = (version: string, serial: string, region: string, file: string) => ({
         path: `${config.discsDir}/${file}`,
@@ -3465,7 +3839,7 @@ export async function mockCall(
       const versions = found.map((d) => d.version);
       const remembered = config.discChoice.rac1 ?? "";
       const choices =
-        config.developer && versions.length > 1
+        versions.length > 1
           ? [
               {
                 game: "rac1",
@@ -3479,6 +3853,55 @@ export async function mockCall(
       return delay<DiscScan>({ found, choices });
     }
 
+    case "game_discs": {
+      // The set-up region with its image; ?discs=both adds a second; ?nodisc: its image is gone.
+      const game = args.game as string;
+      const params = new URLSearchParams(location.search);
+      const set = installs[game];
+
+      if (!set) return delay<DiscRow[]>([]);
+      const gone = params.has("nodisc");
+      const rows: DiscRow[] = [
+        {
+          version: set.version,
+          serial: set.serial,
+          image: gone
+            ? null
+            : (config.discImages[set.version] ??
+              `/home/you/Games/PlayStation 2/Ratchet and Clank/${set.serial}.iso`),
+          bytes: gone ? 0 : 4310 * (1 << 20),
+          setUp: true,
+        },
+      ];
+
+      if (game === "rac1" && params.get("discs") === "both") {
+        const other = set.version === "rac1/pal" ? "rac1/ntsc" : "rac1/pal";
+
+        rows.push({
+          version: other,
+          serial: other === "rac1/pal" ? "SCES_509.16" : "SCUS_971.99",
+          image: `${config.discsDir ?? "/home/you/Games"}/Ratchet & Clank (${other === "rac1/pal" ? "Europe" : "USA"}).iso`,
+          bytes: 3980 * (1 << 20),
+          setUp: false,
+        });
+      }
+
+      return delay<DiscRow[]>(rows);
+    }
+
+    case "set_disc_image": {
+      const set = installs[args.game as string];
+
+      if (set) {
+        config = {
+          ...config,
+          discImages: { ...config.discImages, [set.version]: args.image as string },
+        };
+      }
+
+      return delay<Config>(config);
+    }
+
     case "choose_disc": {
       const version = args.version as string;
       const game = version.split("/")[0] ?? version;
@@ -3488,10 +3911,65 @@ export async function mockCall(
       return delay<Config>(config);
     }
 
+    case "choose_renderer": {
+      const game = args.game as string;
+      const gameRenderers = Object.fromEntries(
+        Object.entries(config.gameRenderers).filter(([id]) => id !== game),
+      );
+
+      if (args.renderer) gameRenderers[game] = args.renderer as "opengl" | "vulkan";
+      config = { ...config, gameRenderers };
+
+      return delay<Config>(config);
+    }
+
+    case "choose_gpu_driver": {
+      const game = args.game as string;
+      const gameGpuDrivers = Object.fromEntries(
+        Object.entries(config.gameGpuDrivers).filter(([id]) => id !== game),
+      );
+
+      if (args.driver) gameGpuDrivers[game] = args.driver as string;
+      config = { ...config, gameGpuDrivers };
+
+      return delay<Config>(config);
+    }
+
     case "uninstall_game":
       installs[args.game as string] = undefined;
 
       return delay(null);
+    case "install_places":
+      return delay<InstallPlace[]>(mockPlaces());
+    case "describe_place":
+      return delay<InstallPlace>({
+        path: args.place as string,
+        label: args.place as string,
+        free: 300 * 2 ** 30,
+        removable: false,
+        default: false,
+        fat32: false,
+        problem: null,
+      });
+    case "put_game": {
+      const place = args.place as string;
+
+      gamePlaces[args.game as string] = place === config.installDir ? undefined : place;
+      config = { ...config, installPlace: place === config.installDir ? null : place };
+
+      return delay<Config>(config);
+    }
+    case "move_game": {
+      const place = args.place as string;
+
+      gamePlaces[args.game as string] = place === config.installDir ? undefined : place;
+
+      return delay(null);
+    }
+    case "forget_game_place":
+      return delay(null);
+    case "game_storage":
+      return delay<StorageView>(mockStorage(args.game as string));
     case "sync_progress_from_web":
     case "apply_progress_json":
       return delay<Library>(library());
@@ -3516,6 +3994,18 @@ export async function mockCall(
       return delay(null);
     case "set_discord_status":
       return delay(null);
+    case "profile_visibility":
+      return delay(visibility);
+    case "appear_online":
+      await delay(null);
+
+      if (visibility !== "invisible" || query.has("refuse"))
+        throw new Error("Could not appear online. Try again.");
+      visibility = "visible";
+
+      for (const tell of visibilityListeners) tell(visibility);
+
+      return null;
     case "overrides_list":
       return delay<PackView[]>([...mockPacks]);
 
@@ -3770,6 +4260,7 @@ export async function mockCall(
     case "enhanced_set_enabled":
     case "enhanced_set_setting":
     case "enhanced_delete_bakes": {
+      if (args.game === "rac3") return delay(mockEnhancedNotReady);
       if (args.game !== "rac1") return delay(null);
 
       if (command === "enhanced_delete_bakes") {
@@ -3875,6 +4366,9 @@ export async function mockCall(
         throw new Error(`no answer from ${String(args.host)}:${String(args.port)}`);
 
       return null;
+    case "player_keyboard":
+      // The browser's own keyboard types: the launcher's is for a controller.
+      return delay(true);
     case "player_name_used":
       // A mod that uses the Multiplayer name is on, unless ?nomods.
       return delay(!query.has("nomods"));
@@ -3984,11 +4478,13 @@ export async function mockCall(
 
     case "deeplink_parse":
       return delay(mockParse(String(args.url)));
-    // `?steam=noSteam`, `noUser`, `added`, `outdated`, or `open` for a Steam that is running.
+    // `?steam=noSteam`, `noUser`, `added`, `outdated`, `startedBySteam`, or `stuck` for a Steam
+    // that does not close.
     case "steam_state":
-      return delay(steamAsked() === "open" ? "notAdded" : (steamAsked() ?? "notAdded"));
+      return delay(steamAsked() === "stuck" ? "notAdded" : (steamAsked() ?? "notAdded"));
     case "steam_add":
-      if (steamAsked() === "open") throw new Error("Close Steam, then try again.");
+      if (steamAsked() === "stuck")
+        throw new Error("Steam did not close. Close Steam, then try again.");
 
       return delay("added");
     case "shortcut_create":
@@ -4108,18 +4604,27 @@ export async function mockCall(
     case "inspect_saves": {
       const serial = typeof args.serial === "string" ? args.serial : "SCES_509.16";
 
+      const rac4 = deadlockedSaves(serial);
+      const pal = serial === "SCES_532.85";
+      const folder = rac4
+        ? pal
+          ? "BESCES-53285RATCHET"
+          : "BASCUS-97465RATCHET"
+        : "BESCES-50916RATCHET";
+      const size = rac4 ? (pal ? 49092 : 49080) : 59912;
+
       return delay({
         serial,
         memcardDir: `/home/you/.local/share/openrac/memcard/${serial}`,
         exists: true,
-        gameFolderName: "BESCES-50916RATCHET",
-        title: "Ratchet & Clank",
+        gameFolderName: folder,
+        title: rac4 ? (pal ? "Ratchet: Gladiator" : "Ratchet: Deadlocked") : "Ratchet & Clank",
         coopSaves: [
           {
             slotIndex: 0,
-            path: `/home/you/.local/share/openrac/memcard/${serial}/BESCES-50916RATCHET-coop/save0.bin`,
-            bolts: 4200,
-            planetName: "Novalis",
+            path: `/home/you/.local/share/openrac/memcard/${serial}/${folder}-coop/save0.bin`,
+            bolts: rac4 ? mockSaveRac4(serial, 0, true).fields.bolts : 4200,
+            planetName: rac4 ? "DreadZone Station" : "Novalis",
             timestamp: "2026-10-30 21:14:02",
             host: "Kero",
           },
@@ -4128,14 +4633,14 @@ export async function mockCall(
           {
             slotIndex: 0,
             filename: "save0.bin",
-            path: `/home/you/.local/share/openrac/memcard/${serial}/BESCES-50916RATCHET/save0.bin`,
-            size: 59912,
+            path: `/home/you/.local/share/openrac/memcard/${serial}/${folder}/save0.bin`,
+            size,
             exists: true,
             isEmpty: false,
             editable: true,
-            bolts: 1250,
-            planetId: 0,
-            planetName: "Veldin",
+            bolts: rac4 ? mockSaveRac4(serial, 0, false).fields.bolts : 1250,
+            planetId: rac4 ? 1 : 0,
+            planetName: rac4 ? "DreadZone Station" : "Veldin",
             timestamp: "2026-10-09 17:01:21",
             modifiedMillis: Date.now() - 3600000,
             // Played with mods: the mark beside the save (port/game/common/lib/mc.c).
@@ -4147,14 +4652,14 @@ export async function mockCall(
           {
             slotIndex: 1,
             filename: "save1.bin",
-            path: `/home/you/.local/share/openrac/memcard/${serial}/BESCES-50916RATCHET/save1.bin`,
-            size: 59912,
+            path: `/home/you/.local/share/openrac/memcard/${serial}/${folder}/save1.bin`,
+            size,
             exists: true,
             isEmpty: false,
             editable: true,
-            bolts: 4890,
-            planetId: 3,
-            planetName: "Kerwan",
+            bolts: rac4 ? mockSaveRac4(serial, 1, false).fields.bolts : 4890,
+            planetId: rac4 ? 2 : 3,
+            planetName: rac4 ? "Catacrom Four" : "Kerwan",
             timestamp: "2026-10-09 17:21:44",
             modifiedMillis: Date.now() - 1800000,
             mods: null,
@@ -4162,8 +4667,8 @@ export async function mockCall(
           {
             slotIndex: 2,
             filename: "save2.bin",
-            path: `/home/you/.local/share/openrac/memcard/${serial}/BESCES-50916RATCHET/save2.bin`,
-            size: 59912,
+            path: `/home/you/.local/share/openrac/memcard/${serial}/${folder}/save2.bin`,
+            size,
             exists: true,
             isEmpty: true,
             editable: false,
@@ -4176,8 +4681,8 @@ export async function mockCall(
           {
             slotIndex: 3,
             filename: "save3.bin",
-            path: `/home/you/.local/share/openrac/memcard/${serial}/BESCES-50916RATCHET/save3.bin`,
-            size: 59912,
+            path: `/home/you/.local/share/openrac/memcard/${serial}/${folder}/save3.bin`,
+            size,
             exists: true,
             isEmpty: true,
             editable: false,
@@ -4190,8 +4695,8 @@ export async function mockCall(
           {
             slotIndex: 4,
             filename: "save4.bin",
-            path: `/home/you/.local/share/openrac/memcard/${serial}/BESCES-50916RATCHET/save4.bin`,
-            size: 59912,
+            path: `/home/you/.local/share/openrac/memcard/${serial}/${folder}/save4.bin`,
+            size,
             exists: true,
             isEmpty: true,
             editable: false,
@@ -4201,7 +4706,7 @@ export async function mockCall(
             timestamp: null,
             modifiedMillis: null,
           },
-        ],
+        ].slice(0, rac4 ? 4 : 5),
         backups: [
           {
             name: ".backup_1791560000_checkpoint",
@@ -4457,6 +4962,18 @@ export async function mockCall(
           Number(args.slot ?? 0),
         ),
       );
+    case "read_save_rac4":
+    case "write_save_rac4":
+    case "undo_save_rac4": {
+      const view = mockSaveRac4(String(args.serial), Number(args.slot), Boolean(args.party));
+
+      if (command === "read_save_rac4") return delay(view);
+      if (command === "write_save_rac4")
+        return delay(mockWriteRac4(view, args.fields as Rac4SaveFields));
+      mockUndoRac4(view);
+
+      return delay(null);
+    }
     case "read_save_rac3":
       return delay<Rac3SaveView>(mockSaveRac3(String(args.serial), Number(args.slot ?? 0)));
     case "write_save_rac3": {
@@ -4571,10 +5088,6 @@ export async function mockCall(
       gpu = { ...gpu, selected: (args.id as string | null) ?? null };
 
       return delay(null);
-    case "gpu_renderer_select":
-      gpu = { ...gpu, renderer: args.renderer as GpuDrivers["renderer"] };
-
-      return delay(null);
     case "gpu_driver_remove":
       gpu = {
         ...gpu,
@@ -4587,14 +5100,26 @@ export async function mockCall(
       return delay(null);
     // `?playing` in the preview: the Android game runs beside the launcher.
     case "game_status":
-      return delay({ running: gameRunning, library: gameRunning ? "openrac-rac1-pal" : null });
+      return delay({ running: gameRunning, library: gameRunning ? runningLibrary : null });
     case "game_window":
       if (args.stop) gameRunning = false;
 
       return delay(null);
     case "update_check":
     case "launcher_update_check":
+    case "forge_releases":
       return delay(null);
+    case "forge_commits":
+      if (query.has("nochanges")) throw new Error("git.openrac.dev could not be reached");
+
+      return delay(
+        MOCK_COMMITS.slice(0, Number(query.get("commits") ?? MOCK_COMMITS.length)).map((line) => ({
+          hash: line.slice(0, 9),
+          subject: line.slice(10),
+        })),
+      );
+    case "launcher_python_busy":
+      return delay(false);
     case "update_install":
       return delay(null);
     default:
@@ -4605,14 +5130,14 @@ export async function mockCall(
 // ---- launcher updates ----------------------------------------------------------------
 
 /** The preview's answer to "is a newer launcher out?": ?update (one is, and installs itself;
- *  with ?download only from GitHub, with ?nobuild none for this system yet), ?latest (none), ?offline (GitHub cannot be reached); on the
+ *  with ?download only from its page, with ?nobuild none for this system yet, with ?nochanges without its commits), ?latest (none), ?offline (the server cannot be reached); on the
  *  other channel (SWITCHTO; ?devbuild with Stable chosen) the older release.
  *  Undefined: no switch, so the real check runs. */
 export function mockUpdate(
   current: string,
   switchTo: UpdateChannel | null = null,
 ): UpdateInfo | null | Error | undefined {
-  if (query.has("offline")) return new Error("no connection to GitHub");
+  if (query.has("offline")) return new Error("git.openrac.dev could not be reached");
   if (query.has("latest")) return null;
   if (!query.has("update") && !switchTo) return undefined;
   const [major = 0, minor = 0] = current
@@ -4622,31 +5147,85 @@ export function mockUpdate(
   const version =
     switchTo === "stable" ? `${major}.${Math.max(0, minor - 1)}.0` : `${major}.${minor + 1}.0`;
 
+  const dev = query.has("devbuild") && !switchTo;
+
   return {
-    version,
+    version: dev ? "1.2.1-dev.1040688" : version,
+    commit: dev ? "1555c093f" : "",
     tag: `v${version}`,
-    url: "https://github.com/OpenRAC/OpenRAC/releases",
+    url: "https://git.openrac.dev/OpenRAC/OpenRAC/releases",
     name: `OpenRAC Launcher v${version}`,
     body: [
       "- Every game has the same page; the list on the left switches between them.",
-      "- Develop: the checkout, each version's decompilation and the console in one tab.",
+      "- Develop: the checkout and each version's decompilation in one tab.",
       "- Ratchet & Clank: Size Matters joins the games.",
       "- Help beside your saves: a crash report to send in two clicks.",
     ].join("\n"),
     publishedAt: new Date(Date.now() - 86400000).toISOString(),
+    size: query.has("nobuild") ? null : MOCK_PACKAGE,
     canInstallDirectly: !query.has("download") && !query.has("nobuild"),
     missingBuild: query.has("nobuild"),
     switchTo,
   };
 }
 
-/** The preview's install: a 30 MB download in a few seconds, then installing; ?updatefail stops
- *  it part way, as a lost connection would. Nothing restarts in a browser. */
-export async function mockInstall(onProgress?: UpdateProgressCallback): Promise<void> {
-  const total = 31_457_280;
+/** The commits of the preview's update. */
+const MOCK_COMMITS = [
+  "1555c093f chore(release): develop for master",
+  "c94e60ba6 fix(rac3): Veldin's flying carrier no longer crashes the game when it is destroyed (#1481)",
+  "48e203ed2 fix(rac3): the multiplayer HUD and menus have their frames and places again (#1480)",
+  "a0ed2c062 fix(baker): keep Embree's thread count still while a scene is built (#1478)",
+  "096bdf692 chore(release): develop for master",
+  "15e9c709c fix: two checks the dev build failed on (water_gpu, hostgen's file order on Windows) (#1476)",
+  "d496ad81b fix(port): archive with llvm-ar on macOS (#1475)",
+  "cea58cc17 fix(rac3): no cast warnings in the multiplayer menus' keyboard and pointer (#1474)",
+  "62b617c76 feat(rac3): replace the assembly from the disc with C (#1452)",
+  "22fe035ba fix(rac3): smooth background behind the multiplayer menus, typing on NTSC-U's on-screen keyboard (#1470)",
+  "e948ca293 fix(rac3): one picture behind the multiplayer menus, keys in the prompts, typing on the on-screen keyboard (#1469)",
+  "efbc14853 chore(import): move rac2-decomp to its named and sorted source (#1468)",
+  "e49076f98 chore(import): move rac3-decomp to its named and sorted source (#1467)",
+  "2e53d8f01 feat(sdk): give mods game memory that lasts across level loads (#1466)",
+  "796e03a8a feat(rac3): let a server put pages of its own in the online menus (#1465)",
+  "46f3f0244 feat(rac3): live multiplayer maps behind the online menus (#1454)",
+  "f3278f872 fix(port): keep a loaded save's mod data when the game saves it again (#1464)",
+  "c08da4a30 feat(rac3): a new native online menu for Up Your Arsenal (#1447)",
+  "ebba4a728 fix: widen the view as soon as a cutscene ends (#1463)",
+  "9c759801d fix: soften the metal shine in HDR (#1462)",
+  "bf4911f61 feat: keep cutscenes in their own frame, add blurred bars (#1461)",
+  "90ba93eb6 fix(port): keep movies in 16:9 inside the chosen picture (#1459)",
+  "93cb11818 fix(port): keep still glass panes still between ticks on Blarg (#1460)",
+  "1a4e7de75 fix(textures): draw SVG pack pictures as if made at the screen's size (#1458)",
+  "605876122 fix(launcher): say up to date when the updater finds nothing newer (#1456)",
+  "f960395fe fix(launcher): install a release's Android build and explain install errors (#1455)",
+  "1dea6f7e3 fix(port): use a common safe SPIR-V optimization pass set (#1453)",
+  "be8429f9e fix(rac3): call the port's wrappers from the levels' main loop (#1450)",
+  "323bc6960 feat(rac3): run objects of other multiplayer maps, and editor skins in rac2 and rac3 (#1405)",
+  "d93546344 fix(textures): keep big PCSX2 packs within a phone's memory (#1449)",
+  "245d92cf8 fix(port): keep a movie's sound ahead of the device (#1446)",
+  "0ddccb4c4 fix(launcher): read progress from openrac.dev instead of bytematch.dev (#1448)",
+  "28e2a6268 fix(ci): the AppImage carries libfontconfig (#1445)",
+  "182cb663e fix(rac2): keep arena trap bases out of Maktar's and Joba's sky (#1444)",
+  "6d19f7b41 chore(deps): update npm packages (#1409)",
+  "6d82ce9ee fix(rac2): hide a far room's ceiling from Yeedil's sky (#1443)",
+  "a5eb6376f ci: run the Vulkan and baker tests only for a dev release (#1451)",
+  "30c053e26 feat(port): hide the ship, fine turning and a panorama lens in photo mode (#1437)",
+  "1e27c1f55 feat(port): nicer on-screen button editing, menu headings in Inter (#1440)",
+];
 
-  for (let done = 0; done <= total; done += total / 20) {
-    await new Promise((r) => setTimeout(r, 120));
+/** The size of the preview's package. */
+const MOCK_PACKAGE = 260_634_195;
+
+/** The preview's install: a download of a few seconds, then installing; ?updatefail stops
+ *  it part way, as a lost connection would, and ?updateslow makes it a slow one.
+ *  Nothing restarts in a browser. */
+export async function mockInstall(onProgress?: UpdateProgressCallback): Promise<void> {
+  const total = MOCK_PACKAGE;
+
+  // Android tells how far it is four times a second: at first in small steps on a slow download.
+  const slow = (done: number) => query.has("updateslow") && done < total * 0.05;
+
+  for (let done = 0; done <= total; done += total / (slow(done) ? 250 : 20)) {
+    await new Promise((r) => setTimeout(r, slow(done) ? 250 : 120));
     if (query.has("updatefail") && done > total * 0.4)
       throw new Error("the download stopped: the connection was lost");
     onProgress?.({

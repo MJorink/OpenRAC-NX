@@ -53,7 +53,7 @@ asks for ticks.
 | Command | Fields | Answer |
 |---|---|---|
 | `status` | | `tick`, `phase`, `level`, `level_name`, `loads`, `hero`, `scene`, `camera` |
-| `step` | `ticks`, `buttons` (a mask, pressed bits: 0x4000 cross, 0x8 start), `left`, `right` | the status after, `ran` |
+| `step` | `ticks`, `buttons` (a mask, pressed bits: 0x4000 cross, 0x8 start), `left`, `right`; `others`: up to three objects of `buttons`, `left` and `right`, the second to fourth local player's pads (they count as connected with `OPENRAC_PRESS2` to `4` set, `100:0:1` presses nothing) | the status after, `ran` |
 | `wait` | `until` (`playing`, `level`, `scene`, `scene_end`), `level`, `max_ticks`, `skip` | the status, `reached`, `ran` |
 | `shot` | `path` (a PNG to write) | `path`, once the window's next picture is handed to the writer (it is written beside the game) |
 | `mobys` | `near`, `radius`, `class`, `limit` | `count`, `mobys` |

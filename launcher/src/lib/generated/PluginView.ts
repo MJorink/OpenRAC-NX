@@ -38,6 +38,10 @@ path: string,
  */
 missing?: Array<string>, 
 /**
+ * The other games it reads files of that are not installed, by id (`rac2`).
+ */
+missingGames?: Array<string>, 
+/**
  * Its own page in the launcher, inside its folder (mod_tools.rs): the Open button shows it.
  */
 tool?: string, };

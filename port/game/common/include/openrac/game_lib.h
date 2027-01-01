@@ -66,6 +66,7 @@ int openrac_lib_WakeupThread(int);
 int openrac_lib_SuspendThread(int);
 gaddr openrac_lib_EndOfHeap(void);
 int openrac_lib_PollSema(int);
+int openrac_lib_ReferSemaStatus(int, gaddr);
 void openrac_lib_SetOsdConfigParam(gaddr);
 void openrac_lib_GetOsdConfigParam(gaddr);
 void openrac_lib_GetOsdConfigParam2(gaddr, int, int);
@@ -183,8 +184,17 @@ int openrac_lib_sceMcRead(int, gaddr, int);
 int openrac_lib_sceMcWrite(int, gaddr, int);
 int openrac_lib_sceMcSync(int, gaddr, gaddr);
 int openrac_lib_sceMcGetInfo(int, int, gaddr, gaddr, gaddr);
+/* 1: the first sceMcGetInfo of a card put in answers "new card" (-1), as the console's library does,
+ * and the next ones 0. 0, the default: always 0. Deadlocked empties its list of saves on it. */
+extern int openrac_lib_card_announced;
+
+/* The date for sceCdReadClock in place of the host's own: writes it and returns 1, or 0 for the host's. NULL
+ * at first. Computers that play one game in step must read one date. */
+struct tm;
+extern int (*openrac_lib_clock)(struct tm* out);
 int openrac_lib_sceMcGetDir(int, int, gaddr, unsigned int, int, gaddr);
 int openrac_lib_sceMcFormat(int, int);
+int openrac_lib_sceMcGetEntSpace(int, int, gaddr);
 int openrac_lib_sceMcDelete(int, int, gaddr);
 int openrac_lib_sceMcUnformat(int, int);
 int openrac_lib_sceMcChdir(int, int, gaddr, gaddr);
@@ -260,6 +270,8 @@ int openrac_lib_snd_BankLoadFromIOP(int);
  *   answered 0) is run when the requests taken are sent, and its answer goes to `callback(answer,
  *   argument)` at the pump after; `count` words of `args` are copied. A request of no words and no
  *   callback, with nothing taken or out, is answered at once, as the library sends it.
+ * - request_ducker: such a request, of the library's command 0x60: `answer_of` gets the ducker's
+ *   number and the first five words of the block at `settings`, or -1 for the first without one.
  * - request_sync: as snd_SendCommandSync: the callbacks out run first, then `answer_of(args)`,
  *   whose answer is returned (NULL: 0).
  * - client_reset: LoadExecPS2 ended the program: its requests dropped (their callbacks are its
@@ -269,8 +281,26 @@ typedef int (*OpenracSndAnswer)(const int32_t* args);
 void openrac_snd_request(
     OpenracSndAnswer answer_of, const int32_t* args, int count, gaddr callback, long long argument
 );
+void openrac_snd_request_ducker(OpenracSndAnswer answer_of, int index, gaddr settings);
 int openrac_snd_request_sync(OpenracSndAnswer answer_of, const int32_t* args);
+/* Gives an answering call its name in a save-state. OPENRAC_SND_ANSWER(answer_play), after the
+ * function, does it as the program starts; a call given to openrac_snd_request needs it, and keeps
+ * its name for good. */
+void openrac_snd_name_answer(const char* name, OpenracSndAnswer answer_of);
+#define OPENRAC_SND_ANSWER(fn)                                                                     \
+    __attribute__((constructor)) static void fn##_name_(void) {                                    \
+        openrac_snd_name_answer(#fn, fn);                                                          \
+    }
 void openrac_snd_client_reset(void);
+/* The requests taken and not yet called back, for a save-state: writes them to `out` or takes them
+ * back from `in` (either may be NULL). Returns their size in bytes, or 0 for invalid input. */
+size_t openrac_snd_snapshot(void* out, const void* in);
+/* Checks a request snapshot of that size without changing the pending requests. */
+int openrac_snd_snapshot_valid(const void* in);
+
+/* Whether the memory card is in use: a command whose result the game has not asked for, or a file
+ * open. A save-state cannot carry either. */
+int openrac_mc_busy(void);
 
 /* The IOP's memory from an address on, as sceSifSetDma left it, and how many bytes follow; NULL
  * past its end. A host accessor, not a library function. */

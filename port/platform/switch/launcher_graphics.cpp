@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Shows the launcher's CPU-drawn picture: through deko3d in the deko3d build, else through OpenGL.
+// Shows the launcher's CPU-drawn picture through deko3d.
 #include <array>
 #include <cstring>
 #include <stdexcept>
@@ -7,12 +7,8 @@
 
 #include "platform/switch/launcher_ui.h"
 #include "platform/switch/overlay_stats.h"
-#include "renderer/gl/gl.h"
 
-#include <SDL2/SDL.h>
-#if defined(OPENRAC_SWITCH_DEKO3D_BUILD)
 #include <deko3d.h>
-#endif
 
 namespace openrac::platform::launcher_ui {
 namespace {
@@ -22,140 +18,7 @@ public:
     virtual void present(const std::vector<std::uint32_t>& pixels) = 0;
 };
 
-class OpenGlSurface final : public Surface {
-    SDL_Window* window = nullptr;
-    SDL_GLContext context = nullptr;
-    unsigned texture = 0, program = 0, vao = 0;
-
-public:
-    ~OpenGlSurface() override {
-        if (context) {
-            if (texture) {
-                gl::glDeleteTextures(1, &texture);
-            }
-            if (vao) {
-                gl::glDeleteVertexArrays(1, &vao);
-            }
-            if (program) {
-                gl::glDeleteProgram(program);
-            }
-            SDL_GL_DeleteContext(context);
-        }
-        if (window) {
-            SDL_DestroyWindow(window);
-        }
-        SDL_QuitSubSystem(SDL_INIT_VIDEO);
-    }
-
-    void init() {
-        using namespace gl;
-        if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) {
-            throw std::runtime_error(SDL_GetError());
-        }
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-        SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-        window = SDL_CreateWindow(
-            "OpenRAC-NX", 0, 0, kWidth, kHeight, SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN
-        );
-        if (!window || !(context = SDL_GL_CreateContext(window))) {
-            throw std::runtime_error(SDL_GetError());
-        }
-        std::string missing;
-        if (!gl::load(
-                +[](const char* name) -> gl::Proc {
-                    return reinterpret_cast<gl::Proc>(SDL_GL_GetProcAddress(name));
-                },
-                missing
-            )) {
-            throw std::runtime_error("Menu OpenGL functions unavailable: " + missing);
-        }
-        const char* vertex =
-            "#version 330 core\nout vec2 uv;void main(){vec2 "
-            "p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=p;gl_Position=vec4(p*2.-1.,0.,1.);}";
-        const char* fragment = "#version 330 core\nin vec2 uv;out vec4 color;uniform sampler2D "
-                               "picture;void main(){color=texture(picture,vec2(uv.x,1.-uv.y));}";
-        auto shader = [&](unsigned stage, const char* source) {
-            unsigned sh = glCreateShader(stage);
-            glShaderSource(sh, 1, &source, nullptr);
-            glCompileShader(sh);
-            int ok = 0;
-            glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
-            if (!ok) {
-                char log[512]{};
-                glGetShaderInfoLog(sh, sizeof log, nullptr, log);
-                glDeleteShader(sh);
-                throw std::runtime_error(log);
-            }
-            return sh;
-        };
-        unsigned vs = shader(GL_VERTEX_SHADER, vertex), fs = 0;
-        try {
-            fs = shader(GL_FRAGMENT_SHADER, fragment);
-        } catch (...) {
-            glDeleteShader(vs);
-            throw;
-        }
-        program = glCreateProgram();
-        glAttachShader(program, vs);
-        glAttachShader(program, fs);
-        glLinkProgram(program);
-        glDeleteShader(vs);
-        glDeleteShader(fs);
-        int ok = 0;
-        glGetProgramiv(program, GL_LINK_STATUS, &ok);
-        if (!ok) {
-            throw std::runtime_error("Cannot link graphical launcher shaders");
-        }
-        glGenVertexArrays(1, &vao);
-        glBindVertexArray(vao);
-        glGenTextures(1, &texture);
-        glBindTexture(GL_TEXTURE_2D, texture);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(
-            GL_TEXTURE_2D, 0, GL_RGBA8, kWidth, kHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr
-        );
-        SDL_GL_SetSwapInterval(1);
-    }
-
-    void present(const std::vector<std::uint32_t>& pixels) override {
-        using namespace gl;
-        int w, h;
-        SDL_GL_GetDrawableSize(window, &w, &h);
-        glDisable(GL_SCISSOR_TEST);
-        glClearColor(9.0f / 255.0f, 17.0f / 255.0f, 30.0f / 255.0f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
-        glViewport(0, 0, w, h);
-        glDisable(GL_DEPTH_TEST);
-        glDisable(GL_CULL_FACE);
-        glDisable(GL_BLEND);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, texture);
-        glTexSubImage2D(
-            GL_TEXTURE_2D, 0, 0, 0, kWidth, kHeight, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data()
-        );
-        glUseProgram(program);
-        glUniform1i(glGetUniformLocation(program, "picture"), 0);
-        glBindVertexArray(vao);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-        SDL_GL_SwapWindow(window);
-        int width = 0, height = 0;
-        SDL_GL_GetDrawableSize(window, &width, &height);
-        overlay_stats::presented(kWidth, kHeight, width, height);
-        SDL_Event event;
-        while (SDL_PollEvent(&event)) {
-        }
-    }
-};
-
-
-#if defined(OPENRAC_SWITCH_DEKO3D_BUILD)
-// The deko3d build shows the launcher with deko3d too, so the whole program draws through the
-// Switch's own GPU API (no Mesa / OpenGL context ever opens). The picture is drawn on the CPU;
+// Shown with deko3d, as the games are: the whole program draws through the Switch's own GPU API. The picture is drawn on the CPU;
 // each frame is copied by the copy engine from a linear staging buffer into the swapchain image,
 // with no shaders. Everything is released (after the GPU is idle) before the game opens dkgl on
 // the same native window.
@@ -265,7 +128,6 @@ public:
         overlay_stats::presented(kWidth, kHeight, kWidth, kHeight);
     }
 };
-#endif
 }  // namespace
 
 struct Graphics::Impl {
@@ -306,11 +168,7 @@ bool Graphics::open(std::string& error) {
             // Titles use the bundled display face; without it the interface font draws them.
             p->heading = p->canvas.heading_font(artwork::heading_font());
         }
-#if defined(OPENRAC_SWITCH_DEKO3D_BUILD)
         auto next = std::make_unique<DekoSurface>();
-#else
-        auto next = std::make_unique<OpenGlSurface>();
-#endif
         next->init();
         p->surface = std::move(next);
         return true;

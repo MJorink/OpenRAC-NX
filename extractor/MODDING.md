@@ -14,12 +14,12 @@ other's too (below, [Packs and discs](#packs-and-discs)).
 
 Going Commando, Up Your Arsenal and Deadlocked work the same way: export, edit
 and import their textures and models into packs of their own (`"game": "rac2"`,
-`"rac3"`, `"rac4"`). Going Commando plays, so its packs can be used now; the
-other two wait in Your mods until those games are playable. A pack is used only with its own game's
-levels ([README.md](README.md#the-later-games-early-access)).
+`"rac3"`, `"rac4"`). Going Commando and Up Your Arsenal play, so their packs can
+be used now. Deadlocked's wait in Your mods until it is playable. A pack is used only with its own game's
+levels ([README.md](README.md)).
 
 Moving objects, editing their values, volumes, paths, cameras and the
-collision is level editing, in [OpenRAC Editor](https://github.com/OpenRAC/OpenRAC-Editor): [LEVEL_MODDING.md](https://github.com/OpenRAC/OpenRAC-Editor/blob/main/docs/LEVEL_MODDING.md).
+collision is level editing, in [OpenRAC Editor](https://git.openrac.dev/OpenRAC/openrac-editor): [LEVEL_MODDING.md](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/LEVEL_MODDING.md).
 Changing the music, speech and effects is [AUDIO_MODDING.md](AUDIO_MODDING.md).
 
 Nothing here changes your disc image or the extracted levels, and nothing
@@ -141,7 +141,7 @@ add detail, and export it into the same folder as for a model.
 
 The game's collision is not the terrain: Ratchet still walks on the
 original's ground, so keep the surfaces he stands on where they were
-(editing the collision is level editing: [LEVEL_MODDING.md](LEVEL_MODDING.md)).
+(editing the collision is level editing: [LEVEL_MODDING.md](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/LEVEL_MODDING.md)).
 
 The levels must be the ones the export was made from: after "Get the levels
 ready" runs again with a newer OpenRAC, or after setting the game up from
@@ -150,7 +150,7 @@ working either way.
 
 ## Seeing your textures in the level editor
 
-The level projects of [OpenRAC Editor](https://github.com/OpenRAC/OpenRAC-Editor) show the textures the extractor wrote. To
+The level projects of [OpenRAC Editor](https://git.openrac.dev/OpenRAC/openrac-editor) show the textures the extractor wrote. To
 edit a level while seeing it as your packs make it look, put the mods
 together (**Put the mods together**), then **Show your textures in the editor**
 (the Mods page), or from a shell:
@@ -257,7 +257,7 @@ originals.
 The files mirror the extracted levels (`extractor/extract.py port`): the port
 reads each level's files from the stacked mods folder (`--mods`,
 `<mods>/level_NN/`) where they are there and from the levels otherwise
-([port/scene/level.cpp](../port/scene/level.cpp)), and the disc sectors
+([port/polaris/features/scene/level.cpp](../port/polaris/features/scene/level.cpp)), and the disc sectors
 `patches.tsv` lists from the files beside it. A model GLB names textures
 as `../textures/<name>.png` (the terrain as `textures/<name>.png`): the
 pack's own where it carries them, the level's otherwise. Joints are

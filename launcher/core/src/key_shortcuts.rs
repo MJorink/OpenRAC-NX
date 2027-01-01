@@ -18,6 +18,7 @@ const ALL: &[(&str, &str, &str, &str)] = &[
     ("frame_counter", "Frame counter", "Game", "F2"),
     ("enhanced_graphics", "Enhanced graphics", "Game", "F4"),
     ("texture_pack", "Show or hide the texture pack", "Game", "Ctrl+F2"),
+    ("photo_mode", "Photo mode", "Game", "Ctrl+F11,Ctrl+F12"),
     ("stats_panel", "Stats panel", "Developer", "F3"),
     ("record_diagnostics", "Record diagnostics", "Developer", "Ctrl+F3"),
     ("pause", "Pause and resume", "Developer", "F5"),
@@ -25,6 +26,11 @@ const ALL: &[(&str, &str, &str, &str)] = &[
     ("slower", "Slower", "Developer", "F7"),
     ("faster", "Faster", "Developer", "F8"),
     ("level_select", "Level select", "Developer", "F1"),
+    ("chat", "Open chat", "Multiplayer", "Enter"),
+    ("team_chat", "Team chat", "Multiplayer", "KeyT"),
+    ("quick_chat", "Quick chat", "Multiplayer", "KeyY"),
+    ("push_to_talk", "Push to talk", "Multiplayer", "KeyB"),
+    ("team_ping", "Team ping", "Multiplayer", "KeyG"),
 ];
 
 const MODIFIERS: [&str; 3] = ["Ctrl+", "Shift+", "Alt+"];
@@ -36,7 +42,7 @@ const MODIFIERS: [&str; 3] = ["Ctrl+", "Shift+", "Alt+"];
 pub struct Row {
     pub id: String,
     pub name: String,
-    /// "Game" or "Developer".
+    /// Game, Developer or Multiplayer.
     pub section: String,
     /// The keys bound now, as the file writes them; empty: none.
     pub keys: String,
@@ -127,6 +133,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn multiplayer_hotkeys_share_the_games_controls_file() {
+        let home = tempfile::tempdir().unwrap();
+        let rows = view(home.path()).unwrap();
+        let chat: Vec<_> =
+            rows.iter().filter(|row| row.section == "Multiplayer").map(|row| row.keys.as_str()).collect();
+        assert_eq!(chat, ["Enter", "KeyT", "KeyY", "KeyB", "KeyG"]);
+        set(home.path(), "team_chat", Some("Ctrl+KeyT")).unwrap();
+        set(home.path(), "team_ping", Some("KeyP")).unwrap();
+        set(home.path(), "push_to_talk", Some("KeyU")).unwrap();
+        let file = std::fs::read_to_string(home.path().join("controls/global.ini")).unwrap();
+        assert!(file.contains("shortcut_team_ping = KeyP"));
+        assert!(file.contains("shortcut_push_to_talk = KeyU"));
+        assert!(file.contains("shortcut_team_chat = Ctrl+KeyT"));
+        assert_eq!(reset(home.path()).unwrap(), rows);
+    }
+
+    #[test]
     fn defaults_then_set_and_back() {
         let home = tempfile::tempdir().unwrap();
         let rows = view(home.path()).unwrap();
@@ -136,9 +159,9 @@ mod tests {
         assert_eq!(rows[0].keys, "Ctrl+Shift+KeyP,F12");
         let text = std::fs::read_to_string(home.path().join("controls/global.ini")).unwrap();
         assert!(text.contains("shortcut_screenshot = Ctrl+Shift+KeyP,F12"), "{text}");
-        assert_eq!(set(home.path(), "pause", Some("")).unwrap()[9].keys, "");
+        assert_eq!(set(home.path(), "pause", Some("")).unwrap()[10].keys, "");
         assert_eq!(set(home.path(), "screenshot", None).unwrap()[0].keys, "F12");
-        assert_eq!(reset(home.path()).unwrap()[9].keys, "F5");
+        assert_eq!(reset(home.path()).unwrap()[10].keys, "F5");
     }
 
     #[test]

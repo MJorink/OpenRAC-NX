@@ -1,0 +1,95 @@
+{
+  "about": "What the port of Deadlocked does differently from the PS2 game. Read by the port's build (port/cmake/Differences.cmake: the game fixes' settings). docs/port/SETTINGS.md section 7 says how to add an entry.",
+  "game": "rac4",
+  "differences": [
+    {
+      "id": "wide-picture",
+      "kind": "port",
+      "name": "Wider pictures",
+      "discs": ["ntsc", "pal"],
+      "original": "A 4:3 picture, or the game's own widescreen option.",
+      "port": "The port draws the picture at the window's own shape. Its Video page takes the place of the game's widescreen option, in the audio and video options of the title screen and the pause menu.",
+      "refs": ["port/game/rac4-ntsc/host/options.c"]
+    },
+    {
+      "id": "wide-hud",
+      "kind": "port",
+      "name": "HUD on a wider picture",
+      "discs": ["ntsc", "pal"],
+      "original": "The HUD is laid out for a 4:3 picture.",
+      "port": "On a wider picture the HUD's parts stand at its edges, in the middle or where the player puts them, by the HUD setting of the Video page. They keep their size and shape.",
+      "refs": ["port/game/rac4-ntsc/host/hud.c"]
+    },
+    {
+      "id": "wide-letterbox",
+      "kind": "port",
+      "name": "Letterbox and fades",
+      "discs": ["ntsc", "pal"],
+      "original": "The black bars of a scene, and the fades, cover a 4:3 picture.",
+      "port": "They cover the whole of a wider picture.",
+      "refs": ["port/game/rac4-ntsc/host/letterbox.c", "port/game/rac4-ntsc/host/screen.c"]
+    },
+    {
+      "id": "wide-moby-effects",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Effects at the sides",
+      "discs": ["ntsc", "pal"],
+      "original": "An object's own effects run only while it is inside the game's 4:3 view.",
+      "port": "The test runs against the wider picture. Off, effects near its sides are missing.",
+      "setting": {"key": "fix_wide_moby_effects", "default": true},
+      "refs": ["port/game/rac4-ntsc/host/render.c", "port/game/rac4-ntsc/host/wide_view.c"]
+    },
+    {
+      "id": "wide-liquids",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Water at the sides",
+      "discs": ["ntsc", "pal"],
+      "original": "Open water is cut to the game's 4:3 view.",
+      "port": "It is cut to the wider picture. Off, it ends at the sides of the 4:3 view.",
+      "setting": {"key": "fix_wide_liquids", "default": true},
+      "refs": ["port/game/rac4-ntsc/host/wide_view.c", "port/game/rac4-ntsc/host/water_plane.c"]
+    },
+    {
+      "id": "wide-scope",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Dark corners",
+      "discs": ["ntsc", "pal"],
+      "original": "The shade in the screen's corners while a camera or a scope is shown ends at the sides of a 4:3 picture.",
+      "port": "It reaches the corners of a wider picture. Off, the world is bright beside the 4:3 middle.",
+      "setting": {"key": "fix_wide_scope", "default": true},
+      "refs": ["port/game/rac4-ntsc/host/ui2d.c"]
+    },
+    {
+      "id": "fov-marks",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Aim markers on targets",
+      "discs": ["ntsc", "pal"],
+      "original": "The game has one field of view. The 2D marks it lays over a point of the world (the markers on the enemy a weapon aims at, the lock-on marker, players' names) are placed with it.",
+      "port": "The marks are placed with the player's Field of View, so they stay on what they mark. Off, a changed Field of View leaves them beside it, further off the nearer it is to the picture's sides. At 100% nothing changes. In split screen and online co-op they are always placed as in the game.",
+      "setting": {"key": "fix_fov_marks", "default": true},
+      "refs": ["port/game/rac4-ntsc/host/wide_view.c"]
+    },
+    {
+      "id": "wide-pictures",
+      "kind": "port",
+      "name": "Sides of loading pictures",
+      "discs": ["ntsc", "pal"],
+      "original": "The loading screen's picture is 4:3.",
+      "port": "On a wider picture its sides show the same picture, blurred and darkened.",
+      "refs": ["port/game/common/lib/picture_sides.c", "port/game/rac4-ntsc/host/ui2d.c"]
+    },
+    {
+      "id": "pal-60-hz",
+      "kind": "port",
+      "name": "60 Hz on the PAL disc",
+      "discs": ["pal"],
+      "original": "The PAL game runs at 50 Hz, with the timers, speeds and animations of its code and its levels set for 50 ticks a second.",
+      "port": "The port runs the PAL game at 59.94 ticks a second, as the NTSC-U game runs, and gives the 50 Hz numbers of its code and data the NTSC-U game's values, so that both games last and move the same.",
+      "refs": ["port/game/rac4-pal/host/pal60.c", "port/game/rac4-pal/host/scene60.c"]
+    }
+  ]
+}

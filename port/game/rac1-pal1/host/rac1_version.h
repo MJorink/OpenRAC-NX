@@ -2,15 +2,15 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * Ratchet & Clank (PAL v1.00, SCES-50916, disc v1.00): the addresses of the shared host C (port/game/rac1/host,
- * rac1.h) in this release, carried from rac1-pal's table by port/tools/hostgen/release_rac1.py
+ * rac1.h) in this release, carried from rac1-pal's table by port/trespasser/translator/match/release_rac1.py
  * (release_carry.json says what rests on less than the release's check). The function names are
  * host/rac1_names.tsv's (release_host.py).
  */
 #ifndef OPENRAC_RAC1_VERSION_H
 #define OPENRAC_RAC1_VERSION_H
 
-/* The capsule query's last argument, as this version's C declares it (host/collision.c). */
-#define RAC1_COLL_CAPSULE_IGNORE gaddr
+/* An address some functions take, as this version's C declares the argument. */
+#define RAC1_ADDRESS_ARG gaddr
 
 /* Level vtbl records carry moby update functions; the executable's vtbl is an empty sentinel. */
 #define RAC1_MOBY_VTBL(level) rac1_moby_vtbl_address(level)
@@ -72,39 +72,39 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 #define RAC1_TYPE_func_0012DA38_result gaddr
 /* DrawTexturedQuad's colour and TEX0. */
 #define RAC1_TYPE_func_001F5800_u64 unsigned long long
+/* The boxes' colour, the box's depth, and the quad's colour and TEX0 (ui_rects.c). */
+#define RAC1_TYPE_func_00201640_rgba long long
+#define RAC1_TYPE_func_002014B8_rgba long long
+#define RAC1_TYPE_func_002017C8_rgba long long
+#define RAC1_TYPE_func_00234B48_data gaddr
+#define RAC1_TYPE_func_002017C8_z int
+#define RAC1_TYPE_func_001F5988_u64 unsigned long long
+/* sbrk's result, an address or -1 (c_heap.c). */
+#define RAC1_TYPE_func_00119110_result int
 /* The text lookup's result, a string's address. */
 #define RAC1_TYPE_func_001FE540_result gaddr
 /* The sprite's TEX0 (func_00200CA0). */
 #define RAC1_TYPE_func_00200CA0_tex0 long long
 /* UpdateWorldObjectAnimation's parameter (scene_actors.c): the chunk's slot, which it does not read. */
 #define RAC1_TYPE_func_00204FC0_params gaddr chunk __attribute__((unused))
+#define RAC1_TYPE_novalis_draw_params gaddr moby
+#define RAC1_TYPE_novalis_draw_args moby
+/* draw_level09_scrolling_textured_strips' parameters (strips.c), whose order the releases differ in. */
+#define RAC1_TYPE_gaspar_strips_params                                                             \
+    gaddr list, float fraction, int count, long long first, long long second
+#define RAC1_TYPE_gaspar_strips_args list, fraction, count, first, second
 /* memcard_RestoreGame's save, read through its address (options.c). */
 #define RAC1_TYPE_func_00209CE8_save int
 
 /* Where UpdateWorldObjectAnimation keeps the model record's word at +8 in the transfer state
  * D_0018CC20 (scene_actors.c). */
-#define RAC1_TRANSFER_PAD08 0x46
-/* The level sky routine (sky.c): not carried to this disc yet (its frame draw's level copies are not checked here). */
-#define RAC1_OMIT_func_001E9E70 1
-/* Native letterbox bars (letterbox.c): their caller state is proved on PAL v2.00's level 6 only. */
-#define RAC1_OMIT_func_001F5148 1
-/* Native screen tint and the AA pass left out (screen_fade.c): checked on PAL v2.00 only. */
-#define RAC1_OMIT_func_001F55C0 1
-#define RAC1_OMIT_func_001FB848 1
-#define RAC1_OMIT_func_001FB8A8 1
-/* Native stripes of the screen colour effect and the frame copy (screen_fade.c, screen_copy.c): checked on PAL v2.00 only. */
-#define RAC1_OMIT_func_001F5368 1
-#define RAC1_OMIT_func_001F4E08 1
-#define RAC1_OMIT_func_L00_002A21A8 1
-#define RAC1_OMIT_func_L00_002A2258 1
-/* The vendor and pause panels as recorder panels (render_panel.c): checked on PAL v2.00 only. */
-#define RAC1_OMIT_func_001FB608 1
-#define RAC1_OMIT_func_001FB498 1
-#define RAC1_OMIT_func_001FB908 1
+#define RAC1_TRANSFER_PAD08 0x48
 
 /* Imported moby classes (rac1/host/foreign_class.c): register_moby_class and
  * resident_class_id_by_slot in this release (release_names.json, the release's check). */
 #define RAC1_FOREIGN_CLASSES 1
+#define RAC1_ADDR_0x0015F780u 0x0015F680u
+#define RAC1_ADDR_0x001997D0u 0x00199650u
 #define RAC1_ADDR_0x00203E78u 0x00203110u
 #define RAC1_ADDR_0x001B3C80u 0x001B3880u
 
@@ -126,15 +126,13 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 #define RAC1_ADDR_L00_0x001601C8u 0x001600C8u
 #define RAC1_ADDR_L00_0x001B0830u 0x001B04B0u
 #define RAC1_ADDR_L00_0x001ABBC0u 0x001AB840u /* level_moby_groups */
-/* Hoven's and Oltanis' effect lists on the native strip record (strips.c): carried to PAL v2.00 first; its addresses are not carried to this disc, so it keeps the game's own draw. */
-#define RAC1_OMIT_func_L12_002E8530 1
-#define RAC1_OMIT_func_L14_00308EB0 1
 
 /* ---- generated below ---- */
 
 /* Addresses: games/rac1's, this version's (RAC1_LADDR: in level NN's program). */
 #define RAC1_ADDR(a) RAC1_ADDR_##a
 #define RAC1_LADDR(n, a) RAC1_ADDR_L##n##_##a
+#define RAC1_ADDR_0x0012FCF4u 0x0012FBF4u
 #define RAC1_ADDR_0x00137C80u 0x00137B80u
 #define RAC1_ADDR_0x0013CA40u 0x0013C940u
 #define RAC1_ADDR_0x0013CC04u 0x0013CB04u
@@ -154,7 +152,6 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 #define RAC1_ADDR_0x0013F450u 0x0013F350u
 #define RAC1_ADDR_0x0014C150u 0x0014C050u
 #define RAC1_ADDR_0x001517D0u 0x001516D0u
-#define RAC1_ADDR_0x00151C60u 0x00151B60u
 #define RAC1_ADDR_0x0015EDA0u 0x0015ECA0u
 #define RAC1_ADDR_0x0015EDA8u 0x0015ECA8u
 #define RAC1_ADDR_0x0015EDB0u 0x0015ECB0u
@@ -347,8 +344,20 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 #define RAC1_ADDR_L00_0x001611B0u 0x001610B0u
 #define RAC1_ADDR_L00_0x001CA320u 0x001C9FA0u
 #define RAC1_ADDR_L00_0x001CA7C0u 0x001CA440u
+#define RAC1_ADDR_L01_0x00161240u 0x00161140u
+#define RAC1_ADDR_L01_0x001E3780u 0x001E33C0u
+#define RAC1_ADDR_L01_0x001E32A0u 0x001E2EC0u
+#define RAC1_ADDR_L01_0x001E3660u 0x001E3280u
+#define RAC1_ADDR_L01_0x001FBF40u 0x001FBB80u
+#define RAC1_ADDR_L01_0x00203040u 0x00202C80u
 #define RAC1_ADDR_L01_0x0015F504u 0x0015F404u
 #define RAC1_ADDR_L01_0x00309078u 0x003075D0u
 #define RAC1_ADDR_0x0015F538u 0x0015F438u
+/* The native 2D layer, sky and effect strips (screen_fade.c, screen_copy.c, sky.c). */
+#define RAC1_ADDR_0x0013E600u 0x0013E500u
+#define RAC1_ADDR_0x0015F450u 0x0015F350u
+#define RAC1_ADDR_0x001E9E70u 0x001E99B8u
+#define RAC1_ADDR_0x001F3D78u 0x001F38D0u
+#define RAC1_ADDR_L00_0x00161280u 0x00161180u
 
 #endif /* OPENRAC_RAC1_VERSION_H */

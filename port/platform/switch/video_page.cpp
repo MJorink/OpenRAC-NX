@@ -25,7 +25,6 @@ enum Row {
     kDrawDistance,
     kFrameRate,
     kFrameCap,
-    kSteadyFrames,
     kFrameCounter,
     kFov,
     kLockStrafe,
@@ -94,8 +93,6 @@ std::string label(int row) {
             return "Frame rate";
         case kFrameCap:
             return "Frame cap";
-        case kSteadyFrames:
-            return "Steady frame timing";
         case kFrameCounter:
             return "Frame counter";
         case kFov:
@@ -127,8 +124,6 @@ std::string value(int row) {
                                                      : settings::frame_rate_name(s);
         case kFrameCap:
             return std::to_string(s.frame_cap);
-        case kSteadyFrames:
-            return s.switch_steady_frames ? "On" : "Off";
         case kFrameCounter:
             return settings::name(s.show_fps);
         case kFov:
@@ -169,9 +164,6 @@ void step(int row, int by) {
             break;
         case kFrameCap:
             settings_rows::step(settings_rows::Row::FrameCap, by);
-            break;
-        case kSteadyFrames:
-            settings_rows::step(settings_rows::Row::SteadyFrames, by);
             break;
         case kFrameCounter:
             settings_rows::step(settings_rows::Row::FrameCounter, by);

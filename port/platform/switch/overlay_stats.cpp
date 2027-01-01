@@ -6,9 +6,6 @@
 #include <cstring>
 #include <cstdio>
 #include <cstdarg>
-#if defined(OPENRAC_VULKAN)
-#include "renderer/vulkan/vkgl.h"
-#endif
 
 namespace openrac::platform::overlay_stats {
 namespace {
@@ -182,11 +179,7 @@ void presented(int render_width, int render_height, int output_width, int output
     attach(tick, frequency);
     if (!block) return;
     // Only our reported fields are written. Overlay control fields remain untouched.
-#if defined(OPENRAC_VULKAN)
-    const std::uint8_t api = vkgl::active() ? 3 : 2;
-#else
     const std::uint8_t api = 2; // Also the compatibility channel for native deko3d.
-#endif
     publish(*block,timing,api,render_width,render_height,output_width,output_height);
     const std::array<int,4> sizes{render_width,render_height,output_width,output_height};
     if(sizes!=reported_sizes) {

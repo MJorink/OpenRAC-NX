@@ -12,7 +12,7 @@ python3 extractor/occlusion.py ISO assets/port/rac1/pal # each level's visibilit
 ```
 
 Output goes under `assets/` or `build/` (both ignored by git), or anywhere with `--anywhere`. Never
-commit or share it: see [LEGAL.md](../LEGAL.md).
+commit or share it: see [SOURCING.md](../docs/policy/SOURCING.md).
 
 **Packs for the game:** [models and textures](MODDING.md) (`assets.py`), [sound](AUDIO_MODDING.md)
 (`audio.py`), and how the launcher stacks packs (`overrides.py`). How a moby's behaviour is made,
@@ -21,7 +21,7 @@ and where modders change it: [BEHAVIOUR.md](BEHAVIOUR.md).
 ## The level editor
 
 The level editor, its level projects, the level packer and their tests live in
-[OpenRAC Editor](https://github.com/OpenRAC/OpenRAC-Editor). Its tools read discs and levels with
+[OpenRAC Editor](https://git.openrac.dev/OpenRAC/openrac-editor). Its tools read discs and levels with
 this folder's modules, so what they may use is a contract:
 
 - [extractor_api.json](extractor_api.json): the modules the editor's tools import, and a version
@@ -41,13 +41,13 @@ Python 3 standard library only. Tests: `python3 -m unittest discover -s extracto
 - **[Wrench](https://github.com/chaoticgd/wrench)** by chaoticgd and contributors
   (GPL-3.0-or-later). Most of what the extractor knows about terrain, ties, shrubs, the sky,
   textures and placements comes from reading its source
-  ([ASSETS.md](../games/rac1/decomp/docs/ASSETS.md#sources-and-credits) lists which files each
+  ([ASSETS.md](../games/rac1/decomp/docs/game/assets.md#sources-and-credits) lists which files each
   format came from), and so does what the later games change
   ([LATER_GAMES.md](../docs/engine/formats/LATER_GAMES.md)).
 - **[Replanetizer](https://github.com/RatchetModding/Replanetizer)** by RatchetModding
   contributors, consulted for what fields mean.
 - **[ReRAC](https://github.com/re-rac/rerac)** (ISC): the moby instance record, the moby class
-  format and the collision block ([ASSETS.md](../games/rac1/decomp/docs/ASSETS.md#collision)).
+  format and the collision block ([ASSETS.md](../games/rac1/decomp/docs/game/assets.md#collision)).
 - **[Lombyte](https://github.com/lombyte-project/Lombyte)** (GPL-3.0): the moby class names
   (`moby_classes.tsv`, see its header).
 - **[OpenGOAL's jak-project](https://github.com/open-goal/jak-project)**, whose extractor was the

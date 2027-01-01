@@ -78,13 +78,6 @@
       ]
     },
     {
-      "what": "Rewrites `dli` the way SN's assembler expands 64-bit constants",
-      "copies": [
-        "games/rac1/decomp/tools/ps2eeas_dli.py",
-        "games/rac4/decomp/tools/ps2eeas_dli.py"
-      ]
-    },
-    {
       "what": "splat's assembler macros",
       "copies": [
         "games/rac1/decomp/include/macro.inc",
@@ -155,6 +148,13 @@
         "games/rac4/decomp/src/libgcc/README.md"
       ],
       "why": "Each describes its own game's libgcc addresses and unmatched functions."
+    },
+    {
+      "files": [
+        "games/rac1/decomp/tools/ps2eeas_dli.py",
+        "games/rac4/decomp/tools/ps2eeas_dli.py"
+      ],
+      "why": "rac4's also writes li.d and la as SN's assembler does and keeps a converted word's mfc1 beside its branch, which its NTSC-U code needs; rac1's expands dli alone."
     }
   ]
 }

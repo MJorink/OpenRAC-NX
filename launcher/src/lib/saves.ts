@@ -2,6 +2,11 @@
 // backup's name in a player's words. No Svelte or Tauri here, so it can be tested.
 import type { SaveBackupInfo, SaveMod, SaveSlotInfo } from "./api";
 
+/** Deadlocked's two campaign layouts (save_edit_rac4::edits_serial). */
+export function deadlockedSaves(serial: string): boolean {
+  return serial === "SCUS_974.65" || serial === "SCES_532.85";
+}
+
 /** The slots' numbers as people count them (1 to 5), in a sentence: "Slots 3 to 5 are empty". */
 export function emptySlots(numbers: number[]): string {
   const n = [...numbers].sort((a, b) => a - b);
@@ -25,6 +30,17 @@ export function stampSeconds(stamp: string | null): number | null {
   const date = new Date(y ?? 0, (mo ?? 1) - 1, d ?? 1, h ?? 0, mi ?? 0, m[6] ? Number(m[6]) : 0);
 
   return Number.isNaN(date.getTime()) ? null : Math.floor(date.getTime() / 1000);
+}
+
+/** The day of a slot whose game keeps no hour ("2026-12-27", Size Matters), in seconds since 1970;
+ *  null for any other stamp. */
+export function stampDay(stamp: string | null): number | null {
+  const m = stamp?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+
+  if (!m) return null;
+  const [, y, mo, d] = m.map(Number);
+
+  return Math.floor(new Date(y ?? 0, (mo ?? 1) - 1, d ?? 1).getTime() / 1000);
 }
 
 /** What a backup is called: its note, starting with a capital ("Before the last boss"), else "Backup". */

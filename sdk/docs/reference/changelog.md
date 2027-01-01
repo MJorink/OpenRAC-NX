@@ -4,6 +4,32 @@
 
 Newest first. A mod built for a minor loads on every port with that minor or a newer one.
 
+## 1.43
+
+Memory in the game's own RAM that level loads leave alone (guest_block, OPENRAC_GUEST_BLOCKS_SIZE).
+
+The rows OpenRAC draws in the game's menus, read and drawn by a mod in its place (menu_view, menu_row, menu_rows_take, OPENRAC_MENU_PAGES, OPENRAC_MENU_SAVE_MARKS), an overlay over the title's menus (OPENRAC_OVERLAY_TITLE), and other mods' settings: their type, range and choices, a checked way to set them, a lock against it and a call when one changes (mod_setting_info, mod_setting_choice, mod_setting_set, mod_settings_lock, on_mod_settings).
+
+Cards at the top of the screen with a title, a second line, an icon and a bar (play_card, openrac_card, OPENRAC_CARD_*).
+
+Save states in Going Commando and Up Your Arsenal too, and states that outlive an update of the port: savestate_format says which ones still load.
+
+The mod's sounds from a place in the world (sound_play_at, openrac_sound_place), moved (sound_move), and with one of the port's effects on them (sound_effect_set, OPENRAC_SOUND_EFFECT_*).
+
+The game's texts from a mod, by their id, their line or their level, wherever the game shows them, its captions drawn as pictures too (text_table, openrac_text, OPENRAC_TEXT_ID, OPENRAC_TEXT_LINE, OPENRAC_TEXT_CAPTION).
+
+Mod-owned visual definitions (moby_visual_register): native model copies with caller-supplied colour ramps, texture overlays and preview framing; no game-specific assets or calibration values in the implementation.
+
+Going Commando answers the camera and drawn-moby calls Ratchet & Clank has: camera_view, camera_set and moby_model_at.
+
+More than one mod gets a place in Going Commando's pause menu Options: those that do not fit share a "Mods" row that lists them (ui_pause_item, up to OPENRAC_UI_PAUSE_LIST_ITEMS_MAX), and a mod can show that list on its own page and open the other mods' pages from it (ui_pause_list_take, ui_pause_item_info, ui_pause_item_open). The limit of OPENRAC_UI_PAGES_MAX pages is now for each mod.
+
+Going Commando's Ship Shack list for mods: the icon colour of a ship paint (vendor_paint_color_set) and rows of their own after the game's, in a list that scrolls through them all (vendor_row_add).
+
+The pause menu's Specials page gets the mods' items (ui_specials_item, up to OPENRAC_UI_SPECIALS_ITEMS_MAX; several share one row that lists them), and a page can be a long list to read, its rows a label and a value (OPENRAC_UI_LIST, OPENRAC_UI_LIST_ITEMS_MAX).
+
+Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`, `mod_setting_info`, `mod_setting_choice`, `mod_setting_set`, `mod_settings_lock`, `on_mod_settings`, `menu_view`, `menu_row`, `menu_rows_take`, `sound_play_at`, `sound_move`, `sound_effect_set`, `savestate_format`, `vendor_paint_color_set`, `vendor_row_add`, `ui_pause_list_take`, `ui_pause_item_info`, `ui_pause_item_open`.
+
 ## 1.42
 
 What mods offer each other: a mod's services, tables of its own found by name and version (service_provide, service_find, openrac_service), and a call once every mod has loaded (on_mods_loaded).

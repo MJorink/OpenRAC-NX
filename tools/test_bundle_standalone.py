@@ -9,9 +9,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 import bundle_standalone as bundle
+from openrac_common import games
 
 
 def game_format(game: str) -> str:
@@ -32,8 +32,8 @@ class LevelsStamp(unittest.TestCase):
 
     def test_every_stamp_names_the_export_format(self):
         expected = bundle.levels_format()
-        header = (bundle.ROOT / "port" / "scene" / "level.h").read_text(encoding="utf-8")
-        self.assertEqual(int(re.search(r"kManifestFormat = (\d+);", header).group(1)), expected)
+        header = (bundle.ROOT / "port/polaris/features/scene/level.h").read_text(encoding="utf-8")
+        self.assertEqual(int(re.search(r"kRac1ManifestFormat = (\d+);", header).group(1)), expected)
         actions = (bundle.ROOT / "launcher" / "actions.json").read_text(encoding="utf-8")
         stamps = set(re.findall(r"verified-(\d+)\.json", actions))
         self.assertEqual(stamps, {str(expected)})
@@ -41,7 +41,10 @@ class LevelsStamp(unittest.TestCase):
         # reads them again before the check runs.
         # Going Commando's export moved on alone, so its bump reads only its levels again.
         self.assertEqual(set(re.findall(r"levels-(\d+)\.json", actions)),
-                         {str(expected), going_commando_format(), game_format("rac3")})
+                         {str(expected), going_commando_format(), game_format("rac3"), game_format("rac4")})
+        self.assertEqual(set(re.findall(r"rac4/(?:ntsc|pal)/levels-(\d+)\.json", actions)),
+                         {game_format("rac4")})
+        self.assertEqual(set(re.findall(r"rac1/[^/]+/levels-(\d+)\.json", actions)), {str(expected)})
         self.assertEqual(set(re.findall(r"rac3/(?:ntsc|pal)/levels-(\d+)\.json", actions)),
                          {game_format("rac3")})
         self.assertEqual(set(re.findall(r"rac2/ntsc/levels-(\d+)\.json", actions)), {going_commando_format()})
@@ -60,12 +63,12 @@ class PlayerActions(unittest.TestCase):
     def test_an_apk_plays_only_the_games_it_carries(self):
         def platforms(actions, key):
             return next(a for a in actions["versions"][key] if a["id"] == "play").get("platforms", [])
-        without = bundle.player_actions(android=True, android_games={"rac1-pal", "rac1-ntsc"})
+        without = bundle.player_actions(android_games={"rac1-pal", "rac1-ntsc"})
         self.assertNotIn("android", platforms(without, "rac2/ntsc"))
         self.assertIn("linux", platforms(without, "rac2/ntsc"))
-        with_rac2 = bundle.player_actions(android=True, android_games={"rac1-pal", "rac1-ntsc", "rac2-ntsc"})
+        with_rac2 = bundle.player_actions(android_games={"rac1-pal", "rac1-ntsc", "rac2-ntsc"})
         self.assertIn("android", platforms(with_rac2, "rac2/ntsc"))
-        self.assertIn("android", platforms(bundle.player_actions(android=True), "rac2/ntsc"))
+        self.assertIn("android", platforms(bundle.player_actions(), "rac2/ntsc"))
 
     def test_only_what_a_player_does(self):
         self.assertEqual(self.actions["repository"], [])
@@ -80,7 +83,7 @@ class PlayerActions(unittest.TestCase):
         # folder for texture and model packs. Going Commando's are packed back there too, the
         # early access games' not.
         for key, stamp in (("rac2/ntsc", going_commando_format()), ("rac3/ntsc", game_format("rac3")),
-                           ("rac4/ntsc", 4)):
+                           ("rac4/ntsc", game_format("rac4"))):
             with self.subTest(key):
                 actions = {a["id"]: a for a in self.actions["versions"][key]}
                 # The level editor's steps come with OpenRAC Editor, not in the copy.
@@ -108,7 +111,7 @@ class PlayerActions(unittest.TestCase):
         self.assertEqual(stack[stack.index("--levels") + 1], "{data}/port/pal")
         exported = self.pal["assets-export"]
         self.assertEqual(exported["args"][2], "{data}/port/pal")
-        self.assertEqual([need["path"] for need in exported["needs"]], ["{data}/port/pal/levels-4.json"])
+        self.assertEqual([need["path"] for need in exported["needs"]], [f"{{data}}/port/pal/{bundle.LEVELS_STAMP}"])
         edited = self.pal["play-edited"]
         self.assertEqual(edited["args"][edited["args"].index("--levels") + 1], "{data}/port/pal")
         self.assertEqual([need["path"] for need in edited["needs"]],
@@ -135,14 +138,14 @@ class PlayerActions(unittest.TestCase):
     def test_levels_go_to_the_data_folder(self):
         levels = self.pal["port-levels"]
         self.assertEqual(levels["args"][-3:], ["{data}/port/pal", "--anywhere", "--replace"])
-        self.assertEqual(levels["artifact"], "{data}/port/pal/levels-4.json")
+        self.assertEqual(levels["artifact"], f"{{data}}/port/pal/{bundle.LEVELS_STAMP}")
 
     def test_play_reads_them_there(self):
         play = self.pal["play"]
         self.assertEqual(play["args"][play["args"].index("--levels") + 1], "{data}/port/pal")
         # Play waits for the check's stamp, and the check for the export.
         check = self.pal["port-levels-check"]
-        self.assertEqual(check["makes"], "{data}/port/pal/verified-4.json")
+        self.assertEqual(check["makes"], f"{{data}}/port/pal/{bundle.STAMP}")
         self.assertEqual(check["args"][check["args"].index("--levels") + 1], "{data}/port/pal")
         self.assertEqual([need["path"] for need in check["needs"]], [self.pal["port-levels"]["artifact"]])
         # And for the disc's files, which the game reads in place of the image.
@@ -155,10 +158,10 @@ class PlayerActions(unittest.TestCase):
         self.assertNotIn("python", play.get("requires", []))
 
     def test_ci_smoke_checks_use_only_packaged_native_bake_entry_points(self):
-        workflow = (bundle.ROOT/'.github/workflows/launcher.yml').read_text()
-        self.assertNotIn('$COPY/port/enhanced/tools/baker/',workflow)
-        self.assertIn('"$baker" --print-water-profile',workflow)
-        self.assertIn('"$baker" --print-interior-profile',workflow)
+        script = (bundle.ROOT/'.crow/scripts/dev-build.sh').read_text()
+        self.assertNotIn('$copy/port/polaris/enhanced/tools/baker/',script)
+        self.assertIn('"$baker" --print-water-profile',script)
+        self.assertIn('"$baker" --print-interior-profile',script)
 
     def test_the_probe_bake_reads_and_writes_the_data_folder(self):
         for version, actions in (("pal", self.pal), ("ntsc", self.ntsc)):
@@ -179,10 +182,10 @@ class PlayerActions(unittest.TestCase):
         # <data> is the game's, shared by PAL and NTSC-U: each version's levels are <data>/port/<version>.
         levels, check = self.ntsc["port-levels"], self.ntsc["port-levels-check"]
         self.assertEqual(levels["args"][-3:], ["{data}/port/ntsc", "--anywhere", "--replace"])
-        self.assertEqual(levels["artifact"], "{data}/port/ntsc/levels-4.json")
+        self.assertEqual(levels["artifact"], f"{{data}}/port/ntsc/{bundle.LEVELS_STAMP}")
         at = check["args"].index("--levels")
         self.assertEqual(check["args"][at + 1], "{data}/port/ntsc")
-        self.assertEqual(check["makes"], "{data}/port/ntsc/verified-4.json")
+        self.assertEqual(check["makes"], f"{{data}}/port/ntsc/{bundle.STAMP}")
         self.assertEqual([need["path"] for need in check["needs"]], [levels["artifact"]])
         self.assertTrue(check["artifact"].endswith("openrac-rac1-ntsc.exe"))
 
@@ -209,16 +212,35 @@ class PlayerActions(unittest.TestCase):
         # Like Ratchet & Clank, the copy carries the program: nothing is built on the player's computer,
         # and nothing but the disc is asked for.
         self.assertNotIn("port-build", actions)
-        self.assertNotIn("port-part", actions)
         self.assertEqual(play["artifact"], "port/build/release/openrac-rac2-ntsc.exe")
         for game in ("openrac-rac2-ntsc", "openrac-rac2-pal", "openrac-rac2-ntsc2"):
             self.assertIn(game, bundle.GAMES)
 
-    def test_android_plays_going_commando_with_no_part(self):
-        actions = {a["id"]: a for a in bundle.player_actions(android=True)["versions"]["rac2/ntsc"]}
+    def test_the_games_carried_are_the_manifests_shipped_ones(self):
+        # game.json "ship", one list for CI's builds, the APK's and this copy.
+        self.assertEqual(bundle.GAMES, tuple(f"openrac-{g}" for g in games.shipped()))
+        self.assertEqual(bundle.GAMES[0], "openrac-rac1-pal")
+        self.assertIn("openrac-rac3-pal", bundle.GAMES)
+        self.assertIn("rac3-pal", games.shipped("android"))
+
+    def test_deadlocked_plays_from_the_copy_as_up_your_arsenal_does(self):
+        # The copy's actions.json is whole; the launcher holds Play back while game.json says the
+        # game is not ready (launcher/core/src/actions.rs, hold_back), as the copy's says too.
+        for version in ("ntsc", "pal"):
+            with self.subTest(version):
+                ours, theirs = ({a["id"]: a for a in self.actions["versions"][f"{game}/{version}"]}
+                                for game in ("rac4", "rac3"))
+                def parts(action):
+                    return json.dumps([action.get("args"), action.get("cwd"), action.get("platforms"),
+                                       [need["path"] for need in action.get("needs", [])]])
+                for step in ("disc-files", "port-levels", "probe-bake", "play", "play-edited", "overrides-stack"):
+                    as_theirs = parts(theirs[step]).replace(f"levels-{game_format('rac3')}",
+                                                            f"levels-{game_format('rac4')}").replace("rac3", "rac4")
+                    self.assertEqual(parts(ours[step]), as_theirs, step)
+
+    def test_android_plays_going_commando(self):
+        actions = {a["id"]: a for a in bundle.player_actions()["versions"]["rac2/ntsc"]}
         self.assertNotIn("port-build", actions)
-        self.assertNotIn("port-part", actions)
-        self.assertNotIn("--asm-part", actions["play"]["args"])
         self.assertEqual(actions["play"]["artifact"], "port/build/release/openrac-rac2-ntsc.exe")
 
     def test_folders_and_arguments(self):
@@ -266,10 +288,10 @@ class Bundle(unittest.TestCase):
             for rel in ("STANDALONE", "tools/openrac.py", "tools/extractor.py", "extractor/extract.py",
                         "extractor/moby_classes.tsv", "games/rac1/game.json", "progress/summary.json",
                         "launcher/actions.json",
-                        "port/enhanced/lighting/profiles/rac1/moby-seeds.json",
-                        "port/enhanced/lighting/profiles/rac1/object-lights.json",
-                        "port/enhanced/lighting/profiles/rac1-ntsc/material-overrides.json",
-                        "port/enhanced/lighting/profiles/rac1-ntsc/level_01/probe-bake.json"):
+                        "port/polaris/enhanced/lighting/profiles/rac1/moby-seeds.json",
+                        "port/polaris/enhanced/lighting/profiles/rac1/object-lights.json",
+                        "port/polaris/enhanced/lighting/profiles/rac1-ntsc/material-overrides.json",
+                        "port/polaris/enhanced/lighting/profiles/rac1-ntsc/level_01/probe-bake.json"):
                 self.assertTrue((out / rel).is_file(), rel)
             aridia = Path(bundle.PROBE_PROFILES) / "rac1-ntsc/level_02"
             for name in ("emission-textures.json", "emission-masks/red-ring-mask.png"):
@@ -277,10 +299,10 @@ class Bundle(unittest.TestCase):
                 self.assertEqual((out / rel).read_bytes(), (bundle.ROOT / rel).read_bytes())
             self.assertFalse(list(out.rglob("test_*.py")))
             for name in ('bake_all.py', 'bake_level.py', 'seed_regions.py', 'native_coordinator.py'):
-                self.assertFalse((out / "port/enhanced/tools/baker" / name).exists())
-            self.assertFalse((out / "port/enhanced/tools/water").exists())
-            self.assertFalse((out / "port/enhanced/tools/baker").exists())
-            self.assertFalse((out / "games/rac1/decomp/include/moby_pvars.h").exists())
+                self.assertFalse((out / "port/polaris/enhanced/tools/baker" / name).exists())
+            self.assertFalse((out / "port/polaris/enhanced/tools/water").exists())
+            self.assertFalse((out / "port/polaris/enhanced/tools/baker").exists())
+            self.assertFalse((out / "games/rac1/decomp/include/pvars/moby_pvars.h").exists())
             layouts = json.loads((out / "extractor/pvar_layouts.json").read_text())
             self.assertIn(["moveSpeed", 0xB0, "f32", 0], layouts["classes"]["726"])
             # Resolve layouts from the installed copy, in a process that cannot accidentally
@@ -288,7 +310,7 @@ class Bundle(unittest.TestCase):
             script = ("import sys\n"
                       "sys.path.insert(0, sys.argv[1])\n"
                       "import pvar_layouts\n"
-                      "assert not (pvar_layouts.DECOMPILATION / 'include/moby_pvars.h').exists()\n"
+                      "assert not (pvar_layouts.DECOMPILATION / 'include/pvars/moby_pvars.h').exists()\n"
                       "assert ('moveSpeed', 0xb0, 'f32', 0) in pvar_layouts.class_layouts()[726]\n")
             subprocess.run([sys.executable, "-I", "-c", script, str(out / "extractor")], cwd=tmp, check=True)
             json.loads((out / "launcher/actions.json").read_text())
@@ -299,6 +321,12 @@ class Bundle(unittest.TestCase):
                                   capture_output=True, text=True)
             self.assertNotIn("Traceback", done.stderr)
             self.assertTrue((out / "port/tools/regress/routes.json").is_file())
+            self.assertTrue((out / "port/tools/regress/routes_rac3.json").is_file())
+            self.assertTrue((out / "port/tools/regress/routes_rac4.json").is_file())
+            routes = subprocess.run([sys.executable, "-B", "-c",
+                                     "import routes; assert 'rac3-tour' in routes.load()['sets']"],
+                                    cwd=out / "port/tools/regress", capture_output=True, text=True)
+            self.assertEqual(routes.returncode, 0, routes.stderr)
             for tool in ("openrac.py", "extractor.py"):
                 done = subprocess.run([sys.executable, str(out / "tools" / tool), "--help"], cwd=tmp,
                                       capture_output=True, text=True)
@@ -309,7 +337,7 @@ class Bundle(unittest.TestCase):
             # The carried exporter resolves the carried profile without the checkout or its cwd.
             exported = Path(tmp) / "exported-level"
             exported.mkdir()
-            catalog_path = out / "port/enhanced/lighting/profiles/rac1-ntsc/material-overrides.json"
+            catalog_path = out / "port/polaris/enhanced/lighting/profiles/rac1-ntsc/material-overrides.json"
             self.assertEqual(catalog_path.read_bytes(),
                              (bundle.ROOT / catalog_path.relative_to(out)).read_bytes())
             # A synthetic material proves the isolated exporter consumes the carried catalog.
@@ -332,12 +360,12 @@ class Bundle(unittest.TestCase):
                       "write_bake_profile(SimpleNamespace(game='rac1', version='ntsc', id=1), Path(sys.argv[2]))\n")
             subprocess.run([sys.executable, "-I", "-c", script,
                             str(out / "extractor"), str(exported)], cwd=tmp, check=True)
-            profile = "port/enhanced/lighting/profiles/rac1-ntsc/level_01/probe-bake.json"
+            profile = "port/polaris/enhanced/lighting/profiles/rac1-ntsc/level_01/probe-bake.json"
             self.assertEqual((exported / "probe-bake.json").read_bytes(), (bundle.ROOT / profile).read_bytes())
-            lights = "port/enhanced/lighting/profiles/rac1/object-lights.json"
+            lights = "port/polaris/enhanced/lighting/profiles/rac1/object-lights.json"
             self.assertEqual((exported / "object-lights.json").read_bytes(),
                              (out / lights).read_bytes())
-            profiles = out / "port/enhanced/lighting/profiles"
+            profiles = out / "port/polaris/enhanced/lighting/profiles"
             for layer, source in (("shared", "rac1"), ("version", "rac1-ntsc"),
                                   ("level", "rac1-ntsc/level_01")):
                 exported_catalog = exported / "materials" / layer / "material-overrides.json"
@@ -350,11 +378,11 @@ class Bundle(unittest.TestCase):
             self.assertEqual(copied["textures/moby_0172.png"],
                              {"runtime_intensity": 1, "bake_intensity": 4, "contrast": 1.5})
             self.assertEqual(copied["static_mobys"], [1042])
-            self.assertFalse((out / "port/enhanced/tools/baker/moby_seed_whitelist.json").exists())
-            water_profile = "port/enhanced/water/profiles/rac1-ntsc/level_01/water-boundaries.json"
+            self.assertFalse((out / "port/polaris/enhanced/tools/baker/moby_seed_whitelist.json").exists())
+            water_profile = "port/polaris/enhanced/water/profiles/rac1-ntsc/level_01/water-boundaries.json"
             self.assertEqual((out / water_profile).read_bytes(), (bundle.ROOT / water_profile).read_bytes())
             self.assertEqual((exported / "water-boundaries.json").read_bytes(), (bundle.ROOT / water_profile).read_bytes())
-            ocean_profile = "port/enhanced/water/profiles/rac1-ntsc/level_11/ocean-profile.json"
+            ocean_profile = "port/polaris/enhanced/water/profiles/rac1-ntsc/level_11/ocean-profile.json"
             ocean_export = Path(tmp) / "exported-ocean"
             ocean_export.mkdir()
             subprocess.run([sys.executable, "-I", "-c", script.replace("id=1)", "id=11)"),
@@ -441,6 +469,20 @@ class Bundle(unittest.TestCase):
             self.assertFalse(bundle.strip_debug(exe))
             self.assertEqual(exe.read_bytes(), b"MZ")
 
+    @unittest.skipUnless(sys.platform == "darwin" and shutil.which("cc")
+                         and (shutil.which("llvm-strip") or shutil.which("strip")), "needs a macOS compiler and strip")
+    def test_macos_programs_go_without_their_debug_map(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, program = Path(tmp) / "main.c", Path(tmp) / "openrac-rac1-pal-states"
+            source.write_text("int main(void) { return 0; }\n")
+            subprocess.run(["cc", "-g", "-c", "-o", f"{tmp}/main.o", str(source)], check=True)
+            subprocess.run(["cc", "-o", str(program), f"{tmp}/main.o"], check=True)
+            self.assertIn(b"main.o", program.read_bytes())  # the debug map names the object file
+            self.assertTrue(bundle.strip_debug(program))
+            self.assertNotIn(b"main.o", program.read_bytes())
+            self.assertIn(b"_main", program.read_bytes())  # the symbols stay
+            subprocess.run([str(program)], check=True)  # its signature still holds on Apple silicon
+
     def test_the_python_copy_keeps_what_the_tools_use(self):
         with tempfile.TemporaryDirectory() as tmp:
             home, out = Path(tmp) / "python", Path(tmp) / "out"
@@ -491,8 +533,8 @@ class Bundle(unittest.TestCase):
             # No game program (the APK's libraries); the probe baker's Python half for Enhanced
             # graphics, whose program is a library of the APK too.
             self.assertFalse((out / "port/build").exists())
-            self.assertFalse((out / "port/enhanced/tools/baker").exists())
-            self.assertTrue((out / "port/enhanced/lighting/profiles/rac1-ntsc/level_01/probe-bake.json").is_file())
+            self.assertFalse((out / "port/polaris/enhanced/tools/baker").exists())
+            self.assertTrue((out / "port/polaris/enhanced/lighting/profiles/rac1-ntsc/level_01/probe-bake.json").is_file())
             self.assertIn("Android", (out / "STANDALONE").read_text())
 
 

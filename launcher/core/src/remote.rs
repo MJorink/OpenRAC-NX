@@ -26,6 +26,9 @@ pub const INDEX: &str = "openrac-mods.json";
 pub const SUMS: &str = "SHA256SUMS";
 /// The tag of the release a mods repository publishes its index in (index.rs).
 pub const INDEX_TAG: &str = "index";
+/// The kind of a shared map (a level made in OpenRAC Editor, maps.rs), in a manifest and in
+/// sources.json.
+pub const MAP: &str = "map";
 /// The largest file fetched (a mod's archive, a repository's).
 pub const MAX_BYTES: u64 = 256 * 1024 * 1024;
 /// The most of a manifest read out of an archive.
@@ -203,7 +206,7 @@ impl<F: Fetch> Fetch for Cached<'_, F> {
     }
 }
 
-/// A short fetch that must not hold the launcher's start up: bytematch.dev's progress figures
+/// A short fetch that must not hold the launcher's start up: openrac.dev's progress figures
 /// (progress_sync.rs). `curl` with 4 seconds to connect and 10 in all, no redirects and no
 /// headers of its own; `api` is ignored.
 pub struct QuickCurl;
@@ -249,11 +252,15 @@ fn run_curl(mut cmd: std::process::Command, url: &str, input: Option<&str>, purp
 
 /// Where GitHub answers: its API, its raw files and its site, for a repository's archive (the
 /// tests point them elsewhere). Raw files and archives do not count against the API's limit.
+/// `forge` and `forge_web`: the API and the site of OpenRAC's Forgejo, where OpenRAC's own
+/// releases are (the editor's, openrac-mods').
 #[derive(Debug, Clone)]
 pub struct Hosts {
     pub api: String,
     pub raw: String,
     pub web: String,
+    pub forge: String,
+    pub forge_web: String,
 }
 
 impl Default for Hosts {
@@ -262,7 +269,83 @@ impl Default for Hosts {
             api: "https://api.github.com".into(),
             raw: "https://raw.githubusercontent.com".into(),
             web: "https://github.com".into(),
+            forge: format!("{}/api/v1", crate::update::FORGE),
+            forge_web: crate::update::FORGE.into(),
         }
+    }
+}
+
+/// Where a repository with releases is: GitHub, or OpenRAC's Forgejo. Forgejo answers in GitHub's
+/// shapes, at a few other paths.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Site {
+    #[default]
+    GitHub,
+    Forge,
+}
+
+impl Site {
+    /// The site's address, as a repository's address starts.
+    pub fn web(self) -> &'static str {
+        match self {
+            Site::GitHub => "https://github.com",
+            Site::Forge => crate::update::FORGE,
+        }
+    }
+
+    /// What [`Preview::host`] says.
+    fn name(self) -> &'static str {
+        match self {
+            Site::GitHub => "github",
+            Site::Forge => "forge",
+        }
+    }
+}
+
+impl Hosts {
+    /// A repository's API.
+    fn repo_api(&self, site: Site, owner: &str, repo: &str) -> String {
+        match site {
+            Site::GitHub => format!("{}/repos/{owner}/{repo}", self.api),
+            Site::Forge => format!("{}/repos/{owner}/{repo}", self.forge),
+        }
+    }
+
+    /// The newest releases of a repository: as many as one request gives.
+    fn releases_url(&self, site: Site, owner: &str, repo: &str) -> String {
+        let base = self.repo_api(site, owner, repo);
+        match site {
+            Site::GitHub => format!("{base}/releases?per_page=100"),
+            Site::Forge => format!("{base}/releases?limit=50"),
+        }
+    }
+
+    /// The commit a branch, tag or commit names.
+    fn commit_url(&self, site: Site, owner: &str, repo: &str, at: &str) -> String {
+        let base = self.repo_api(site, owner, repo);
+        match site {
+            Site::GitHub => format!("{base}/commits/{at}"),
+            Site::Forge => format!("{base}/git/commits/{at}?stat=false&verification=false&files=false"),
+        }
+    }
+
+    /// A file of a repository at a commit or tag.
+    fn raw_url(&self, site: Site, owner: &str, repo: &str, at: &str, path: &str) -> String {
+        match site {
+            Site::GitHub => format!("{}/{owner}/{repo}/{at}/{path}", self.raw),
+            Site::Forge => format!("{}/{owner}/{repo}/raw/{at}/{path}", self.forge_web),
+        }
+    }
+
+    /// A repository's archive at `at` (a commit, a tag), from the site rather than its API, whose
+    /// limit it does not count against.
+    fn archive_url(&self, site: Site, owner: &str, repo: &str, at: &str) -> String {
+        let web = match site {
+            Site::GitHub => &self.web,
+            Site::Forge => &self.forge_web,
+        };
+        format!("{web}/{owner}/{repo}/archive/{at}.zip")
     }
 }
 
@@ -277,9 +360,16 @@ pub const NOT_FOUND: &str =
 #[serde(rename_all = "camelCase", tag = "host")]
 pub enum Source {
     /// `https://github.com/<owner>/<repo>`, maybe at a branch or commit (`/tree/<ref>`) or a
-    /// release (`/releases/tag/<tag>`).
+    /// release (`/releases/tag/<tag>`). With `site` Forge: the same on OpenRAC's Forgejo.
     #[serde(rename = "github")]
-    GitHub { owner: String, repo: String, reference: Option<String>, tag: Option<String> },
+    GitHub {
+        #[serde(default)]
+        site: Site,
+        owner: String,
+        repo: String,
+        reference: Option<String>,
+        tag: Option<String>,
+    },
     /// Any other git host: the address git clones.
     #[serde(rename = "git")]
     Git { url: String },
@@ -289,7 +379,7 @@ impl Source {
     /// The repository's address without a version: what sources.json keeps.
     pub fn url(&self) -> String {
         match self {
-            Source::GitHub { owner, repo, .. } => format!("https://github.com/{owner}/{repo}"),
+            Source::GitHub { site, owner, repo, .. } => format!("{}/{owner}/{repo}", site.web()),
             Source::Git { url } => url.clone(),
         }
     }
@@ -327,7 +417,12 @@ pub fn parse_url(text: &str) -> Result<Source, String> {
         }
         _ => bare,
     };
-    if let Some(path) = bare.strip_prefix("github.com/") {
+    let forge = format!("{}/", crate::update::FORGE.trim_start_matches("https://"));
+    let hosted = bare
+        .strip_prefix("github.com/")
+        .map(|path| (Site::GitHub, path))
+        .or_else(|| bare.strip_prefix(forge.as_str()).map(|path| (Site::Forge, path)));
+    if let Some((site, path)) = hosted {
         let path = path.split(['?', '#']).next().unwrap_or_default().trim_end_matches('/');
         let parts: Vec<&str> = path.split('/').collect();
         if parts.len() < 2 {
@@ -342,11 +437,15 @@ pub fn parse_url(text: &str) -> Result<Source, String> {
         let (reference, tag) = match rest {
             [] => (None, None),
             ["tree", r @ ..] if !r.is_empty() => (Some(r.join("/")), None),
+            // Forgejo's own links to a branch, a tag or a commit.
+            ["src", "branch" | "tag" | "commit", r @ ..] if site == Site::Forge && !r.is_empty() => {
+                (Some(r.join("/")), None)
+            }
             ["releases", "tag", t @ ..] if !t.is_empty() => (None, Some(t.join("/"))),
             ["releases"] | ["releases", "latest"] => (None, None),
             _ => return Err(format!("{text}: open the repository's main page and copy its address")),
         };
-        return Ok(Source::GitHub { owner, repo, reference, tag });
+        return Ok(Source::GitHub { site, owner, repo, reference, tag });
     }
     let git = text.starts_with("https://") || text.starts_with("ssh://") || text.starts_with("git@");
     if git && !text.contains(char::is_whitespace) {
@@ -417,6 +516,12 @@ impl Release {
     }
 }
 
+/// The platforms `releases` hold a build of mod `id` `version` for.
+fn built_for(releases: &[Release], id: &str, version: &str) -> Vec<&'static str> {
+    let built = |p: &str| releases.iter().any(|r| r.asset(&asset_name(id, version, p)).is_some());
+    plugins::PLATFORMS.into_iter().filter(|p| built(p)).collect()
+}
+
 /// One mod the repository holds, as the Mods tab shows it before it is installed.
 #[derive(Debug, Clone, Serialize, PartialEq, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
@@ -429,9 +534,9 @@ pub struct RemoteMod {
     pub homepage: String,
     /// Its folder in the repository, "" for the top.
     pub path: String,
-    /// "native" (a library the game loads: code), "script" (Luau the game runs sandboxed) or "pack"
-    /// (textures, models, levels).
-    #[ts(type = "\"native\" | \"script\" | \"pack\"")]
+    /// "native" (a library the game loads: code), "script" (Luau the game runs sandboxed), "pack"
+    /// (textures, models, levels) or "map" (a level made in OpenRAC Editor, data only).
+    #[ts(type = "\"native\" | \"script\" | \"pack\" | \"map\"")]
     pub kind: String,
     pub games: BTreeMap<String, Vec<String>>,
     pub api: Option<String>,
@@ -454,8 +559,8 @@ pub struct Preview {
     pub url: String,
     /// "owner/repo", or the address.
     pub label: String,
-    /// "github" or "git".
-    #[ts(type = "\"github\" | \"git\"")]
+    /// "github", "forge" (OpenRAC's Forgejo) or "git".
+    #[ts(type = "\"github\" | \"forge\" | \"git\"")]
     pub host: String,
     /// The owner, who publishes it (GitHub).
     pub owner: String,
@@ -517,6 +622,11 @@ fn folder_of(path: &str) -> String {
 /// A release's asset for one mod on one platform: `<id>-<version>-<platform>.zip`.
 pub fn asset_name(id: &str, version: &str, platform: &str) -> String {
     format!("{id}-{version}-{platform}.zip")
+}
+
+/// A map's release file for one disc: `<id>-<version>-<disc>.openrac-map`.
+pub fn map_name(id: &str, version: &str, disc: &str) -> String {
+    format!("{id}-{version}-{disc}{}", crate::maps::SUFFIX)
 }
 
 /// `SHA256SUMS`: file name → hash (lower case). A `*` before the name (binary mode) is allowed.
@@ -592,12 +702,45 @@ fn describe(
     repo: &str,
     game: &str,
     version: &str,
-    platform: Option<&str>,
     installed: &BTreeMap<String, String>,
 ) -> Result<RemoteMod, String> {
     let text = |k: &str| raw.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
     let format = raw.get("format").and_then(Value::as_u64).unwrap_or(0);
     let folder = folder_of(path);
+    if text("type") == MAP {
+        // A shared map (openrac-mods docs/MAPS.md): one .openrac-map per disc on its release.
+        let id = text("id");
+        if !plugins::valid_id(&id) || plugins::parse_version(&text("version")).is_none() {
+            return Err(format!("{path}: a map needs an id and a version."));
+        }
+        let games: BTreeMap<String, Vec<String>> =
+            serde_json::from_value(raw.get("games").cloned().unwrap_or(Value::Null))
+                .map_err(|_| format!("{path}: a map must name its discs."))?;
+        let why = if !games.contains_key(game) {
+            Some("This mod is for another game.".to_string())
+        } else if !games.get(game).is_some_and(|d| d.iter().any(|d| d == version)) {
+            Some(plugins::wrong_disc(version))
+        } else {
+            None
+        };
+        return Ok(RemoteMod {
+            installed: installed.get(&id).cloned(),
+            id,
+            name: text("name"),
+            version: text("version"),
+            author: text("author"),
+            description: text("description"),
+            homepage: text("homepage"),
+            path: folder,
+            kind: MAP.into(),
+            games,
+            api: None,
+            compatible: why.is_none(),
+            why,
+            asset: None,
+            tag: None,
+        });
+    }
     if format == 1 || format == 5 {
         // A data pack (extractor/MODDING.md): named after its folder, or the repository.
         let id = if format == 5 {
@@ -625,9 +768,9 @@ fn describe(
             (
                 false,
                 Some(if pack_game != game {
-                    "Not for this game.".to_string()
+                    "This mod is for another game.".to_string()
                 } else {
-                    format!("This audio recipe is not for this disc ({version}).")
+                    plugins::wrong_disc(version)
                 }),
             )
         };
@@ -651,19 +794,9 @@ fn describe(
     }
     let m: Manifest = serde_json::from_value(raw.clone()).map_err(|e| format!("{path} cannot be read ({e})"))?;
     let check = m.validate_source().map_err(|e| format!("Its {MANIFEST} breaks a rule: {e}.")).and_then(|()| {
-        if m.plugin.is_empty() && !m.is_script() {
-            m.games
-                .get(game)
-                .filter(|d| d.iter().any(|d| d == version))
-                .ok_or_else(|| format!("Not for this disc ({version})."))?;
-            if m.api.is_some() {
-                m.check_api_compatibility()
-            } else {
-                Ok(())
-            }
-        } else {
-            m.runs_on(game, version, platform)
-        }
+        // The platforms are the release's to say (the callers look for its archive): the build
+        // writes each archive's own "plugin", so a source's list may miss some.
+        m.fits(game, version)
     });
     Ok(RemoteMod {
         installed: installed.get(&m.id).cloned(),
@@ -710,16 +843,17 @@ struct GitHubRead {
 fn read_github(
     fetch: &dyn Fetch,
     hosts: &Hosts,
-    owner: &str,
-    repo: &str,
+    (site, owner, repo): (Site, &str, &str),
     reference: Option<&str>,
     tag: Option<&str>,
     ctx: (&str, &str, Option<&str>, &Path),
 ) -> Result<GitHubRead, String> {
     let (game, version, platform, dir) = ctx;
-    let base = format!("{}/repos/{owner}/{repo}", hosts.api);
+    let base = hosts.repo_api(site, owner, repo);
+    let label = format!("{}/{owner}/{repo}", site.web().trim_start_matches("https://"));
+    let commit_of = |at: &str| commit_of(fetch, &hosts.commit_url(site, owner, repo, at));
     let releases: Vec<Release> = json(
-        &fetch.get(&format!("{base}/releases?per_page=100"), true).map_err(|e| {
+        &fetch.get(&hosts.releases_url(site, owner, repo), true).map_err(|e| {
             // GitHub answers a private repository and one that is not there alike (404) without a
             // login, so the message cannot tell them apart.
             if e.ends_with("not found") {
@@ -732,10 +866,7 @@ fn read_github(
     )?;
     let mut eligible: Vec<Release> = match tag {
         Some(t) => {
-            let r = releases
-                .iter()
-                .find(|r| r.tag_name == t)
-                .ok_or_else(|| format!("github.com/{owner}/{repo} has no release {t}"))?;
+            let r = releases.iter().find(|r| r.tag_name == t).ok_or_else(|| format!("{label} has no release {t}"))?;
             vec![r.clone()]
         }
         // The mod index's own release (openrac-mods' `index` tag) holds no mod: never a mod's release.
@@ -752,13 +883,13 @@ fn read_github(
     // A link to a folder, /tree/<branch>/<folder>: the branch is the shortest start of the path the
     // repository knows (a branch's name may hold slashes), the rest the folder whose mods are shown.
     let (at, commit, subdir) = match (tag, reference, eligible.first()) {
-        (Some(t), _, _) => (t.to_string(), commit_of(fetch, &base, t)?, None),
+        (Some(t), _, _) => (t.to_string(), commit_of(t)?, None),
         (None, Some(r), _) => {
             let parts: Vec<&str> = r.split('/').collect();
             let mut found = None;
             for n in 1..=parts.len() {
                 let branch = parts[..n].join("/");
-                match commit_of(fetch, &base, &branch) {
+                match commit_of(&branch) {
                     Ok(c) => {
                         let rest = parts[n..].join("/");
                         found = Some((branch, c, (!rest.is_empty()).then_some(rest)));
@@ -768,10 +899,10 @@ fn read_github(
                     Err(_) => {}
                 }
             }
-            found.ok_or_else(|| format!("github.com/{owner}/{repo} has no branch {r}"))?
+            found.ok_or_else(|| format!("{label} has no branch {r}"))?
         }
-        (None, None, Some(r)) => (r.tag_name.clone(), commit_of(fetch, &base, &r.tag_name)?, None),
-        (None, None, None) => ("HEAD".to_string(), commit_of(fetch, &base, "HEAD")?, None),
+        (None, None, Some(r)) => (r.tag_name.clone(), commit_of(&r.tag_name)?, None),
+        (None, None, None) => ("HEAD".to_string(), commit_of("HEAD")?, None),
     };
     let tree_at = commit.clone().unwrap_or_else(|| at.clone());
     let tree: Value =
@@ -786,7 +917,7 @@ fn read_github(
                 .collect()
         })
         .unwrap_or_default();
-    let raw_at = |path: &str| format!("{}/{owner}/{repo}/{tree_at}/{path}", hosts.raw);
+    let raw_at = |path: &str| hosts.raw_url(site, owner, repo, &tree_at, path);
     let index = if paths.iter().any(|p| p == INDEX) {
         Some(json::<Value>(&fetch.get(&raw_at(INDEX), false)?, INDEX)?)
     } else {
@@ -801,22 +932,22 @@ fn read_github(
         Some(d) => found.iter().filter(|p| p.starts_with(&format!("{d}/"))).cloned().collect(),
     };
     if !found.is_empty() && shown.is_empty() {
-        return Err(format!("github.com/{owner}/{repo} has no mod in {}", subdir.unwrap_or_default()));
+        return Err(format!("{label} has no mod in {}", subdir.unwrap_or_default()));
     }
     for path in shown {
         let raw: Value = json(&fetch.get(&raw_at(&path), false)?, &path)?;
-        let mut m = describe(&raw, &path, repo, game, version, platform, &installed)?;
+        let mut m = describe(&raw, &path, repo, game, version, &installed)?;
         // A mod whose version at `at` has no release yet (its bump came before another mod's
         // release): its manifest at its own newest release, which is what would be installed.
         if let (Some(p), None, None, "native") = (platform, tag, reference, m.kind.as_str()) {
             let name = asset_name(&m.id, &m.version, p);
             if !eligible.iter().any(|r| r.asset(&name).is_some()) {
                 if let Some(r) = eligible.iter().find(|r| r.tag_name != at && r.builds(&m.id, p)) {
-                    let url = format!("{}/{owner}/{repo}/{}/{path}", hosts.raw, r.tag_name);
+                    let url = hosts.raw_url(site, owner, repo, &r.tag_name, &path);
                     let own = fetch
                         .get(&url, false)
                         .and_then(|bytes| json::<Value>(&bytes, &path))
-                        .and_then(|raw| describe(&raw, &path, repo, game, version, platform, &installed));
+                        .and_then(|raw| describe(&raw, &path, repo, game, version, &installed));
                     if let Some(own) = own.ok().filter(|o| o.id == m.id) {
                         m = own;
                     }
@@ -827,7 +958,7 @@ fn read_github(
             match platform {
                 None if m.compatible => {
                     m.compatible = false;
-                    m.why = Some("Native mods are not loaded on this system.".to_string());
+                    m.why = Some(plugins::NO_NATIVE_MODS.to_string());
                 }
                 None => {}
                 Some(p) => {
@@ -852,12 +983,26 @@ fn read_github(
                             } else if eligible.iter().any(|r| r.asset(&with_v).is_some()) {
                                 format!("Its release has {with_v}, which must be named {name}: no \"v\" before the version.")
                             } else {
-                                format!("No release has it built for this computer ({name}).")
+                                plugins::not_built(p, built_for(&eligible, &m.id, &m.version))
                             });
                         }
                         None => {}
                     }
                 }
+            }
+        } else if m.kind == MAP {
+            // A map: its file for this disc, from a release, checked by digest or SHA256SUMS.
+            let name = map_name(&m.id, &m.version, version);
+            match eligible.iter().find(|r| r.asset(&name).is_some() && r.checkable(&name)) {
+                Some(r) => {
+                    m.asset = Some(name);
+                    m.tag = Some(r.tag_name.clone());
+                }
+                None if m.compatible => {
+                    m.compatible = false;
+                    m.why = Some(format!("No release has this map for your disc, checked by a SHA-256 ({name})."));
+                }
+                None => {}
             }
         } else {
             // A script mod or a data pack: its joined archive from a release when there is one
@@ -873,9 +1018,9 @@ fn read_github(
     let note = releases.is_empty().then(|| "This repository has no release yet.".to_string());
     Ok(GitHubRead {
         preview: Preview {
-            url: format!("https://github.com/{owner}/{repo}"),
+            url: format!("{}/{owner}/{repo}", site.web()),
             label: format!("{owner}/{repo}"),
-            host: "github".into(),
+            host: site.name().into(),
             owner: owner.into(),
             reference: at,
             commit,
@@ -887,8 +1032,8 @@ fn read_github(
 }
 
 /// The commit `at` names (a tag, a branch, HEAD), or none when the answer has no sha.
-fn commit_of(fetch: &dyn Fetch, base: &str, at: &str) -> Result<Option<String>, String> {
-    Ok(json::<Value>(&fetch.get(&format!("{base}/commits/{at}"), true)?, "the repository's commit")?
+fn commit_of(fetch: &dyn Fetch, url: &str) -> Result<Option<String>, String> {
+    Ok(json::<Value>(&fetch.get(url, true)?, "the repository's commit")?
         .get("sha")
         .and_then(Value::as_str)
         .map(str::to_string))
@@ -953,7 +1098,7 @@ fn files_under(root: &Path) -> Vec<String> {
 }
 
 fn read_git(url: &str, ctx: (&str, &str, Option<&str>, &Path)) -> Result<(Preview, plugins::Scratch), String> {
-    let (game, version, platform, dir) = ctx;
+    let (game, version, _, dir) = ctx;
     let (scratch, commit) = clone_git(url, dir)?;
     let root = scratch.0.join("repo");
     let paths = files_under(&root);
@@ -967,11 +1112,13 @@ fn read_git(url: &str, ctx: (&str, &str, Option<&str>, &Path)) -> Result<(Previe
     let mut mods = Vec::new();
     for path in discover(&paths, index.as_ref())? {
         let raw: Value = json(&std::fs::read(root.join(&path)).map_err(|e| e.to_string())?, &path)?;
-        let mut m = describe(&raw, &path, &name, game, version, platform, &installed)?;
-        if m.kind == "native" && m.compatible {
+        let mut m = describe(&raw, &path, &name, game, version, &installed)?;
+        if (m.kind == "native" || m.kind == MAP) && m.compatible {
             m.compatible = false;
-            m.why =
-                Some("A native mod is installed built, from a release, which only GitHub's are read for yet.".into());
+            m.why = Some(format!(
+                "A {} is installed from a release, which only GitHub's are read for yet.",
+                if m.kind == MAP { "map" } else { "native mod" }
+            ));
         }
         mods.push(m);
     }
@@ -1005,9 +1152,13 @@ pub struct ModSource {
     pub tag: Option<String>,
     #[serde(default)]
     pub commit: Option<String>,
-    /// "native", "script" or "pack".
+    /// "native", "script", "pack" or "map".
     #[serde(default)]
     pub kind: String,
+    /// A map's packs, by disc: each disc's copy is made from that disc, at the version added.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<BTreeMap<String, MapPack>>", optional)]
+    pub maps: BTreeMap<String, MapPack>,
     /// Kept at this version: no update is offered.
     #[serde(default)]
     pub pin: bool,
@@ -1038,6 +1189,31 @@ pub struct ModSource {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[ts(optional, type = "Record<string, Record<string, unknown>>")]
     pub settings: BTreeMap<String, serde_json::Map<String, Value>>,
+}
+
+/// One disc's copy of a map installed from a repository: its pack in the overrides.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MapPack {
+    pub pack: String,
+    pub version: String,
+}
+
+/// Forgets the disc of a map whose pack `pack` was removed from the overrides, and the map when no
+/// disc is left: it shows as not installed again. Other packs are not a map's: nothing changes.
+pub fn forget_map_pack(dir: &Path, pack: &str) -> Result<(), String> {
+    let mut sources = read_sources(dir);
+    let mut changed = false;
+    for s in sources.mods.values_mut().filter(|s| s.kind == MAP) {
+        let before = s.maps.len();
+        s.maps.retain(|_, m| m.pack != pack);
+        changed |= s.maps.len() != before;
+    }
+    if !changed {
+        return Ok(());
+    }
+    sources.mods.retain(|_, s| s.kind != MAP || !s.maps.is_empty());
+    write_sources(dir, &sources)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
@@ -1104,6 +1280,16 @@ pub struct Context<'a> {
     pub platform: Option<&'a str>,
     pub fetch: &'a dyn Fetch,
     pub hosts: Hosts,
+    /// Where a map is made into a pack (maps.rs); None where the game is not set up for maps.
+    pub maps: Option<MapTarget<'a>>,
+}
+
+/// The folders a map needs: the game's overrides, the extracted levels and the disc's files.
+#[derive(Debug, Clone, Copy)]
+pub struct MapTarget<'a> {
+    pub overrides: &'a Path,
+    pub levels: &'a Path,
+    pub disc: &'a Path,
 }
 
 impl Context<'_> {
@@ -1115,10 +1301,15 @@ impl Context<'_> {
 /// What an address holds, for the Mods tab to show before anything is installed.
 pub fn preview(ctx: &Context, url: &str) -> Result<Preview, String> {
     match parse_url(url)? {
-        Source::GitHub { owner, repo, reference, tag } => {
-            Ok(read_github(ctx.fetch, &ctx.hosts, &owner, &repo, reference.as_deref(), tag.as_deref(), ctx.parts())?
-                .preview)
-        }
+        Source::GitHub { site, owner, repo, reference, tag } => Ok(read_github(
+            ctx.fetch,
+            &ctx.hosts,
+            (site, &owner, &repo),
+            reference.as_deref(),
+            tag.as_deref(),
+            ctx.parts(),
+        )?
+        .preview),
         Source::Git { url } => Ok(read_git(&url, ctx.parts())?.0),
     }
 }
@@ -1131,6 +1322,8 @@ pub enum RemoteInstalled {
     Plugin { id: String, name: String, version: String, replaced: bool, enabled: bool },
     /// A data pack, its files in `path`: the overrides' to add (actions.json `overrides-add`).
     Pack { id: String, version: String, path: String },
+    /// A shared map, made into the overrides' pack `pack` from the player's disc (maps.rs).
+    Map { id: String, name: String, version: String, pack: String, replaced: bool },
 }
 
 /// Installs mod `id` of the repository at `url`: a native mod's built archive for this computer,
@@ -1166,8 +1359,15 @@ pub fn install_checked(
     let source = parse_url(url)?;
     std::fs::create_dir_all(ctx.dir).map_err(|e| format!("{}: {e}", ctx.dir.display()))?;
     let (preview, releases, clone) = match &source {
-        Source::GitHub { owner, repo, reference, tag } => {
-            let r = read_github(ctx.fetch, &ctx.hosts, owner, repo, reference.as_deref(), tag.as_deref(), ctx.parts())?;
+        Source::GitHub { site, owner, repo, reference, tag } => {
+            let r = read_github(
+                ctx.fetch,
+                &ctx.hosts,
+                (*site, owner, repo),
+                reference.as_deref(),
+                tag.as_deref(),
+                ctx.parts(),
+            )?;
             (r.preview, r.releases, None)
         }
         Source::Git { url } => {
@@ -1187,7 +1387,11 @@ pub fn install_checked(
             None => Ok(None),
         }
     };
-    let result = if m.kind == "native" {
+    let result = if m.kind == MAP {
+        let r = release(&m.tag).ok_or("the release went away while it was read")?;
+        let sums = sums_of(&r)?;
+        install_map(ctx, &m, &r, sums.as_deref(), expected)?
+    } else if m.kind == "native" {
         let r = release(&m.tag).ok_or("the release went away while it was read")?;
         let name = m.asset.clone().ok_or("no asset")?;
         let asset = r.asset(&name).ok_or("no asset")?;
@@ -1205,6 +1409,8 @@ pub fn install_checked(
                 m.id, m.version
             ));
         }
+        // The archive's own manifest names its libraries: one for this platform must be there.
+        json::<Manifest>(inside.to_string().as_bytes(), MANIFEST)?.runs_on(ctx.game, ctx.version, ctx.platform)?;
         let scratch = plugins::Scratch::new(ctx.dir, "download")?;
         let file = scratch.0.join(&name);
         std::fs::write(&file, &bytes).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -1237,9 +1443,9 @@ pub fn install_checked(
             scratch.0.join("repo").join(&m.path)
         } else {
             // The repository's archive at the commit shown: one top folder, then the mod's.
-            let Source::GitHub { owner, repo, .. } = &source else { unreachable!() };
+            let Source::GitHub { site, owner, repo, .. } = &source else { unreachable!() };
             let at = preview.commit.clone().unwrap_or_else(|| preview.reference.clone());
-            let bytes = ctx.fetch.get(&archive_url(&ctx.hosts, owner, repo, &at), false)?;
+            let bytes = ctx.fetch.get(&ctx.hosts.archive_url(*site, owner, repo, &at), false)?;
             let zip = staging.0.join("repo.zip");
             std::fs::write(&zip, &bytes).map_err(|e| e.to_string())?;
             let out = staging.0.join("repo");
@@ -1286,6 +1492,11 @@ pub fn install_checked(
     let mut sources = read_sources(ctx.dir);
     let pin = sources.mods.get(&m.id).is_some_and(|s| s.pin);
     let auto = sources.mods.get(&m.id).is_some_and(|s| s.auto);
+    // A map keeps the other discs' packs it made; this disc's is the one just made.
+    let mut maps = sources.mods.get(&m.id).filter(|s| s.kind == MAP).map(|s| s.maps.clone()).unwrap_or_default();
+    if let RemoteInstalled::Map { pack, version, .. } = &result {
+        maps.insert(ctx.version.to_string(), MapPack { pack: pack.clone(), version: version.clone() });
+    }
     let (pin_reason, skip) =
         sources.mods.get(&m.id).filter(|s| s.pin).map_or((None, None), |s| (s.pin_reason.clone(), s.skip.clone()));
     sources.mods.insert(
@@ -1297,6 +1508,7 @@ pub fn install_checked(
             tag: m.tag.clone(),
             commit: preview.commit.clone(),
             kind: m.kind.clone(),
+            maps,
             pin,
             sums: None,
             auto,
@@ -1308,6 +1520,56 @@ pub fn install_checked(
     );
     write_sources(ctx.dir, &sources)?;
     Ok(result)
+}
+
+/// Installs map `m` for this disc from release `r`: its file downloaded, checked against the
+/// release's hashes and the mod index's (`expected`, with the map id it names), then made into a pack
+/// from the player's own disc (maps.rs). A pack this mod made for the disc before under another id
+/// is removed, so an update never leaves the old planet behind.
+fn install_map(
+    ctx: &Context,
+    m: &RemoteMod,
+    r: &Release,
+    sums: Option<&str>,
+    expected: Option<&crate::index::Asset>,
+) -> Result<RemoteInstalled, String> {
+    let target = ctx.maps.ok_or("Maps need this game set up for them: run Setup first.")?;
+    let name = m.asset.clone().ok_or("no map file for this disc")?;
+    if expected.is_some_and(|want| want.size > MAX_BYTES) {
+        return Err(format!("{name} is too large to be a map."));
+    }
+    let asset = r.asset(&name).ok_or("no map file for this disc")?;
+    let bytes = ctx.fetch.get(&asset.browser_download_url, false)?;
+    verify(&bytes, &name, asset.sha256().as_deref(), sums)?;
+    check_expected(&bytes, &name, expected)?;
+    let scratch = plugins::Scratch::new(ctx.dir, "map")?;
+    let file = scratch.0.join(&name);
+    std::fs::write(&file, &bytes).map_err(|e| format!("{}: {e}", file.display()))?;
+    let about = crate::maps::about(&file)?;
+    let text = |k: &str| about.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    if let Some(want) = expected.and_then(|e| e.map_id.as_deref()) {
+        if text("id") != want {
+            return Err(format!("{name} is another map than the mod list names: it is not installed."));
+        }
+    }
+    if text("disc") != ctx.version {
+        return Err(format!("{name} is not made from your disc ({}): it is not installed.", ctx.version));
+    }
+    let before = read_sources(ctx.dir).mods.get(&m.id).and_then(|s| s.maps.get(ctx.version).cloned());
+    let game = crate::maps::Game { levels: target.levels, disc: target.disc, version: ctx.version };
+    let added = crate::maps::add(&file, target.overrides, &game)?;
+    if let Some(old) = before.filter(|old| old.pack != added.pack) {
+        if let Err(e) = crate::overrides::remove(target.overrides, &old.pack) {
+            crate::launcher_log::line(&format!("map {}: the old pack {} stays: {e}", m.id, old.pack));
+        }
+    }
+    Ok(RemoteInstalled::Map {
+        id: m.id.clone(),
+        name: if added.name.is_empty() { m.name.clone() } else { added.name },
+        version: m.version.clone(),
+        pack: added.pack,
+        replaced: added.replaced,
+    })
 }
 
 /// A newer version of an installed mod.
@@ -1337,20 +1599,29 @@ pub fn check_updates(ctx: &Context) -> (Vec<Update>, Vec<String>) {
         if s.pin {
             continue;
         }
+        // A map is updated per disc: only where it was added, from that copy's version.
+        let have = if s.kind == MAP {
+            match s.maps.get(ctx.version) {
+                Some(copy) => copy.version.clone(),
+                None => continue,
+            }
+        } else {
+            s.version.clone()
+        };
         let got = read.entry(s.url.clone()).or_insert_with(|| preview(ctx, &s.url));
         match got {
             Err(_) => failed.entry(s.url.clone()).or_default().push(id),
             Ok(p) => {
                 let Some(m) = p.mods.iter().find(|m| m.id == id && m.compatible) else { continue };
-                let newer = match (plugins::parse_version(&m.version), plugins::parse_version(&s.version)) {
+                let newer = match (plugins::parse_version(&m.version), plugins::parse_version(&have)) {
                     (Some(a), Some(b)) => plugins::compare_versions(a, b).is_gt(),
                     _ => false,
                 };
                 let moved = m.tag.is_none() && m.kind != "native" && p.commit.is_some() && p.commit != s.commit;
-                if newer || (moved && m.version == s.version) {
+                if newer || (moved && m.version == have) {
                     updates.push(Update {
                         id,
-                        installed: s.version.clone(),
+                        installed: have,
                         available: m.version.clone(),
                         tag: m.tag.clone(),
                         commit: if moved { p.commit.clone() } else { None },
@@ -1432,24 +1703,18 @@ pub struct Staged {
     path: std::path::PathBuf,
 }
 
-fn github_parts(url: &str) -> Result<(String, String), String> {
+fn github_parts(url: &str) -> Result<(Site, String, String), String> {
     match parse_url(url)? {
-        Source::GitHub { owner, repo, reference: None, tag: None } => Ok((owner, repo)),
-        _ => Err(format!("{url} is not a repository on GitHub")),
+        Source::GitHub { site, owner, repo, reference: None, tag: None } => Ok((site, owner, repo)),
+        _ => Err(format!("{url} is not a repository on GitHub or OpenRAC's Forgejo")),
     }
-}
-
-/// A repository's archive at `at` (a commit, a tag), from GitHub's site rather than its API, whose
-/// limit it does not count against.
-fn archive_url(hosts: &Hosts, owner: &str, repo: &str, at: &str) -> String {
-    format!("{}/{owner}/{repo}/archive/{at}.zip", hosts.web)
 }
 
 /// The release tagged `tag`: from the list of the newest releases, which every mod of a repository
 /// shares (one request for a code of ten mods, through [`Cached`]), else asked for by its tag.
-fn release_by_tag(ctx: &Context, owner: &str, repo: &str, tag: &str) -> Result<Release, String> {
-    let base = format!("{}/repos/{owner}/{repo}", ctx.hosts.api);
-    let listed = ctx.fetch.get(&format!("{base}/releases?per_page=100"), true).ok();
+fn release_by_tag(ctx: &Context, site: Site, owner: &str, repo: &str, tag: &str) -> Result<Release, String> {
+    let base = ctx.hosts.repo_api(site, owner, repo);
+    let listed = ctx.fetch.get(&ctx.hosts.releases_url(site, owner, repo), true).ok();
     if let Some(r) = listed
         .and_then(|bytes| serde_json::from_slice::<Vec<Release>>(&bytes).ok())
         .and_then(|list| list.into_iter().find(|r| r.tag_name == tag))
@@ -1473,17 +1738,17 @@ fn pin_fetch_error(e: String) -> PinError {
 /// anonymous limit (60 an hour) counts, and raw files, which it does not. No tree: a code of ten
 /// mods from one repository must not read it ten times.
 pub fn read_pinned(ctx: &Context, pin: &Pin) -> Result<Pinned, PinError> {
-    let (owner, repo) = github_parts(&pin.url).map_err(PinError::Failed)?;
+    let (site, owner, repo) = github_parts(&pin.url).map_err(PinError::Failed)?;
     let (at, release) = match (&pin.tag, &pin.commit) {
-        (Some(tag), _) => (tag.clone(), Some(release_by_tag(ctx, &owner, &repo, tag).map_err(pin_fetch_error)?)),
+        (Some(tag), _) => (tag.clone(), Some(release_by_tag(ctx, site, &owner, &repo, tag).map_err(pin_fetch_error)?)),
         (None, Some(commit)) => (commit.clone(), None),
         (None, None) => return Err(PinError::Failed(format!("{} names no version to fetch", pin.id))),
     };
     let manifest_path = if pin.path.is_empty() { MANIFEST.to_string() } else { format!("{}/{MANIFEST}", pin.path) };
-    let raw_url = format!("{}/{owner}/{repo}/{at}/{manifest_path}", ctx.hosts.raw);
+    let raw_url = ctx.hosts.raw_url(site, &owner, &repo, &at, &manifest_path);
     let raw: Value =
         json(&ctx.fetch.get(&raw_url, false).map_err(pin_fetch_error)?, MANIFEST).map_err(PinError::Failed)?;
-    let described = describe(&raw, &manifest_path, &repo, ctx.game, ctx.version, ctx.platform, &BTreeMap::new())
+    let described = describe(&raw, &manifest_path, &repo, ctx.game, ctx.version, &BTreeMap::new())
         .map_err(|_| PinError::Changed)?;
     if described.id != pin.id || described.version != pin.version || described.kind == "pack" {
         return Err(PinError::Changed);
@@ -1512,7 +1777,7 @@ pub fn read_pinned(ctx: &Context, pin: &Pin) -> Result<Pinned, PinError> {
         let listed = parse_sums(&String::from_utf8_lossy(&text));
         let wanted = if kind == "native" {
             let Some(platform) = ctx.platform else {
-                return Err(PinError::Unfit("Native mods are not loaded on this system.".into()));
+                return Err(PinError::Unfit(plugins::NO_NATIVE_MODS.into()));
             };
             asset_name(&pin.id, &pin.version, platform)
         } else {
@@ -1521,23 +1786,27 @@ pub fn read_pinned(ctx: &Context, pin: &Pin) -> Result<Pinned, PinError> {
         match (release.asset(&wanted), listed.get(&wanted)) {
             (Some(a), Some(hash)) => asset = Some((wanted, a.browser_download_url.clone(), hash.clone())),
             (Some(_), None) => return Err(PinError::Changed),
-            (None, _) if kind == "native" => return Err(PinError::Unfit("Not built for this computer.".into())),
+            (None, _) if kind == "native" => {
+                return Err(PinError::Unfit(plugins::not_built(
+                    ctx.platform.unwrap_or_default(),
+                    built_for(std::slice::from_ref(release), &pin.id, &pin.version),
+                )))
+            }
             (None, _) => {}
         }
     } else if kind == "native" {
         return Err(PinError::Unfit("A native mod is installed built, from a release.".into()));
     }
-    let zipball = asset.is_none().then(|| archive_url(&ctx.hosts, &owner, &repo, &at));
+    let zipball = asset.is_none().then(|| ctx.hosts.archive_url(site, &owner, &repo, &at));
     Ok(Pinned { pin: pin.clone(), name: described.name, kind, manifest, published, asset, zipball })
 }
 
 /// The newest version of mod `id` a repository's releases have an archive of, for "ask the host to
 /// update": a release's assets are `<id>-<version>[-<platform>].zip`.
 pub fn newest_release(ctx: &Context, url: &str, id: &str) -> Option<String> {
-    let (owner, repo) = github_parts(url).ok()?;
+    let (site, owner, repo) = github_parts(url).ok()?;
     let releases: Vec<Release> =
-        json(&ctx.fetch.get(&format!("{}/repos/{owner}/{repo}/releases?per_page=100", ctx.hosts.api), true).ok()?, "")
-            .ok()?;
+        json(&ctx.fetch.get(&ctx.hosts.releases_url(site, &owner, &repo), true).ok()?, "").ok()?;
     let prefix = format!("{id}-");
     let mut best: Option<(String, (u64, u64, u64, bool))> = None;
     for release in releases.iter().filter(|r| !r.draft && !r.prerelease) {
@@ -1556,8 +1825,8 @@ pub fn newest_release(ctx: &Context, url: &str, id: &str) -> Option<String> {
 /// The SHA-256 of a release's `SHA256SUMS`: what a mod code pins a release by. It holds every
 /// platform's hash, so one code serves them all, and a rebuilt release changes it.
 pub fn sums_hash(ctx: &Context, url: &str, tag: &str) -> Result<String, String> {
-    let (owner, repo) = github_parts(url)?;
-    let release = release_by_tag(ctx, &owner, &repo, tag)?;
+    let (site, owner, repo) = github_parts(url)?;
+    let release = release_by_tag(ctx, site, &owner, &repo, tag)?;
     let asset = release.asset(SUMS).ok_or_else(|| format!("{tag} has no {SUMS}"))?;
     Ok(crate::sha256_hex(&ctx.fetch.get(&asset.browser_download_url, false)?))
 }
@@ -1744,7 +2013,7 @@ mod tests {
     const WEB: &str = "https://web.test";
 
     fn hosts() -> Hosts {
-        Hosts { api: API.into(), raw: RAW.into(), web: WEB.into() }
+        Hosts { api: API.into(), raw: RAW.into(), web: WEB.into(), ..Hosts::default() }
     }
 
     fn manifest(id: &str, version: &str) -> String {
@@ -1808,7 +2077,172 @@ mod tests {
     }
 
     fn ctx<'a>(dir: &'a Path, fetch: &'a dyn Fetch) -> Context<'a> {
-        Context { dir, game: "rac1", version: "pal", platform: Some(PLATFORM), fetch, hosts: hosts() }
+        Context { dir, game: "rac1", version: "pal", platform: Some(PLATFORM), fetch, hosts: hosts(), maps: None }
+    }
+
+    /// A shared map's world: extracted levels, an overrides folder, and a map file for `disc`
+    /// with map id `map_id` that copies one level file into level 11.
+    struct MapWorld {
+        root: tempfile::TempDir,
+    }
+
+    impl MapWorld {
+        fn new() -> MapWorld {
+            let root = tempfile::tempdir().unwrap();
+            std::fs::create_dir_all(root.path().join("levels/level_02")).unwrap();
+            std::fs::write(root.path().join("levels/level_02/a.bin"), b"the player's own bytes").unwrap();
+            std::fs::create_dir_all(root.path().join("iso")).unwrap();
+            MapWorld { root }
+        }
+
+        fn target(&self) -> MapTarget<'_> {
+            let leak = |p: PathBuf| -> &Path { Box::leak(p.into_boxed_path()) };
+            MapTarget {
+                overrides: leak(self.root.path().join("overrides")),
+                levels: leak(self.root.path().join("levels")),
+                disc: leak(self.root.path().join("iso")),
+            }
+        }
+
+        fn file(map_id: &str, disc: &str) -> Vec<u8> {
+            let pack = br#"{"format": 4, "name": "Museum"}"#.to_vec();
+            let level = b"the player's own bytes".to_vec();
+            let manifest = serde_json::json!({
+                "format": "openrac-map", "version": 2, "id": map_id, "name": "Museum", "author": "Maker",
+                "game": "rac1", "disc": disc,
+                "sources": [{"port": "level_02/a.bin", "sha256": sha(&level)}],
+                "files": [
+                    {"path": "openrac-mod.json", "sha256": sha(&pack), "parts": [["data", 0, pack.len()]]},
+                    {"path": "level_11/a.bin", "sha256": sha(&level), "parts": [["copy", 0, 0, level.len()]]}
+                ]
+            });
+            let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let o = zip::write::SimpleFileOptions::default();
+            w.start_file("map.json", o).unwrap();
+            w.write_all(manifest.to_string().as_bytes()).unwrap();
+            w.start_file("data/0.bin", o).unwrap();
+            w.write_all(&pack).unwrap();
+            w.finish().unwrap().into_inner()
+        }
+    }
+
+    /// Repository o/r holding map `museum` 1.0.0 for PAL and NTSC, its release with the files given.
+    fn map_repo(fx: &mut Fixture, files: &[(&str, Vec<u8>)]) {
+        let assets: Vec<Value> = files
+            .iter()
+            .map(|(disc, bytes)| {
+                let name = map_name("museum", "1.0.0", disc);
+                fx.put(&format!("{DL}/v1.0.0/{name}"), bytes.clone());
+                serde_json::json!({"name": name, "browser_download_url": format!("{DL}/v1.0.0/{name}"),
+                                   "digest": format!("sha256:{}", sha(bytes))})
+            })
+            .collect();
+        let manifest = r#"{"id": "museum", "name": "Museum", "version": "1.0.0", "type": "map", "author": "Maker",
+            "games": {"rac1": ["pal", "ntsc"]}}"#;
+        repo(
+            fx,
+            &[("openrac-mod.json", manifest.to_string())],
+            serde_json::json!([{"tag_name": "v1.0.0", "draft": false, "prerelease": false, "assets": assets}]),
+            "c1",
+        );
+    }
+
+    #[test]
+    fn a_map_from_a_release_is_made_into_a_pack() {
+        let dir = tempfile::tempdir().unwrap();
+        let world = MapWorld::new();
+        let mut fx = Fixture::default();
+        let file = MapWorld::file("museum.0a1b2c3d", "pal");
+        map_repo(&mut fx, &[("pal", file.clone())]);
+        let c = Context { maps: Some(world.target()), ..ctx(dir.path(), &fx) };
+        let p = preview(&c, "https://github.com/o/r").unwrap();
+        assert_eq!((p.mods[0].kind.as_str(), p.mods[0].compatible), ("map", true));
+        assert_eq!(p.mods[0].asset.as_deref(), Some("museum-1.0.0-pal.openrac-map"));
+        let expected = crate::index::Asset {
+            asset: "museum-1.0.0-pal.openrac-map".into(),
+            sha256: sha(&file),
+            size: file.len() as u64,
+            map_id: Some("museum.0a1b2c3d".into()),
+        };
+        let done = install_checked(&c, "https://github.com/o/r", "museum", Some(&expected)).unwrap();
+        let RemoteInstalled::Map { pack, version, replaced, .. } = done else { panic!("{done:?}") };
+        assert_eq!((pack.as_str(), version.as_str(), replaced), ("museum-0a1b2c3d-pal", "1.0.0", false));
+        let made = world.root.path().join("overrides/packs/museum-0a1b2c3d-pal/level_11/a.bin");
+        assert_eq!(std::fs::read(made).unwrap(), b"the player's own bytes");
+        let s = &read_sources(dir.path()).mods["museum"];
+        assert_eq!((s.kind.as_str(), s.maps["pal"].pack.as_str()), ("map", "museum-0a1b2c3d-pal"));
+        // Installed for PAL only: the NTSC disc has no copy of it.
+        let on = |disc| crate::resolver::installed_mods(dir.path(), "rac1", disc).iter().any(|m| m.id == "museum");
+        assert!(on("pal") && !on("ntsc"));
+        // No file for NTSC on the release: not offered there.
+        let ntsc = preview(&Context { version: "ntsc", ..c }, "https://github.com/o/r").unwrap();
+        assert!(!ntsc.mods[0].compatible);
+        // The pack removed from the overrides: the map is not installed any more.
+        crate::overrides::remove(world.target().overrides, "museum-0a1b2c3d-pal").unwrap();
+        forget_map_pack(dir.path(), "museum-0a1b2c3d-pal").unwrap();
+        assert!(!read_sources(dir.path()).mods.contains_key("museum"));
+    }
+
+    #[test]
+    fn a_map_that_is_not_the_one_listed_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let world = MapWorld::new();
+        let gone = || !world.root.path().join("overrides/packs").exists() && read_sources(dir.path()).mods.is_empty();
+        let cases: [(Vec<u8>, Option<&str>, &str); 3] = [
+            // Another map than the index names.
+            (MapWorld::file("other.00000000", "pal"), Some("museum.0a1b2c3d"), "another map"),
+            // Made from another disc than its name says.
+            (MapWorld::file("museum.0a1b2c3d", "ntsc"), None, "not made from your disc"),
+            // Not a map at all.
+            (mod_zip("museum", "1.0.0"), None, "not an OpenRAC map"),
+        ];
+        for (file, map_id, why) in cases {
+            let mut fx = Fixture::default();
+            map_repo(&mut fx, &[("pal", file.clone())]);
+            let c = Context { maps: Some(world.target()), ..ctx(dir.path(), &fx) };
+            let expected = map_id.map(|id| crate::index::Asset {
+                asset: "museum-1.0.0-pal.openrac-map".into(),
+                sha256: sha(&file),
+                size: file.len() as u64,
+                map_id: Some(id.into()),
+            });
+            let e = install_checked(&c, "https://github.com/o/r", "museum", expected.as_ref()).unwrap_err();
+            assert!(e.contains(why), "{e}");
+            assert!(gone());
+        }
+        // A file changed after it was listed.
+        let mut fx = Fixture::default();
+        let file = MapWorld::file("museum.0a1b2c3d", "pal");
+        map_repo(&mut fx, &[("pal", file)]);
+        let c = Context { maps: Some(world.target()), ..ctx(dir.path(), &fx) };
+        let listed = crate::index::Asset {
+            asset: "museum-1.0.0-pal.openrac-map".into(),
+            sha256: "0".repeat(64),
+            ..Default::default()
+        };
+        let e = install_checked(&c, "https://github.com/o/r", "museum", Some(&listed)).unwrap_err();
+        assert!(e.contains("SHA-256 differs"), "{e}");
+        // No folders for maps (the game not set up): nothing is downloaded.
+        let e = install_checked(&ctx(dir.path(), &fx), "https://github.com/o/r", "museum", None).unwrap_err();
+        assert!(e.contains("run Setup"), "{e}");
+        assert!(gone());
+    }
+
+    #[test]
+    fn a_map_update_with_a_new_id_leaves_no_old_planet() {
+        let dir = tempfile::tempdir().unwrap();
+        let world = MapWorld::new();
+        let mut fx = Fixture::default();
+        map_repo(&mut fx, &[("pal", MapWorld::file("museum.11111111", "pal"))]);
+        let c = Context { maps: Some(world.target()), ..ctx(dir.path(), &fx) };
+        install(&c, "https://github.com/o/r", "museum").unwrap();
+        let mut fx = Fixture::default();
+        map_repo(&mut fx, &[("pal", MapWorld::file("museum.22222222", "pal"))]);
+        let c = Context { maps: Some(world.target()), ..ctx(dir.path(), &fx) };
+        install(&c, "https://github.com/o/r", "museum").unwrap();
+        let packs: Vec<String> =
+            crate::overrides::list(world.target().overrides).unwrap().into_iter().map(|p| p.id).collect();
+        assert_eq!(packs, ["museum-22222222-pal"]);
     }
 
     #[test]
@@ -1832,6 +2266,7 @@ mod tests {
     #[test]
     fn addresses() {
         let gh = |o: &str, r: &str, reference: Option<&str>, tag: Option<&str>| Source::GitHub {
+            site: Site::GitHub,
             owner: o.into(),
             repo: r.into(),
             reference: reference.map(Into::into),
@@ -1867,8 +2302,63 @@ mod tests {
     }
 
     #[test]
+    fn addresses_on_openracs_forgejo() {
+        let forge = |reference: Option<&str>, tag: Option<&str>| Source::GitHub {
+            site: Site::Forge,
+            owner: "OpenRAC".into(),
+            repo: "openrac-mods".into(),
+            reference: reference.map(Into::into),
+            tag: tag.map(Into::into),
+        };
+        let base = "https://git.openrac.dev/OpenRAC/openrac-mods";
+        assert_eq!(parse_url(base).unwrap(), forge(None, None));
+        assert_eq!(parse_url(base).unwrap().url(), base);
+        assert_eq!(parse_url("git.openrac.dev/OpenRAC/openrac-mods.git").unwrap(), forge(None, None));
+        assert_eq!(parse_url(&format!("{base}/releases/tag/x-v1.0.0")).unwrap(), forge(None, Some("x-v1.0.0")));
+        assert_eq!(parse_url(&format!("{base}/tree/x-v1.0.0/x")).unwrap(), forge(Some("x-v1.0.0/x"), None));
+        assert_eq!(parse_url(&format!("{base}/src/branch/master/x")).unwrap(), forge(Some("master/x"), None));
+        assert!(parse_url(&format!("{base}/issues/3")).is_err());
+        // GitHub has no such link.
+        assert!(parse_url("https://github.com/a/b/src/branch/main").is_err());
+    }
+
+    #[test]
+    fn forgejo_is_asked_at_its_own_paths() {
+        let hosts = Hosts::default();
+        let (o, r) = ("OpenRAC", "openrac-mods");
+        let api = "https://git.openrac.dev/api/v1/repos/OpenRAC/openrac-mods";
+        assert_eq!(hosts.releases_url(Site::Forge, o, r), format!("{api}/releases?limit=50"));
+        assert_eq!(
+            hosts.commit_url(Site::Forge, o, r, "x-v1.0.0"),
+            format!("{api}/git/commits/x-v1.0.0?stat=false&verification=false&files=false")
+        );
+        assert_eq!(
+            hosts.raw_url(Site::Forge, o, r, "abc", "x/openrac-mod.json"),
+            "https://git.openrac.dev/OpenRAC/openrac-mods/raw/abc/x/openrac-mod.json"
+        );
+        assert_eq!(
+            hosts.archive_url(Site::Forge, o, r, "abc"),
+            "https://git.openrac.dev/OpenRAC/openrac-mods/archive/abc.zip"
+        );
+        assert_eq!(
+            hosts.releases_url(Site::GitHub, o, r),
+            "https://api.github.com/repos/OpenRAC/openrac-mods/releases?per_page=100"
+        );
+        assert_eq!(
+            hosts.raw_url(Site::GitHub, o, r, "abc", "x.json"),
+            "https://raw.githubusercontent.com/OpenRAC/openrac-mods/abc/x.json"
+        );
+    }
+
+    #[test]
     fn every_common_link_form() {
-        let plain = Source::GitHub { owner: "OpenRAC".into(), repo: "openrac-mods".into(), reference: None, tag: None };
+        let plain = Source::GitHub {
+            site: Site::GitHub,
+            owner: "OpenRAC".into(),
+            repo: "openrac-mods".into(),
+            reference: None,
+            tag: None,
+        };
         for text in [
             "https://github.com/OpenRAC/openrac-mods",
             "http://github.com/OpenRAC/openrac-mods",
@@ -1886,6 +2376,7 @@ mod tests {
         assert_eq!(
             parse_url("https://github.com/OpenRAC/openrac-mods/tree/master/lock-strafe").unwrap(),
             Source::GitHub {
+                site: Site::GitHub,
                 owner: "OpenRAC".into(),
                 repo: "openrac-mods".into(),
                 reference: Some("master/lock-strafe".into()),
@@ -1895,6 +2386,7 @@ mod tests {
         assert_eq!(
             parse_url("https://github.com/OpenRAC/openrac-mods/releases/tag/v1.0.0").unwrap(),
             Source::GitHub {
+                site: Site::GitHub,
                 owner: "OpenRAC".into(),
                 repo: "openrac-mods".into(),
                 reference: None,
@@ -1972,7 +2464,7 @@ mod tests {
         // No platform for native mods: refused, with the reason.
         let none = Context { platform: None, ..ctx(dir.path(), &fx) };
         let m = &preview(&none, "https://github.com/o/r").unwrap().mods[0];
-        assert!(!m.compatible && m.why.as_deref().unwrap().contains("not loaded"), "{:?}", m.why);
+        assert!(!m.compatible && m.why.as_deref().unwrap().contains("don't work on this system"), "{:?}", m.why);
     }
 
     #[test]
@@ -2028,7 +2520,7 @@ mod tests {
         let url = "https://github.com/o/r";
         let shown = &preview(&c, url).unwrap().mods[0];
         assert!(!shown.compatible);
-        let reason = format!("Needs OpenRAC with mod interface {api}");
+        let reason = format!("needs mod interface {api}");
         assert!(shown.why.as_deref().unwrap().contains(reason.as_str()));
         assert!(install(&c, url, id).unwrap_err().contains(reason.as_str()));
         assert!(!fx.asked.borrow().iter().any(|url| url.starts_with(DL)));
@@ -2056,13 +2548,51 @@ mod tests {
         let win = Context { platform: Some("windows-x86_64"), ..ctx(dir.path(), &fx) };
         let m = &preview(&win, "https://github.com/o/r").unwrap().mods[0];
         assert!(!m.compatible);
-        assert!(m.why.as_deref().unwrap().contains("lock-strafe-1.0.0-windows-x86_64.zip"), "{:?}", m.why);
-        // macOS: the manifest names no library for it.
+        assert_eq!(m.why.as_deref(), Some("This mod has no Windows version. It is made for: Linux."));
+        // macOS: neither has one.
         let mac = Context { platform: Some("macos-arm64"), ..ctx(dir.path(), &fx) };
-        assert!(preview(&mac, "https://github.com/o/r").unwrap().mods[0].why.as_deref().unwrap().contains("Not built"));
+        assert!(preview(&mac, "https://github.com/o/r").unwrap().mods[0]
+            .why
+            .as_deref()
+            .unwrap()
+            .contains("no Mac (Apple silicon) version"));
         // No native mods at all (a system with no platform key).
         let none = Context { platform: None, ..ctx(dir.path(), &fx) };
         assert!(!preview(&none, "https://github.com/o/r").unwrap().mods[0].compatible);
+    }
+
+    /// A release's build for a platform installs, whether the source's manifest lists it or not:
+    /// Seeker Fix 0.2.2 listed Windows and Linux, and its CI built Android too.
+    #[test]
+    fn a_build_the_source_does_not_list_installs() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut fx = Fixture::default();
+        let android = "android-arm64";
+        let mut built: Value = serde_json::from_str(&manifest("m", "1.0.0")).unwrap();
+        built["plugin"] = serde_json::json!({(android): format!("lib/{android}/m.so")});
+        let built = built.to_string();
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let o = zip::write::SimpleFileOptions::default();
+        for (path, text) in [(MANIFEST.to_string(), built.as_str()), (format!("lib/{android}/m.so"), "lib")] {
+            w.start_file(path, o).unwrap();
+            std::io::Write::write_all(&mut w, text.as_bytes()).unwrap();
+        }
+        let bytes = w.finish().unwrap().into_inner();
+        let name = asset_name("m", "1.0.0", android);
+        fx.put(&format!("{DL}/v1.0.0/{name}"), bytes.clone());
+        fx.put(&format!("{DL}/v1.0.0/SHA256SUMS"), format!("{}  {name}\n", sha(&bytes)));
+        let rel = serde_json::json!({"tag_name": "v1.0.0", "assets": [
+            {"name": name, "browser_download_url": format!("{DL}/v1.0.0/{name}")},
+            {"name": "SHA256SUMS", "browser_download_url": format!("{DL}/v1.0.0/SHA256SUMS")}]});
+        repo(&mut fx, &[("openrac-mod.json", manifest("m", "1.0.0"))], serde_json::json!([rel]), "c1");
+        let c = Context { platform: Some(android), ..ctx(dir.path(), &fx) };
+        let shown = preview(&c, "https://github.com/o/r").unwrap().mods.remove(0);
+        assert!(shown.compatible, "{:?}", shown.why);
+        install(&c, "https://github.com/o/r", "m").unwrap();
+        assert!(dir.path().join(format!("m/lib/{android}/m.so")).is_file());
+        // The source lists Linux, and this release has no build for it.
+        let shown = preview(&ctx(dir.path(), &fx), "https://github.com/o/r").unwrap().mods.remove(0);
+        assert_eq!(shown.why.as_deref(), Some("This mod has no Linux version. It is made for: Android."));
     }
 
     #[test]
@@ -2658,6 +3188,7 @@ mod tests {
             platform: plugins::platform_key(),
             fetch: &Curl,
             hosts: Hosts::default(),
+            maps: None,
         };
         // A public repository with releases (the SDK's) and no mod at its top: the API's shapes
         // (releases, commits, trees) read, and discovery says there is none.
@@ -2669,6 +3200,30 @@ mod tests {
             Ok(p) => assert!(p.mods.iter().any(|m| m.id == "lock-strafe"), "{p:#?}"),
             Err(e) => eprintln!("OpenRAC/openrac-mods: {e}"),
         }
+    }
+
+    /// OpenRAC's real Forgejo, once by hand:
+    /// `cargo test -p openrac-launcher-core live_forge_mods -- --ignored`.
+    #[test]
+    #[ignore = "network"]
+    fn live_forge_mods() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = Context {
+            dir: dir.path(),
+            game: "rac1",
+            version: "pal",
+            platform: plugins::platform_key(),
+            fetch: &Curl,
+            hosts: Hosts::default(),
+            maps: None,
+        };
+        let url = "https://git.openrac.dev/OpenRAC/openrac-mods";
+        let p = preview(&c, url).unwrap();
+        assert_eq!((p.host.as_str(), p.url.as_str()), ("forge", url));
+        let m = p.mods.iter().find(|m| m.id == "lock-strafe").unwrap();
+        assert!(m.compatible && m.asset.is_some() && m.tag.is_some(), "{m:#?}");
+        install(&c, url, "lock-strafe").unwrap();
+        assert!(dir.path().join("lock-strafe").join(MANIFEST).is_file());
     }
 
     /// Two mods in folders a/ and b/, each released on its own tag: `releases` as listed, and the

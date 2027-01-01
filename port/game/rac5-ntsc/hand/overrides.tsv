@@ -1,0 +1,7 @@
+# The port's own C in place of matching C (hostgen.json "overrides"): function<TAB>file, relative to this table.
+sceKernelGetSystemTimeLow__Fv	matched_system_time.c
+sscanf	matched_sscanf.c
+func_01EB2F30	matched_bink_audio.c
+load_unaligned	matched_bink_plane.c
+bit_length	matched_bink_plane.c
+func_01E98D60	matched_find_fde.c

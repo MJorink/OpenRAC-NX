@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// dkgl's object names (renderer/dkgl/names.h) against a plain map, through a long run of names made,
+// dkgl's object names (polaris/backends/dkgl/names.h) against a plain map, through a long run of names made,
 // put, erased and cleared, with names past the table too.
 
 #include <cstdint>
 #include <cstdio>
 #include <map>
 
-#include "renderer/dkgl/names.h"
+#include "polaris/backends/dkgl/names.h"
 
 int main() {
     using openrac::dkgl::detail::Names;

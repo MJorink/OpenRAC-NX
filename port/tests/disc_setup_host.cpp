@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Host integration runner: never packages or distributes the supplied disc.
-#include "scene/disc_import.h"
+#include "polaris/features/scene/disc_import.h"
 #include <iostream>
 #include <string>
 int main(int argc,char** argv) {

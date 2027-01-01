@@ -151,10 +151,10 @@ def program_normal_table(program: bytes) -> list[tuple[int, int]] | None:
     return None
 
 
-def light_bank(gameplay: bytes) -> list[list[list[int]]]:
+def light_bank(gameplay: bytes, word: int = 0x04) -> list[list[list[int]]]:
     """16 directional sets (colour A, direction A, colour B, direction B as float bits); the
-    loader copies at most 12 from the gameplay file (u32 at 0x04: count, 12 bytes, sets)."""
-    at, = unpack("<I", gameplay, 0x04)
+    loader copies at most 12 from the gameplay file (u32 at WORD: count, 12 bytes, sets)."""
+    at, = unpack("<I", gameplay, word)
     count, = unpack("<i", gameplay, at)
     if count < 0:
         raise FormatError("negative directional light count")

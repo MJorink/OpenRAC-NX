@@ -7,7 +7,7 @@ The modules, the layers, the edges allowed within a layer and today's known
 violations are data, in [rules.tsv](rules.tsv). It is standard-library Python
 and needs no build.
 
-CI runs it on every push ("Port layering" in `.github/workflows/checks.yml`).
+CI runs it on every push ("Port layering" in `.crow/scripts/ci.sh` lint-repo).
 Run it yourself before you commit a change to the port's includes.
 
 ```sh
@@ -25,29 +25,29 @@ module with no layer).
 ## The layers
 
 ```
-sdk, common  <  runtime  <  platform, assets, audio, media  <  renderer, renderer/vulkan, renderer/world
+sdk, common  <  runtime  <  platform, assets, taunter, media  <  renderer, polaris/backends/vulkan, polaris/features/world
              <  scene  <  enhanced  <  game/common  <  game/<id>  <  viewer, extract, tools, android, tests
 ```
 
-This is the diagram of section 18, with three readings it leaves to the
+This is the diagram of section 18, with four readings it leaves to the
 checker:
 
 - `sdk` is the mod SDK's C ABI (`sdk/include/openrac/`, found through the
   build's include directories). It depends on nothing, so it sits at the
   bottom; the host program's mod code includes it.
-- `renderer` has three submodules on its layer, `renderer/world` (the world
-  renderers) and `renderer/vulkan` (the Vulkan backend). All build
-  on renderer's GL-shaped interface, the backends also carry out
-  `renderer/world/gl_world.h`, and Metal compiles its shaders with Vulkan's
-  compiler; rules.tsv allows those edges and no others.
+- `renderer` has three submodules on its layer, `polaris/features/world` (the
+  world's shared state) and `polaris/backends/vulkan` (the Vulkan backend). All build
+  on `renderer`, the backends on its `polaris/gpu`; rules.tsv allows those edges and no others.
+- `taunter/formats` (the sound formats' readers) is a submodule of `taunter` on its layer, so that
+  `assets` and `media` may use it without the engine.
 - Every `game/<id>` directory (`game/rac1`, `game/rac1-pal`, ...) is a module
   of its own on one layer. A game version includes `game/common` and below,
   not another version.
 
-`enhanced/tests/` is read as `tests` (they are test programs);
-`enhanced/tools/baker` (the probe baker) is read as `enhanced`, whose code it
-drives. `viewer/` is a program's directory, so its includes of `enhanced/`
-are allowed today; the library files P2-02 moves out of it to `scene/` bring
+`polaris/enhanced/tests/` is read as `tests` (they are test programs);
+`polaris/enhanced/tools/baker` (the probe baker) is read as `enhanced`, whose code it
+drives. `viewer/` is a program's directory, so its includes of `polaris/enhanced/`
+are allowed today; the library files P2-02 moves out of it to `polaris/features/scene/` bring
 those includes with them, and that package lists them as exceptions until
 P2-07 inverts the dependency.
 
@@ -112,7 +112,7 @@ restructure package that removes it
 
 | Edge | Includes | Removed by |
 |---|---|---|
-| platform -> renderer/vulkan | `platform/window.cpp` opens the Vulkan backend | no package yet |
+| platform -> polaris/backends/vulkan | `platform/window.cpp` opens the Vulkan backend | no package yet |
 
 The list only shrinks. A new include against the layers fails the check and
 is fixed in the change that adds it: move the code to the right module, or

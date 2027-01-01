@@ -38,6 +38,7 @@ import type { DifferenceKind } from "./generated/DifferenceKind";
 import type { Differences } from "./generated/Differences";
 import type { DifferenceView } from "./generated/DifferenceView";
 import type { DiscChoice } from "./generated/DiscChoice";
+import type { DiscRow } from "./generated/DiscRow";
 import type { DiscState } from "./generated/DiscState";
 import type { EditorInstall } from "./generated/EditorInstall";
 import type { EditorState } from "./generated/EditorState";
@@ -45,6 +46,7 @@ import type { EnhancedView } from "./generated/EnhancedView";
 import type { ExportedSaves } from "./generated/ExportedSaves";
 import type { ExportedTexturePack } from "./generated/ExportedTexturePack";
 import type { FilePlace } from "./generated/FilePlace";
+import type { FixGroup } from "./generated/FixGroup";
 import type { FoundDisc } from "./generated/FoundDisc";
 import type { GameSaveStatus } from "./generated/GameSaveStatus";
 import type { GameView } from "./generated/GameView";
@@ -56,6 +58,7 @@ import type { IndexImage } from "./generated/IndexImage";
 import type { IndexMod } from "./generated/IndexMod";
 import type { IndexVersion } from "./generated/IndexVersion";
 import type { IndexView } from "./generated/IndexView";
+import type { InstallPlace } from "./generated/InstallPlace";
 import type { InstallPlan } from "./generated/InstallPlan";
 import type { InterfaceRun } from "./generated/InterfaceRun";
 import type { InterfaceRunsView } from "./generated/InterfaceRunsView";
@@ -84,6 +87,7 @@ import type { PluginPreset } from "./generated/PluginPreset";
 import type { PluginSetting } from "./generated/PluginSetting";
 import type { PluginStatus } from "./generated/PluginStatus";
 import type { PluginView } from "./generated/PluginView";
+import type { ProfileVisibility } from "./generated/ProfileVisibility";
 import type { Rac2ExtraFields } from "./generated/Rac2ExtraFields";
 import type { Rac2ExtraView } from "./generated/Rac2ExtraView";
 import type { Rac2ExtraWriteResult } from "./generated/Rac2ExtraWriteResult";
@@ -93,6 +97,9 @@ import type { Rac2WriteResult } from "./generated/Rac2WriteResult";
 import type { Rac3SaveFields } from "./generated/Rac3SaveFields";
 import type { Rac3SaveView } from "./generated/Rac3SaveView";
 import type { Rac3WriteResult } from "./generated/Rac3WriteResult";
+import type { Rac4SaveFields } from "./generated/Rac4SaveFields";
+import type { Rac4SaveView } from "./generated/Rac4SaveView";
+import type { Rac4WriteResult } from "./generated/Rac4WriteResult";
 import type { RawPatch } from "./generated/RawPatch";
 import type { RemoteInstalled } from "./generated/RemoteInstalled";
 import type { RemoteMod } from "./generated/RemoteMod";
@@ -123,14 +130,18 @@ import type { SharePreview } from "./generated/SharePreview";
 import type { ShortcutRow } from "./generated/ShortcutRow";
 import type { Started } from "./generated/Started";
 import type { SteamState } from "./generated/SteamState";
+import type { StoragePart } from "./generated/StoragePart";
+import type { StorageView } from "./generated/StorageView";
 import type { TextureFolder } from "./generated/TextureFolder";
 import type { TexturePackImportMode } from "./generated/TexturePackImportMode";
 import type { TexturePackPreview } from "./generated/TexturePackPreview";
 import type { TexturePackView } from "./generated/TexturePackView";
+import type { TitleBarView } from "./generated/TitleBarView";
 import type { Tool } from "./generated/Tool";
 import type { ToolFile } from "./generated/ToolFile";
 import type { ToolRoot } from "./generated/ToolRoot";
 import type { UpdateChannel } from "./generated/UpdateChannel";
+import type { UpdateCommit } from "./generated/UpdateCommit";
 import type { UpdateItem } from "./generated/UpdateItem";
 import type { UpdatePlan } from "./generated/UpdatePlan";
 import type { UpdateRun } from "./generated/UpdateRun";
@@ -165,11 +176,15 @@ export type { InterfaceRun, InterfaceRunsView };
 
 export type { ExportedTexturePack, ImportedTexturePack };
 
+export type { InstallPlace, StoragePart, StorageView };
+
 export type { ToolFile, ToolRoot };
 
 export type { ActionArea };
 
 export type { ActionKind };
+
+export type { TitleBarView };
 
 export type { ActionState };
 
@@ -199,9 +214,11 @@ export type { DifferenceKind };
 
 export type { DifferenceView };
 
+export type { FixGroup };
+
 export type { Differences };
 
-export type { DiscChoice };
+export type { DiscChoice, DiscRow };
 
 export type { DiscState };
 
@@ -270,6 +287,8 @@ export type { Rac2SaveFields, Rac2SaveView, Rac2WriteResult };
 
 export type { Rac3SaveFields, Rac3SaveView, Rac3WriteResult };
 
+export type { Rac4SaveFields, Rac4SaveView, Rac4WriteResult };
+
 export type { ModSaveData, ModSaveField };
 
 export type { Rac2ExtraFields, Rac2ExtraView, Rac2ExtraWriteResult };
@@ -279,6 +298,8 @@ export type { Scope };
 export type { Started };
 
 export type { UpdateChannel };
+
+export type { UpdateCommit };
 
 export type { UpdateSource };
 
@@ -297,6 +318,8 @@ export type {
 
 export type { SteamState };
 
+export type { ProfileVisibility };
+
 export type { InstallPlan, ModAction, ModError, ModIndex, PlannedMod, PlanNote, WantedMod, Why };
 
 export type { Hold, LastUpdate, Orphan, UpdateItem, UpdatePlan, UpdateRun };
@@ -313,6 +336,8 @@ export type { Hold, LastUpdate, Orphan, UpdateItem, UpdatePlan, UpdateRun };
 export interface AppInfo {
   capabilities?: Partial<Record<import("./capabilities").Capability, boolean>>;
   version: string;
+  /** A build of a branch: its commit's short hash, shown in place of the build number. */
+  commit: string | null;
   platform: Platform;
   /** Where launcher.json lives. */
   configFile: string | null;
@@ -324,6 +349,7 @@ export interface AppInfo {
   updateChannels: Record<UpdateChannel, UpdateSource>;
   /** WebKitGTK draws without its accelerated compositing mode (a Steam Deck): no page slides. */
   noCompositing: boolean;
+  handheld?: boolean;
   /** The last start's window crashed before it drew a click, and Safe rendering was turned on. */
   safeRenderingAfterCrash: boolean;
 }
@@ -374,6 +400,10 @@ export interface RunInputs {
  *  or data only (docs/port/MODS.md, section 11). */
 export type ModKind = PluginView["kind"];
 
+/** What the launcher's title bar asks the window to do. */
+export type WindowAction =
+  "minimize" | "maximize" | "close" | "drag" | "doubleClick" | "menu" | "snap";
+
 // ---- calls ------------------------------------------------------------------------
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -398,6 +428,13 @@ async function callRaw<T>(
 
 export const api = {
   appInfo: () => call<AppInfo>("app_info"),
+  /** The window's title bar: the launcher's or the system's, and its buttons (titleBar.svelte.ts). */
+  titleBarView: () => call<TitleBarView>("title_bar_view"),
+  /** Puts the saved title bar on the window (Windows, Linux); macOS says it needs a restart. */
+  titleBarApply: () => call<TitleBarView>("title_bar_apply"),
+  /** A press on the launcher's title bar (src-tauri/src/title_bar.rs, window_control). */
+  windowControl: (action: WindowAction, at?: { x: number; y: number }) =>
+    call<null>("window_control", { action, x: at?.x, y: at?.y }),
   getConfig: () => call<Config>("get_config"),
   saveConfig: (config: Config) => call<Config>("save_config", { config }),
   detect: () => call<Detected>("detect"),
@@ -430,11 +467,11 @@ export const api = {
     }),
   cancelJob: (id: number) => call<null>("cancel_job", { id }),
   /** A file or folder in the checkout, relative to it (`games/rac1/decomp/README.md`). Android opens no
-   *  app's own files: a document there is read on GitHub, and a folder cannot be shown. */
+   *  app's own files: a document there is read on git.openrac.dev, and a folder cannot be shown. */
   openPath: (path: string) =>
     onAndroid
       ? /^[\w./-]+\.\w+$/.test(path) && !path.startsWith("/") && !path.includes("..")
-        ? call<null>("open_url", { url: `${REPO_URL}/blob/master/${path}` })
+        ? call<null>("open_url", { url: `${REPO_URL}/src/branch/master/${path}` })
         : Promise.reject(new Error("Android cannot show the launcher's own folders."))
       : call<null>("open_path", { path }),
   openUrl: (url: string) => call<null>("open_url", { url }),
@@ -444,13 +481,37 @@ export const api = {
   prepareDisc: (image: string) => call<string>("prepare_disc", { image }),
   /** Removes what setting a game up made (not the disc image, not the saves). */
   uninstallGame: (game: string) => call<null>("uninstall_game", { game }),
+  /** Where games can go: the install folder, other drives, SD cards (core places.rs). */
+  installPlaces: () => call<InstallPlace[]>("install_places"),
+  /** A folder the player picked: its free space and whether it is FAT32. */
+  describePlace: (place: string) => call<InstallPlace>("describe_place", { place }),
+  /** Puts a game that is not set up yet in a place, before its set-up. */
+  putGame: (game: string, place: string) => call<Config>("put_game", { game, place }),
+  /** Moves a set-up game to another place (`game-move` events). */
+  moveGame: (game: string, place: string) => call<null>("move_game", { game, place }),
+  /** How much space a game takes, by part, and what every game shares. */
+  gameStorage: (game: string) => call<StorageView>("game_storage", { game }),
+  /** The discs of a game the launcher knows, with where each image is (Storage). */
+  gameDiscs: (game: string) => call<DiscRow[]>("game_discs", { game }),
+  /** Remembers `image` as the disc image of the version of `game` it is. */
+  setDiscImage: (game: string, image: string) => call<Config>("set_disc_image", { game, image }),
+  /** Takes a game off a place that is gone (an SD card taken out). */
+  forgetGamePlace: (game: string) => call<null>("forget_game_place", { game }),
   /** The games OpenRAC knows among the images in the games folder, and a developer's disc choices. */
   scanDiscs: () => call<DiscScan>("scan_discs"),
   /** Developers only: plays this version's disc of its game; the other's set-up is kept aside. */
   chooseDisc: (version: string) => call<Config>("choose_disc", { version }),
+  /** What `game` draws with; null: it picks by itself. */
+  chooseRenderer: (game: string, renderer: Config["gameRenderers"][string] | null) =>
+    call<Config>("choose_renderer", { game, renderer }),
+  /** Android: the GPU driver `game` loads, a package id or "system"; null: the one picked before. */
+  chooseGpuDriver: (game: string, driver: string | null) =>
+    call<Config>("choose_gpu_driver", { game, driver }),
   syncProgressFromWeb: () => call<Library>("sync_progress_from_web"),
   applyProgressJson: (json: string) => call<Library>("apply_progress_json", { json }),
   setDiscordStatus: (status: DiscordStatus) => call<null>("set_discord_status", { status }),
+  profileVisibility: () => call<ProfileVisibility>("profile_visibility"),
+  appearOnline: () => call<null>("appear_online"),
   inspectSaves: (serial: string) => call<GameSaveStatus>("inspect_saves", { serial }),
   backupSaves: (serial: string, note?: string) =>
     call<SaveBackupInfo>("backup_saves", { serial, note }),
@@ -462,10 +523,10 @@ export const api = {
     call<ImportedSaves>("import_pcsx2_saves", { serial, source }),
   /** Where PCSX2 keeps its memory cards, when found. */
   pcsx2MemcardsDir: () => call<string | null>("pcsx2_memcards_dir"),
-  /** The game's saves (all, or one slot) exported to an OpenRAC saves file (.zip) where the player
-   *  chooses, in the system's save dialog; `saved` is empty when they backed out. */
-  exportSaves: (serial: string, slot: number | null) =>
-    call<ExportedSaves>("export_saves", { serial, slot }),
+  /** An OpenRAC archive, or (pcsx2: true, all slots) a clean Ratchet & Clank or Going Commando folder ZIP
+   *  for an existing PCSX2 folder card; `saved` is empty when they backed out. */
+  exportSaves: (serial: string, slot: number | null, pcsx2 = false) =>
+    call<ExportedSaves>("export_saves", { serial, slot, ...(pcsx2 ? { pcsx2: true } : {}) }),
   /** What an OpenRAC saves file holds; refused for another game's file or a damaged one. */
   previewSaveImport: (serial: string, source: string) =>
     call<SaveImportPreview>("preview_save_import", { serial, source }),
@@ -480,7 +541,7 @@ export const api = {
   /** The other disc's saves onto this one's card, after a backup: all of them, or the chosen slots. */
   copySaves: (from: string, serial: string, choice: SaveImportChoice) =>
     call<ImportedSaves>("copy_saves", { from, serial, choice }),
-  /** Settings, Files: every folder of the player's files, with a game version's own when given. */
+  /** Every folder of the player's files, with a game version's own when given (Storage). */
   filePlaces: (game: string | null, version: string | null) =>
     call<FilePlace[]>("file_places", { game, version }),
   /** Opens one of those folders, by its id (made if it is not there yet). */
@@ -542,6 +603,23 @@ export const api = {
   /** Writes the Up Your Arsenal editor's fields, with write_save's guards and backup. */
   writeSaveRac3: (serial: string, slot: number, fingerprint: string, fields: Rac3SaveFields) =>
     call<Rac3WriteResult>("write_save_rac3", { serial, slot, fingerprint, fields }),
+  /** A Deadlocked campaign or party slot. Undo touches just that slot. */
+  readSaveRac4: (serial: string, slot: number, party: boolean) =>
+    call<Rac4SaveView>("read_save_rac4", { serial, slot, party }),
+  writeSaveRac4: (
+    serial: string,
+    slot: number,
+    party: boolean,
+    fingerprint: string,
+    fields: Rac4SaveFields,
+  ) => call<Rac4WriteResult>("write_save_rac4", { serial, slot, party, fingerprint, fields }),
+  undoSaveRac4: (
+    serial: string,
+    slot: number,
+    party: boolean,
+    fingerprint: string,
+    backup: string,
+  ) => call<null>("undo_save_rac4", { serial, slot, party, fingerprint, backup }),
   /** What the mods that are on keep beside a Going Commando save (core/src/mod_save_data.rs). */
   readModSaveDataRac2: (serial: string, slot: number) =>
     call<ModSaveData[]>("read_mod_save_data_rac2", { serial, slot }),
@@ -702,8 +780,13 @@ export const api = {
   modToolOpen: (extension: string) => call<ArrayBuffer>("mod_tool_open", { extension }),
   enhancedView: (game: string, version: string) =>
     call<EnhancedView | null>("enhanced_view", { game, version }),
-  enhancedSetEnabled: (game: string, version: string, enabled: boolean) =>
-    call<EnhancedView | null>("enhanced_set_enabled", { game, version, enabled }),
+  /** Switched on with a `preset` (classic, balanced, cinematic), that preset's values too. */
+  enhancedSetEnabled: (
+    game: string,
+    version: string,
+    enabled: boolean,
+    preset: string | null = null,
+  ) => call<EnhancedView | null>("enhanced_set_enabled", { game, version, enabled, preset }),
   enhancedSetSetting: (game: string, version: string, key: string, value: unknown) =>
     call<EnhancedView | null>("enhanced_set_setting", { game, version, key, value }),
   /** The built-in Keyboard and mouse entry (core keyboard_mouse.rs), null for a version without it. */
@@ -812,8 +895,6 @@ export const api = {
     call<{ driver?: GpuDriver }>("gpu_driver_import").then((r) => r.driver ?? null),
   gpuDriverSelect: (id: string | null) => call<null>("gpu_driver_select", { id }),
   gpuDriverRemove: (id: string) => call<null>("gpu_driver_remove", { id }),
-  /** Android: what the game draws with from its next start. */
-  gpuRendererSelect: (renderer: Renderer) => call<null>("gpu_renderer_select", { renderer }),
   /** Android: what the set-up's notification shows while the launcher is in the background; null:
    *  the set-up is over (SetupService.kt). */
   backgroundStatus: (status: BackgroundStatus | null) =>
@@ -828,6 +909,14 @@ export const api = {
   /** A desktop: Tauri's updater asked at the channel's manifest; its update, or null. */
   launcherUpdateCheck: (channel: UpdateChannel, branch: string | null) =>
     call<LauncherUpdate | null>("launcher_update_check", { channel, branch }),
+  /** A Forgejo repository's release tagged TAG (null: none), or its newest releases. */
+  forgeReleases: (repository: string, tag: string | null) =>
+    call<unknown>("forge_releases", { repository, tag }),
+  /** The commits a Forgejo repository's build TO has and FROM has not (tags or hashes), newest first,
+   *  at most 100. */
+  forgeCommits: (repository: string, from: string, to: string) =>
+    call<UpdateCommit[]>("forge_commits", { repository, from, to }),
+  launcherPythonBusy: () => call<boolean>("launcher_python_busy"),
   /** Android: downloads the release's APK, checks its signature, opens Android's installer. */
   updateInstall: (url: string, signature: string) =>
     call<null>("update_install", { url, signature }),
@@ -841,6 +930,8 @@ export interface LauncherUpdate {
   date?: string;
   body?: string;
   rawJson: Record<string, unknown>;
+  /** The bytes to download, or null when the server did not say. */
+  size: number | null;
 }
 
 /** The channel a launcher updates on: the player's choice, or the one it was built from. */
@@ -869,12 +960,16 @@ export function updateSourceOf(info: AppInfo, config: Config | null): UpdateSour
 
   if (channel !== "dev" || !source.fork || branch === null) return source;
   const tag = devTag(branch);
+  // The repository's address on its server, Forgejo's or GitHub's (core/src/update.rs, on_branch).
+  const page = source.page.split("/releases")[0] ?? "";
+  const site = page !== "" ? page : `https://github.com/${source.repository}`;
+  const github = site.startsWith("https://github.com/");
 
   return {
     ...source,
     channel: tag,
-    manifest: `https://github.com/${source.repository}/releases/download/${tag}/latest.json`,
-    page: `https://github.com/${source.repository}/releases/tag/${tag}`,
+    manifest: `${site}/releases/download/${tag}/latest.json`,
+    page: github ? `${site}/releases/tag/${tag}` : `${site}/releases`,
   };
 }
 
@@ -899,15 +994,11 @@ export interface GameStatus {
   library?: string | null;
 }
 
-export type Renderer = "gles" | "vulkan";
-
 export interface GpuDrivers {
   drivers: GpuDriver[];
   /** The package the game loads; absent or null: the system's driver (Android's JSON drops a
    *  null value). */
   selected?: string | null;
-  /** What the game draws with: its Vulkan renderer (the default) or OpenGL ES. */
-  renderer: Renderer;
   device: {
     model: string;
     api: number;
@@ -935,6 +1026,19 @@ export async function ask(message: string, yes: string): Promise<boolean> {
     kind: "warning",
     okLabel: yes,
     cancelLabel: "Cancel",
+  });
+}
+
+/** Asks the player to pick one of two ways: true for `first`, false for `second` (also when the
+ *  dialog is closed, so `second` should be the safe one). */
+export async function choose(message: string, first: string, second: string): Promise<boolean> {
+  if (!inTauri) return window.confirm(message);
+
+  return confirm(message, {
+    title: "OpenRAC",
+    kind: "info",
+    okLabel: first,
+    cancelLabel: second,
   });
 }
 
@@ -1069,6 +1173,7 @@ export async function onDrop(
 export async function pickIso(
   title: string,
   copying?: (progress: DiscCopy) => void,
+  place?: string,
 ): Promise<string | null> {
   if (!inTauri) return "/home/you/Discs/game.iso";
 
@@ -1077,7 +1182,8 @@ export async function pickIso(
     const off = copying ? await onDiscCopy(copying) : null;
 
     try {
-      return await call<string | null>("pick_disc");
+      // An SD card's place: the copy goes onto the card (android.rs pick_disc).
+      return await call<string | null>("pick_disc", { place: place ?? null });
     } finally {
       off?.();
     }
@@ -1093,11 +1199,54 @@ export async function pickIso(
   return typeof picked === "string" ? picked : null;
 }
 
+/** Listen before reading the desk so a privacy change cannot fall between the two. */
+export async function onProfileVisibility(
+  handler: (visibility: ProfileVisibility) => void,
+): Promise<UnlistenFn> {
+  let changed = false;
+  const update = (visibility: ProfileVisibility) => {
+    changed = true;
+    handler(visibility);
+  };
+  const stop = inTauri
+    ? await listen<ProfileVisibility>("profile-visibility", (e) => {
+        update(e.payload);
+      })
+    : (await import("./mock")).mockVisibilityListen(update);
+
+  await api.profileVisibility().then(
+    (initial) => {
+      if (!changed) handler(initial);
+    },
+    () => {
+      if (!changed) handler("unknown");
+    },
+  );
+
+  return stop;
+}
+
 /** A mod code's link came in (modsetTakeLink has it). */
 export async function onModsetLink(handler: () => void): Promise<UnlistenFn> {
   if (!inTauri) return () => undefined;
 
   return listen("modset-link", handler);
+}
+
+/** How far moving a game to another place is (`game-move`). */
+export interface GameMove {
+  game: string;
+  copied: number;
+  total: number;
+}
+
+/** `game-move` events: a game's files copied to another drive or an SD card. */
+export async function onGameMove(handler: (progress: GameMove) => void): Promise<UnlistenFn> {
+  if (!inTauri) return () => undefined;
+
+  return listen<GameMove>("game-move", (e) => {
+    handler(e.payload);
+  });
 }
 
 /** `disc-copy` events: a picked image's copy (Android) or a .chd's unpacking. */

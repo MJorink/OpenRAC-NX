@@ -19,11 +19,7 @@ pub struct Config {
     /// Show what contributors use: builds, checks, toolchains, progress.
     /// Off, the launcher shows a player's three steps: set up from your disc, play, edit levels.
     pub developer: bool,
-    /// Up Your Arsenal (rac3) is still in development: its build, set-up and Play stay blocked
-    /// until a developer turns this on, after the launcher's three confirmations (Settings,
-    /// Developer). Default off.
-    pub rac3_dev: bool,
-    /// The save editor shows every field of a save, raw bytes included (for debugging). Off, the
+    /// The save editor's Advanced tab: story flags, and raw bytes where a game has them. Off, the
     /// player's safe set only.
     pub save_editor_advanced: bool,
     /// For developers: after a change to OpenRAC, build the game again incrementally (`port-build`)
@@ -33,6 +29,9 @@ pub struct Config {
     /// Where games are set up from the player's discs (OpenGOAL's install
     /// directory); unset: the launcher's per-user data folder.
     pub install_dir: Option<PathBuf>,
+    /// The place the player last put a game in (places.rs): offered first next time. Unset: the
+    /// install folder.
+    pub install_place: Option<PathBuf>,
     /// The player's folder of PlayStation 2 disc images, looked through for the games OpenRAC
     /// knows (discs.rs): with it nobody picks an image by hand.
     #[serde(default)]
@@ -46,7 +45,7 @@ pub struct Config {
     pub setup_complete: bool,
     /// The version the launcher showed last (`rac1/pal`).
     pub last_version: Option<String>,
-    /// Discord Rich Presence enabled (default true).
+    /// Discord Rich Presence enabled only after explicit consent.
     pub discord_rpc: bool,
     /// Look for a new launcher when it starts (default true). Off, it looks only when asked
     /// (Settings, "Check now"); an update is never installed without the player's click.
@@ -69,20 +68,27 @@ pub struct Config {
     /// The picked game's own bar, gold and coal (palettes.json game_colors) instead of the
     /// launcher's, in the launcher and the game's menu. On by default; off, every game wears the gold.
     pub game_colors: bool,
+    /// The Christmas theme: gentle snow falling behind the launcher's pages. On by default.
+    pub christmas_theme: bool,
     /// The game writes a detailed log (OPENRAC_LOG=verbose): level loads, controller changes,
     /// what the port is missing. Off by default, so a log stays small.
     pub detailed_game_log: bool,
-    /// What the game draws with on Windows, Linux and macOS: "vulkan" (the default), the port's
-    /// Vulkan renderer, shown as Metal on macOS because the game runs it through MoltenVK,
-    /// or "opengl" (OpenGL 4.1). Android keeps its own renderer setting. iOS uses Metal
-    /// through MoltenVK.
-    #[serde(deserialize_with = "deserialize_renderer")]
-    #[ts(type = "\"opengl\" | \"vulkan\"")]
-    pub renderer: String,
+    /// Per game (`rac1`): what it draws with, picked on its page in Games: "vulkan" or "opengl"
+    /// (OpenGL ES on Android). A game not listed picks by itself: Vulkan, or OpenGL on a device
+    /// without Vulkan 1.1 and on Mali and Xclipse phones. Apple's systems have Metal only.
+    #[ts(type = "Record<string, \"opengl\" | \"vulkan\">")]
+    pub game_renderers: BTreeMap<String, String>,
+    /// Android, per game (`rac1`): the GPU driver package it loads, by its id, or
+    /// "system" for the system's driver, picked on its page in Games. A game not listed loads
+    /// the one picked before per-game drivers (OpenracPlugin.kt), else the system's.
+    pub game_gpu_drivers: BTreeMap<String, String>,
     /// Linux: the launcher's own window draws without WebKitGTK's accelerated compositing mode
     /// (webkit.rs), for a graphics driver that crashes it. Turned on by the launcher itself after
     /// a start whose window crashed before it drew a click; the player may turn it off again.
     pub safe_rendering: bool,
+    /// The window's title bar on a desktop (title_bar.rs): the launcher's, drawn as the system
+    /// draws its own, or the system's. Auto: the launcher's on macOS, Windows and GNOME.
+    pub title_bar: crate::title_bar::TitleBar,
     /// The Mods switch under Play on the game's page: the game loads the mods the Mods tab switched on (the
     /// gameplay mods, the packs and the packed levels). Off by default: Play starts the game with no
     /// mods at all (`--no-mods`, docs/port/MODS.md). It took the place of Settings' Purist mode.
@@ -90,11 +96,11 @@ pub struct Config {
     /// For each game, the time (seconds since 1970) of the newest crash report the player has
     /// dismissed: crashes up to then are seen, and no notice, button or mark is shown for them.
     pub crashes_seen: BTreeMap<String, u64>,
-    /// For developers whose launcher knows more than one disc of a game: the version each
-    /// game's page plays (`rac1` -> `rac1/ntsc`). Used only with developer tools on
-    /// (disc_choice.rs); without one, the disc set up, as for a player.
+    /// When the launcher knows more than one disc of a game: the version each game's page plays
+    /// (`rac1` -> `rac1/ntsc`), picked with the region chip (disc_choice.rs); without one, the
+    /// disc set up.
     pub disc_choice: BTreeMap<String, String>,
-    /// For developers: the image each version was last set up from (`rac1/ntsc` -> the .iso), so
+    /// The image each version was last set up from (`rac1/ntsc` -> the .iso), so
     /// the disc switch offers that version without a games folder (disc_choice.rs). An image
     /// moved, deleted or now another disc is not offered.
     pub disc_images: BTreeMap<String, PathBuf>,
@@ -115,7 +121,7 @@ pub struct Config {
     /// The server's port, 1 to 65535; a saved value out of range reads as the official port.
     #[serde(deserialize_with = "deserialize_port")]
     pub multiplayer_server_port: u16,
-    /// Where the launcher keeps its own copy of the figures it fetched from bytematch.dev: in
+    /// Where the launcher keeps its own copy of the figures it fetched from openrac.dev: in
     /// the per-user folder beside its settings, which the launcher can always write (a
     /// checkout it does not own, as an installed launcher carries one, is read-only).
     /// Not saved with the settings: the app sets it at every start.
@@ -141,6 +147,9 @@ pub struct Config {
     pub mods_intro_seen: bool,
     /// Show only mods OpenRAC checked (OpenRAC, Verified, Trusted author).
     pub checked_only: bool,
+    /// The games the player has unlocked (`rac5`): a game whose game.json says `"locked": true` is
+    /// not playable until it is found (src/lib/unlock.ts). A game once unlocked stays so.
+    pub games_unlocked: Vec<String>,
 }
 
 impl Default for Config {
@@ -150,15 +159,15 @@ impl Default for Config {
             python: None,
             docker: None,
             install_dir: None,
+            install_place: None,
             discs_dir: None,
             save_dir: None,
             developer: false,
-            rac3_dev: false,
             save_editor_advanced: false,
             incremental_builds: false,
             setup_complete: false,
             last_version: None,
-            discord_rpc: true,
+            discord_rpc: false,
             check_updates: true,
             check_mod_updates: true,
             update_channel: None,
@@ -166,9 +175,12 @@ impl Default for Config {
             discord_client_id: None,
             theme: "openrac".into(),
             game_colors: true,
+            christmas_theme: true,
             detailed_game_log: false,
-            renderer: "vulkan".into(),
+            game_renderers: BTreeMap::new(),
+            game_gpu_drivers: BTreeMap::new(),
             safe_rendering: false,
+            title_bar: crate::title_bar::TitleBar::Custom,
             play_with_mods: false,
             crashes_seen: BTreeMap::new(),
             disc_choice: BTreeMap::new(),
@@ -186,13 +198,33 @@ impl Default for Config {
             trusted_authors: Vec::new(),
             mods_intro_seen: false,
             checked_only: false,
+            games_unlocked: Vec::new(),
         }
     }
 }
 
 impl Config {
+    /// Only guests and profiles known to be visible may share after opting in.
+    pub fn share_activity(&self, visibility: crate::player::ProfileVisibility) -> bool {
+        use crate::player::ProfileVisibility::{Guest, Visible};
+        self.discord_rpc && matches!(visibility, Guest | Visible)
+    }
+
     pub fn root(&self) -> Result<&Path, String> {
         self.root.as_deref().ok_or_else(|| "the OpenRAC folder is not set (Settings)".to_string())
+    }
+
+    /// What `game` is told to draw with on `platform` (the port's OPENRAC_GL_API), or None when it
+    /// picks by itself.
+    pub fn graphics_api(&self, game: &str, platform: crate::actions::Platform) -> Option<&'static str> {
+        use crate::actions::Platform;
+        match (self.game_renderers.get(game)?.as_str(), platform) {
+            (_, Platform::Macos | Platform::Ios) => None,
+            ("opengl", Platform::Android) => Some("es"),
+            ("opengl", _) => Some("desktop"),
+            ("vulkan", _) => Some("vulkan"),
+            _ => None,
+        }
     }
 }
 
@@ -201,8 +233,18 @@ impl Config {
 /// official game server from before the hub (every launcher saved its default) reads as the
 /// official hub.
 pub fn load(path: &Path) -> Config {
-    let mut config: Config =
-        std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    // Older launchers saved true on every install. Only an explicit choice on
+    // a version with opt-in presence may enable sharing.
+    let mut config: Config = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| {
+            let mut saved: serde_json::Value = serde_json::from_str(&text).ok()?;
+            let consent = saved.get("discordOptIn").and_then(|v| v.as_bool()).unwrap_or(false);
+            let object = saved.as_object_mut()?;
+            object.insert("discordRpc".into(), consent.into());
+            serde_json::from_value(saved).ok()
+        })
+        .unwrap_or_default();
     if config.multiplayer_server_host.trim().eq_ignore_ascii_case(crate::multiplayer::FORMER_OFFICIAL_HOST)
         && config.multiplayer_server_port == crate::multiplayer::FORMER_OFFICIAL_PORT
     {
@@ -210,18 +252,6 @@ pub fn load(path: &Path) -> Config {
         config.multiplayer_server_port = crate::multiplayer::OFFICIAL_PORT;
     }
     config
-}
-
-/// Normalizes saved renderer names and names passed to Play.
-pub fn renderer_for(renderer: &str) -> &'static str {
-    match renderer {
-        "vulkan" | "metal" => "vulkan",
-        _ => "opengl",
-    }
-}
-
-fn deserialize_renderer<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    Ok(renderer_for(&String::deserialize(deserializer)?).to_owned())
 }
 
 /// A port as saved: 1 to 65535, anything else (a hand edit, a string) the official port, so that
@@ -241,7 +271,9 @@ pub fn save(path: &Path, config: &Config) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     }
-    let text = serde_json::to_string_pretty(config).map_err(|e| e.to_string())?;
+    let mut saved = serde_json::to_value(config).map_err(|e| e.to_string())?;
+    saved["discordOptIn"] = config.discord_rpc.into();
+    let text = serde_json::to_string_pretty(&saved).map_err(|e| e.to_string())?;
     let tmp = path.with_extension("json.tmp");
     if let Err(e) = std::fs::write(&tmp, text) {
         let _ = std::fs::remove_file(&tmp);
@@ -257,6 +289,25 @@ pub fn save(path: &Path, config: &Config) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::player::ProfileVisibility::{Checking, Guest, Invisible, Locked, Unknown, Visible};
+
+    #[test]
+    fn presence_needs_explicit_opt_in_even_for_legacy_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("launcher.json");
+        assert!(!Config::default().discord_rpc);
+        std::fs::write(&file, r#"{"discordRpc":true}"#).unwrap();
+        assert!(!load(&file).discord_rpc);
+        save(&file, &Config { discord_rpc: true, ..Config::default() }).unwrap();
+        let saved = load(&file);
+        for visibility in [Guest, Visible] {
+            assert!(saved.share_activity(visibility));
+            assert!(!Config::default().share_activity(visibility));
+        }
+        for visibility in [Checking, Locked, Unknown, Invisible] {
+            assert!(!saved.share_activity(visibility));
+        }
+    }
 
     #[test]
     fn round_trips_and_tolerates_a_broken_file() {
@@ -366,30 +417,6 @@ mod tests {
         std::fs::write(&path, r#"{"setupComplete": true}"#).unwrap();
         let c = load(&path);
         assert!(c.auto_update_mods && c.cleanup_unused_deps);
-    }
-
-    /// Files without a renderer use the default. Old Metal selections migrate to Vulkan.
-    #[test]
-    fn renderer_defaults_to_vulkan() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("launcher.json");
-        std::fs::write(&path, r#"{"setupComplete": true}"#).unwrap();
-        assert_eq!(load(&path).renderer, "vulkan");
-        save(&path, &Config { renderer: "opengl".into(), ..Config::default() }).unwrap();
-        assert_eq!(load(&path).renderer, "opengl");
-        std::fs::write(&path, r#"{"renderer": "metal"}"#).unwrap();
-        let migrated = load(&path);
-        assert_eq!(migrated.renderer, "vulkan");
-        save(&path, &migrated).unwrap();
-        assert!(std::fs::read_to_string(&path).unwrap().contains("\"renderer\": \"vulkan\""));
-    }
-
-    #[test]
-    fn renderer_names_are_normalized() {
-        assert_eq!(renderer_for("metal"), "vulkan");
-        assert_eq!(renderer_for("vulkan"), "vulkan");
-        assert_eq!(renderer_for("opengl"), "opengl");
-        assert_eq!(renderer_for("glide"), "opengl");
     }
 
     /// An old file with the removed "hdr" key still loads; HDR is the game's own setting now.

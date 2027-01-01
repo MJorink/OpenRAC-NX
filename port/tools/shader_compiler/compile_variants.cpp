@@ -8,21 +8,32 @@
 #include <system_error>
 #include <utility>
 
-#include "renderer/dkgl/mode_template.h"
-#include "renderer/gl/shader_modes.h"
-#include "renderer/gl/shader_precision.h"
-#include "renderer/vulkan/pipelines/shader_backend.h"
+#include "polaris/backends/vulkan/pipelines/shader_backend.h"
+#include "polaris/core/shader_modes.h"
+#include "polaris/core/shader_precision.h"
 #include "tools/shader_compiler/compiler.h"
 #include "tools/shader_compiler/file_io.h"
+#include "tools/shader_compiler/shader_lint.h"
 
 namespace openrac::shader_compiler {
-using namespace vkgl;
+using namespace vk;
 
 namespace {
 // A glslang error; each request adds its own name, as a one-thread run would.
 struct CompileError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
+
+// Fails the build on undefined behaviour nobody has looked at, in one stage's `code`.
+void check_behaviour(std::span<const std::uint32_t> code) {
+    // The first one is enough to stop.
+    for (const auto& fault : lint_shader(code)) {
+        // Someone looked at the others.
+        if (!is_reviewed(fault)) {
+            throw CompileError("undefined behaviour: " + describe(fault));
+        }
+    }
+}
 }  // namespace
 
 bool Compiler::contains(ShaderKey key) const {
@@ -45,6 +56,7 @@ std::shared_ptr<const Compiler::Built> Compiler::build_once(
     std::promise<std::shared_ptr<const Built>> promise;
     std::shared_future<std::shared_ptr<const Built>> result;
     bool first = false;
+
     {
         const std::lock_guard lock(m_mutex);
         auto [found, inserted] = m_built.try_emplace(key.key);
@@ -85,6 +97,7 @@ std::vector<char> Compiler::read_cache(ShaderKey key) {
         const std::lock_guard lock(m_mutex);
         m_cache_used.insert(cache_name(key));
     }
+
     return read_cached_program(m_output, key);
 }
 
@@ -115,6 +128,7 @@ void Compiler::stage(Job& job, std::string_view kind, const std::string& source)
 void Compiler::keep_stage(ShaderKey key) {
     if (!contains(key)) {
         const char valid = 1;
+
         m_results.emplace(key.key, CompiledVariant{key, {}, compress_shader_blob({&valid, 1}), 1});
         ++m_report.stage_records;
     }
@@ -132,6 +146,7 @@ CompiledProgram Compiler::program(
     compute = renderer::shader_precision_source(compute, half);
     const auto key = shader_key("program", {vertex, fragment, compute});
     const auto label = std::string(name) + " / " + job.variant;
+
     const auto built = build_once(key, label, [&] {
         CompiledProgram compiled;
         std::string error;
@@ -141,7 +156,7 @@ CompiledProgram Compiler::program(
 
         if (!cache_hit
             && !compiler_detail::compile_program_fresh(
-                vertex, fragment, compiled, error, compute
+                vertex, fragment, compiled, error, compute, check_behaviour
             )) {
             throw CompileError(error);
         }
@@ -197,6 +212,7 @@ CompiledProgram Compiler::program(
 
 void Compiler::native(Job& job, const renderer::ShaderRecipe& recipe) {
     const auto key = shader_key("native", {recipe.compute, recipe.definitions});
+
     const auto built = build_once(key, recipe.name, [&] {
         NativeComputeShader compiled;
         std::string error;
@@ -243,6 +259,7 @@ void Compiler::replay(const std::string& family, const Job& job) {
         }
 
         const auto& built = *request.built;
+
         m_results.emplace(
             request.key.key,
             CompiledVariant{request.key, request.name, built.bytes, built.raw.size()}
@@ -296,71 +313,72 @@ void Compiler::write_gl_program(
     write_file(base + ".prog", program);
 }
 
-void Compiler::gl_generic(
+void Compiler::gl_modes(
     std::string_view name, const std::string& vertex, const std::string& fragment
 ) {
-    // OpenGL's stage sources (renderer/gl/shader.cpp, stage_source: FP32, clip distances kept).
-    const std::string vs = compiler_detail::vertex_clip_distance(
-        renderer::shader_precision_source(vertex, false), true
-    );
+    // OpenGL's stage sources (polaris/backends/opengl/dialect.cpp, stage_text).
+    const std::string vs = renderer::shader_precision_source(vertex, false);
     const std::string fs = renderer::shader_precision_source(fragment, false);
-    // Its feature modes (renderer/gl/shader.cpp, feature_modes).
     std::vector<std::string> modes;
+
     renderer::shader_modes::append_names(vs, modes);
     renderer::shader_modes::append_names(fs, modes);
     std::erase_if(modes, [&](const std::string& mode) {
         return renderer::shader_modes::declaration(vs, mode).first == std::string::npos
                && renderer::shader_modes::declaration(fs, mode).first == std::string::npos;
     });
+
+    // program() writes the others.
     if (modes.empty()) {
         return;
     }
-    // One set of values as OpenGL links it (renderer/gl/shader_variants.cpp, specialise).
+
+    // One set of values, written in as the backend writes it: the key is of the text.
     const auto specialise = [&](std::string source, const std::vector<int>& values) {
         for (std::size_t n = 0; n < modes.size(); ++n) {
             const auto [from, to] = renderer::shader_modes::declaration(source, modes[n]);
+
             if (from != std::string::npos) {
                 source.replace(
-                    from,
-                    to - from,
-                    std::format(
-                        "const int {} = int(0x{:08x}u);", modes[n], static_cast<std::uint32_t>(values[n])
-                    )
+                    from, to - from, std::format("const int {} = {};", modes[n], values[n])
                 );
             }
         }
+
         return source;
     };
-    const auto compile = [&](const std::string& v, const std::string& f, std::string_view what) {
+    const auto make = [&](const std::string& v, const std::string& f) {
         CompiledProgram compiled;
         std::string error;
+
         if (!compiler_detail::compile_program_fresh(v, f, compiled, error)) {
-            throw std::runtime_error(std::format("{} (deko3d, {}): {}", name, what, error));
+            throw std::runtime_error(std::format("{} (deko3d, modes): {}", name, error));
         }
-        return encode_program(compiled);
+
+        write_gl_program(v, f, encode_program(compiled));
     };
     const std::vector<int> zero(modes.size(), 0);
-    const std::string zero_vs = specialise(vs, zero), zero_fs = specialise(fs, zero);
-    // The generic program: the modes left as uniforms, which dkgl sets to the values of a set the
-    // pack lacks; its key is the zero sources' with renderer/dkgl/mode_template.h's marker.
-    write_gl_program(
-        zero_vs, zero_fs + std::string(dkgl::detail::kGenericMarker), compile(vs, fs, "modes as uniforms")
-    );
-    // Exact programs: every mode 0, and each set of mode_variants.txt this shader has all the modes of.
-    write_gl_program(zero_vs, zero_fs, compile(zero_vs, zero_fs, "every mode 0"));
+
+    make(vs, fs);
+    make(specialise(vs, zero), specialise(fs, zero));
+
+    // Each set of mode_variants.txt that this shader has all the modes of.
     for (const auto& set : m_gl_variants) {
         std::vector<int> values = zero;
         bool all = true;
+
         for (const auto& [mode, value] : set) {
             const auto at = std::find(modes.begin(), modes.end(), mode);
+
             all = all && at != modes.end();
+
             if (at != modes.end()) {
                 values[static_cast<std::size_t>(at - modes.begin())] = value;
             }
         }
+
         if (all) {
-            const std::string v = specialise(vs, values), f = specialise(fs, values);
-            write_gl_program(v, f, compile(v, f, "exact modes"));
+            make(specialise(vs, values), specialise(fs, values));
         }
     }
 }

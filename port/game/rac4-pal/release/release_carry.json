@@ -1,0 +1,141 @@
+{
+ "about": "What rac4-pal rests on besides the same code. Written by port/trespasser/translator/match/release_rac4.py; do not edit.",
+ "left_out": {},
+ "host_unresolved": {},
+ "hand_unresolved": {},
+ "own_c_unused": [],
+ "pal_c": {
+  "no twin": [
+   "func_00159718",
+   "func_00163448",
+   "func_00415778",
+   "func_00437150",
+   "func_00437158",
+   "func_00438320",
+   "func_0044C650",
+   "func_0044D4B0",
+   "func_00453DB8",
+   "func_00454170",
+   "func_004546C8",
+   "func_0046A228",
+   "func_00471158",
+   "func_004714D0",
+   "func_00491738",
+   "func_004A35B8",
+   "func_004A35E0",
+   "func_004E03C8",
+   "func_004E3F60",
+   "func_004E4CD0",
+   "func_L00_005755F0",
+   "func_L00_00575A78",
+   "func_L00_00590698",
+   "func_L00_005A66B0",
+   "func_L00_005A81B0",
+   "func_L00_005A8A98",
+   "func_L00_005C29E0",
+   "func_L00_005CD5E8",
+   "func_L00_005CD6E0",
+   "func_L00_005CD6E8",
+   "func_L00_005CD708",
+   "func_L00_005CD728",
+   "func_L00_005CD9A8",
+   "func_L00_005CD9F8",
+   "func_L00_005D40B0",
+   "func_L00_005E62E0",
+   "func_L00_005F7040",
+   "func_L00_0062D2B8",
+   "func_L00_0062DAA0",
+   "func_L00_0062DAD0",
+   "func_L00_006547B8",
+   "func_L00_00654848",
+   "func_L00_0065B788",
+   "func_L00_0065BA18",
+   "func_L00_0065BA38",
+   "func_L00_0065BA58",
+   "func_L00_0065BB60",
+   "func_L00_0065BB80",
+   "func_L00_0065BBA0",
+   "func_L00_0066A3F8",
+   "func_L00_0066BCF0",
+   "func_L00_00673E60",
+   "func_L00_00674DE0",
+   "func_L00_006756D8",
+   "func_L00_006761B8",
+   "func_L00_00676C48",
+   "func_L00_00684450",
+   "func_L00_0071FFC0",
+   "func_L01_0043B970",
+   "func_L01_0043BA18",
+   "func_L01_00591958",
+   "func_L01_00634690",
+   "func_L01_006B2088",
+   "func_L04_00607248",
+   "func_L99_004A2A40",
+   "func_L99_005484B8"
+  ]
+ },
+ "at_60": 1507,
+ "marked": {},
+ "without_c": [],
+ "host_unused": [],
+ "wide_unplaced": {
+  "HUD_ROWS": [
+   2,
+   4,
+   10,
+   13,
+   14,
+   15
+  ],
+  "HUD_ORDER": [
+   2,
+   4,
+   10,
+   13,
+   14,
+   15
+  ],
+  "HERO_NEAR": [
+   2,
+   4,
+   11
+  ],
+  "HERO_COUNT_SHOTS": [
+   14
+  ],
+  "HERO_REQUEST": [
+   2,
+   4,
+   6
+  ],
+  "HERO_SHIELDS": [
+   14
+  ],
+  "SHOT_NORMALS": [
+   14
+  ],
+  "SHOT_COUNT": [
+   2,
+   4,
+   6
+  ],
+  "COLOR_BEAM": [
+   5,
+   7,
+   11,
+   15
+  ],
+  "COLOR_SHOT": [
+   5,
+   7,
+   11,
+   14,
+   15
+  ],
+  "COLOR_TEXT": [
+   2,
+   4,
+   6
+  ]
+ }
+}

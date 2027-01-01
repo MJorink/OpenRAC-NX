@@ -119,6 +119,11 @@ Names:
 - `none` binds nothing, of either kind; `PadNone` binds no pad input and
   leaves the keys named beside it (`Space,PadNone`).
 
+While a game's own text entry is up (Up Your Arsenal's on-screen keyboard
+for a profile's name or a chat line), the keyboard types into it instead:
+its keys press no buttons, Backspace deletes, Return finishes and Escape
+cancels. A controller still moves the on-screen keyboard as before.
+
 A trigger or a stick's direction on a button presses it past the trigger's
 press point (below) or half way, with its pressure. A button on a stick's
 direction pushes the stick fully that way; two opposite directions cancel.
@@ -162,6 +167,12 @@ out past that dead zone (`stick_pair_bytes`), so the game reads a diagonal in
 its own direction and as long as a straight push. Straight pushes and the
 corners give the same bytes as before.
 
+That is only while a level is played (`choose_stick_dead_zones`,
+`frontend/input.cpp`). A menu steps on every axis past the dead zone, so a
+push up that leans a few degrees would also step sideways: in the menus, the
+vendor and the quick select that stops the game, the sticks give the
+console's plain bytes, where a full push may lean about 20 degrees.
+
 A button pressed and let go between two of the game's reads of the pad (a
 quick tap while the frames are slow) still reads as held once
 (`platform/input.cpp`, `tapped`); one the game never asked about (a pause,
@@ -173,6 +184,11 @@ the menu) is dropped after a few reads.
 player1 = auto, keyboard-fallback
 player2 = auto
 ```
+
+Deadlocked's local game is for up to four on one screen: there `player3` and
+`player4` are read too (`auto`), and the menu has a page for each. Player 2 is
+the game's second controller port; players 3 and 4 are the next two places of a
+multitap on it.
 
 Each player names what it reads from: `auto` (the first controller no one
 else has), a controller's id, `keyboard` (the keyboard, always),
@@ -193,6 +209,40 @@ A controller's id is SDL's GUID for its model, with its serial number where
 SDL has one (`<guid>-<serial>`); two of one model without serials are told
 apart by the order they connected in (`<guid>#2`). SDL's instance numbers,
 new each time, are never kept.
+
+While one person plays, another controller pressed after player 1's has been
+left alone for two seconds becomes player 1's.
+
+### Two players or more on one screen
+
+A game with split screen says when a second player is in play
+(`openrac_game_local_players`). From then until they leave, each player keeps
+what they play with:
+
+- Nobody's controller changes hands, however long it is left alone.
+- A controller that disconnects comes back to the player who had it. The other
+  player keeps theirs. A new controller goes to the player who has none.
+- If player 1 plays on the only controller, the keyboard is player 2's, with the keys of section 3;
+  the mouse is not used. It stays theirs until a second controller is
+  connected and pressed, which is then player 2's.
+- If player 1 plays on the keyboard and mouse when the second player joins,
+  they keep them, and the only controller is player 2's.
+- With no controller, the keyboard and mouse are player 1's. The first
+  controller connected is then player 2's.
+- On a phone or tablet with one controller and no keyboard, the first touch on
+  the on-screen pad makes player 1 the one on the screen, and the controller
+  player 2's.
+- A device that says it is a controller but is never pressed (some docks and
+  keyboards) gives its place to one that is.
+
+The keyboard and the touch screen are shared out this way with the default
+settings above. Any other `player1` or `player2` line is followed as written:
+`player1 = keyboard` and `player2 = auto` give player 1 the keyboard and mouse
+and player 2 the controller.
+
+Two controllers of one model that have no serial number and are both gone at
+once cannot always be told apart when they come back: Windows names the place
+most are connected at, and elsewhere the first one back is player 1's.
 
 ## 6. The Controls tab
 
@@ -230,8 +280,7 @@ N as every player" takes their own controls away):
 - The game never sees pressure: the port's pad report
   ([lib/pad.c](../../port/game/common/lib/pad.c)) rebuilds it from the
   buttons. A trigger's travel presses a button past the press point; its
-  depth goes no further ([CONTROLLERS.md](CONTROLLERS.md), section 8).
-- No game asks for rumble, so there is no vibration setting.
+  depth goes no further (section 9).
 - Keyboard keys on the sticks, chords of keys, the mouse: later, with
   keyboard remapping. The `keyboard-mouse` mod does them now.
 - A controller SDL does not know as a gamepad, and that no mapping in
@@ -259,9 +308,10 @@ launcher's Settings, Controls change them.
 | Full screen | `shortcut_full_screen` | `F11,Alt+Enter` |
 | Volume down | `shortcut_volume_down` | `F9` |
 | Volume up | `shortcut_volume_up` | `F10` |
-| Frame counter | `shortcut_frame_counter` | `F2` |
+| Frame counter (during an online match F2 opens the Players roster instead) | `shortcut_frame_counter` | `F2` |
 | Enhanced graphics | `shortcut_enhanced_graphics` | `F4` |
 | Show or hide the texture pack | `shortcut_texture_pack` | `Ctrl+F2` |
+| Photo mode ([PHOTO_MODE.md](PHOTO_MODE.md)) | `shortcut_photo_mode` | `Ctrl+F11,Ctrl+F12` |
 | Stats panel (Developer) | `shortcut_stats_panel` | `F3` |
 | Record diagnostics (Developer) | `shortcut_record_diagnostics` | `Ctrl+F3` |
 | Pause and resume (Developer) | `shortcut_pause` | `F5` |
@@ -272,3 +322,22 @@ launcher's Settings, Controls change them.
 
 Resetting every game's controls leaves the shortcuts as they are; Hotkeys back
 to the defaults removes their lines.
+
+## 9. What the games ask of a controller
+
+- **Pressure.** Ratchet & Clank reads the DualShock 2's button pressure in one place only: the
+  swimming turn rate, from Cross and Square (`games/rac1/decomp/src/game/system/pad.c`). The port's pad
+  says it has pressure and sends 0 or 1. With a digital pad the game uses a time ramp instead.
+  A DualSense has no pressure on its face buttons, and the game never reads trigger travel.
+- **Rumble.** Ratchet & Clank has none, on the console too (the motor call is not linked).
+  Going Commando, Up Your Arsenal and Deadlocked rumble, and the port plays it through
+  `openrac_game_set_motors` and `platform::Input::play_rumble` (`pad_rumble`,
+  `pad_rumble_style`). A mod can add its own (`set_motors`).
+- **Steam Input** hides a DualSense behind an emulated Xbox pad. Turn it off for OpenRAC to get the
+  pad's own features.
+- **Steam Controller** works without Steam: SDL's HIDAPI driver reads it
+  (`SDL_JOYSTICK_HIDAPI_STEAM=1` on desktop, `=0` turns it off; off on Android).
+- **Linux** needs udev rules for hidraw to read a DualSense or a Steam Controller (Valve's
+  `steam-devices` package has them).
+- **Adaptive triggers** are not in SDL's gamepad API (only the raw `SDL_SendGamepadEffect`).
+  Resistance over the range the game reads stops the trigger's travel, so never put it there.

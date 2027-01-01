@@ -56,7 +56,7 @@ void FUN_001f9c90(float *out, float *a, float longest) {
     float y = a[1];
     float z = a[2];
     unsigned w = ((unsigned *)a)[3];
-    float length = openrac_sqrt(x * x + y * y + z * z);
+    float length = openrac_sqrt(x * x + y * y + 1.0f * (z * z));
 
     if (length == 0.0f || !(length >= longest)) {
         return;

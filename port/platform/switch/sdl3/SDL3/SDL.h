@@ -62,3 +62,4 @@ inline constexpr SDL_Keymod SDL_KMOD_SHIFT = KMOD_SHIFT;
 inline SDL_Keycode SDL_GetKeyFromScancode(SDL_Scancode scancode, SDL_Keymod, bool) {
     return SDL_GetKeyFromScancode(scancode);
 }
+

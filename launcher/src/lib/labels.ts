@@ -60,6 +60,11 @@ export function shortTitle(title: string): string {
   return title.replace(/^Ratchet( & Clank)?: /, "");
 }
 
+/** Games' names for a sentence, from their ids; the id when the library lacks one. */
+export function gameNames(library: Library | null | undefined, ids: string[]): string[] {
+  return ids.map((id) => shortTitle(library?.games.find((g) => g.id === id)?.title ?? id));
+}
+
 /** A game's name in two lines, the series and the game ("Ratchet & Clank:", "Going Commando");
  *  "Ratchet: Deadlocked" is one name and keeps one line (`game` empty). */
 export function titleLines(title: string): { series: string; game: string } {

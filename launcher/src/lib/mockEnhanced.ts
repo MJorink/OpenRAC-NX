@@ -188,3 +188,9 @@ export const mockEnhanced: EnhancedView = {
     partial: 2,
   },
 };
+
+/** Up Your Arsenal's: greyed, as the core's `not_ready` gives it. */
+export const mockEnhancedNotReady: EnhancedView = {
+  mod: { ...mockEnhanced.mod, blocked: "it is not ready for Up Your Arsenal yet", settings: [] },
+  bake: { ...mockEnhanced.bake, available: false, levels: 0, ready: 0, partial: 0 },
+};

@@ -24,12 +24,15 @@ endif()
 set(commit "unknown")
 find_program(GIT git)
 if(GIT)
-  execute_process(COMMAND "${GIT}" -C "${REPO}" rev-parse --short=8 HEAD
+  # Players of one version meet by this text, so it is the same on every platform: always eight
+  # characters (git writes more in a clone that knows more commits), and also where the checkout
+  # belongs to another user, as in a container.
+  execute_process(COMMAND "${GIT}" -c "safe.directory=*" -C "${REPO}" rev-parse HEAD
                   OUTPUT_VARIABLE head RESULT_VARIABLE failed OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
   if(NOT failed AND head)
-    set(commit "${head}")
+    string(SUBSTRING "${head}" 0 8 commit)
     # Changes to the port's own files only: the games' trees change all the time beside it.
-    execute_process(COMMAND "${GIT}" -C "${REPO}" status --porcelain --untracked-files=no -- port
+    execute_process(COMMAND "${GIT}" -c "safe.directory=*" -C "${REPO}" status --porcelain --untracked-files=no -- port
                     OUTPUT_VARIABLE changes ERROR_QUIET)
     if(changes)
       set(commit "${commit}-dirty")

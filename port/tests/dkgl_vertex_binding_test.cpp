@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Host regression for the SDK 0.5 capture/replay workaround. No GPU needed.
-#include "renderer/dkgl/vertex_bind_compat.h"
+#include "polaris/backends/dkgl/vertex_bind_compat.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdio>

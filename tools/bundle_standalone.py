@@ -12,7 +12,7 @@ OUT (launcher/src-tauri/resources/openrac for an installer) gets:
   STANDALONE                 what this is and what it was made from
   tools/, extractor/            the set-up and the level tools, as they are here
                              (tools/openrac_common with them: they import it)
-  port/enhanced/lighting/profiles  authored lighting settings, emission catalogs and moby seeds
+  port/polaris/enhanced/lighting/profiles  authored lighting settings, emission catalogs and moby seeds
   games/*/game.json          the catalogue the launcher lists
   progress/summary.json      how far each decompilation is
   launcher/actions.json      the player's actions only, writing to the
@@ -21,10 +21,11 @@ OUT (launcher/src-tauri/resources/openrac for an installer) gets:
                              the folder tools/build_port.py built into), with
                              the libraries beside it; on macOS each game is its
                              application bundle, apps/openrac-<id>/<title>.app.
-                             A Linux program goes without its debug info
+                             A Linux or macOS program goes without its debug info
                              (its symbols stay, for a crash report's backtrace):
-                             three quarters of its size, which every installer
-                             would compress and every player download.
+                             three quarters of its size on Linux, a fifth on
+                             macOS, which every installer would compress and
+                             every player download.
                              A Windows program goes with Microsoft's C++
                              runtime beside it, which a new Windows lacks
   python/                   a Python to run the tools (--python: an unpacked
@@ -51,15 +52,16 @@ import shutil
 import sys
 from pathlib import Path
 
-from openrac_common import files, paths, proc
+from openrac_common import files, games, paths, proc
 
 ROOT = paths.repo_root()
 
 
 def levels_format() -> int:
-    """The level export's format (extractor/port.py FORMAT), which names the check's stamp."""
+    """Ratchet & Clank's level export format, which names the check's stamp."""
     text = (ROOT / "extractor" / "port.py").read_text(encoding="utf-8")
-    return int(re.search(r"^FORMAT = (\d+)$", text, re.MULTILINE).group(1))
+    formats = json.loads(re.search(r"^GAME_FORMATS = (\{.*\})$", text, re.MULTILINE).group(1))
+    return formats.get("rac1", int(re.search(r"^FORMAT = (\d+)$", text, re.MULTILINE).group(1)))
 
 
 # What the level check writes once every level is whole, and Play waits for
@@ -90,9 +92,9 @@ KEEP += ("audio-recipe",)
 # game's, shared by its versions: each version's levels are <data>/port/<version>, which is also where
 # the program looks without --levels.
 LEVELS_ROOT = "{data}/port"
-# The programs carried when the build has them; the first is required.
-GAMES = ("openrac-rac1-pal", "openrac-rac1-ntsc", "openrac-rac1-pal1", "openrac-rac1-jp",
-         "openrac-rac2-ntsc", "openrac-rac2-pal", "openrac-rac2-ntsc2")
+# The programs carried when the build has them, every version a launcher carries on some system
+# (game.json "ship", openrac_common.games.shipped); the first is required.
+GAMES = tuple(f"openrac-{game}" for game in games.shipped())
 # The tools carried beside them when the build has them: the enhanced lighting's probe baker
 # (tools/build_port.py --probe-baker), Embree built into it, including its interior inference stage.
 TOOLS = ("openrac-enhanced-baker",)
@@ -104,8 +106,8 @@ STATES = tuple(f"{game}-states" for game in GAMES)
 # or Visual Studio installs them, and a player needs neither when they are beside the program.
 WINDOWS_RUNTIME = ("msvcp140.dll", "msvcp140_2.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 # Authored settings travel with the exporter, rather than depending on a source checkout.
-PROBE_PROFILES = "port/enhanced/lighting/profiles"
-WATER_PROFILES = "port/enhanced/water/profiles"
+PROBE_PROFILES = "port/polaris/enhanced/lighting/profiles"
+WATER_PROFILES = "port/polaris/enhanced/water/profiles"
 
 
 def levels_folder(key: str) -> str:
@@ -141,7 +143,7 @@ def point_at(args: list[str], levels: str) -> list[str]:
     return args[:at + 1] + [levels] + args[at + 2:]
 
 
-def player_actions(android: bool = False, android_games: set[str] | None = None) -> dict:
+def player_actions(android_games: set[str] | None = None) -> dict:
     """launcher/actions.json cut down to what works from a carried copy. ANDROID_GAMES: the
     games an APK carries (rac1-pal, ...); a Play for any other is not Android's there."""
     source = json.loads((ROOT / "launcher/actions.json").read_text())
@@ -224,17 +226,23 @@ def extractor_file(rel: Path) -> bool:
     return not rel.name.startswith("test_") and rel.suffix in (".py", ".tsv")
 
 
+# The first bytes of the programs strip_debug takes: ELF (Linux), 64-bit and universal Mach-O (macOS).
+STRIP_MAGICS = (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+
+
 def strip_debug(path: Path) -> bool:
-    """Drops the debug info of an ELF program (Linux), keeping its symbols; whether it did. A
-    program of another system, or no strip tool on the PATH, leaves the file as it is."""
+    """Drops the debug info of a Linux or macOS program, keeping its symbols; whether it did. On
+    macOS that is the debug map (the build's object file names), about a fifth of a game. A
+    Windows program, or no strip tool on the PATH, leaves the file as it is."""
     with path.open("rb") as f:
-        if f.read(4) != b"\x7fELF":
+        if f.read(4) not in STRIP_MAGICS:
             return False
     tool = shutil.which("llvm-strip") or shutil.which("strip")
     if tool is None:
         print(f"no strip tool: {path.name} keeps its debug info", file=sys.stderr)
         return False
-    proc.run([tool, "--strip-debug", path])
+    # -S: the debug info alone, in GNU, LLVM and Apple strip alike.
+    proc.run([tool, "-S", path])
     return True
 
 
@@ -247,6 +255,8 @@ def copy_games(build: Path, dest: Path, extra: tuple[str, ...] = ()) -> list[str
         apps = build / "apps" / game
         if any(apps.glob("*.app")):
             shutil.copytree(apps, dest / "apps" / game, symlinks=True, dirs_exist_ok=True)
+            for program in (dest / "apps" / game).glob("*.app/Contents/MacOS/*"):
+                strip_debug(program)
             carried.append(f"apps/{game}")
             continue
         # The program itself, not another one its name begins (openrac-rac2-ntsc2 for rac2-ntsc).
@@ -333,7 +343,9 @@ def main() -> int:
     files.copy_tree(ROOT / "port/tools/interface_runs", out / "port/tools/interface_runs",
                     lambda rel: rel.suffix == ".py" and not rel.name.startswith("test_"))
     files.copy_tree(ROOT / "port/tools/regress", out / "port/tools/regress",
-                    lambda rel: rel.name in {"card.py", "routes.py", "runner.py", "routes.json", "routes_rac2.json"})
+                    lambda rel: rel.name in {"card.py", "routes.py", "runner.py", "routes.json",
+                                             "routes_rac2.json", "routes_rac3.json", "routes_rac4.json",
+                                             "routes_rac5.json"})
     # Players have no decompilation headers. Carry the same validated typed fields the
     # checkout uses, or edits such as Novalis's moveSpeed would be ignored when packed.
     proc.run([sys.executable, ROOT / "extractor/pvar_layouts.py", "--export-layouts",
@@ -352,7 +364,7 @@ def main() -> int:
     (out / "launcher").mkdir(exist_ok=True)
     android_games = set(args.android_games.split(",")) if args.android and args.android_games else None
     (out / "launcher/actions.json").write_text(
-        json.dumps(player_actions(args.android, android_games), indent=2) + "\n")
+        json.dumps(player_actions(android_games), indent=2) + "\n")
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         if (ROOT / name).is_file():
             shutil.copy2(ROOT / name, out / name)

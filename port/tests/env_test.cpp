@@ -22,6 +22,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "check.h"
@@ -76,6 +77,7 @@ void put_variable(const char* name, const char* value) {
 
 // Checks that a flag read by `truth` is on for exactly the cases that say so.
 void check_truth(Truth truth, std::initializer_list<FlagCase> cases) {
+    // Every case is read on its own, so the failure line names the one that differs.
     for (const FlagCase& one : cases) {
         CHECK(env::reads_as_on(truth, one.value) == one.on);
     }
@@ -87,7 +89,7 @@ void test_the_values_are_read_once_at_the_first_read() {
     put_variable("OPENRAC_STRICT", "1x");
     put_variable("OPENRAC_DUMP_TEXTURE", "0x1A");
     put_variable("OPENRAC_SCRIPT_BUDGET_MS", "2.5");
-    put_variable("OPENRAC_GL_API", "vulkan");
+    put_variable("OPENRAC_HIDE_FORMATS", "bc");
     put_variable("OPENRAC_TRACE_MISSING", nullptr);
     put_variable("OPENRAC_SHOT_FROM", nullptr);
     const std::filesystem::path pack(u8"packs/\u4e2d\u6587/replacements");
@@ -97,11 +99,21 @@ void test_the_values_are_read_once_at_the_first_read() {
     put_variable("OPENRAC_PCSX2_TEXTURE_PACK", pack.c_str());
 #endif
     put_variable("OPENRAC_DUMP_TEXTURES", nullptr);
+    // For test_another_games_variable_is_ignored: one game's variable set, another's set to nothing.
+    put_variable("OPENRAC_CAMERA", "1,2,3,1,0,0");
+    put_variable("OPENRAC_COLL_TRACE", "");
     CHECK(env::flag(Var::Strict));
     CHECK(env::integer(Var::DumpTexture, -1) == 0x1A);
     CHECK(env::number(Var::ScriptBudgetMs, kNumberFallback) == 2.5);
-    CHECK(env::value(Var::GlApi) == "vulkan");
-    CHECK(std::strcmp(env::value(Var::GlApi)->data(), "vulkan") == 0);  // ends in a NUL, for C
+    CHECK(env::value(Var::HideFormats) == "bc");
+    const std::optional<std::string_view> hidden = env::value(Var::HideFormats);
+
+    // A value that is missing has failed the check above and has no end to read.
+    if (hidden) {
+        // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): checks the NUL C reads
+        CHECK(std::strcmp(hidden->data(), "bc") == 0);  // ends in a NUL, for C
+    }
+
     CHECK(!env::flag(Var::TraceMissing));
     CHECK(!env::value(Var::TraceMissing).has_value());
     CHECK(env::integer(Var::ShotFrom, kIntegerFallback) == kIntegerFallback);
@@ -110,16 +122,17 @@ void test_the_values_are_read_once_at_the_first_read() {
 
     // Changed after the first read: the program goes on with what it found.
     put_variable("OPENRAC_TRACE_MISSING", "1");
-    put_variable("OPENRAC_GL_API", "es");
+    put_variable("OPENRAC_HIDE_FORMATS", "astc");
     put_variable("OPENRAC_PCSX2_TEXTURE_PACK", "changed");
     CHECK(!env::flag(Var::TraceMissing));
-    CHECK(env::value(Var::GlApi) == "vulkan");
+    CHECK(env::value(Var::HideFormats) == "bc");
     CHECK(env::path(Var::Pcsx2TexturePack) == pack);
 }
 
 // Tests that a variable the port does not own is read again at each call.
 void test_a_system_variable_is_read_at_each_call() {
     constexpr const char* kName = "OPENRAC_ENV_TEST_SYSTEM_VARIABLE";
+
     put_variable(kName, nullptr);
     CHECK(!env::system_variable(kName).has_value());
     put_variable(kName, "first");
@@ -206,6 +219,8 @@ void test_a_decimal_integer_reads_as_strtoll() {
         {"abc", 0},
         {"99999999999999999999", std::numeric_limits<std::int64_t>::max()},
     };
+
+    // Each text reads as its expected integer, the fallback when it is not one.
     for (const NumberCase<std::int64_t>& one : cases) {
         CHECK(env::read_integer(one.value, kDecimal, kIntegerFallback) == one.expected);
     }
@@ -224,6 +239,8 @@ void test_a_hex_integer_reads_as_strtoul_did() {
         {"g", 0},
         {"-0", 0},
     };
+
+    // Each text reads as its expected integer in hexadecimal, the fallback when it is not one.
     for (const NumberCase<std::int64_t>& one : cases) {
         CHECK(env::read_integer(one.value, kHexadecimal, kIntegerFallback) == one.expected);
     }
@@ -244,12 +261,14 @@ void test_a_number_reads_as_strtod() {
         {"1e-3", 1e-3},
         {"abc", 0.0},
     };
+
+    // Each text reads as its expected number, the fallback when it is not one.
     for (const NumberCase<double>& one : cases) {
         CHECK(env::read_number(one.value, kNumberFallback) == one.expected);
     }
 }
 
-// Tests that the variables runtime/, platform/ and renderer/ read keep the readings their getenv
+// Tests that the variables runtime/, platform/ and polaris/ read keep the readings their getenv
 // calls had.
 void test_the_moved_variables_keep_their_readings() {
     const auto reads_as = [](Var var, Kind kind, Truth truth) {
@@ -259,21 +278,21 @@ void test_the_moved_variables_keep_their_readings() {
     CHECK(reads_as(Var::VulkanValidation, Kind::Flag, Truth::LeadingOne));
     CHECK(reads_as(Var::TraceMissing, Kind::Flag, Truth::Set));
     CHECK(reads_as(Var::TraceRelocation, Kind::Flag, Truth::Set));
-    CHECK(reads_as(Var::UiResidual, Kind::Flag, Truth::Set));
     CHECK(reads_as(Var::ShowMissing, Kind::Flag, Truth::Set));
     CHECK(reads_as(Var::NoPumpFiber, Kind::Flag, Truth::Set));
     CHECK(reads_as(Var::DumpTexture, Kind::Hex, Truth::NotAFlag));
     CHECK(reads_as(Var::Enhanced, Kind::Flag, Truth::One));
     CHECK(reads_as(Var::ProbeGi, Kind::Path, Truth::NotAFlag));
-    CHECK(reads_as(Var::GlApi, Kind::Text, Truth::NotAFlag));
+    CHECK(reads_as(Var::HideFormats, Kind::Text, Truth::NotAFlag));
     CHECK(reads_as(Var::Gpu, Kind::Text, Truth::NotAFlag));
-    CHECK(reads_as(Var::GlHideExtensions, Kind::Text, Truth::NotAFlag));
+    CHECK(reads_as(Var::HideFormats, Kind::Text, Truth::NotAFlag));
     CHECK(reads_as(Var::VulkanLibrary, Kind::Path, Truth::NotAFlag));
 }
 
 // Keeps Vulkan rendering threaded by default while retaining an explicit synchronous reference.
 void test_render_worker_is_on_unless_disabled() {
     const env::Variable& row = env::variable(Var::RenderThread);
+
     CHECK(row.kind == Kind::Flag);
     CHECK(row.truth == Truth::UnlessZero);
     CHECK(row.when_unset == "on (Vulkan)");
@@ -289,12 +308,14 @@ bool is_variable_name(std::string_view name) {
         return false;
     }
 
+    // Every character after the prefix is checked too; the prefix passes on its own.
     for (const char c : name) {
         // Upper snake case: capitals, digits and underscores only.
         if (!(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != '_') {
             return false;
         }
     }
+
     return true;
 }
 
@@ -302,6 +323,8 @@ bool is_variable_name(std::string_view name) {
 void test_the_table_is_in_order_and_complete() {
     std::string_view previous;
     std::size_t place = 0;
+
+    // Each row sits at its enumerator's place, after the row before, with a name and filled fields.
     for (const env::Variable& row : env::all()) {
         CHECK(static_cast<std::size_t>(row.var) == place);
         CHECK(&env::variable(row.var) == &row);
@@ -315,7 +338,11 @@ void test_the_table_is_in_order_and_complete() {
         previous = row.name;
         ++place;
     }
+
     CHECK(place == static_cast<std::size_t>(Var::Write) + 1);
+
+    // The launcher supplies the fallback name for the disc's online record.
+    CHECK(env::find("OPENRAC_PLAYER_NAME").has_value());
 
     // find takes the whole name, exactly.
     CHECK(!env::find("OPENRAC_NOT_A_VARIABLE").has_value());
@@ -334,6 +361,7 @@ std::filesystem::path debugging_page() {
 // variables" headings; the build's own (### Build-time) are not the program's and are left out.
 std::set<std::string> documented_variables(const std::filesystem::path& page) {
     std::ifstream file(page);
+
     CHECK(file.is_open());
     constexpr std::string_view kRowStart = "| `OPENRAC_";
 
@@ -343,6 +371,8 @@ std::set<std::string> documented_variables(const std::filesystem::path& page) {
     std::set<std::string> names;
     bool in_variables = false;
     std::string line;
+
+    // Reads the page line by line to its end.
     while (std::getline(file, line)) {
         // A heading of the page's own sections starts or ends the variables' part.
         if (line.starts_with("## ")) {
@@ -358,8 +388,10 @@ std::set<std::string> documented_variables(const std::filesystem::path& page) {
         }
 
         const std::size_t end = line.find('`', kNameStart);
+
         names.insert(line.substr(kNameStart, end - kNameStart));
     }
+
     return names;
 }
 
@@ -368,6 +400,7 @@ std::vector<std::string> lacking(
     const std::set<std::string>& names, const std::set<std::string>& others
 ) {
     std::vector<std::string> missing;
+
     std::ranges::set_difference(names, others, std::back_inserter(missing));
     return missing;
 }
@@ -376,6 +409,8 @@ std::vector<std::string> lacking(
 void test_debugging_md_documents_the_table() {
     const std::set<std::string> documented = documented_variables(debugging_page());
     std::set<std::string> in_table;
+
+    // Collects every name the table holds.
     for (const env::Variable& row : env::all()) {
         in_table.emplace(row.name);
     }
@@ -384,33 +419,19 @@ void test_debugging_md_documents_the_table() {
     // names against those readers rather than requiring an unrelated runtime migration.
     const auto root = debugging_page().parent_path().parent_path().parent_path();
     const std::pair<const char*, const char*> direct[] = {
-        {"OPENRAC_BETWEEN_PRESENT_COST", "port/game/common/frontend/interpolation.cpp"},
-        {"OPENRAC_NO_BETWEEN_WHEN_BEHIND", "port/game/common/frontend/interpolation.cpp"},
-        {"OPENRAC_PACING_COUNTS", "port/game/common/frontend/interpolation.cpp"},
-        {"OPENRAC_DK_LATE_ACQUIRE", "port/renderer/dkgl/dkgl_core.cpp"},
-        {"OPENRAC_DK_PASS_CUT", "port/renderer/dkgl/dkgl_core.cpp"},
-        {"OPENRAC_DK_PASS_STATS", "port/renderer/dkgl/dkgl_core.cpp"},
-        {"OPENRAC_DK_PASS_TIMING", "port/renderer/dkgl/dkgl_core.cpp"},
-        {"OPENRAC_DK_TIMING", "port/renderer/dkgl/dkgl_core.cpp"},
-        {"OPENRAC_DEPTH_FIRST", "port/scene/level_renderer.cpp"},
-        {"OPENRAC_RASTER_GRAPH", "port/renderer/frame/raster_pass.cpp"},
+        {"OPENRAC_DK_LATE_ACQUIRE", "port/polaris/backends/dkgl/dkgl_core.cpp"},
+        {"OPENRAC_DK_PASS_CUT", "port/polaris/backends/dkgl/dkgl_core.cpp"},
+        {"OPENRAC_DK_PASS_STATS", "port/polaris/backends/dkgl/dkgl_core.cpp"},
+        {"OPENRAC_DK_PASS_TIMING", "port/polaris/backends/dkgl/dkgl_core.cpp"},
+        {"OPENRAC_DK_TIMING", "port/polaris/backends/dkgl/dkgl_core.cpp"},
         {"OPENRAC_TEST_LOGS", "port/game/common/test_logs.h"},
-        {"OPENRAC_TICK_PHASES", "port/game/common/frontend/tick_phases.h"},
-        {"OPENRAC_DK_RENDER_THREAD", "port/game/common/frontend/interpolation.cpp"},
         {"OPENRAC_RENDER_CORE", "port/game/common/frontend/interpolation.cpp"},
-        {"OPENRAC_LATE_IMAGE_REPEAT_SKIP", "port/game/common/frontend/frame.cpp"},
-        {"OPENRAC_AUDIO_TRACE", "port/game/common/frontend/world.cpp"},
-        {"OPENRAC_FRAME_CAP_FROM_HANDOFF", "port/game/common/frontend/interpolation.cpp"},
-        {"OPENRAC_IMAGE_SENDS_FIXTURE", "port/game/common/frontend/frame.cpp"},
         {"OPENRAC_POOL_CORES", "port/common/parallel.cpp"},
         {"OPENRAC_POOL_THREADS", "port/common/parallel.cpp"},
         {"OPENRAC_POOL_STATS", "port/common/parallel.cpp"},
         {"OPENRAC_PC_SAMPLES", "port/common/sampler.cpp"},
+        {"OPENRAC_PC_STACKS", "port/common/sampler.cpp"},
         {"OPENRAC_MALLOC_TRIM", "port/game/common/main.cpp"},
-        {"OPENRAC_POSE_ASYNC", "port/game/common/frontend/frame.cpp"},
-        {"OPENRAC_POSE_REFERENCE", "port/scene/moby_pose.cpp"},
-        {"OPENRAC_POSE_VERIFY", "port/scene/moby_pose.cpp"},
-        {"OPENRAC_IMAGE_OWNER_TRACE", "port/game/common/frontend/frame.cpp"},
         {"OPENRAC_SWITCH_CPU_MHZ", "port/platform/switch/clocks.cpp"},
         {"OPENRAC_SWITCH_GPU_MHZ", "port/platform/switch/clocks.cpp"},
         {"OPENRAC_SWITCH_MEM_MHZ", "port/platform/switch/clocks.cpp"},
@@ -418,19 +439,12 @@ void test_debugging_md_documents_the_table() {
         {"OPENRAC_SWITCH_CLOCK_KEEP", "port/platform/switch/clocks.cpp"},
         {"OPENRAC_SWITCH_CLOCK_EXPECT", "port/platform/switch/clocks.cpp"},
         {"OPENRAC_TICK_RATE_60", "port/game/common/program/vsync.cpp"},
-        {"OPENRAC_LATE_IMAGE_REPEAT_STRICT", "port/game/common/frontend/frame.cpp"},
-        {"OPENRAC_DK_COUNTERS", "port/renderer/dkgl/dkgl_core.cpp"},
-        {"OPENRAC_DK_COMPRESSION", "port/renderer/dkgl/dkgl_core.cpp"},
-        {"OPENRAC_DK_ZCULL", "port/renderer/dkgl/dkgl_core.cpp"},
-        {"OPENRAC_DK_SELFTEST", "port/scene/level_renderer.cpp"},
-        {"OPENRAC_DK_WORKER_SUBMIT", "port/renderer/dkgl/dkgl_core.cpp"},
-        {"OPENRAC_DK_TILE_FIT", "port/renderer/dkgl/dkgl_core.cpp"},
-        {"OPENRAC_DK_TWINS_OFF", "port/renderer/dkgl/dkgl_gl.cpp"},
-        {"OPENRAC_PACKED_VERTICES", "port/scene/level_instances.cpp"},
-        {"OPENRAC_TICK_FRAME_PACING_REFERENCE", "port/game/common/frontend/interpolation.cpp"},
-        {"OPENRAC_EVEN_PRESENT", "port/game/common/frontend/interpolation.cpp"},
-        {"OPENRAC_FRAME_GRAPH", "port/game/common/frontend/interpolation.cpp"},
-        {"OPENRAC_PACING_RING", "port/game/common/frontend/interpolation.cpp"},
+        {"OPENRAC_DK_COUNTERS", "port/polaris/backends/dkgl/dkgl_core.cpp"},
+        {"OPENRAC_DK_COMPRESSION", "port/polaris/backends/dkgl/dkgl_core.cpp"},
+        {"OPENRAC_DK_ZCULL", "port/polaris/backends/dkgl/dkgl_core.cpp"},
+        {"OPENRAC_DK_WORKER_SUBMIT", "port/polaris/backends/dkgl/dkgl_core.cpp"},
+        {"OPENRAC_DK_TILE_FIT", "port/polaris/backends/dkgl/dkgl_core.cpp"},
+        {"OPENRAC_DK_TWINS_OFF", "port/polaris/backends/dkgl/dkgl_gl.cpp"},
     };
     for (const auto& [name, path] : direct) {
         std::ifstream file(root / path);
@@ -442,10 +456,15 @@ void test_debugging_md_documents_the_table() {
 
     // Each difference is named, so that the failure says which row to write or remove.
     const std::vector<std::string> undocumented = lacking(in_table, documented);
+
+    // Names each table row the page lacks.
     for (const std::string& name : undocumented) {
         std::fprintf(stderr, "env: DEBUGGING.md has no row for %s\n", name.c_str());
     }
+
     const std::vector<std::string> unknown = lacking(documented, in_table);
+
+    // Names each documented variable the table lacks.
     for (const std::string& name : unknown) {
         std::fprintf(
             stderr, "env: DEBUGGING.md documents %s, which the table lacks\n", name.c_str()
@@ -456,8 +475,108 @@ void test_debugging_md_documents_the_table() {
     CHECK(unknown.empty());
 }
 
+// Tests that a variable is ignored only when it is set and other games alone read it.
+void test_another_games_variable_is_ignored() {
+    const env::Variable& camera = env::variable(Var::Camera);
+
+    CHECK(env::read_by(camera, "rac1"));
+    CHECK(!env::read_by(camera, "rac2"));
+    // Names are compared whole.
+    CHECK(!env::read_by(camera, "rac"));
+    CHECK(!env::read_by(camera, "rac10"));
+
+    const env::Variable& play_trace = env::variable(Var::PlayTrace);
+
+    CHECK(!env::read_by(play_trace, "rac1"));
+    CHECK(env::read_by(play_trace, "rac2"));
+    CHECK(env::read_by(play_trace, "rac3"));
+
+    // The shared code's variables are every game's.
+    CHECK(env::read_by(env::variable(Var::Teleport), "rac2"));
+
+    // main set the camera, and the collision trace to the empty string, before the first read.
+    CHECK(env::ignored_by("rac1").empty());
+    CHECK(env::ignored_by("rac2") == std::vector<Var>{Var::Camera});
+}
+
+// Returns the short names of the games whose code under port/game names the variable `name`, and
+// "common" for the shared code there. A folder is a game's or a version's ("rac2", "rac2-pal").
+std::set<std::string> games_naming(
+    const std::vector<std::pair<std::string, std::string>>& sources, std::string_view name
+) {
+    const std::string quoted = '"' + std::string(name) + '"';
+    std::set<std::string> games;
+
+    // Each file that names the variable adds its game.
+    for (const auto& [game, text] : sources) {
+        // The C names a variable by its string.
+        if (text.find(quoted) != std::string::npos) {
+            games.insert(game);
+        }
+    }
+
+    return games;
+}
+
+// Tests that the games a row names are the ones whose code reads the variable, so that a port of
+// another game that starts to read it is not told that it does nothing.
+void test_the_games_of_a_row_are_its_readers() {
+    const std::filesystem::path root =
+        std::filesystem::path(__FILE__).parent_path().parent_path() / "game";
+    std::vector<std::pair<std::string, std::string>> sources;
+
+    // Every C and C++ file of the games, with the game its first folder names.
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
+        const std::string kind = entry.path().extension().string();
+
+        // Tables, pages and pictures read no variable.
+        if (kind != ".c" && kind != ".cpp" && kind != ".h") {
+            continue;
+        }
+
+        const std::string folder = entry.path().lexically_relative(root).begin()->string();
+        std::ifstream file(entry.path(), std::ios::binary);
+
+        sources.emplace_back(
+            folder.substr(0, folder.find('-')),
+            std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>())
+        );
+    }
+
+    CHECK(!sources.empty());
+
+    // Each row that names games names all of them, and no other.
+    for (const env::Variable& row : env::all()) {
+        // The shared code's variables are not checked.
+        if (row.games.empty()) {
+            continue;
+        }
+
+        std::string readers;
+
+        // The set is in order, as the rows write the names.
+        for (const std::string& game : games_naming(sources, row.name)) {
+            readers += (readers.empty() ? "" : " ") + game;
+        }
+
+        // The failure names the row to change.
+        if (readers != row.games) {
+            std::fprintf(
+                stderr,
+                "env: %s is read by \"%s\", its row in env.cpp says \"%s\"\n",
+                std::string(row.name).c_str(),
+                readers.c_str(),
+                std::string(row.games).c_str()
+            );
+        }
+
+        CHECK(readers == row.games);
+    }
+}
+
 // Runs the tests in the order they are written; false when one threw.
 bool run_tests() {
+    // A test that throws is reported as a failure, not let out of main.
     try {
         test_the_values_are_read_once_at_the_first_read();
         test_a_system_variable_is_read_at_each_call();
@@ -475,6 +594,8 @@ bool run_tests() {
         test_render_worker_is_on_unless_disabled();
         test_the_table_is_in_order_and_complete();
         test_debugging_md_documents_the_table();
+        test_another_games_variable_is_ignored();
+        test_the_games_of_a_row_are_its_readers();
         return true;
     } catch (const std::exception& failure) {
         std::fprintf(stderr, "env: %s\n", failure.what());

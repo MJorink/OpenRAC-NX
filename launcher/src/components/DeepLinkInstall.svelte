@@ -80,6 +80,8 @@
     trustTicked = false;
     await apply();
   }
+  /** One of them can never be installed here: there is nothing above to fix. */
+  const unfit = $derived(plan?.incompatible.some((i) => !i.action) ?? false);
   const failedName = $derived.by(() => {
     const id = changeSet.result?.failed?.modId;
 
@@ -129,7 +131,7 @@
 <svelte:window {onkeydown} />
 
 {#if shown}
-  <div class="overlay" role="presentation" use:modal>
+  <div class="overlay" role="presentation" {@attach modal}>
     <button class="backdrop" onclick={close} tabindex="-1" aria-label={T.closeAria}></button>
     <div
       class="modal rise"
@@ -154,29 +156,51 @@
             <Icon name="warn" size={16} /><span>{modErrorText(changeSet.error)}</span>
           </p>
           <details class="more">
-            <summary>{T.copyDetails}</summary><code>{changeSet.error.detail}</code>
+            <summary>{T.details}</summary><code>{changeSet.error.detail}</code>
           </details>
         {:else if plan && (changeSet.phase === "ready" || changeSet.phase === "applying" || changeSet.phase === "done")}
-          <section>
-            <h3>{T.picked}</h3>
-            <ul class="mods">
-              {#each picked as m (m.id)}
-                <li>
-                  <span class="name"
-                    >{line(m)}{#if m.author}<span class="dim by">{T.by} {m.author}</span
-                      >{/if}<TrustLabel trust={m.trust} /></span
-                  >
-                  {#if changeSet.phase !== "ready" && changeSet.progress[m.id]}
-                    {@const s = STEP_LABEL[changeSet.progress[m.id] ?? "waiting"]}
-                    <span class={`pill ${s.tone}`}>{s.text}</span>
-                  {:else if !plan.install.some((x) => x.id === m.id)}
-                    <span class="dim">{T.alreadyHave}</span>
-                  {/if}
-                </li>
-              {/each}
-              {#each packs as m (m.id)}<li><span>{line(m)}</span></li>{/each}
-            </ul>
-          </section>
+          {#if changeSet.phase === "done" && changeSet.result}
+            {const r = $derived(changeSet.result)}
+            <!-- What it came to goes first: on a phone the lists alone fill the window. -->
+            <div class="result" role="status" {@attach (el) => el.scrollIntoView({ block: "end" })}>
+              <div class={r.failed ? "error" : "ok"}>
+                <strong>
+                  {appliedText(r.done.length, plan.install.length + plan.packs.length, failedName)}
+                </strong>
+                {#if r.failed}<span>{modErrorText(r.failed)}</span>{/if}
+              </div>
+              {#if r.failed && r.failed.detail !== modErrorText(r.failed)}
+                <details class="more">
+                  <summary>{T.details}</summary><code>{r.failed.detail}</code>
+                </details>
+              {/if}
+              {#if r.backup}<p class="note">{T.backedUp}</p>{/if}
+            </div>
+          {/if}
+          {#if picked.length + packs.length > 0}
+            <section>
+              <h3>{T.picked}</h3>
+              <ul class="mods">
+                {#each picked as m (m.id)}
+                  <li>
+                    <span class="name">
+                      {line(m)}{#if m.author}<span class="dim by">
+                          {T.by}
+                          {m.author}
+                        </span>{/if}<TrustLabel trust={m.trust} />
+                    </span>
+                    {#if changeSet.phase !== "ready" && changeSet.progress[m.id]}
+                      {const s = $derived(STEP_LABEL[changeSet.progress[m.id] ?? "waiting"])}
+                      <span class={`pill ${s.tone}`}>{s.text}</span>
+                    {:else if !plan.install.some((x) => x.id === m.id)}
+                      <span class="dim">{T.alreadyHave}</span>
+                    {/if}
+                  </li>
+                {/each}
+                {#each packs as m (m.id)}<li><span>{line(m)}</span></li>{/each}
+              </ul>
+            </section>
+          {/if}
 
           {#if also.length > 0}
             <section>
@@ -186,14 +210,14 @@
                   <li>
                     <span class="name">{line(m)}<TrustLabel trust={m.trust} /></span>
                     {#if changeSet.phase !== "ready" && changeSet.progress[m.id]}
-                      {@const s = STEP_LABEL[changeSet.progress[m.id] ?? "waiting"]}
+                      {const s = $derived(STEP_LABEL[changeSet.progress[m.id] ?? "waiting"])}
                       <span class={`pill ${s.tone}`}>{s.text}</span>
                     {:else if m.requiredBy.length > 0}
-                      <span class="dim"
-                        >{neededBy(
+                      <span class="dim">
+                        {neededBy(
                           m.requiredBy.map((id) => all.find((x) => x.id === id)?.name ?? id),
-                        )}</span
-                      >
+                        )}
+                      </span>
                     {/if}
                   </li>
                 {/each}
@@ -213,10 +237,10 @@
                         checked={changeSet.ticked.includes(o.id)}
                         onchange={() => void toggle(o.id)}
                       />
-                      <span
-                        ><strong>{o.name}</strong> <span class="dim">{offeredBy(o.by)}</span><br
-                        />{o.description}</span
-                      >
+                      <span>
+                        <strong>{o.name}</strong> <span class="dim">{offeredBy(o.by)}</span><br
+                        />{o.description}
+                      </span>
                     </label>
                   {/each}
                 </section>
@@ -252,10 +276,10 @@
               <div class="block" role="alert">
                 <span>{conflictText(c.name, c.withName, c.reason)}</span>
                 {#if c.action}
-                  {@const a = c.action}
-                  <button class="small" onclick={() => void fix(a)}
-                    >{replaceWith(c.withName, c.name)}</button
-                  >
+                  {const a = $derived(c.action)}
+                  <button class="small" onclick={() => void fix(a)}>
+                    {replaceWith(c.withName, c.name)}
+                  </button>
                 {/if}
               </div>
             {/each}
@@ -266,20 +290,11 @@
               <div class="block" role="alert">
                 <span>{whyText(i.name, i.why)}</span>
                 {#if i.action && fixLabel(i.action)}
-                  {@const a = i.action}
+                  {const a = $derived(i.action)}
                   <button class="small" onclick={() => void fix(a)}>{fixLabel(a)}</button>
                 {/if}
               </div>
             {/each}
-          {/if}
-
-          {#if changeSet.phase === "done" && changeSet.result}
-            {@const r = changeSet.result}
-            <p class={r.failed ? "error" : "ok"} role="status">
-              {appliedText(r.done.length, plan.install.length + plan.packs.length, failedName)}
-            </p>
-            {#if r.failed}<p class="muted">{modErrorText(r.failed)}</p>{/if}
-            {#if r.backup}<p class="note">{T.backedUp}</p>{/if}
           {/if}
         {/if}
       </div>
@@ -288,25 +303,25 @@
         {#if changeSet.phase === "done"}
           <button class="ghost" onclick={close}>{T.backToMods}</button>
           {#if changeSet.result?.failed}
-            {@const f = changeSet.result.failed}
-            {#if f.action?.type === "retry"}<button class="ghost" onclick={() => void apply()}
-                >{T.retry}</button
-              >{/if}
+            {const f = $derived(changeSet.result.failed)}
+            {#if f.action?.type === "retry"}<button class="ghost" onclick={() => void apply()}>
+                {T.retry}
+              </button>{/if}
           {/if}
           <button class="primary" onclick={() => void play()}>{T.play}</button>
         {:else if changeSet.phase === "error"}
           <button class="ghost" onclick={close}>{T.cancel}</button>
           {#if changeSet.error?.action && fixLabel(changeSet.error.action)}
-            {@const a = changeSet.error.action}
+            {const a = $derived(changeSet.error.action)}
             <button class="primary" onclick={() => void fix(a)}>{fixLabel(a)}</button>
           {/if}
         {:else}
-          {#if plan?.blocked}<span class="dim grow">{T.blocked}</span>{/if}
-          <button class="ghost" disabled={changeSet.phase === "applying"} onclick={close}
-            >{T.cancel}</button
-          >
+          {#if plan?.blocked && !unfit}<span class="dim grow">{T.blocked}</span>{/if}
+          <button class="ghost" disabled={changeSet.phase === "applying"} onclick={close}>
+            {T.cancel}
+          </button>
           {#if plan?.action?.type === "switchToDev"}
-            {@const a = plan.action}
+            {const a = $derived(plan.action)}
             <button class="primary" onclick={() => void fix(a)}>{T.switchToDev}</button>
           {:else}
             <button
@@ -553,6 +568,28 @@
 
   .block {
     justify-content: space-between;
+  }
+
+  .result {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .result .error {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    line-height: 1.45;
+  }
+
+  .result .error span {
+    color: var(--text);
+  }
+
+  .result summary {
+    font-size: 0.8125rem;
+    color: var(--soft);
   }
 
   .ok {

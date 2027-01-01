@@ -1,0 +1,9 @@
+# Rows of hand/units.tsv the tool cannot write (port/trespasser/translator/links/variant_units_rac4.py): written by hand, the same columns.
+func_L14_004AEEB8	#include "../levels/shared/L02_00493F80.c" func_L02_00493F80=func_L14_004AEEB8 func_L00_006AB580=func_L01_004C09C0 func_00544188=func_L14_0054F548
+func_L01_005BE8A0	extern s32 D_L01_0021EDE0; extern s32 func_00490968(s32); s32 func_L01_005BE8A0(s32 type) { s32 count = D_L01_0021EDE0, entry; D_L01_0021EDE0 = -1; entry = func_00490968(type); D_L01_0021EDE0 = count; return entry; }
+func_0013C478	core_13C478.c
+func_00414F48	#include "../levels/shared/L01_003DE2E0.c" func_L01_003DE2E0=func_00414F48
+func_L01_00690E20	extern s32 func_L01_00690E20(const u8 *hero); s32 func_L01_00690E20(const u8 *hero) { return *(const s32 *)(hero + 0x2F14); }
+func_L01_0052E4C8	extern u8 D_L01_003B3AF0[], D_L01_003B3B70[]; extern u8 *D_L01_0022FEA0[]; void func_L01_0052E4C8(void); void func_L01_0052E4C8(void) { D_L01_0022FEA0[2] = D_L01_003B3B70; D_L01_0022FEA0[1] = D_L01_003B3AF0; }
+func_L01_00586400	typedef struct { s32 id, value; } variant_entry; extern s32 D_L01_0021EBE0; extern variant_entry D_L01_0026A518[]; variant_entry *func_L01_00586400(s32 id); variant_entry *func_L01_00586400(s32 id) { s32 i; for (i = 0; i < D_L01_0021EBE0; i++) if (D_L01_0026A518[i].id == id) return &D_L01_0026A518[i]; return 0; }
+func_L01_00659100	overlay_659100.c

@@ -96,6 +96,25 @@ not the hero.
 table; its grain machine ticks at 240 Hz; SPU2 has 48 voices. Its voice
 stealing policy is not reversed.
 
+**How loud 989snd plays**, read in the `989snd.irx` of the four games' discs (NTSC-U; PAL for the third) and measured
+in PCSX2 for the first three. What our sound engine does with it is in
+[docs/taunter/PROGRESS.md](../../taunter/PROGRESS.md#the-console-s-levels).
+
+| | RAC1, RAC2 | RAC3 | RAC4 |
+|---|---|---|---|
+| A sound's, a tone's and a group's volume | squared | squared | squared |
+| The pan | squared with them: half the power in the middle | not squared: the same power everywhere | as RAC3 |
+| A stream's envelope (ADSR1, ADSR2) | 0x000F or 0x080F, 0x1FC0: holds at 16,383 of 32,767, half | 0x080F, 0x1FC0: the same | 0x88FF, 0x9FC6: full |
+
+- A stream has one voice, panned like a tone, so it is in the middle and loses there what a tone does. With flag 0x20
+  a mono one has two, hard left and hard right, each at full volume: all of RAC1's have it. A pair of files is one
+  voice on each side too. RAC2's and RAC3's speech has neither.
+- A stream's own volume and its group's are squared as well.
+- The sound of a movie has the envelope 0x000F, 0x1FC0 in all four, and a volume group: 5 in RAC1.
+- RAC2, RAC3 and RAC4 have four duckers (command 0x60): while a group is heard, others go down. RAC2 and RAC3 set one:
+  under a message during play (group 6) the groups 0, 1, 3, 4 and 5 go to 0.4, squared, in 16 steps at 60 Hz. RAC1's
+  library has none. See [the games' own ducking](../../taunter/PROGRESS.md#after-the-merge-the-games-own-ducking).
+
 ## 5. What triggers sounds
 
 | Path | Data |

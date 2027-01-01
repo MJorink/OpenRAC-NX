@@ -2,7 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ActionView, GameView, VersionView } from "./api";
 import { acceptWarning, extractorError, forgetWarning, jobs } from "./app.svelte";
-import { isBuilt, isPlaying, playerState, rebuildSteps, updateStep } from "./player.svelte";
+import {
+  hasPort,
+  isBuilt,
+  isPlaying,
+  playerState,
+  rebuildSteps,
+  updateStep,
+} from "./player.svelte";
 import type { Job } from "./queue";
 
 const version = { key: "rac1/pal", game: "rac1" } as VersionView;
@@ -79,7 +86,7 @@ function gameOf(v: VersionView): GameView {
   return {
     id: "rac1",
     versions: [v],
-    install: { compiled: false, extracted },
+    install: { compiled: false, extracted, place: { place: null, missing: false } },
   } as unknown as GameView;
 }
 
@@ -126,6 +133,36 @@ describe("rebuild", () => {
   });
 });
 
+describe("a game that is not ready yet", () => {
+  // core/src/actions.rs (hold_back) leaves its Play planned, its port's steps gone.
+  const v = versionWith([
+    step("play", { state: "planned", done: true, runnable: false }),
+    step("port-levels"),
+  ]);
+
+  it("can be set up, and is never offered to play or build", () => {
+    const fresh = { ...gameOf(v), install: null } as unknown as GameView;
+
+    expect(playerState(fresh, v)).toMatchObject({ kind: "set-up", primary: false });
+
+    const state = playerState(gameOf(v), v);
+
+    expect(state).toMatchObject({ kind: "unavailable", disabled: true });
+    expect(state.label).toBe("Not playable yet");
+    expect(hasPort(v)).toBe(false);
+  });
+
+  it("says nothing more when it is there to be found", () => {
+    const locked = { ...v, locked: true };
+
+    for (const install of [gameOf(v).install, null]) {
+      const game = { ...gameOf(v), install };
+
+      expect(playerState(game, locked)).toEqual(playerState(game, v));
+    }
+  });
+});
+
 describe("a set-up made before the game read the disc's files", () => {
   beforeEach(() => {
     jobs.list.length = 0;
@@ -153,6 +190,52 @@ describe("a set-up made before the game read the disc's files", () => {
   });
 });
 
+describe("an update together with levels to read", () => {
+  const blockers = ["needs a check of the levels (Check the levels)"];
+  const actions = [
+    step("disc-files", { done: true }),
+    step("port-build"),
+    step("port-rebuild"),
+    step("play", { done: true, runnable: false, blockers }),
+    step("port-levels"),
+    step("port-levels-check", { runnable: false }),
+  ];
+
+  beforeEach(() => {
+    jobs.list.length = 0;
+  });
+
+  it("is one press that says so, not one that starts the old build", () => {
+    const v = { ...versionWith(actions), portOutdated: true };
+
+    expect(playerState(gameOf(v), v)).toMatchObject({
+      kind: "levels",
+      label: "Update and play",
+      status: "Update ready",
+    });
+  });
+
+  it("asks for the levels alone without an update, or where nothing builds", () => {
+    const current = { ...versionWith(actions), portOutdated: false };
+    const noBuild = {
+      ...versionWith(actions.filter((a) => !a.id.endsWith("build"))),
+      portOutdated: true,
+    };
+
+    expect(playerState(gameOf(current), current).label).toBe("Get levels and play");
+    expect(playerState(gameOf(noBuild), noBuild).label).toBe("Get levels and play");
+  });
+
+  it("leaves a game that is ready to play its Play, with the notice beside it", () => {
+    const v = {
+      ...versionWith([step("play", { done: true }), step("port-rebuild")]),
+      portOutdated: true,
+    };
+
+    expect(playerState(gameOf(v), v).label).toBe("Play");
+  });
+});
+
 describe("a game this launcher can neither find nor build", () => {
   beforeEach(() => {
     jobs.list.length = 0;
@@ -172,7 +255,9 @@ describe("a game this launcher can neither find nor build", () => {
 
     expect(state.kind).toBe("blocked");
     expect(state.disabled).toBe(true);
-    expect(state.status).toBe("Needs a newer launcher");
+    expect(state.status).toBe("Not ready");
+    expect(state.label).toBe("Not ready");
+    expect(state.hint).toContain("on purpose");
   });
 
   it("is offered its build once the launcher has one", () => {

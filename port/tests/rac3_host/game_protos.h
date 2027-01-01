@@ -14,5 +14,33 @@ void func_003A6B90__game(gaddr a0);
 void func_L01_004AD768__game(gaddr a0);
 void func_L01_004B04D8__game(gaddr a0);
 void func_003D98C0__game(gaddr a0, int a1, int a2, int a3, float a4, float a5, float a6);
+/* The Hovership's steering step, which hovership.c wraps. */
+int func_L18_00352350__game(gaddr a0);
+/* The putting away of a crate a gun takes in, which returning_crates.c wraps. */
+void func_L01_0033D0E8__game(gaddr a0);
+/* The front end's text of a number (both copies), which sly_demo.c wraps. */
+int func_003823D0__game(int a0);
+int func_00381FF0__frontbin__game(int a0);
+/* The throwing of a broken moby's pieces, which crate_debris.c wraps. */
+void func_L01_00451FE0__game(
+    gaddr a0,
+    int a1,
+    gaddr a2,
+    float a3,
+    float a4,
+    float a5,
+    float a6,
+    int a7,
+    float a8,
+    float a9,
+    int a10,
+    int a11,
+    int a12,
+    int a13,
+    float a14,
+    float a15,
+    int a16,
+    int a17
+);
 
 #endif

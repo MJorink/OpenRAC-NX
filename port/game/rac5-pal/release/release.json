@@ -1,0 +1,62 @@
+{
+ "about": "What port/trespasser/translator/match/release_carry_rac5.py needs of this release besides the decompilation and the primary release's port, each with its evidence.",
+ "game": "rac5",
+ "id": "rac5-pal",
+ "version": "pal",
+ "primary": "rac5-ntsc",
+ "title": "Ratchet & Clank: Size Matters (PAL)",
+ "serial": "SCES_550.19",
+ "frame_rate": 50,
+ "frame_rate_why": "The release sets a PAL picture and waits for two vertical blanks as the primary does: 25 steps a second, which its own constants are for (rac5-sm-decomp, src/pal).",
+ "tables": "config/versions/pal",
+ "own_sources": "src/pal",
+ "modules_end_moved": -1024,
+ "modules_end_moved_why": "The game loads a module at the top of its heap, its file rounded up to 2,048 bytes, so each one ends 0x400 lower than in the USA release, whose heap ends that much later (seen in a run: the front end at 0x00FD6780). host/modules.c stops the program when a module is elsewhere.",
+ "names": {
+  "func_L00_00FB7B80": {
+   "offset": "0x021100",
+   "why": "no thing of the module: the round number that the PAL place of func_L00_00F99388 counts from to a byte of the data (0x020000 in the USA release)"
+  }
+ },
+ "defines": {
+  "RAC5_LETTER_BYTES": {
+   "is": "5u",
+   "why": "a letter's record in the fonts has a fifth byte, its height over the others' (MCPFONT_CharMetrics in rac5-sm-decomp, src/pal/boot/func_01E678A0.c)"
+  },
+  "RAC5_LANGUAGE_PAGE": {
+   "is": "0x00031390u",
+   "why": "D_PAL_FE_00031390, the languages of the front end's page, which only this release has (host/options.c)"
+  },
+  "RAC5_TEXT(number)": {
+   "is": "((number) + ((number) < 0x600 ? 0x1431 : (number) < 0x900 ? 0x123C : 0x1046))",
+   "why": "the numbers of the disc's texts (HUD/LOCALDAT.BIN) that the port uses: each has the same words in the five languages of both discs (0x1CA to 0x261, 0x6C6 to 0x77D and 0x9D3 to 0x9F8 of the USA release)"
+  }
+ },
+ "libraries": [
+  [
+   "func_L01_00DEE6E0",
+   "draw",
+   "rac5DrawShiftedRect",
+   "wrap",
+   "a rectangle half a pixel higher or lower: PAL's letters with accents, in small texts (host/shifted_letters.c)"
+  ],
+  [
+   "func_L01_00DF7BC0",
+   "draw",
+   "rac5DrawShiftedLetter",
+   "wrap",
+   "a letter of PAL's small texts: a button of the font is the player's key (host/shifted_letters.c)"
+  ],
+  [
+   "func_L01_00E7D6E8",
+   "input",
+   "rac5FindText",
+   "wrap",
+   "a text by its number: those that the disc lacks in Polish and Croatian are the port's (host/missing_texts.c)"
+  ]
+ ],
+ "libraries_why": "what the port answers for of the functions that only this release has",
+ "leave": {
+  "func_01EC0400": "not a function: __smakebuf's flag 0x400 beside the upper half of an address, read as one address"
+ }
+}

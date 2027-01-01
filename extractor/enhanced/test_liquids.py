@@ -183,5 +183,16 @@ class Rac3Liquids(unittest.TestCase):
             self.assertEqual(written["emission"], [0.75, 0.375, 0.0])
 
 
+class Rac4Liquids(unittest.TestCase):
+    def test_the_pvar_names_the_path_first(self):
+        gameplay = bytearray(rac3_gameplay(struct.pack("<iI4B", 1, 0, 0x10, 0x20, 0x30, 0x80), Rac3Liquids.POINTS))
+        gameplay[0x40:0x48], gameplay[0x5C:0x60] = gameplay[0x5C:0x64], gameplay[0x78:0x7C]
+        mobys = [moby(5, liquids.RAC3_SURFACE_CLASS, -1, 0, 253, 338, 197.6)]
+        with patch.object(liquids, "moby_instances", return_value=mobys):
+            found, = liquids.rac4_surfaces(SimpleNamespace(gameplay=bytes(gameplay)), None)
+        self.assertEqual((found["path"], found["colour"], len(found["points"])), (1, "10203080", 4))
+        self.assertAlmostEqual(found["points"][0][2], 191.8, places=4)
+
+
 if __name__ == "__main__":
     unittest.main()

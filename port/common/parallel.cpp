@@ -74,7 +74,7 @@ double ms_between(std::chrono::steady_clock::time_point a, std::chrono::steady_c
 //  - OPENRAC_POOL_CORES=N (Switch; N 0..3, 0 for none): N helpers, on the cores the process may
 //    use other than the creating thread's, highest first. A new Switch thread starts on its
 //    creator's core and stays there, so without this the pool's threads would only take turns
-//    with the game's. The render worker (OPENRAC_DK_RENDER_THREAD) takes the lowest such core, so
+//    with the game's. The render worker (OPENRAC_RENDER_THREAD) takes the lowest such core, so
 //    one helper takes the core it leaves free (mask 0x7: game 0 -> worker 1, helper 2; game 1 ->
 //    worker 0, helper 2); a second shares the worker's core.
 //  - OPENRAC_POOL_THREADS=N (0..3, any platform): N helpers wherever the system starts them, in

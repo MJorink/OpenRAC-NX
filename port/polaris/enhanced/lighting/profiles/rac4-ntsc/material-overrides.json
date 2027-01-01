@@ -1,0 +1,1092 @@
+{
+  "version": 1,
+  "overrides": [
+    {
+      "id": "emission-000",
+      "name": "lamp: level 01 terrain_0063",
+      "match": {
+        "texture_file_sha256": "f8fc9fb9eb5f4cc9ac088d3fd2f1fcb88c5f197cfc1fd5250d55cf427e287a5e"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.63,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-001",
+      "name": "lamp: level 01 tie_0017",
+      "match": {
+        "texture_file_sha256": "cb9af1466891fcc0449372069733b4e5d8b92d5474241219c5cb4285d0facea9"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "emission-002",
+      "name": "lamp: level 01 tie_0022",
+      "match": {
+        "texture_file_sha256": "1679c62fe198e9c4001e681929c8c9728b2ba44756bd956475327b26d73f5613"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.32,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-003",
+      "name": "lamp: level 01 tie_0026",
+      "match": {
+        "texture_file_sha256": "ebd09bcc6833b61eb8ac2a428f54982cbea25e0b0ac25453f08ca2b1b1f514f3"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.24,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-004",
+      "name": "lamp: level 01 tie_0041",
+      "match": {
+        "texture_file_sha256": "8b0ebb697cb7e57bedd0364201020250542fa8978bb8f79f438b5b246bc35555"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "emission-005",
+      "name": "lamp: level 01 tie_0047",
+      "match": {
+        "texture_file_sha256": "85a8de25616d5a820e8e0128d2ccb9972015a1e14c6db348011666a0b52e41f6"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.64,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-006",
+      "name": "screen: level 01 tie_0051",
+      "match": {
+        "texture_file_sha256": "c56a1d94244e4db6a3f70d9d58565bb7d80b76e0902223d9f8b6b6fc8ed4f421"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1
+        }
+      }
+    },
+    {
+      "id": "emission-007",
+      "name": "lamp: level 01 tie_0097",
+      "match": {
+        "texture_file_sha256": "8290504f04cd8b49edbc40d81645b59ca55c88605263be8e4e8ac0ac809132b4"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.49,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-008",
+      "name": "lamp: level 01 tie_0111",
+      "match": {
+        "texture_file_sha256": "34c09e883ce64771f0777b472ba3606940dfc9680e9c702be9fa0a438191adfc"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.5,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-009",
+      "name": "lamp: level 02 tie_0075",
+      "match": {
+        "texture_file_sha256": "918a901f21607f3572bc0d647d2b03e8024343a401fccfbc684ef144c5c44bd9"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.56,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-010",
+      "name": "lamp: level 05 shrub_0022",
+      "match": {
+        "texture_file_sha256": "1e5ec6d8f6d030c2ab173dddc7a7a0e1bc3ffbd7e5112c52bebba8dcba3f8261"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.2,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-011",
+      "name": "lamp: level 05 shrub_0025",
+      "match": {
+        "texture_file_sha256": "12224c974c831fcffd4e7fb6856d5b4de98a8a91e06dd80e2a5541485c091821"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.2,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-012",
+      "name": "lamp: level 05 shrub_0031",
+      "match": {
+        "texture_file_sha256": "04fc132095484a34368730f765575ec97b82721bcd6f7d34a3374effaf732ca3"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.19,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-013",
+      "name": "lamp: level 05 shrub_0032",
+      "match": {
+        "texture_file_sha256": "4ee029e3a4e07363106f45c3a75ad910fa8701478ff2590b23748f7a50687705"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.21,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-014",
+      "name": "lamp: level 05 terrain_0019",
+      "match": {
+        "texture_file_sha256": "6d07c2efee9756b542ddd2f81fb58b280850f85ba771a0a6a1cc1f180d4d2b47"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "emission-015",
+      "name": "lamp: level 05 tie_0013",
+      "match": {
+        "texture_file_sha256": "30beb04faa93533bf4d8a081165fa67d67006b79cbd247b553f55ad0a172d56c"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.2,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-016",
+      "name": "lamp: level 05 tie_0017",
+      "match": {
+        "texture_file_sha256": "9a2b515ae3d580a94ac5382a441df7eced20e936c02f5085e059b75e1cf7f385"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "emission-017",
+      "name": "screen: level 05 tie_0021",
+      "match": {
+        "texture_file_sha256": "72c05cb0dae3de57185653e44b3ee95b24deec3c4aa5ac8b667a8ebce1b54a66"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1
+        }
+      }
+    },
+    {
+      "id": "emission-018",
+      "name": "screen: level 05 tie_0022",
+      "match": {
+        "texture_file_sha256": "6d4abf507bd49d9c0d2bc2b738936f65da8f93e164f5611c37aeee101ffe512a"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1
+        }
+      }
+    },
+    {
+      "id": "emission-019",
+      "name": "lamp: level 05 tie_0081",
+      "match": {
+        "texture_file_sha256": "650dc3ed9cdbc45e054d4fbc60e3d4ea6f1493395f2d7890be7c2411f6d6abab"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.39,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-020",
+      "name": "lamp: level 05 tie_0101",
+      "match": {
+        "texture_file_sha256": "e9a3314fed9e31f5dd820901e2f1983437e90c5ad2e88448ecb0f60bc9a0f6b7"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.2,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-021",
+      "name": "lamp: level 05 tie_0114",
+      "match": {
+        "texture_file_sha256": "8a64480d6956fbe4781de73c2f83a69363c980a7b6032fea5598b14de3ed272e"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.2,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-022",
+      "name": "lamp: level 05 tie_0119",
+      "match": {
+        "texture_file_sha256": "df9e434fc2f84db1c141361ae499962071ccc35a58779ed47eac1cd13274c79b"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.64,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-023",
+      "name": "lamp: level 05 tie_0120",
+      "match": {
+        "texture_file_sha256": "62ba864f34c772a4dc028e8a2d7400d1d9feb9f46fbfdf85ac3660b08eb2ab7a"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.48,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-024",
+      "name": "lamp: level 06 tie_0028",
+      "match": {
+        "texture_file_sha256": "e5ca389cf03698feeb2fddcb7efe5cf47f6d69338b918029db1d9a665ae8d7dd"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.37,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-025",
+      "name": "lava: level 06 tie_0086",
+      "match": {
+        "texture_file_sha256": "7979572b1715f0ab1f8d79935c3500abb0112c098451ab5807c39dccc0b619a0"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1
+        }
+      }
+    },
+    {
+      "id": "emission-026",
+      "name": "lamp: level 07 shrub_0020",
+      "match": {
+        "texture_file_sha256": "a82c92f833ceb1d0f6c829d458784e3cc59d9e3f754767a7e664703d50a2eab0"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.65,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-027",
+      "name": "lamp: level 07 shrub_0021",
+      "match": {
+        "texture_file_sha256": "9d14bf7d216f2a5a5f8675812585887621bf4c78116c50656e476b61cb97283e"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "emission-028",
+      "name": "lamp: level 07 tie_0006",
+      "match": {
+        "texture_file_sha256": "b6b29e9c9a80ffd23f5df1de388d58dfda96d08448b6aa7e6e741144c8762cb5"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "emission-029",
+      "name": "lamp: level 07 tie_0036",
+      "match": {
+        "texture_file_sha256": "58a0517b036918ed7ac51a3e90da636e9fba305c95831d434f8a306f91f22878"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.35,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-030",
+      "name": "lamp: level 07 tie_0039",
+      "match": {
+        "texture_file_sha256": "6f701abc05158178f6f5fd91b5a25d539b27b811cb944789f0d6ace4cf220d22"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.3,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-031",
+      "name": "lamp: level 08 tie_0109",
+      "match": {
+        "texture_file_sha256": "01956a824032a085c4741b2b2885e4478fc335e26f81cd6ca6c830f96de6ea77"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.27,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-032",
+      "name": "lamp: level 08 tie_0110",
+      "match": {
+        "texture_file_sha256": "68cd293e34eae703d43f886ff1fb7ddce743d9415ce9dd38ddb0fa9df64b745c"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.75,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-033",
+      "name": "lava: level 10 terrain_0026",
+      "match": {
+        "texture_file_sha256": "3f5f924a3f9753581de6d9df994c6ed546a12da60a38c0bd9977a0f8007621b7"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-034",
+      "name": "lamp: level 10 tie_0003",
+      "match": {
+        "texture_file_sha256": "19655a7568f0136814562d76af159cffa485739048c34ca584c029517537b3fa"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "emission-035",
+      "name": "lamp: level 10 tie_0019",
+      "match": {
+        "texture_file_sha256": "67ef80f6e3c036c7ebc0a20abb910ca85abd6734394ba39c81ba28212276099a"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.38,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-036",
+      "name": "lamp: level 10 tie_0025",
+      "match": {
+        "texture_file_sha256": "5d87c8101bd95c9a6a45c5d64da5bbbe78bae12409b64ed6286600f58cc10bee"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-037",
+      "name": "lamp: level 10 tie_0036",
+      "match": {
+        "texture_file_sha256": "3c6b9fdf9c8b46d150428604797ef3c87a0f8f0032feb56740e9fe0df63ce8ec"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.23,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-038",
+      "name": "lamp: level 10 tie_0060",
+      "match": {
+        "texture_file_sha256": "7b46198d63454aefd85e9229f7c06aeeefb07f513c955a16da701940efc23941"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "emission-039",
+      "name": "lamp: level 11 tie_0053",
+      "match": {
+        "texture_file_sha256": "e6f2f24853d19fcbf00f54d2630414c616fbff80e6b51a6787f354ca0fdff17b"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "emission-040",
+      "name": "lamp: level 11 tie_0070",
+      "match": {
+        "texture_file_sha256": "4fca3866a099bd02f4766248c0ffdd311d11d8923410259156ffa31823d64684"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.58,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-041",
+      "name": "lamp: level 11 tie_0080",
+      "match": {
+        "texture_file_sha256": "bff291042b7420ba53cbb043e37a6b901d30317e0664925de14d58ea3151d345"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.72,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-042",
+      "name": "lamp: level 13 tie_0010",
+      "match": {
+        "texture_file_sha256": "8421ba0129e981f7dc0e39e1e7db9bef37d7a760a460624b8c44be0125d70c92"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.54,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-043",
+      "name": "lamp: level 13 tie_0037",
+      "match": {
+        "texture_file_sha256": "6989817fc1259ae31459d7d84a4a04b42734222dc779cd8bdcdc76896da17b98"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.3,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-044",
+      "name": "lamp: level 14 shrub_0003",
+      "match": {
+        "texture_file_sha256": "4800a02947c6b24477729a11603725796261f2f7b1f39688eb7550b8c83047da"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.41,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-045",
+      "name": "lamp: level 14 shrub_0019",
+      "match": {
+        "texture_file_sha256": "c8c3343e1fa1cca5d0c051394a1da26561053be9ce61184d124ace132c69f8f4"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.37,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-046",
+      "name": "lamp: level 14 shrub_0034",
+      "match": {
+        "texture_file_sha256": "27f1adf71354f67873f96f729b1aa7c7d861d99806d8f664489ca1fba7fc1bac"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "emission-047",
+      "name": "lamp: level 14 terrain_0019",
+      "match": {
+        "texture_file_sha256": "d22981971fbaffc29c15d606bb57a2b9fecf5ed82a32d8633845739d9452d61e"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.61,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-048",
+      "name": "lamp: level 14 terrain_0020",
+      "match": {
+        "texture_file_sha256": "7f6e073a9b3485f74b814555b7322237a1061f84cf632401d9f62a9e624ba1a5"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.33,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-049",
+      "name": "screen: level 14 terrain_0028",
+      "match": {
+        "texture_file_sha256": "fca4c42fda43c0a7f962a94762aaee10bcda9f430d1b4dddb1b74f8e7fad252b"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1
+        }
+      }
+    },
+    {
+      "id": "emission-050",
+      "name": "screen: level 14 terrain_0031",
+      "match": {
+        "texture_file_sha256": "252058e08811def33a931168f7fe3670a68656309613cc1218d0565999d3464b"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1
+        }
+      }
+    },
+    {
+      "id": "emission-051",
+      "name": "screen: level 14 terrain_0060",
+      "match": {
+        "texture_file_sha256": "6737beb09f5972cce7d7d79c3803e3a3bc18109925ecca97c20402c6729baf43"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1
+        }
+      }
+    },
+    {
+      "id": "emission-052",
+      "name": "lamp: level 14 tie_0028",
+      "match": {
+        "texture_file_sha256": "479e167be357279b38524bdfde1c77317f09ef12372b5e0db4da9f192f632802"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.52,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-053",
+      "name": "lamp: level 14 tie_0060",
+      "match": {
+        "texture_file_sha256": "2e36f2641619f9c02640988fbed7d1ae43897cd07114783439cd52313d494dae"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "emission-054",
+      "name": "screen: level 14 tie_0061",
+      "match": {
+        "texture_file_sha256": "941dd488213e2101bea41e3367a07243a2854bdb35f60233aecaf07d55246c69"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1
+        }
+      }
+    },
+    {
+      "id": "emission-055",
+      "name": "lamp: level 15 tie_0030",
+      "match": {
+        "texture_file_sha256": "200dba99e3c133dd885958673ce6f18901d1a1a34221a2d158484180099fcf0a"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.64,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-056",
+      "name": "lamp: level 15 tie_0073",
+      "match": {
+        "texture_file_sha256": "328225946abf3b03ab8cd5b2a07dcbbbc1469524ea1786c3efae58fed31062e8"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.5,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-057",
+      "name": "lamp: level 15 tie_0074",
+      "match": {
+        "texture_file_sha256": "5492f0c583cbba37da4f82bc6367ba02e7205882ae4583a82402033bb9bdf02b"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.48,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-058",
+      "name": "lamp: level 15 tie_0084",
+      "match": {
+        "texture_file_sha256": "5df3cd06e40b9f124ab0eb19f0e56db72d47c3cdfab4e546fe459ea2737334e9"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.58,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-059",
+      "name": "lamp: level 15 tie_0086",
+      "match": {
+        "texture_file_sha256": "54672788348bcf73c328168988754f3e98b983ed6b4c9a129e5e57524521554a"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.58,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-060",
+      "name": "lamp: level 41 tie_0003",
+      "match": {
+        "texture_file_sha256": "98ea33a70c36ad3e12e837befa15e76d07310e0a7fe89753ea0064ae0689e788"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "emission-061",
+      "name": "lamp: level 41 tie_0008",
+      "match": {
+        "texture_file_sha256": "e02cf7a4791f50643665584280adcb914a917b6aca78a5f9faf77fb848550c9e"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.32,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-062",
+      "name": "lamp: level 41 tie_0012",
+      "match": {
+        "texture_file_sha256": "ef8d4354eb9b5a516dc1b16cdbe450ec7ee6cbfc5078ff7a187825f78af955b7"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.24,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-063",
+      "name": "lamp: level 41 tie_0027",
+      "match": {
+        "texture_file_sha256": "6856a53c06f062f0022875b09d076d10a62fce27075de0bc002666a7cefed7a9"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "emission-064",
+      "name": "lamp: level 41 tie_0031",
+      "match": {
+        "texture_file_sha256": "1a227116047706648ce759a2ee3037af491592a3f8552c837d7cd3c5790a51ef"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.63,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-065",
+      "name": "lamp: level 41 tie_0060",
+      "match": {
+        "texture_file_sha256": "d2718ab619eee38ce8a5daa0d66135d350e4f61de3df71c7eb2b9f0f9cf6126b"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.49,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-066",
+      "name": "lamp: level 41 tie_0072",
+      "match": {
+        "texture_file_sha256": "95f797a763a0e4c3e35ce072689de67eb5a2b7329ced9e89e967e9eb513654e6"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.5,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-067",
+      "name": "lamp: level 45 tie_0013",
+      "match": {
+        "texture_file_sha256": "355f8fce2fb58341f02bc05740e669d28e34fa97c1043ed30f5c7c89c6512092"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.2,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-068",
+      "name": "lamp: level 45 tie_0026",
+      "match": {
+        "texture_file_sha256": "a420e7f80cea763c6f3a1de161dd80e07ac9c38725e2e499de85b88c1fd60a9e"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.2,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-069",
+      "name": "lamp: level 45 tie_0081",
+      "match": {
+        "texture_file_sha256": "bc0e1dea916add0a5765de93d99f4ed2b9fcecd3e80757bc44a60c548e87c92b"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.2,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-070",
+      "name": "lamp: level 46 tie_0021",
+      "match": {
+        "texture_file_sha256": "3916b2a71f4ff1c131476cf5314e5e259931f9e9bfef9533493cb2af5c860628"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.37,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-071",
+      "name": "lamp: level 46 tie_0035",
+      "match": {
+        "texture_file_sha256": "6a6e216112789795a5c342f26725b3088ed087ab5ba431bd5af922426aa6ac78"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.37,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-072",
+      "name": "lava: level 46 tie_0068",
+      "match": {
+        "texture_file_sha256": "7a3eb91d816765c9248a22d641751ebdf6f3de04c417c94e960a534c606b9c6e"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1
+        }
+      }
+    },
+    {
+      "id": "emission-073",
+      "name": "lamp: level 47 shrub_0021",
+      "match": {
+        "texture_file_sha256": "f827afbd89535621b1043fc6953724b11ff1b57049b63b88c7ff347429e4541d"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.63,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-074",
+      "name": "lamp: level 47 shrub_0022",
+      "match": {
+        "texture_file_sha256": "f725176c5b8173cd0a078454006b54d5c288fc5d1dde634ffda246f6d9ef616d"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "emission-075",
+      "name": "lamp: level 47 tie_0006",
+      "match": {
+        "texture_file_sha256": "3e8f7e7b70409716ecc81747776588505201a5b463e366d98098abfa998789e5"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "emission-076",
+      "name": "lamp: level 47 tie_0029",
+      "match": {
+        "texture_file_sha256": "a46ca4b741eca5d73b953d033b45682762a35c5466840d80bb1522f548cb7982"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "emission-077",
+      "name": "lamp: level 47 tie_0045",
+      "match": {
+        "texture_file_sha256": "aec942219bee5e4727a615b941a743c1bd8673bd763c275ea51fc089f1b61120"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2,
+          "vertex_colour": true
+        }
+      }
+    },
+    {
+      "id": "emission-078",
+      "name": "lava: level 50 terrain_0026",
+      "match": {
+        "texture_file_sha256": "3d4bf8e15a6695703c9f90b07f6439b0ab146b2a69ace01ca77ca50921393c33"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-079",
+      "name": "lamp: level 50 tie_0025",
+      "match": {
+        "texture_file_sha256": "e8d65670c2e557532928466fcf3ed8ef5b24042e993770afc9c58b1732fd4f18"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 1,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-080",
+      "name": "lamp: level 54 terrain_0020",
+      "match": {
+        "texture_file_sha256": "3b1fa162e4d824b6a7b18be648ac0362ea939feb00c717d5790768e18bda8a40"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.57,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-081",
+      "name": "lamp: level 54 tie_0024",
+      "match": {
+        "texture_file_sha256": "f8ab05fbd2f860b4b7aa865c24a3dd24680f990033664dcab72988ad8f593584"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.52,
+          "contrast": 2
+        }
+      }
+    },
+    {
+      "id": "emission-082",
+      "name": "lamp: PAL levels 01 terrain_0063, 05 tie_0119",
+      "match": {
+        "texture_file_sha256": "893f8fcb1593bf9aa1ca3e0111b3777503a0da86206310685df070fc0e757090"
+      },
+      "set": {
+        "emission": {
+          "runtime_intensity": 0.63,
+          "contrast": 2
+        }
+      }
+    }
+  ]
+}

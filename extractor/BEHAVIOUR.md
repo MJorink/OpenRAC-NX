@@ -2,7 +2,7 @@
 
 How a moby's behaviour is made in Ratchet & Clank (PAL), and where modders change it. Behaviour is
 modded through the mod SDK ([docs/port/MODS.md](../docs/port/MODS.md): native mods and Luau
-scripts on the port's hook points), never in the level editor: [OpenRAC Editor](https://github.com/OpenRAC/OpenRAC-Editor) edits levels and their data
+scripts on the port's hook points), never in the level editor: [OpenRAC Editor](https://git.openrac.dev/OpenRAC/openrac-editor) edits levels and their data
 (placements, pvars, volumes, paths, cameras, collision), and nothing in a level project runs game
 logic. The catalogue below is experimental: its names follow the decompilation and will change in
 the C++ refactor.
@@ -17,7 +17,7 @@ is the moby.** Everything else is in its state:
 
 | Part | Where | Example |
 |---|---|---|
-| header: position, rotation, scale, state byte (0x20), flags, class, animation (seq, frame) | `struct Moby`, [moby.h](../games/rac1/decomp/include/moby.h) | `moby->state = 1` |
+| header: position, rotation, scale, state byte (0x20), flags, class, animation (seq, frame) | `struct Moby`, [moby.h](../games/rac1/decomp/include/structs/moby.h) | `moby->state = 1` |
 | private variables (pvars) | `moby->pvars` (+0x78), a per-class struct from the level's gameplay file | `pv->rider`, `data->velocity` |
 | mode / state bits | `moby->state` is the class's own state machine (a `switch` on it); `flags` has engine bits | `moby->flags \|= 0x41` |
 | animation | `moby->seq`, `set_animation(moby, seq, frame, blend)` | `func_00213DE0` |

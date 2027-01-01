@@ -6,12 +6,11 @@ evaluation, the joint chain, and the attachment of one moby to another's
 joint. ReRAC read it from the NTSC-U code (`SCUS_971.99`) and checked it on
 every sequence of the 19 levels; OpenRAC's editor decodes the same data on
 PAL and poses classes with it
-([ASSETS.md](../../../games/rac1/decomp/docs/ASSETS.md#moby-skeletons-and-animations)).
+([ASSETS.md](../../../games/rac1/decomp/docs/game/assets.md#moby-skeletons-and-animations)).
 The data layout is in [MOBY.md](../formats/MOBY.md#6-sequences-and-frames).
 
-**Games.** RAC1. Wrench reads RAC2 and RAC3 frames with the same header and
-leaves Deadlocked's undecoded (**reference**); the evaluator is not measured
-in the sequels.
+**Games.** RAC1, and RAC4 in section 7. Wrench reads RAC2 and RAC3 frames
+with the same header (**reference**); their evaluator is not measured.
 
 ## 1. Functions (NTSC-U and PAL)
 
@@ -26,7 +25,7 @@ in the sequels.
 | Re-encode the current pose as a frame | 0x20EDE8 | `func_0020FC38` |
 | Animated bounding sphere | 0x20E098 | `moby_anim_sphere_lerp` `func_0020EEE8` |
 | Attach to a joint | 0x20CCA8 | `MobyAttachToJoint` `func_0020DAF8` |
-| Mark a joint chain / evaluate it | 0x210850 / 0x2109B8 | `moby_mark_joint_chain` `func_002116A0` / `moby_anim_eval_chain` `func_00211808` |
+| Mark a joint chain / evaluate it | 0x210850 / 0x2109B8 | `moby_mark_joint_chain` `func_002116A0` / `eval_marked_moby_joints` `func_00211808` |
 | Attach / detach a joint modifier | 0x20CB10 (level 01: 0x264370 / 0x2643E8) | `AttachManipulator` `func_0020D960` / `DetachManipulator` `func_0020D9D8` |
 
 No VU0 microprogram is involved: the code uses VU0 macro instructions inline.
@@ -130,6 +129,54 @@ the class joint list's second byte list. Users include Ratchet's blink, the
 vendor's hologram, the NPC head look-at (one shared function in every level,
 called by about 40 classes), searchlights and missile fins.
 
+## 7. Deadlocked (NTSC-U)
+
+Read from the decompiled code (**retail**); the data is in
+[LATER_GAMES.md](../formats/LATER_GAMES.md#28-skeletons-and-animation). The
+idea is RAC1's, with one time per animation instead of two keys.
+
+| Role | Function |
+|---|---|
+| Step, triggers, draw | `func_0046E728` |
+| Advance the time and the blends | `func_0046E470` |
+| Set a sequence, blending over N ticks | `func_0046F2B0` |
+| Add a layer over the pose / fade it out | `func_0046F100` / `func_0046F220` |
+| Local pose with layers and modifiers | `func_0046EBD0` |
+| Sequence into the pose / blended over it | `func_0046E9E8`, `func_0046DC80` / `func_0046EAC8`, `func_0046DEF8` |
+| Rest pose | `func_0046DAF8` |
+| Joint modifiers | `func_0046EE30` |
+| Joint chain | `func_0046E0E0` (VU0 0x738, 0x858) |
+| Pose × skeleton | `func_0046E2F0` (VU0 0xA40, 0xAA8) |
+| Keep the pose for a blend / blend it in | `func_0046FBA0`, `func_0046E810` / `func_0046E8A8` |
+| A joint's matrix, a joint's place | `func_0046F4F0`, `func_0046F4A8` |
+
+| Moby | Field |
+|---|---|
+| +0x24 | class |
+| +0x40 | sequence |
+| +0x44 | f32 time: the frame's number and how far to the next |
+| +0x48 | f32 speed in ticks (1; 0 stops; negative backwards) |
+| +0x4C | s16 the frame's ticks |
+| +0x4E | kept pose, when flag 4 is set |
+| +0x50 | layers: records of 0x20 bytes, the same fields from +0x00 (+0x40 here) on, the next at +0x10, the weight and its loss per tick at +0x18 and +0x1C |
+| +0x54 | sequence number |
+| +0x55 | flags: 0x02 went round or reached the end, 0x04 a kept pose, 0x10 hold at the end |
+| +0x57, +0x58 | joints, their matrices |
+| +0x5C | joint modifiers |
+| +0x6C | triggers |
+
+- **Time**: speed is added in ticks, over as many frames as it covers;
+  every frame has its own length. Past the last frame it goes round, or
+  stops on it with flag 0x10.
+- **Blend**: `func_0046F2B0` with 2 ticks or more keeps the present pose as
+  a layer that fades by 1/N a tick over the new sequence. A kept pose is
+  32 bytes a joint: rotation, scale and translation as s16, in the
+  sequences' units. Layers weigh w²(3 − 2w), and can be limited to the
+  joints of up to two of the class's joint lists.
+- **Local matrix, chain, post-scale**: section 5's, with the rotation divided
+  by its squared length, and what reaches the children told by the class
+  (parent byte bit 7), not by each scale record.
+
 ## Open
 
 - The main-loop tick rate (60 Hz assumed) and frame skipping.
@@ -137,7 +184,7 @@ called by about 40 classes), searchlights and missile fins.
   layers.
 - What classes 1 and 2 animate.
 - The trigger data block.
-- RAC2–RAC4: not measured.
+- RAC2 and RAC3: not measured.
 
 Sources: ReRAC (https://github.com/re-rac/rerac, ISC, Copyright (c) 2026
 ReRAC contributors), `docs/plan/moby_animation.md`,

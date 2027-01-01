@@ -376,6 +376,39 @@ struct ModSetting {
     bool is_default = false;
 };
 
+// What a setting of a loaded mod takes (openrac_mod_setting_info; Mod::mod_setting_info, since
+// 1.43).
+struct ModSettingInfo {
+    std::uint32_t type = OPENRAC_SETTING_BOOL;  // an OPENRAC_SETTING_* type
+    bool locked = false;                        // its mod keeps other mods from setting it
+    bool live = false;        // a value set counts at once, not from the game's next start
+    bool other_game = false;  // it is for another game, and cannot be set here
+    std::optional<double> minimum;
+    std::optional<double> maximum;
+    std::optional<double> step;
+    std::uint32_t max_length = 0;  // a string's most characters, 0 for no limit
+    std::uint32_t binds = 0;       // a keybind's most inputs
+    std::string fallback;          // its default, as ModSetting::value
+    std::string description;
+    std::string section;
+    std::vector<std::pair<std::string, std::string>> choices;  // each one's value and name
+};
+
+// What a menu whose rows OpenRAC draws shows now (Mod::menu, since 1.43): openrac_menu_view with
+// its rows. Its texts stay valid until the overlay callback it was read in returns.
+struct MenuView {
+    openrac_menu_view view{};
+    std::vector<openrac_menu_row> rows;
+};
+
+// An item of the pause menu's "Mods" list (Mod::pause_list_items, since 1.43): its place in the
+// list, its label, and the loaded mod it belongs to, as Mod::mods counts them.
+struct PauseListItem {
+    int index = 0;
+    int mod = -1;
+    std::string label;
+};
+
 class Mod;
 
 // ----------------------------------------------------------------------------------------------
@@ -686,6 +719,21 @@ inline void pad_thunk(void* user, int port, std::uint8_t* report_bytes, int size
         report("on_pad", e.what());
     } catch (...) {
         report("on_pad", "an exception that is not a std::exception");
+    }
+}
+
+// What a mod gives on_mod_settings: told the mod and its setting that changed. Since 1.43.
+using SettingChangeCallable = std::function<void(int index, int setting)>;
+
+// The openrac_mod_setting_fn the port calls: runs the callback and logs what it throws.
+inline void setting_change_thunk(void* user, int index, int setting) {
+    // An exception must not cross into the game's frame loop.
+    try {
+        (*static_cast<SettingChangeCallable*>(user))(index, setting);
+    } catch (const std::exception& e) {
+        report("on_mod_settings", e.what());
+    } catch (...) {
+        report("on_mod_settings", "an exception that is not a std::exception");
     }
 }
 
@@ -1262,10 +1310,56 @@ public:
                && m_api->moby_visuals(m_handle, visuals, count) == OPENRAC_HOOK_OK;
     }
 
+    // Since 1.43: whether a private visual definition can be registered on this port.
+    bool has_visual_definitions() const {
+        return m_api->api_minor >= 43
+            && m_api->size >= offsetof(openrac_api, moby_visual_register) + sizeof(void*)
+            && m_api->moby_visual_register != nullptr;
+    }
+
+    // Copies a private render definition; returns its moby_visuals identity, or -1 when refused.
+    int moby_visual_register(const openrac_visual_definition& definition) const {
+        return has_visual_definitions() ? m_api->moby_visual_register(m_handle, &definition) : -1;
+    }
+
     // Since 1.22: a lasting copy of `text` (UTF-8) in game memory, for a text hook to return;
     // 0 at the limit or on a port without it.
     gaddr guest_text(const char* text) const {
         return has_presentation() ? m_api->guest_text(m_handle, text) : 0;
+    }
+
+    // Since 1.43: whether the port has guest_block().
+    bool has_guest_block() const {
+        return m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, guest_block) + sizeof(void*);
+    }
+
+    // Since 1.43: the mod's block `name` of `size` bytes in the game's RAM, zeroed when new and
+    // kept across level loads; 0 when refused or on a port without it (openrac_mod.h, guest_block).
+    gaddr guest_block(const char* name, std::uint32_t size, std::uint32_t align = 16) const {
+        return has_guest_block() ? m_api->guest_block(m_handle, name, size, align) : 0;
+    }
+
+    // Since 1.43: whether the port has text_table().
+    bool has_text_table() const {
+        return m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, text_table) + sizeof(void*);
+    }
+
+    // Since 1.43: the game's texts as the mod gives them (openrac_text, in the game's own bytes):
+    // replaces the mod's table, an empty one clears it. False for bad input or a port without it.
+    bool text_table(const openrac_text* texts, int count) const {
+        return has_text_table() && m_api->text_table(m_handle, texts, count) == OPENRAC_OK;
+    }
+
+    // The key of a line the game has no id for (OPENRAC_TEXT_LINE): the 32-bit FNV-1a of its
+    // bytes, as the game has them in the disc's first language.
+    static constexpr std::uint32_t text_line_key(std::string_view line) {
+        std::uint32_t hash = 2166136261u;
+        for (const char c : line) {
+            hash = (hash ^ static_cast<unsigned char>(c)) * 16777619u;
+        }
+        return hash;
     }
 
     // Since 1.22: tints the game's UI sprites `rgb` (0 to 128 a channel; UINT32_MAX: off) and
@@ -1392,8 +1486,9 @@ public:
     }
 
     // Since 1.31: `fn(user, overlay)` once a frame to draw over the game in the phases of `phases`
-    // (OPENRAC_OVERLAY_PLAYING, _MENU, _SCENE; overlay->phase says which). It replaces the mod's
-    // on_overlay(). Only during load; false when refused or the port has no such call.
+    // (OPENRAC_OVERLAY_PLAYING, _MENU, _SCENE, and _TITLE since 1.43; overlay->phase says which). It
+    // replaces the mod's on_overlay(). Only during load; false when refused or the port has no such
+    // call.
     bool on_overlay_phases(openrac_overlay_fn fn, void* user, std::uint32_t phases) const {
         return has_overlay_phases()
                && m_api->on_overlay_phases(m_handle, fn, user, phases) == OPENRAC_HOOK_OK;
@@ -1459,6 +1554,14 @@ public:
             throw Error("savestate_size: requires interface 1.6");
         }
         return m_api->savestate_size();
+    }
+
+    // Since 1.43: the number of the snapshots this port makes (openrac_api.savestate_format): a kept
+    // one of another number never loads. 0 for a port or a game without.
+    std::uint32_t savestate_format() const {
+        return m_api->size >= offsetof(openrac_api, savestate_format) + sizeof(void*)
+                   ? m_api->savestate_format()
+                   : 0;
     }
 
     // Save/load only inside on_tick_boundary. Loading may be refused if the runtime allocated new
@@ -2175,6 +2278,49 @@ public:
         return has_api_12() ? m_api->sound_play(m_handle, sound, volume, pitch, loop ? 1 : 0) : 0;
     }
 
+    // Since 1.43: whether the port offers sounds with a place and effects on them (the three below).
+    bool has_sound_place() const {
+        return has_api_12()
+               && m_api->size >= offsetof(openrac_api, sound_effect_set) + sizeof(void*);
+    }
+
+    // Since 1.43: plays sound `sound` at `position` in the world, as loud as it is up to `near_distance` from
+    // the camera and silent from `far_distance` on: its voice, 0 for none.
+    std::uint32_t sound_play_at(
+        int sound,
+        const float position[3],
+        float near_distance,
+        float far_distance,
+        float volume = 1.0f,
+        float pitch = 1.0f,
+        bool loop = false
+    ) const {
+        if (!has_sound_place() || position == nullptr) {
+            return 0;
+        }
+
+        openrac_sound_place place{};
+
+        place.size = sizeof place;
+        place.position[0] = position[0];
+        place.position[1] = position[1];
+        place.position[2] = position[2];
+        place.near_distance = near_distance;
+        place.far_distance = far_distance;
+
+        return m_api->sound_play_at(m_handle, sound, &place, volume, pitch, loop ? 1 : 0);
+    }
+
+    // Since 1.43: such a voice somewhere else from now on (false once it has ended); so much, 0 to 1, of an
+    // effect (OPENRAC_SOUND_EFFECT_*) on any voice of the mod's, in place of the one it had.
+    bool sound_move(std::uint32_t voice, const float position[3]) const {
+        return has_sound_place() && m_api->sound_move(m_handle, voice, position) == OPENRAC_OK;
+    }
+    bool sound_effect_set(std::uint32_t voice, int effect, float amount = 1.0f) const {
+        return has_sound_place()
+               && m_api->sound_effect_set(m_handle, voice, effect, amount) == OPENRAC_OK;
+    }
+
     // Since 1.12: a voice's volume and pitch (false once it has ended); stops a voice.
     bool sound_set(std::uint32_t voice, float volume, float pitch) const {
         return has_api_12() && m_api->sound_set(m_handle, voice, volume, pitch) == OPENRAC_HOOK_OK;
@@ -2429,6 +2575,66 @@ public:
         return has_notice() && m_api->play_notice(m_handle, text.c_str()) == OPENRAC_HOOK_OK;
     }
 
+    // Since 1.43: whether the port offers cards (play_card()).
+    bool has_card() const {
+        return has_world() && m_api->size >= offsetof(openrac_api, play_card) + sizeof(void*);
+    }
+
+    // Since 1.43: shows the card `key` at the top of the screen, as the port's own messages, or
+    // updates it in place: `title`, a quieter `text` under it, an OPENRAC_CARD_* icon, `seconds` on
+    // screen (0: until changed or taken away) and a bar of `progress` (0 to 1; below 0, the time
+    // left). An empty title takes it away. False for a port without cards.
+    bool play_card(
+        const std::string& key,
+        const std::string& title,
+        const std::string& text = {},
+        std::uint32_t icon = OPENRAC_CARD_INFO,
+        float seconds = 0.0f,
+        float progress = -1.0f
+    ) const {
+        if (!has_card()) {
+            return false;
+        }
+        openrac_card card{};
+        card.size = sizeof card;
+        card.title = title.c_str();
+        card.text = text.c_str();
+        card.icon = icon;
+        card.seconds = seconds;
+        card.progress = progress;
+        return m_api->play_card(m_handle, key.c_str(), &card) == OPENRAC_OK;
+    }
+
+    // Since 1.43: whether the port offers the vendor's list (vendor_paint_color_set(),
+    // vendor_row_add()).
+    bool has_vendor_rows() const {
+        return m_api->size >= offsetof(openrac_api, vendor_row_add) + sizeof(void*);
+    }
+
+    // Since 1.43, Going Commando: the icon colour (0x00BBGGRR) of ship paint `paint` (0-255) in the
+    // Ship Shack's list where the game's table has none; UINT32_MAX clears it. False for a port or
+    // game without it, or a paint out of range.
+    bool vendor_paint_color_set(int paint, std::uint32_t color) const {
+        return has_vendor_rows()
+               && m_api->vendor_paint_color_set(m_handle, paint, color) == OPENRAC_OK;
+    }
+
+    // Since 1.43, Going Commando: a row of the Ship Shack's list after the game's own: the ship
+    // word's bits `mask` set to `value` (a paint: 0x1F0000 and paint << 16), `price` in raritanium,
+    // shown from `skill_points`, named `name`. False for a port or game without it, a bad row or a
+    // full list.
+    bool vendor_row_add(
+        std::uint32_t mask,
+        std::uint32_t value,
+        int price,
+        int skill_points,
+        const std::string& name
+    ) const {
+        return has_vendor_rows()
+               && m_api->vendor_row_add(m_handle, mask, value, price, skill_points, name.c_str())
+                      == OPENRAC_OK;
+    }
+
     // Since 1.9: whether the port offers items of the pause menu's Options page (ui_pause_item()).
     bool has_pause_items() const {
         return has_ui() && m_api->api_minor >= 9
@@ -2449,6 +2655,67 @@ public:
                 result == OPENRAC_HOOK_TOO_LATE
                     ? "ui_pause_item: refused (only during load)"
                     : "ui_pause_item: refused (no label, not the mod's page, or too many)"
+            );
+        }
+    }
+
+    // Since 1.43: whether the port lets a mod show the pause menu's list of the mods' items
+    // (take_pause_list(), pause_list_items(), open_pause_item()).
+    bool has_pause_list() const {
+        return has_pause_items() && m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, ui_pause_item_open) + sizeof(void*);
+    }
+
+    // Since 1.43: Going Commando: this mod's `page` is shown in place of OpenRAC's own list of the
+    // mods' pause items. False when another mod has it, after load, in another game, or for a port
+    // without the call.
+    bool take_pause_list(const UiPage& page) const {
+        return has_pause_list() && m_api->ui_pause_list_take(m_handle, page.id()) == OPENRAC_OK;
+    }
+
+    // Since 1.43: the items of that list, in order, complete once every mod has loaded; none in
+    // another game, or for a port without the call.
+    std::vector<PauseListItem> pause_list_items() const {
+        std::vector<PauseListItem> out;
+        openrac_ui_pause_item_info info{};
+        info.size = sizeof info;
+
+        for (int i = 0; has_pause_list()
+                        && m_api->ui_pause_item_info(m_handle, i, &info) == OPENRAC_OK;
+             ++i) {
+            out.push_back({i, info.mod, info.label});
+        }
+
+        return out;
+    }
+
+    // Since 1.43: from the page that shows the list (or one it opened): opens item `index`'s page,
+    // which goes back to this mod's. False when refused, or for a port without the call.
+    bool open_pause_item(int index) const {
+        return has_pause_list() && m_api->ui_pause_item_open(m_handle, index) == OPENRAC_OK;
+    }
+
+    // Since 1.43: whether the port offers items of the pause menu's Specials page
+    // (ui_specials_item()).
+    bool has_specials_items() const {
+        return has_ui() && m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, ui_specials_item) + sizeof(void*);
+    }
+
+    // Since 1.43: adds an item named `label` at the bottom of the Specials page of the pause menu in
+    // a level, opening `page`. Throws openrac::Error when refused. Only during load.
+    void ui_specials_item(const char* label, const UiPage& page) {
+        if (!has_specials_items()) {
+            throw Error("ui_specials_item: requires interface 1.43");
+        }
+
+        // Refused once load is over, with no label or another mod's page, and past the most.
+        if (const int result = m_api->ui_specials_item(m_handle, label, page.id());
+            result != OPENRAC_HOOK_OK) {
+            throw Error(
+                result == OPENRAC_HOOK_TOO_LATE
+                    ? "ui_specials_item: refused (only during load)"
+                    : "ui_specials_item: refused (no label, not the mod's page, or too many)"
             );
         }
     }
@@ -2570,6 +2837,125 @@ public:
 
             out.push_back({s.key, s.name, s.value, s.shown, s.party, s.is_default != 0});
         }
+    }
+
+    // Since 1.43: whether the port says what other mods' settings take and lets a mod set them
+    // (mod_setting_info(), mod_setting_set(), lock_settings(), on_mod_settings()).
+    bool has_mod_settings_set() const {
+        return m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, on_mod_settings) + sizeof(void*);
+    }
+
+    // Since 1.43: what setting `setting` of the loaded mod `index` takes (its place in
+    // mod_settings()); none past the last, or for a port without it.
+    std::optional<ModSettingInfo> mod_setting_info(int index, int setting) const {
+        openrac_mod_setting_info info{};
+        info.size = sizeof info;
+
+        if (!has_mod_settings_set()
+            || m_api->mod_setting_info(m_handle, index, setting, &info) != OPENRAC_OK) {
+            return std::nullopt;
+        }
+
+        const auto limit = [&](std::uint32_t flag, double value) {
+            return (info.flags & flag) != 0 ? std::optional<double>(value) : std::nullopt;
+        };
+        ModSettingInfo out;
+
+        out.type = info.type;
+        out.locked = (info.flags & OPENRAC_SETTING_LOCKED) != 0;
+        out.live = (info.flags & OPENRAC_SETTING_LIVE) != 0;
+        out.other_game = (info.flags & OPENRAC_SETTING_OTHER_GAME) != 0;
+        out.minimum = limit(OPENRAC_SETTING_HAS_MINIMUM, info.minimum);
+        out.maximum = limit(OPENRAC_SETTING_HAS_MAXIMUM, info.maximum);
+        out.step = limit(OPENRAC_SETTING_HAS_STEP, info.step);
+        out.max_length = info.max_length;
+        out.binds = info.binds;
+        out.fallback = info.fallback;
+        out.description = info.description;
+        out.section = info.section;
+
+        for (std::uint32_t i = 0; i < info.choices; ++i) {
+            const char* value = "";
+            const char* name = "";
+
+            m_api->mod_setting_choice(m_handle, index, setting, static_cast<int>(i), &value, &name);
+            out.choices.emplace_back(value, name);
+        }
+
+        return out;
+    }
+
+    // Since 1.43: sets setting `key` of the loaded mod `index` to `value`, written as
+    // ModSetting::value is, checked as the launcher checks it (openrac_api.mod_setting_set):
+    // OPENRAC_OK, OPENRAC_HOOK_REFUSED when its mod locked it, or OPENRAC_E_UNKNOWN for a value it
+    // does not take, no such setting, or a port without the call.
+    int mod_setting_set(int index, const std::string& key, const std::string& value) const {
+        return has_mod_settings_set()
+                   ? m_api->mod_setting_set(m_handle, index, key.c_str(), value.c_str())
+                   : OPENRAC_E_UNKNOWN;
+    }
+
+    // Since 1.43: keeps other mods from setting this mod's setting `key`, or all of them without
+    // one. Only during load; false when refused (no such setting) or the port has no such call,
+    // where no mod can set another's.
+    bool lock_settings(const char* key = nullptr) const {
+        return has_mod_settings_set() && m_api->mod_settings_lock(m_handle, key) == OPENRAC_OK;
+    }
+
+    // Since 1.43: calls `callable(index, setting)` after the tick in which a setting of any loaded
+    // mod got another value, from its mod, another mod or the launcher. Throws openrac::Error when
+    // refused or the port has no such call. Only during load.
+    template <class F>
+    void on_mod_settings(F&& callable) {
+        if (!has_mod_settings_set()) {
+            throw Error("on_mod_settings: requires interface 1.43");
+        }
+
+        // The port holds the address of the stored callable, as in on_frame.
+        auto& stored = m_setting_changes.emplace_back(std::forward<F>(callable));
+
+        // The port refuses a callback once load is over.
+        if (m_api->on_mod_settings(m_handle, &detail::setting_change_thunk, &stored) != OPENRAC_OK) {
+            throw Error("on_mod_settings: refused (only during load)");
+        }
+    }
+
+    // Since 1.43: whether the port gives the rows it draws in the game's menus (menu(),
+    // take_menu_rows()).
+    bool has_menu_rows() const {
+        return m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, menu_rows_take) + sizeof(void*);
+    }
+
+    // Since 1.43: what menu `which` (OPENRAC_MENU_PAGES or OPENRAC_MENU_SAVE_MARKS) shows now, with
+    // its rows; none while it is not on the screen, or for a port without it. From an overlay
+    // callback.
+    std::optional<MenuView> menu(int which) const {
+        MenuView out;
+        out.view.size = sizeof out.view;
+
+        if (!has_menu_rows() || m_api->menu_view(m_handle, which, &out.view) != OPENRAC_OK) {
+            return std::nullopt;
+        }
+
+        for (int i = 0; i < out.view.rows; ++i) {
+            openrac_menu_row row{};
+            row.size = sizeof row;
+
+            if (m_api->menu_row(m_handle, which, i, &row) == OPENRAC_OK) {
+                out.rows.push_back(row);
+            }
+        }
+
+        return out;
+    }
+
+    // Since 1.43: this mod draws the rows of `menus` (OPENRAC_MENU_* bits) from its overlay callback
+    // from now on, and gives back those it had; 0 gives them all back. False when another mod has
+    // one, the mod has no overlay callback, or the port has no such call.
+    bool take_menu_rows(std::uint32_t menus) const {
+        return has_menu_rows() && m_api->menu_rows_take(m_handle, menus) == OPENRAC_OK;
     }
 
     // Since 1.14: this game's rules, for a party it hosts (openrac_api.party_rules_publish): false
@@ -3318,6 +3704,7 @@ private:
     std::deque<detail::FrameCallable> m_frames;
     std::deque<detail::TickBoundaryCallable> m_tick_boundaries;
     std::deque<detail::PadCallable> m_pads;
+    std::deque<detail::SettingChangeCallable> m_setting_changes;  // since 1.43
 
     // The menu pages the mod gave menu_entry, likewise at stable addresses (since 1.5).
     std::deque<detail::MenuEntry> m_menus;

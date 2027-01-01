@@ -3,7 +3,7 @@
 /**
  * A save of a party's, in the co-op folder beside the game's (`<game's folder>-coop`). The game
  * writes these while a party plays, never the player's own slots (port/game/common/lib/mc.c); they
- * are started from the game's Multiplayer pages, so this list only shows them.
+ * are started from the game's Multiplayer pages, and Deadlocked can edit one in place.
  */
 export type CoopSaveInfo = { slotIndex: number, path: string, bolts: number | null, planetName: string | null, timestamp: string | null, 
 /**

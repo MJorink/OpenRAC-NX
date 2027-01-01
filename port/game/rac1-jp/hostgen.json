@@ -25,10 +25,12 @@
     "src"
   ],
   "defines": [
-    "OPENRAC_HAS_DISC=1"
+    "OPENRAC_HAS_DISC=1",
+    "VERSION_JP=1"
   ],
   "aliases": [
-    "include/names.h"
+    "include/names.h",
+    "include/versions/jp.h"
   ],
   "places": "config/versions/jp/functions.tsv",
   "split_places": "tables/split_places.tsv",
@@ -60,9 +62,7 @@
       "c1"
     ]
   },
-  "ps2_float": [
-    "func_001FB9D0"
-  ],
+  "ps2_float": "every",
   "level_hooks": [
     "func_001E9AE8",
     "func_001E9AF0",
@@ -178,6 +178,7 @@
   "data_allow": "checks/data_allow.tsv",
   "asm": {
     "enabled": true,
+    "level_variants": true,
     "dirs": [],
     "retail": {
       "exe": "baserom/jp/SCPS_150.37",
@@ -199,7 +200,9 @@
   "release": {
     "version": "jp",
     "table": "release/release_names.json",
-    "splice": "src/versions/jp"
+    "splice": [
+      "src/versions/jp"
+    ]
   },
   "names": {
     "code": [

@@ -10,14 +10,17 @@
 
 /* func_002B8A38 as it is: the destination's value, where to read from, and how many bytes. */
 extern int openrac_read_part(int, int, int) __asm__("func_002B8A38");
+/* The playback state and the disc's table as the words they are. */
+extern int openrac_playback_words[] __asm__("D_001B87C0");
+extern int openrac_disc_words[] __asm__("D_0014B540");
 
 /* A level part's load (0x00293CA8): func_002B8A38 reads `n` bytes, the size the matching C leaves
  * in $a2 after computing it (next - cur) and does not pass. */
 int func_00294558(int index)
 {
     int j = index + 1;
-    int *d = F46b43b72_D_001B8840;
-    int *b = F46b43b72_D_0014B540;
+    int *d = openrac_playback_words;
+    int *b = openrac_disc_words;
     int *t = (int *)((char *)b + 25416);
     int n = d[12] * 332;
     int hold = d[28];
@@ -28,7 +31,7 @@ int func_00294558(int index)
     n = next - cur;
     if (n > 0) {
         openrac_read_part(hold, cur + b[6341], n);
-        F46b43b72_FUN_002B7CE0(0);
+        func_002B8C00(0);
     }
     return 1;
 }

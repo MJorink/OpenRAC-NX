@@ -84,6 +84,17 @@ class SkeletonTests(unittest.TestCase):
         translation, rotation, scale = decompose([[0, 0, 0], [0, 2, 0], [0, 0, 0]], [1, 2, 3])
         self.assertEqual((translation, rotation, scale), ((1, 2, 3), (0.0, 0.0, 0.0, 1.0), (0.0, 2.0, 0.0)))
 
+    def test_sheared_joint(self):
+        # A sheared bind pose has no exact rotation: the nearest one, here a turn about z.
+        turn = math.radians(30)
+        c, s = math.cos(turn), math.sin(turn)
+        sheared = [[c, -s + 0.3 * c, 0], [s, c + 0.3 * s, 0], [0, 0, 1]]
+        translation, rotation, scale = decompose(sheared, [1, 2, 3])
+        self.assertEqual(translation, (1, 2, 3))
+        self.assertTrue(close(rotation[:2], (0, 0)) and rotation[3] > 0.9)
+        self.assertTrue(abs(math.hypot(rotation[2], rotation[3]) - 1) < 1e-6)
+        self.assertTrue(close(scale, (1, math.hypot(-s + 0.3 * c, c + 0.3 * s), 1)))
+
     def test_keys_times_loop_and_channels(self):
         moving, still = skeleton(fixture(), class_sequences(fixture())).animations
         self.assertEqual((moving.name, moving.loop), ("seq_00", True))
@@ -112,6 +123,86 @@ class SkeletonTests(unittest.TestCase):
         data[0x8] = 1  # A frame holds two quaternions for one joint.
         with self.assertRaisesRegex(FormatError, "frame"):
             skeleton(bytes(data), class_sequences(bytes(data)))
+
+
+def packed_fixture(**changes):
+    """Deadlocked's form of a class: two joints, the second scaled for its children too, and a
+    sequence of three frames, 2 ticks each. Row 0 is constant, row 1 constant plus steps of each
+    frame, row 2 whole in each frame. Joint 0 rises and turns, joint 1 grows and turns by steps."""
+    data = bytearray(0x400)
+    data[8], data[0xc] = 2, 1
+    struct.pack_into("<2i", data, 0x14, 0x100, 0x180)
+    struct.pack_into("<i", data, 0x48, 0x200)
+    struct.pack_into("<12f", data, 0x100, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1024)
+    struct.pack_into("<12f", data, 0x130, 0, 1, 0, 0, -1, 0, 0, 1024, 0, 0, 1, -1024)
+    struct.pack_into("<3fI", data, 0x180, 0, 0, 1024, 0x7f)
+    struct.pack_into("<3fI", data, 0x190, 1024, 0, 0, 0x80)
+    frames = 3
+    struct.pack_into("<2BBB3I", data, 0x210, frames, 0xff, 0, 0, 0, 0, 0x40)
+    for k in range(frames):
+        struct.pack_into("<2H", data, 0x220 + 4 * k, 2, 16 * k)
+    pairs = [  # Kind 0x80 constant, 0x81 constant plus steps, 0x82 whole; the column is bits 2 to 4.
+        (0x82, 0x86, 0x8a, 0x8e, 0x81, 0x85, 0x89, 0x8d),   # The turns of joints 0 and 1.
+        (0x80, 0x80, 0x80, 1, 0x92, 0x96, 0x9a, 1),         # Joint 1's scale twice: the later one holds.
+        (0x84, 0x84, 0x9e, 0, 0x80, 0x84, 0x84, 1)]         # The joints' places.
+    header = [2, 6, 2, 2, 3, 1, 0, 2, 1, 1, 1]
+    kinds = [0, 0x30, 0x18, 0, 0]
+    constants = [(1024, 0, 0, 0, 0, 0, 0, 0), (0, 0, -23170, 23170 - 400, 0, 0, 0, 0)]
+    for name, (index, value) in changes.items():
+        {"header": header, "kinds": kinds, "order": pairs}[name][index] = value
+    at = 0x240
+    struct.pack_into("<11B", data, at, *header)
+    for i, row in enumerate(constants):
+        struct.pack_into("<8h", data, at + 16 + 16 * i, *row)
+    for i, order in enumerate(pairs):
+        struct.pack_into("<8B", data, at + 48 + 8 * i, *order)
+    struct.pack_into("<5B", data, at + 72, *kinds)
+    for k, (turn, size, height) in enumerate((((0, 0, 0, 23170), 4096, 1024), ((-23170, 0, 0, 23170), 8192, 2048),
+                                              ((0, 0, 0, 23170), 4096, 1024))):
+        struct.pack_into("<8h8b", data, at + 96 + 32 * k, *turn, size, size, size, height,
+                         0, 0, 0, 100 if k != 1 else 0, 0, 0, 0, 0)
+    return bytes(data)
+
+
+class PackedKeysTests(unittest.TestCase):
+    def test_rows_orders_and_times(self):
+        data = packed_fixture()
+        bones = skeleton(data, class_sequences(data), three_rows=True)
+        self.assertEqual([joint.parent for joint in bones.joints], [None, 0])
+        self.assertTrue(close(bones.joints[1].translation, (1, 0, 0))
+                        and close(bones.joints[1].rotation, (0, 0, H, H)))
+        animation, = bones.animations
+        self.assertTrue(animation.loop and close(animation.times, (0, 2 / 60, 4 / 60, 6 / 60), 9))
+        self.assertEqual(sorted(animation.tracks), [(0, "rotation"), (0, "translation"), (1, "rotation"),
+                                                    (1, "scale")])
+        turns = animation.tracks[(0, "rotation")]
+        # The first key is the game's (0, 0, 0, 0.707): only its direction counts.
+        self.assertTrue(close(turns[0], (0, 0, 0, 1)) and close(turns[1], (H, 0, 0, H)))
+        self.assertEqual([t[2] for t in animation.tracks[(0, "translation")]], [1, 2, 1, 1])
+        self.assertEqual(animation.tracks[(1, "scale")][:2], [(1, 1, 1), (2, 2, 2)])
+        turns = animation.tracks[(1, "rotation")]
+        self.assertTrue(close(turns[0], (0, 0, H, H)))
+        length = math.hypot(23170, 23170 - 400)
+        self.assertTrue(close(turns[1], (0, 0, 23170 / length, (23170 - 400) / length)))
+
+    def test_scale_after_the_chain(self):
+        data = bytearray(packed_fixture())
+        data[0x19c] = 0  # Joint 1's scale stays its own.
+        bones = skeleton(bytes(data), class_sequences(bytes(data)), three_rows=True)
+        self.assertTrue(bones.joints[1].post_scale and (1, "post_scale") in bones.animations[0].tracks)
+
+    def test_bad_layouts(self):
+        for changes, message in (({"header": (8, 2)}, "layout"), ({"header": (7, 3)}, "layout"),
+                                 ({"kinds": (2, 0x10)}, "row"),
+                                 ({"order": (0, (0xa2, 0x86, 0x8a, 0x8e, 0x81, 0x85, 0x89, 0x8d))}, "not there"),
+                                 ({"order": (2, (0x84, 0x84, 0x9e, 9, 0x80, 0x84, 0x84, 1))}, "joint count")):
+            with self.subTest(message), self.assertRaisesRegex(FormatError, message):
+                data = packed_fixture(**changes)
+                skeleton(data, class_sequences(data), three_rows=True)
+
+    def test_class_left_in_the_older_format(self):
+        older = skeleton(fixture(), class_sequences(fixture()))
+        self.assertEqual(skeleton(fixture(), class_sequences(fixture()), three_rows=True), older)
 
 
 class FakeLevel:

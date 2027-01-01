@@ -12,7 +12,7 @@ c/7, right = corner 3 + (corner 2 - corner 3) x c/7. Read in level 14 (Aranos pr
 running game's memory: the corners and heights match the six surfaces it drew.
 
 Nothing is derived here but the layout; whether a surface emits light is the reviewed list in
-port/enhanced/lighting/profiles/rac2-ntsc/liquids.json, by the exported effect texture's SHA-256.
+port/polaris/enhanced/lighting/profiles/rac2-ntsc/liquids.json, by the exported effect texture's SHA-256.
 """
 
 import hashlib
@@ -30,8 +30,8 @@ EFFECT_BASE = 0x3F                      # func_00303070 adds it to the pvar's te
 REST_TINT = 80                          # a vertex's colour at rest, of 128
 
 
-def pvar(gameplay: bytes, index: int) -> bytes:
-    table, data = struct.unpack_from("<2i", gameplay, PVAR_TABLE)
+def pvar(gameplay: bytes, index: int, header: int = PVAR_TABLE) -> bytes:
+    table, data = struct.unpack_from("<2i", gameplay, header)
     if index < 0 or table <= 0 or data <= 0:
         return b""
     offset, size = struct.unpack_from("<2i", gameplay, table + 8 * index)
@@ -150,7 +150,7 @@ def average_colour(pixels: bytes, palette: bytes, tint: float) -> list[float]:
 # The strip's first layer is effect texture 0x16, white, tinted by the pvar's first colour (bytes 0
 # to 3, 0x80 = 1.0) towards its last (the alpha byte 3's 0x80 bit picks the TEST: 0x5310B, as Going
 # Commando's Dobbo water, when it is set); so a surface looks the colour its pvar names, and that is
-# what the reviewed list (port/enhanced/lighting/profiles/rac3-pal/liquids.json) names it by: its
+# what the reviewed list (port/polaris/enhanced/lighting/profiles/rac3-pal/liquids.json) names it by: its
 # first colour word. Read in level 14 against a running game's memory: its pool's 23 points are path
 # 121 of the file, and the window draws it before the mobys as five strips of 23 vertices.
 RAC3_SURFACE_CLASS = 6576
@@ -159,12 +159,19 @@ RAC3_PATH_INDEX = 0x3C  # the pvar's path number
 RAC3_WAVE = 0x90        # the pvar's wave amplitude, an integer
 RAC3_REST = 128         # a colour byte at full strength
 
+# Deadlocked's are mobys of the same class (func_L01_00481EB0, drawn by func_L01_00482648): the same
+# strip over effect texture 0x16, but with a pvar of another shape (the path's number first, the
+# first layer's colour at +0x08) and no wave. Those of its missions (level.missions) are not here:
+# which of them a level has depends on the mission. Their paths are the level's.
+RAC4_PVAR_TABLE, RAC4_PATHS = 0x40, 0x5C
+RAC4_PATH_INDEX, RAC4_COLOUR = 0x00, 0x08
 
-def path_points(gameplay: bytes, index: int) -> list[list[float]]:
+
+def path_points(gameplay: bytes, index: int, header: int = RAC3_PATHS) -> list[list[float]]:
     """Path INDEX of the gameplay file: its points, x, y, z. The section opens with the path count,
     the offset of its data (from the section's start) and its size; the paths' offsets in the data
     follow from +0x10. A path is its point count, 12 bytes, then a 16-byte x, y, z, w per point."""
-    at, = struct.unpack_from("<I", gameplay, RAC3_PATHS)
+    at, = struct.unpack_from("<I", gameplay, header)
     if at <= 0 or at + 0x10 > len(gameplay):
         return []
     count, data = struct.unpack_from("<2I", gameplay, at)
@@ -201,10 +208,29 @@ def rac3_surfaces(level, fmt) -> list[dict]:
     return out
 
 
-def write_rac3_liquids(level, fmt, directory, reviewed) -> dict | None:
-    """bake-inputs/liquids.json for Up Your Arsenal; None for a level without any. REVIEWED: the
-    first colour words (8 hex digits) of the surfaces that give off light."""
-    found = rac3_surfaces(level, fmt)
+def rac4_surfaces(level, fmt) -> list[dict]:
+    """rac3_surfaces for Deadlocked: the surfaces of the level's own instances."""
+    if len(level.gameplay) < 0x90:
+        return []  # no header: a synthetic level
+    out = []
+    for m in moby_instances(level.gameplay, fmt):
+        if m["class_id"] != RAC3_SURFACE_CLASS:
+            continue
+        state = pvar(level.gameplay, m["fields"].get("pvar_index", -1), RAC4_PVAR_TABLE)
+        if len(state) < RAC4_COLOUR + 4:
+            continue
+        path, = struct.unpack_from("<i", state, RAC4_PATH_INDEX)
+        points = path_points(level.gameplay, path, RAC4_PATHS) if path >= 0 else []
+        if len(points) >= 3:
+            out.append({"instance": m["index"], "path": path,
+                        "colour": state[RAC4_COLOUR:RAC4_COLOUR + 4].hex(), "points": points})
+    return out
+
+
+def write_rac3_liquids(level, fmt, directory, reviewed, surfaces=rac3_surfaces) -> dict | None:
+    """bake-inputs/liquids.json for Up Your Arsenal, and with rac4_surfaces for Deadlocked; None for a
+    level without any. REVIEWED: the first colour words (8 hex digits) of the surfaces that give off light."""
+    found = surfaces(level, fmt)
     if not found:
         return None
     for surface in found:

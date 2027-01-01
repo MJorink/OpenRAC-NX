@@ -7,6 +7,9 @@ import { type Browser, chromium, type Page } from "playwright-core";
 import { createServer, type ViteDevServer } from "vite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+/** How long a check waits for the page to settle: CI agents run several jobs at once. */
+const settled = { timeout: 10_000 };
+
 let server: ViteDevServer;
 let browser: Browser;
 let page: Page;
@@ -99,7 +102,6 @@ describe("Android launcher", () => {
 
     expect(tabs.some((t) => t.startsWith("PAL"))).toBe(true);
     expect(tabs.some((t) => t.startsWith("NTSC"))).toBe(true);
-    expect(tabs.some((t) => t.includes("Console"))).toBe(true);
     const text = (await page.locator("main").textContent()) ?? "";
 
     expect(text).not.toContain("This checkout");
@@ -223,16 +225,68 @@ describe("Android launcher", () => {
     const running = page.getByRole("dialog", { name: "Ratchet & Clank" });
 
     await running.waitFor();
-    await expect(running.getByRole("button", { name: /Return to game/ }).count()).resolves.toBe(1);
+    await expect(running.getByRole("button", { name: "Resume" }).count()).resolves.toBe(1);
     await expect(running.getByRole("button", { name: /Quit game/ }).count()).resolves.toBe(1);
     await running.getByRole("button", { name: /Use the launcher meanwhile/ }).click();
     await running.waitFor({ state: "detached" });
-    await expect(page.getByRole("button", { name: /Return to game/ }).count()).resolves.toBe(1);
+    await expect(page.locator(".acts .go .label").textContent()).resolves.toMatch(/Resume/);
+    // The button says it all: no "Running" beside it.
+    await expect(page.getByText("Running", { exact: true }).count()).resolves.toBe(0);
+  });
+
+  it("greys Play out while another game runs, and quits that one from the menu", async () => {
+    await open("playing=rac2-ntsc&built&version=rac1/pal&page=library");
+    await page.getByRole("button", { name: "Use the launcher meanwhile" }).click();
+    const go = page.locator(".acts .go");
+
+    await page.locator('.acts .go[aria-disabled="true"]').waitFor();
+    await expect(go.textContent()).resolves.not.toMatch(/Resume/);
+    // Pressed all the same (the disc, or A), it says why and starts nothing.
+    await go.click({ force: true });
+    await page.getByText("Quit Going Commando first.").first().waitFor();
+    expect(await page.getByRole("dialog", { name: /^Starting/ }).count()).toBe(0);
+    await page.locator(".acts .trigger").click();
+    await page.getByRole("menuitem", { name: /^Quit / }).click();
+    await page.locator(".acts .go.primary").waitFor();
+  });
+
+  it("offers Resume on no game when it is not known which one runs", async () => {
+    await open("playing=unknown&built&version=rac1/pal&page=library");
+    await page.getByRole("button", { name: "Use the launcher meanwhile" }).click();
+    await page.locator('.acts .go[aria-disabled="true"]').waitFor();
+    await page.locator(".acts .trigger").click();
+    await page.getByRole("menuitem", { name: "Resume the open game" }).waitFor();
+  });
+
+  it("puts the running game's screen aside by B", async () => {
+    await open("playing&built&version=rac1/pal&page=library");
+    const running = page.getByRole("dialog", { name: "Ratchet & Clank" });
+
+    await running.waitFor();
+    await page.evaluate(() =>
+      (window as unknown as { __openracBack: () => boolean }).__openracBack(),
+    );
+    await running.waitFor({ state: "detached" });
+  });
+
+  it("keeps the buttons' row one width, whatever Play says, Game page an icon in it", async () => {
+    const widths: number[] = [];
+
+    for (const query of ["built", "playing&built", "playing=rac2-ntsc&built"]) {
+      await open(`${query}&version=rac1/pal&page=library`);
+      const gamePage = page.locator(".acts").getByRole("button", { name: "Game page" });
+
+      await gamePage.waitFor();
+      await expect(gamePage.textContent()).resolves.toMatch(/^\s*$/);
+      widths.push(await page.locator(".acts").evaluate((e) => (e as HTMLElement).offsetWidth));
+    }
+
+    expect(new Set(widths).size).toBe(1);
   });
 
   it("offers a new launcher by itself, once until put off", async () => {
     await open("update");
-    const offer = page.getByRole("dialog", { name: "A new launcher is ready" });
+    const offer = page.getByRole("dialog", { name: "New launcher" });
 
     await offer.waitFor();
     await offer.getByRole("button", { name: "Later" }).click();
@@ -271,17 +325,16 @@ describe("Android launcher", () => {
   it("puts a theme on, with the launcher's gold and the game's light", async () => {
     // Game colours off: the launcher keeps its gold, the game only its light.
     await open("theme=oled&gold&version=rac3/ntsc");
-    // The light eases from one game's to the next (app.css).
-    await page.waitForTimeout(700);
-    const [ink, amber, glow] = await page.evaluate(() => {
-      const s = getComputedStyle(document.documentElement);
+    const colour = (name: string) =>
+      page.evaluate(
+        (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(),
+        name,
+      );
 
-      return ["--ink", "--amber", "--glow"].map((name) => s.getPropertyValue(name).trim());
-    });
-
-    expect(ink).toBe("#000000");
-    expect(amber).toBe("rgb(245, 192, 64)");
-    expect(glow).toBe("rgb(255, 210, 63)");
+    // The light and the gold ease to their new colours (app.css): waits for both to end.
+    await expect.poll(() => colour("--glow"), settled).toBe("rgb(255, 210, 63)");
+    expect(await colour("--ink")).toBe("#000000");
+    await expect.poll(() => colour("--amber"), settled).toBe("rgb(245, 192, 64)");
   });
 });
 
@@ -325,10 +378,10 @@ describe("A controller", () => {
     await page.locator(".slot.on").focus();
     await page.evaluate(() => (document.documentElement.dataset.input = "pad"));
     await press("down");
-    expect(await shownName()).toContain("Going Commando");
-    expect(await focused()).toMatch(/^Ratchet & Clank: Going Commando:/);
+    await expect.poll(shownName, settled).toContain("Going Commando");
+    await expect.poll(focused, settled).toMatch(/^Ratchet & Clank: Going Commando:/);
     await press("up");
-    expect(await shownName()).not.toContain("Going Commando");
+    await expect.poll(shownName, settled).not.toContain("Going Commando");
     // Y opens its page.
     await press("more");
     await page.locator(".hero .back").waitFor();
@@ -339,14 +392,14 @@ describe("A controller", () => {
       .locator(".slot")
       .nth(1)
       .click({ position: { x: 150, y: 40 } });
-    expect(await shownName()).toContain("Going Commando");
+    await expect.poll(shownName, settled).toContain("Going Commando");
   });
 
   it("turns the wheel on the very first press, with nothing focused yet", async () => {
     await open("built&version=rac1/pal&page=library");
     await page.locator(".slot.on").waitFor();
     await press("down");
-    expect(await shownName()).toContain("Going Commando");
+    await expect.poll(shownName, settled).toContain("Going Commando");
   });
 
   it("stays on the last disc when down is pressed past it", async () => {
@@ -455,6 +508,9 @@ describe("A controller", () => {
     // Right at the end of the buttons stays too; up goes to what changed, down back to the buttons.
     await press("up", "right", "right", "right");
     expect(await page.evaluate(() => !!document.activeElement?.closest(".info"))).toBe(true);
+    // Up: the renderer chip over the name, then what changed; down goes back to the buttons.
+    await press("up");
+    expect(await focused()).toMatch(/^Renderer:/);
     await press("up");
     expect(await page.evaluate(() => !!document.activeElement?.closest(".news"))).toBe(true);
     await press("down");
@@ -498,20 +554,23 @@ describe("A controller", () => {
       await page.waitForTimeout(60);
     }
 
-    await page.waitForTimeout(1200);
-    const writes = await page.evaluate(
-      () =>
-        (
-          window as unknown as {
-            __openracConfigWrites?: { count: number; last: { lastVersion: string } };
-          }
-        ).__openracConfigWrites,
-    );
-    const shown = await shownName();
+    const writes = () =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              __openracConfigWrites?: { count: number; last: { lastVersion: string } };
+            }
+          ).__openracConfigWrites,
+      );
 
-    expect(writes?.count).toBe(1);
-    expect(writes?.last.lastVersion.split("/")[0]).toBe("rac3");
-    expect(shown).toContain("Up Your Arsenal");
+    await expect
+      .poll(async () => (await writes())?.last.lastVersion.split("/")[0], settled)
+      .toBe("rac3");
+    // Time for a second write, which must not come.
+    await page.waitForTimeout(1200);
+    expect((await writes())?.count).toBe(1);
+    expect(await shownName()).toContain("Up Your Arsenal");
   });
 
   it("never takes the controller into the rail", async () => {
@@ -695,6 +754,90 @@ describe("A controller", () => {
     expect(
       await page.getByText("Play starts the game without mods.", { exact: false }).count(),
     ).toBe(1);
+  });
+
+  it("offers a new launcher on a screen of its own", async () => {
+    await open("devbuild&update&modal=update");
+    const screen = page.getByRole("dialog", { name: "New launcher" });
+
+    await screen.waitFor();
+    // Both builds by their commits, never by the build number.
+    const text = (await screen.textContent()) ?? "";
+
+    expect(text).toContain("1555c093f");
+    expect(text).toContain("You have 136cfa544 from ");
+    expect(text).not.toMatch(/dev\.\d/);
+    // The buttons are together as wide as the line above them.
+    const width = (selector: string) =>
+      screen.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().width));
+
+    expect(await width(".acts")).toBe(await width(".facts"));
+    // B is Later: the page is back as it was, and can be used again.
+    await page.keyboard.press("Escape");
+    await screen.waitFor({ state: "detached" });
+    expect(await page.locator("#app").getAttribute("inert")).toBeNull();
+    await expect
+      .poll(() => page.locator("main").evaluate((el) => getComputedStyle(el).opacity))
+      .toBe("1");
+  });
+
+  it("lists what an update changes, and scrolls it until the player does", async () => {
+    await open("devbuild&update&modal=update");
+    const list = page.getByRole("region", { name: "Changes" });
+    const top = () => list.locator("ul").evaluate((el) => el.getBoundingClientRect().top);
+
+    await list.waitFor();
+    // Only what this build lacks, without the release's own merges.
+    await page.getByRole("heading", { name: "37 changes" }).waitFor();
+    const text = (await list.textContent()) ?? "";
+
+    expect(text).toContain("Fix · Up Your Arsenal");
+    expect(text).not.toMatch(/chore\(|#\d{4}/);
+    const start = await top();
+
+    await expect.poll(top, settled).toBeLessThan(start - 5);
+    // The wheel takes the list from where it is, and it stays where the player left it.
+    const before = await top();
+
+    await list.hover();
+    await page.mouse.wheel(0, 120);
+    await expect.poll(top, settled).toBeLessThan(before - 100);
+    await page.waitForTimeout(300);
+    const left = await top();
+
+    await page.waitForTimeout(700);
+    expect(await top()).toBe(left);
+  });
+
+  it("moves the bar with a slow download, and gives the button its gold back after it", async () => {
+    await open("devbuild&update&updateslow&modal=update");
+    await page.getByRole("button", { name: "Update", exact: true }).click();
+    const left = page.locator(".acts .light span").first();
+    const percent = async () => Number.parseInt((await left.textContent()) ?? "", 10);
+
+    await expect.poll(percent, settled).toBeLessThan(3);
+    await expect.poll(percent, settled).toBeGreaterThan(30);
+    await page.getByRole("heading", { name: "Confirm the update" }).waitFor();
+    const goldEnd = () =>
+      page
+        .getByRole("dialog")
+        .locator(".acts")
+        .evaluate((el) => parseFloat(el.style.getPropertyValue("--gold-end")));
+
+    // The button is 58 % of the row, and the gold under it ends with it.
+    await expect.poll(goldEnd, settled).toBeCloseTo(42, 0);
+  });
+
+  it("says why an update stopped, and offers it again", async () => {
+    await open("devbuild&update&updatefail&modal=update");
+    const screen = page.getByRole("dialog");
+
+    await screen.getByRole("button", { name: "Update", exact: true }).click();
+    await screen.getByRole("progressbar").waitFor();
+    await screen.getByRole("alert").waitFor();
+    expect(await screen.getByRole("alert").textContent()).toContain("Your launcher is unchanged.");
+    expect(await screen.getByRole("button", { name: "Try again" }).count()).toBe(1);
+    expect(await screen.getByRole("button", { name: "Download it yourself" }).count()).toBe(1);
   });
 
   it("passes over what a closed fold holds", async () => {

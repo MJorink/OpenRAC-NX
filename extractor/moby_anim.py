@@ -21,6 +21,10 @@ evaluator (fun_0020e0e0) and its per-tick step (fun_0020d580).
   (3 x s16 in packed units, joint).
 - A joint's local matrix is [R(q)^T * diag(s) | t]. R(q)^T is the
   rotation of the conjugate quaternion, so glTF gets (-x, -y, -z, w).
+
+Deadlocked keeps the matrices' convention but stores all of this in another
+way (packed_keys, bind_pose's three_rows), read from its own evaluator:
+docs/engine/formats/LATER_GAMES.md, section 2.8.
 """
 
 from dataclasses import dataclass, field
@@ -36,6 +40,10 @@ SCRATCHPAD = 0x70000000
 TOLERANCE = 1e-5
 ROTATION = 1e-4
 ONE = (1.0, 1.0, 1.0)
+# Deadlocked's animation streams (packed_keys): where a pair of joints' eight values come from,
+# as the byte offset of the piece of its evaluator that reads them (func_0046DDC8).
+CONSTANT, WHOLE, DELTA = 0x00, 0x18, 0x30
+INHERITED = 0x80  # In a joint's parent byte: its scale reaches the joints below it.
 
 Vec3 = tuple[float, float, float]
 Quat = tuple[float, float, float, float]
@@ -114,8 +122,23 @@ def quaternion(m) -> Quat:
     return normalised(q if q[3] >= 0 else tuple(-c for c in q))
 
 
+def nearest_rotation(m):
+    """The rotation closest to m (rows, determinant > 0): the polar factor, by averaging m with
+    its inverse transpose until it stops changing."""
+    for _ in range(32):
+        inverse, _ = inverse3(m)
+        step = [[(m[r][c] + inverse[c][r]) / 2 for c in range(3)] for r in range(3)]
+        change = max(abs(step[r][c] - m[r][c]) for r in range(3) for c in range(3))
+        m = step
+        if change < 1e-12:
+            break
+    return m
+
+
 def decompose(a, t) -> tuple[Vec3, Quat, Vec3]:
-    """Translation, rotation and scale of [a | t]; a must have no shear."""
+    """Translation, rotation and scale of [a | t]. A sheared a (the arms of Barlow's turning
+    platforms, class 2408) cannot be one; its rotation is the nearest one. The skin keeps the
+    exact inverse bind matrix, which is what the port skins with."""
     scale = [math.sqrt(sum(a[r][c] ** 2 for r in range(3))) for c in range(3)]
     if min(scale) < 1e-9:
         # A joint collapsed to nothing in the bind pose (the Blaster's and the Pyrocitor's, parts
@@ -124,23 +147,22 @@ def decompose(a, t) -> tuple[Vec3, Quat, Vec3]:
     if inverse3(a)[1] < 0:
         scale[0] = -scale[0]  # Mirrored: flip one axis so that the rest is a rotation.
     rotation = [[a[r][c] / scale[c] for c in range(3)] for r in range(3)]
-    for i in range(3):
-        for j in range(3):
-            if abs(sum(rotation[r][i] * rotation[r][j] for r in range(3)) - (i == j)) > 1e-4:
-                raise FormatError("moby joint matrix has shear")
+    if any(abs(sum(rotation[r][i] * rotation[r][j] for r in range(3)) - (i == j)) > 1e-4
+           for i in range(3) for j in range(3)):
+        rotation = nearest_rotation(rotation)
     return tuple(t), quaternion(rotation), tuple(scale)
 
 
 def bind_pose(data: bytes, joint_count: int, skeleton: int, common: int,
               three_rows: bool = False) -> tuple[list[Joint], list[Vec3]]:
     """Joints in the bind pose the skeleton matrices invert, and each joint's
-    rest translation from common_trans, in model units. THREE_ROWS: Deadlocked's matrices, three
-    rows of four floats whose fourth column is the translation (Wrench's read_class)."""
+    rest translation from common_trans, in model units. THREE_ROWS: Deadlocked's matrices, the
+    three rows of [a | b] itself, four floats each (its VU0 program at 0xA40 multiplies them so)."""
     joints, matrices, rest = [], [], []
     for j in range(joint_count):
         if three_rows:
             stored = [unpack("<4f", data, skeleton + j * 48 + r * 16) for r in range(3)]
-            rows = [row[:3] for row in stored] + [tuple(row[3] for row in stored)]
+            rows = list(zip(*stored))  # The transpose: the images of the axes, then the translation.
         else:
             rows = [unpack("<3f", data, skeleton + j * 64 + r * 16) for r in range(4)]
         if not all(math.isfinite(v) for row in rows for v in row):
@@ -230,23 +252,134 @@ def keys(base: bytes, at: int, joint_count: int, rest: list[Vec3]) -> tuple[list
     return times, values, loop
 
 
+def packed_keys(base: bytes, at: int, joint_count: int, rest: list[Vec3],
+                inherited: list[bool]) -> tuple[list[float], list[dict], bool]:
+    """keys() for Deadlocked, as its evaluator reads a sequence (func_0046E9E8, func_0046DC80 and
+    its VU0 program at 0x160). INHERITED: per joint, whether its scale reaches its children.
+
+    The header is 0x20 bytes: the frame count at +0x10, and at +0x1c where the channel data is,
+    from the sequence. Then a word per frame: how many ticks it lasts (low half) and when it
+    starts, in 1/8 ticks. The channel data is a head, shared by the frames, and SIZE quadwords
+    per frame. Both hold rows of eight s16; a row is constant (in the head), whole in each frame,
+    or constant plus eight s8 of each frame, times four. The head's kinds name the rows' order.
+    An output is two joints' quaternions, scales or translations: eight bytes that each name a
+    value by its row's kind, its number among the last four of that kind, and its column. Pair k
+    is made when row k + 2 has been read. For scales and translations the fourth byte of each
+    half is the joint instead. Quaternions need not be of unit length.
+    """
+    count, = unpack("<B", base, at + 0x10)
+    data, = unpack("<I", base, at + 0x1c)
+    if not count or not data:
+        raise FormatError("invalid moby sequence frame count or channel data")
+    data += at
+    _, head, size, constants, pairs, deltas, first, joints, turns, scales, moves = unpack("<11B", base, data)
+    orders = 16 + constants * 16
+    if pairs != turns + scales + moves or orders + pairs * 8 + (pairs + 2 if pairs else 0) > head * 16 \
+            or first + joints > joint_count or turns * 2 not in (joints, joints + 1) or deltas > size:
+        raise FormatError("unexpected moby channel data layout")
+    kinds = unpack(f"<{pairs + 2}B", base, data + orders + pairs * 8) if pairs else ()
+    if kinds.count(CONSTANT) + kinds.count(DELTA) > constants + 2 or set(kinds) - {CONSTANT, WHOLE, DELTA}:
+        raise FormatError("unexpected moby channel row")
+    times, values, tick = [], [], 0.0
+    for k in range(count):
+        ticks, start = unpack("<2H", base, at + 0x20 + 4 * k)
+        frame = data + (head + k * size) * 16
+        span(base, frame, size * 16)
+        window = {}  # (kind, row number modulo 4) -> eight values
+        read = {CONSTANT: 0, WHOLE: 0, DELTA: 0}
+        constant = 0
+
+        def row(kind: int) -> None:
+            nonlocal constant
+            number = read[kind]
+            read[kind] += 1
+            if kind == WHOLE:
+                if (number + 1) * 16 > deltas * 16:
+                    return  # Past the frame: only a row that nothing names (checked below).
+                result = unpack("<8h", base, frame + number * 16)
+            else:
+                if constant >= constants:
+                    return
+                result = unpack("<8h", base, data + 16 + constant * 16)
+                constant += 1
+                if kind == DELTA:
+                    if deltas * 16 + (number + 1) * 8 > size * 16:
+                        return
+                    steps = unpack("<8b", base, frame + deltas * 16 + number * 8)
+                    result = tuple(v + 4 * d for v, d in zip(result, steps))
+            window[({CONSTANT: 0, DELTA: 1, WHOLE: 2}[kind], number & 3)] = result
+
+        key = {}
+        for j in range(joint_count):
+            key[(j, "rotation")] = (0.0, 0.0, 0.0, 1.0)
+            key[(j, "translation")] = rest[j]
+            key[(j, "scale")] = key[(j, "post_scale")] = ONE
+        for kind in kinds[:2]:
+            row(kind)
+        for pair in range(pairs):
+            row(kinds[pair + 2])
+            order = unpack("<8B", base, data + orders + pair * 8)
+            for half in range(2):
+                names = order[half * 4:half * 4 + 4]
+
+                def value(name: int) -> int:
+                    source = window.get((name & 3, name >> 5 & 3))
+                    if not name & 0x80 or source is None:
+                        raise FormatError("a moby channel names a value that is not there")
+                    return source[name >> 2 & 7]
+
+                if pair < turns:
+                    joint = first + pair * 2 + half
+                    if joint < first + joints:
+                        x, y, z, w = (value(name) / 32768 for name in names)
+                        key[(joint, "rotation")] = normalised((-x, -y, -z, w))
+                    continue
+                joint = names[3]
+                if joint >= joint_count:
+                    raise FormatError("a moby channel names a joint past the class's joint count")
+                x, y, z = (value(name) for name in names[:3])
+                if pair < turns + scales:
+                    key[(joint, "scale" if inherited[joint] else "post_scale")] = (x / 4096, y / 4096, z / 4096)
+                else:
+                    key[(joint, "translation")] = (x / 1024, y / 1024, z / 1024)
+        if times and times[-1] == tick:
+            times.pop()
+            values.pop()
+        times.append(tick)
+        values.append(key)
+        tick += ticks
+    # The last frame leads back to the first over its own ticks.
+    loop = count > 1 and tick > times[-1]
+    if loop:
+        times.append(tick)
+        values.append(values[0])
+    return times, values, loop
+
+
 def skeleton(data: bytes, sequences: list[tuple[str, bytes, int]], three_rows: bool = False) -> Skeleton | None:
     """The class's joints in their bind pose and its animations, or None for
     a class without joints, skeleton matrices or sequences.
 
     sequences lists (name, data the frame offsets are relative to, offset). THREE_ROWS: the
-    skeleton's matrices are 3x4 (Deadlocked; bind_pose).
+    skeleton's matrices are 3x4 and the sequences packed (Deadlocked; bind_pose, packed_keys).
     """
     joint_count = data[8]
     matrices, common = unpack("<2i", data, 0x14)
     if not joint_count or not matrices or not common:
         return None
+    if three_rows and any(unpack("<I", data, common + j * 16 + 12)[0] >= SCRATCHPAD for j in range(joint_count)):
+        # A class left on Deadlocked's discs in Up Your Arsenal's format throughout (4232, in 23 levels).
+        three_rows = False
     joints, rest = bind_pose(data, joint_count, matrices, common, three_rows)
     if not sequences:
         # No sequences of its own (Ratchet's come from ratchet_seq, or the game fills the slots at
         # run time): the skin still matters, the port poses it from the game's memory.
         return Skeleton(joints, [])
-    decoded = [(name, *keys(base, at, joint_count, rest)) for name, base, at in sequences]
+    if three_rows:
+        inherited = [bool(data[common + j * 16 + 12] & INHERITED) for j in range(joint_count)]
+        decoded = [(name, *packed_keys(base, at, joint_count, rest, inherited)) for name, base, at in sequences]
+    else:
+        decoded = [(name, *keys(base, at, joint_count, rest)) for name, base, at in sequences]
 
     def bind(channel):
         joint, path = joints[channel[0]], channel[1]

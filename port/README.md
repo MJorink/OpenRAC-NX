@@ -13,7 +13,7 @@ cd port
 cmake --preset release            # fetches SDL3 when the system has none
 cmake --build --preset release
 ctest --preset release
-python3 -m unittest discover -s tools/hostgen    # the translator's tests
+python3 -m unittest discover -s trespasser/tests    # the translator's tests
 ```
 
 You need CMake 3.24+, Ninja, Clang (it builds the port, and hostgen uses it to
@@ -21,6 +21,15 @@ read the decompilation) and Python 3.
 
 - `--preset headless` builds without a window (no SDL3): the runtime, the
   games and their tests.
+- `--preset asan-ubsan` builds with AddressSanitizer and
+  UndefinedBehaviorSanitizer, `--preset tsan` with ThreadSanitizer, for the
+  tests: `cmake --preset asan-ubsan`, `cmake --build --preset asan-ubsan
+  --target <test>`, `ctest --preset asan-ubsan -R <name>`. Run asan-ubsan on a
+  change that moves state or ownership, tsan on one that touches threads.
+- `--preset coverage` records which lines the tests run: after `ctest --preset
+  coverage`, `llvm-profdata merge -o build/coverage/tests.profdata
+  build/coverage/profiles/*.profraw` and `llvm-cov report <test program>
+  -instr-profile=build/coverage/tests.profdata`.
 - macOS builds with the Command Line Tools (`xcode-select --install`) alone; the
   Xcode app is not needed. The programs run on macOS 12 and later
   (`CMAKE_OSX_DEPLOYMENT_TARGET`). `--preset release-x86_64` builds for Intel
@@ -56,40 +65,41 @@ in (`OPENRAC_ENHANCED_RENDERING`, ON by default). They stay off until the
 `enhanced_rendering` setting or `OPENRAC_ENHANCED=1` turns them on; off, the
 game draws exactly as a build without them.
 
-- Players turn it on in the launcher: Mods, **Enhanced graphics**. That plays
-  with Vulkan and bakes the probes on their computer from their own extracted
+- Players turn it on in the launcher: Mods, **Enhanced graphics**. That
+  bakes the probes on their computer from their own extracted
   levels, into `<data>/probes/<version>` (`--probes`).
-- It needs Vulkan and a bake that matches the level. OpenGL, or a level
+- It needs a bake that matches the level. A level
   without a bake, keeps the original lighting.
 - Only the offline baker needs Embree: `python3 tools/build_port.py
   --probe-baker` builds a pinned Embree into `openrac-enhanced-baker` (or
   `-DOPENRAC_PROBE_BAKER=ON` with Embree 4 installed). The game never links it.
 
-Its sources, shaders, tools and tests are in [`enhanced/`](enhanced/README.md).
+Its sources, shaders, tools and tests are in [`polaris/enhanced/`](polaris/enhanced/README.md).
 
 ## What is here
 
 | Directory | |
 |---|---|
 | [runtime/](runtime/README.md) | Game memory laid out as the console's (a 4 GB reservation whose offsets are its addresses), the contract translated code is written against ([guest.h](runtime/include/openrac/guest.h)), the executable loader, the crash handler |
-| [tools/hostgen/](tools/hostgen/README.md) | Rewrites a decompilation's C for game memory, and reports what the program reaches that has no C |
+| [trespasser/](trespasser/README.md) | Rewrites a decompilation's C for game memory, and reports what the program reaches that has no C |
 | [tools/shader_compiler/](tools/shader_compiler/README.md) | Compiles and embeds built-in Vulkan shader variants during the build |
 | [game/](game/README.md) | One directory per game version, plus [game/common/](game/common): the library replacements (disc, memory card, graphics, kernel, pads, sound) and the program, `openrac-<id>` |
-| [platform/](platform/README.md) | Window, pads, audio output, timing (SDL3) |
-| [renderer/](renderer/README.md) | The OpenGL 4.1 renderer, in OpenGOAL's style. [graph/](renderer/graph/README.md) plans passes and barriers, [ui/](renderer/ui/README.md) draws over the picture, and [vulkan/](renderer/vulkan/README.md) runs it on Vulkan 1.3 through MoltenVK on Apple platforms. |
-| [scene/](scene/README.md) | A level and its live mobys, ready to draw |
+| [game/common/net/](game/common/net/README.md) | TLS 1.3 streams for OpenRAC services and the certificate pins shared with the launcher |
+| [platform/](platform/README.md) | Window, pads, timing (SDL3) |
+| [polaris/](polaris/README.md) | Polaris, the renderer, in one folder: its interface to the graphics card, its [Vulkan](polaris/backends/vulkan/README.md) and [OpenGL](polaris/backends/opengl/README.md) backends, the [level scene](polaris/features/scene/README.md), the 2D layer and [Enhanced rendering](polaris/enhanced/README.md) |
 | [materials/](materials/README.md) | CPU-only material catalogs, override resolution and shared validation |
 | [viewer/](viewer/README.md) | `openrac-viewer`: one extracted level with a free camera |
-| [enhanced/](enhanced/README.md) | Enhanced rendering (above) |
-| [assets/](assets) | Readers for the disc and its level, picture and sound data |
-| [audio/](audio/README.md), [media/](media/README.md) | The sound engine; the movie decoder |
+| [assets/](assets) | Readers for the disc and its level, picture and movie data |
+| [assets/online_map/](assets/online_map/README.md) | Players' own maps for Up Your Arsenal's online play: the file, its checks, the changed level |
+| [taunter/](taunter/README.md) | Taunter, the audio, in one folder: the sound engine, the playback device (miniaudio; SDL3 on iOS), the sound formats and the port's own sounds |
+| [media/](media/README.md) | The movie decoder |
 | [extract/](extract/README.md) | `openrac-extractor`: sets a game up from the player's disc |
 | [android/](android/README.md) | The Android build |
-| [mpui/](mpui/README.md) | The native multiplayer screens: lobby lists, staging, scoreboards and the servers' UI descriptions, drawn through each game's own 2D routines ([MULTIPLAYER_UI.md](../docs/port/MULTIPLAYER_UI.md)) |
+| [mpui/](mpui/README.md) | The online menus, every screen after the login, and the older lists and servers' UI descriptions ([MULTIPLAYER_UI.md](../docs/port/MULTIPLAYER_UI.md)) |
 | [common/](common/README.md) | What every module may use: log, crash report, JSON reader, the PS2's float arithmetic, small helpers |
 | [tests/](tests) | The port's tests |
 | [docs/](../docs/CODING_CONVENTIONS.md) | The coding conventions |
-| [tools/](tools) | [conventions](tools/conventions/README.md) and [layering](tools/layering/README.md) checks (CI), [regress](tools/regress) runs, [versionmap](tools/versionmap/README.md), [perf](tools/perf) |
+| [tools/](tools) | [conventions](tools/conventions/README.md) and [layering](tools/layering/README.md) checks (CI), [regress](tools/regress) runs, [versionmap](trespasser/translator/match/README.md), [perf](tools/perf), [audio_golden](tools/audio_golden/golden.py) (is the mix the same, bit for bit) |
 
 ## How a game is built
 
@@ -189,6 +199,8 @@ OpenRAC's rules hold here ([CONTRIBUTING.md](../CONTRIBUTING.md),
 - Nothing from a disc is committed: no data, code bytes, microcode or media.
 - Library replacements are written from what the game's code shows and what
   is public about each API, never from Sony's code or documentation.
+- Pass player text as data to a literal format. GCC and Clang builds of the port's C
+  and game host sources treat `-Wformat-security` diagnostics as errors.
 - Generated C and build output stay in build trees (`port/build/` is ignored).
 - Code follows [docs/CODING_CONVENTIONS.md](../docs/CODING_CONVENTIONS.md):
   layout ([.clang-format](.clang-format)), comments, naming, ownership,
@@ -197,6 +209,10 @@ OpenRAC's rules hold here ([CONTRIBUTING.md](../CONTRIBUTING.md),
   [tools/layering](tools/layering/README.md) and [.clang-tidy](.clang-tidy).
 - The port builds on Linux, macOS and Windows (Clang against MSVC's
   libraries). CI builds all of it on Linux and rac1/pal's program on Windows.
+  To check Windows code from Linux before a pull request, build it with
+  [cmake/toolchains/windows-xwin.cmake](cmake/toolchains/windows-xwin.cmake)
+  (clang with the MSVC target, against the SDK `xwin` downloads; its comment
+  says how). Under WSL the test programs run as they are.
 - Host code uses only the standard library and the runtime. A POSIX-only
   header or function (`execinfo.h`, `unistd.h`, `fseeko`, ...) goes behind
   `_WIN32` with its Windows form beside it, as in [runtime/](runtime). For a

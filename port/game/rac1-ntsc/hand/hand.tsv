@@ -68,11 +68,11 @@ sceVu0UnitMatrix	functional/sceVu0UnitMatrix.c
 FUN_L00_001ff2c0	functional/FUN_L00_001ff2c0.c
 FUN_L00_001ff318	functional/FUN_L00_001ff318.c
 FUN_L00_001ff348	functional/FUN_L00_001ff348.c
-FUN_L00_001ff430	functional/FUN_L00_001ff430.c
-FUN_L00_001ff660	functional/FUN_L00_001ff660.c
+FUN_L00_001ff430	game_vu0_math.c
+FUN_L00_001ff660	game_vu0_math.c
 FUN_L00_001ffd48	functional/FUN_L00_001ffd48.c
 FUN_L00_001ffe20	functional/FUN_L00_001ffe20.c
-FUN_L00_00250430	functional/FUN_L00_00250430.c
+FUN_L00_00250430	game_vu0_math.c
 FUN_L01_00261c10	functional/FUN_L01_00261c10.c
 FUN_L01_00261d78	functional/FUN_L01_00261d78.c
 FUN_L01_00262038	functional/FUN_L01_00262038.c
@@ -92,7 +92,7 @@ FUN_001f99d0	functional/FUN_001f99d0.c
 FUN_001f9a98	functional/FUN_001f9a98.c
 FUN_001f9ad8	functional/FUN_001f9ad8.c
 FUN_001f9df8	functional/FUN_001f9df8.c
-FUN_001f9e90	functional/FUN_001f9e90.c
+FUN_001f9e90	game_vu0_math.c
 FUN_001f9fc8	functional/FUN_001f9fc8.c
 FUN_001fa030	functional/FUN_001fa030.c
 FUN_001fa050	functional/FUN_001fa050.c
@@ -112,7 +112,7 @@ FUN_002106f8	functional/FUN_002106f8.c
 FUN_00212c28	functional/FUN_00212c28.c
 FUN_001ef9c8	functional/FUN_001ef9c8.c
 FUN_L00_001f3608	functional/FUN_L00_001f3608.c
-FUN_L00_001ff378	functional/FUN_L00_001ff378.c
+FUN_L00_001ff378	game_vu0_math.c
 FUN_L00_001fff28	functional/FUN_L00_001fff28.c
 FUN_L00_0024dbc0	functional/FUN_L00_0024dbc0.c
 FUN_L00_00250df8	functional/FUN_L00_00250df8.c

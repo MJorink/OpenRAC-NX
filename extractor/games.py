@@ -99,18 +99,25 @@ class TieHeader:
     # Each vertex takes its own colour of the instance's (gc_tie_colours): a vertex's light slot is
     # its place in the class's colour run, packets in order (Going Commando)
     vertex_colours: bool = False
+    # A packet may draw its faces a second time with another material ("multipass", packet byte
+    # 0xb): the glowing lamps of Hrugis Cloud's struts (Going Commando)
+    multipass: bool = False
+    # The light slots' records open with 16 bytes: the scale of their positions, which are bytes
+    # then, and a flag that gives each slot a brightness of its own (Deadlocked)
+    slot_header: int = 0
 
 
 RAC1_TIE = TieHeader(packet_count=0x20, texture_count=0x23, ad_gifs=0x2c, normals=0x0c, light_slots=True)
 GC_TIE = TieHeader(packet_count=0x0c, texture_count=0x0f, ad_gifs=0x1c, normals=0x34, light_slots=False,
-                   vertex_colours=True)
-UYA_DL_TIE = TieHeader(packet_count=0x0c, texture_count=0x0f, ad_gifs=0x1c, normals=0x34, light_slots=False,
-                       winding_flag=True)
+                   vertex_colours=True, multipass=True)
 # Up Your Arsenal's ties take their colours per vertex as Going Commando's: its PatchTieVertexLighting
 # (Veldin's 0x004B6ED0) is 0x2F3E78's instructions, and the gameplay file's word 0x94 points at one
 # colour entry per tie instance there too.
 UYA_TIE = TieHeader(packet_count=0x0c, texture_count=0x0f, ad_gifs=0x1c, normals=0x34, light_slots=False,
                     winding_flag=True, vertex_colours=True)
+# Deadlocked's take theirs the same way (func_L00_00674160, the same routine but for the records).
+DL_TIE = TieHeader(packet_count=0x0c, texture_count=0x0f, ad_gifs=0x1c, normals=0x34, light_slots=False,
+                   winding_flag=True, vertex_colours=True, slot_header=0x10)
 
 
 @dataclass(frozen=True)
@@ -133,7 +140,7 @@ class Format:
     ratchet_sequences: bool = True      # +0x78 points at Ratchet's 256 sequence offsets (not Deadlocked's)
     moby_sound_remap: bool = False      # +0xb4 starts a core block (Going Commando, Up Your Arsenal)
     stash: bool = False                 # +0x84 counts GS RAM entries of permanently stashed moby textures
-    maps_in_textures: bool = False      # the chrome and glass maps' pixels are in the GS RAM lump's stash (Going Commando)
+    maps_in_textures: bool = False      # the chrome and glass maps' pixels are in the GS RAM lump's stash (Going Commando on)
     ship_paint_slots: bool = False      # a face on an empty texture slot wears the ship's picture (Going Commando)
     # A class table entry's word +8 names the picture the game binds over all of the class's faces at
     # load (level.BOUND_SHIP, BOUND_CLANK): Up Your Arsenal's class loader (Veldin's func_L01_0042B4F8).
@@ -141,10 +148,11 @@ class Format:
     compact_vertex_table: bool = False  # moby packets' vertex table header: 8 u16 (else 8 u32)
     swizzled_textures: bool = False     # 8-bit textures stored in the GS's PSMT8 order (Deadlocked)
     skeleton_3x4: bool = False          # moby bind matrices are 3x4 (Deadlocked), not 4x4
-    moby_animations: bool = True        # the moby sequences are read (moby_anim.py's frame format)
+    moby_animations: bool = True        # the moby sequences are read (moby_anim.py; Deadlocked's with its skeletons)
     moby_glow: bool = True              # a class header's byte 0xa is its first glow packet
     moby_glow_tail: bool = False        # a packet's vertex table counts its last vertices as glow ones (Going Commando)
-    moby_bangles: bool = False          # a class's bangles (header byte 0x2c) go out as classes of their own (Going Commando)
+    moby_bangles: bool = False          # a class's bangles (header byte 0x2c) go out as classes of their own (Going Commando on)
+    moby_palettes: bool = False         # a class's other palettes (header byte 0xb) go out for the mobys that pick one (Up Your Arsenal)
     moby_lights: bool = False           # the gameplay file's light sets go out for the mobys (Going Commando)
     moby_empty_slots: bool = False      # a face may use an empty texture slot: drawn untextured
     sky_short_shells: bool = False      # a sky shell's cluster count and flags are s16 (Up Your Arsenal, Deadlocked)
@@ -156,6 +164,10 @@ class Format:
     # reader of their own (Going Commando: its PatchTfragVertexLighting, 0x2F0468, is
     # LightTfrags and its shrubs' routine, 0x2E2C38, LightShrubs).
     world_lighting: bool = False
+    # The header words of the light sets and of the ties' colours (gc_tie_colours), in the file the
+    # tie instances are in
+    lights: int = 0x04
+    tie_colours: int = 0x94
     class_names: bool = False
     packable: bool = False
     # Early access: a class or block that does not decode is left out and listed (level.problems)
@@ -230,10 +242,11 @@ RAC2 = Format("rac2", "Ratchet & Clank: Going Commando", ties=0x34, shrubs=0x40,
 RAC3 = Format("rac3", "Ratchet & Clank: Up Your Arsenal", ties=0x34, shrubs=0x40, mobys=0x4c, moby=UYA_MOBY,
               tie_header=UYA_TIE, moby_sound_remap=True, maps_in_textures=True, sky_short_shells=True,
               world_lighting=True, moby_glow_tail=True, moby_lights=True, moby_bangles=True,
-              bound_textures=True, level_names=LEVEL_NAMES["rac3"], **LATER)
+              moby_palettes=True, bound_textures=True, level_names=LEVEL_NAMES["rac3"], **LATER)
 RAC4 = Format("rac4", "Ratchet: Deadlocked", ties=0x08, shrubs=0x14, mobys=0x30, moby=DL_MOBY,
-              tie_header=UYA_DL_TIE, ratchet_sequences=False, swizzled_textures=True, skeleton_3x4=True,
-              moby_animations=False, sky_short_shells=True, level_names=LEVEL_NAMES["rac4"], **LATER)
+              tie_header=DL_TIE, lights=0x00, tie_colours=0x20, world_lighting=True, moby_lights=True, ratchet_sequences=False, swizzled_textures=True, skeleton_3x4=True,
+              sky_short_shells=True, moby_bangles=True, maps_in_textures=True,
+              moby_palettes=True, moby_glow_tail=True, level_names=LEVEL_NAMES["rac4"], **LATER)
 FORMATS = {f.game: f for f in (RAC1, RAC2, RAC3, RAC4)}
 
 # The discs each game's levels are read from, as games/<game>/game.json lists its versions:

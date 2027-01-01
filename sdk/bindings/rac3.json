@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "about": "Ratchet & Clank: Up Your Arsenal's binding for mods (docs/port/MODS.md, sections 4 and 11): its hook points. sdk/tools/gen_binding.py writes port/game/rac3/script_binding.c, sdk/include/openrac/games/rac3.hpp and sdk/types/rac3.d.luau from it, with every hook point's permanent id and aliases (rac3.ids.lock); --check holds the hook points to the hook rows of port/game/rac3-<disc>/libraries.tsv. Symbols are each disc's: PAL first, where the ids are anchored (its level functions by the level catalogue's names, one function in every level), NTSC-U as port/tools/hostgen/release_carry_rac3.py carries PAL's rows. An id reuses Going Commando's <area>.<name> for the same job (openrac-mods docs/MULTI_GAME.md).",
+  "about": "Ratchet & Clank: Up Your Arsenal's binding for mods (docs/port/MODS.md, sections 4 and 11): its hook points. sdk/tools/gen_binding.py writes port/game/rac3/script_binding.c, sdk/include/openrac/games/rac3.hpp and sdk/types/rac3.d.luau from it, with every hook point's permanent id and aliases (rac3.ids.lock); --check holds the hook points to the hook rows of port/game/rac3-<disc>/libraries.tsv. Symbols are each disc's: PAL first, where the ids are anchored (its level functions by the level catalogue's names, one function in every level), NTSC-U as port/trespasser/translator/match/release_carry_rac3.py carries PAL's rows. An id reuses Going Commando's <area>.<name> for the same job (openrac-mods docs/MULTI_GAME.md).",
   "game": "rac3",
   "discs": [
     "pal",
@@ -204,6 +204,45 @@
       "about": "A bolt coin collected (bolt_pickup_collect): its value added to the player's bolts (0x00142660), the bolt HUD shown for 180 frames and its sparkle. The coin's update calls it as it reaches the hero. A replacement can add more with openrac_api.bolts."
     },
     {
+      "id": "rac3.hud.quick_select.init",
+      "name": "Hud_QuickSelect_Init",
+      "signature": "void(u32)",
+      "params": [
+        "panel"
+      ],
+      "symbols": {
+        "pal": "func_L01_0041D1E0",
+        "ntsc": "func_L01_0041AAC8"
+      },
+      "about": "Sets up the quick select's panel (quick_select_ring_init) as it opens, paused or not: the first page's eight slots from the player's quick select (0x001D4C60; the second page's eight are at 0x001D4C80), its size and fades, no slot chosen. Clank's own ring is not covered."
+    },
+    {
+      "id": "rac3.hud.quick_select.update",
+      "name": "Hud_QuickSelect_Update",
+      "signature": "void(u32)",
+      "params": [
+        "selector"
+      ],
+      "symbols": {
+        "pal": "func_L01_0041D238",
+        "ntsc": "func_L01_0041AB20"
+      },
+      "about": "The quick select each tick (quick_select_ring_update): while R1 is held (R2 in the other button layout) it shows the second page, the stick or the d-pad picks a slot, the gadget's class is loaded, and letting go of Triangle equips it and closes the panel. A short tap of Triangle, which takes the last gun, is not decided here but in the hero's own code (hero_quick_switch_button: let go within 17 ticks), so it stays the game's when this is replaced; a replacement equips nothing while no slot has been chosen, as the game does."
+    },
+    {
+      "id": "rac3.hud.quick_select.draw",
+      "name": "Hud_QuickSelect_Draw",
+      "signature": "i32(u32)",
+      "params": [
+        "panel"
+      ],
+      "symbols": {
+        "pal": "func_L01_0041DC18",
+        "ntsc": "func_L01_0041B4E8"
+      },
+      "about": "Draws the quick select (quick_select_ring_draw): the page's icons, the chosen item's name and ammo. Returns the panel's width."
+    },
+    {
       "id": "rac3.level.load",
       "name": "Level_Load",
       "signature": "i32()",
@@ -235,6 +274,63 @@
         "ntsc": "func_L01_004EA040"
       },
       "about": "The hero's death over (hero_death_done: state 57 ended, or a fall out of the level): the death counted in the stats and the respawn asked for (0x001A71D2), which the level carries out at the end of the frame."
+    },
+    {
+      "id": "rac3.player.update",
+      "name": "Hero_Update",
+      "signature": "void()",
+      "params": [],
+      "symbols": {
+        "pal": "func_L01_004E20E8",
+        "ntsc": "func_L01_004DE348"
+      },
+      "copies": {
+        "pal": [
+          "func_L02_004B8000",
+          "func_L04_004F21E8"
+        ],
+        "ntsc": [
+          "func_L02_004B3DE0",
+          "func_L04_004EE108"
+        ]
+      },
+      "about": "The hero's whole update each tick: his animation, the stick and his state machine (hero_update), his floor, ledges and rails, his state's transitions, his body, camera and moby (hero_tick, in levels 1, 3, 5 to 7, 10 to 14, 16 to 24, 26 and 28 to 36; Florana's own copy, hero_tick_florana; and hero_frame_marcadia in levels 4, 8, 9 and 27: one hook point). Holostar Studios' Giant Clank runs his own update (giant_clank_rider_update) in its place, which this point does not cover. Going Commando's rac2.player.update. A replacement that skips the original moves him by itself."
+    },
+    {
+      "id": "rac3.player.enter_move_state",
+      "name": "Hero_EnterMoveState",
+      "signature": "i32(i32,i32)",
+      "params": [
+        "state",
+        "force"
+      ],
+      "symbols": {
+        "pal": "func_L01_005003D0",
+        "ntsc": "func_L01_004FC518"
+      },
+      "copies": {
+        "pal": [
+          "func_L02_004D36C0",
+          "func_L04_0050CB28",
+          "func_L08_004DD0C0",
+          "func_L09_005164C0",
+          "func_L19_004F32A0",
+          "func_L23_004E3428",
+          "func_L27_004D1568",
+          "func_L30_004CF4B0"
+        ],
+        "ntsc": [
+          "func_L02_004CF3B8",
+          "func_L04_00508950",
+          "func_L08_004D8D78",
+          "func_L09_00512408",
+          "func_L19_004EECE0",
+          "func_L23_004DF5A8",
+          "func_L27_004CD958",
+          "func_L30_004CB6E0"
+        ]
+      },
+      "about": "Puts the hero into a move state (the s32 at hero +0x25C4, 0x001A71A4): hero_change_state in 20 levels, and the own copies of Florana, Marcadia, Aquatos, Tyhrranosis, the Thran Asteroid Belt, Holostar Studios' Clank level, the Aquatos Base and the vid-comics (levels 30 to 36): one hook point for all of them. It refuses the change and returns 0 when hero_can_change_state says no; else it records the state before, sets up the new state's motion and, when force is non-zero, its animation, and returns 1, or 0 where it passes him on to another state. Every change of his state goes through it: his update, his items, and the mobys and triggers that move him. A replacement can send him to another state by calling the original with that state. Ratchet & Clank's rac1.player.enter_move_state."
     }
   ]
 }

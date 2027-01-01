@@ -1,0 +1,104 @@
+# A build of the launcher for macOS: the games for Apple silicon and one launcher for Apple
+# silicon and Intel, as a .dmg and the updater's archive. By hand, or for a dev or stable release
+# (.crow/README.md), which upload it to a draft release on Forgejo.
+#
+# It runs in a throwaway macOS VM (the tart backend). The tools come from pixi (pixi.toml, at pixi.lock's versions), Xcode's
+# Command Line Tools from Apple when missing (README.md, macOS).
+labels:
+  platform: darwin/arm64
+  # hdiutil makes the .dmg only in a login session, which a local agent running as a service lacks
+  # (keros-macos: "Operation not permitted").
+  backend: tart
+
+when:
+  - event: manual
+    evaluate: '((DEV_RELEASE ?? "false") != "true" || CI_COMMIT_BRANCH != "develop") && (SDK_RELEASE ?? "false") != "true" && ((ONLY ?? "") == "" || CI_WORKFLOW_NAME in split(ONLY, ",") || CI_WORKFLOW_NAME + "/" + (SYSTEM ?? "") + (PART ?? "") in split(ONLY, ","))'
+  # A dev release (.crow/dev-release.yaml): signed and uploaded, for dev-publish.
+  - event: push
+    branch: release/dev
+
+variables:
+  STABLE_VERSION:
+    description: 'A stable release X.Y.Z of the last dev release (stable-release.yaml); empty for a dev build'
+    default: ''
+  SIGN:
+    description: Sign with the updater key (secrets tauri_signing_private_key and its _password)
+    options: ['false', 'true']
+    default: 'false'
+  UPLOAD:
+    description: Upload the installers to the staging draft release on Forgejo (secret forgejo_repo_token)
+    options: ['false', 'true']
+    default: 'false'
+  CCACHE_REMOTE:
+    description: ccache server; GATEWAY is the machine that runs the VM (empty for none)
+    default: http://GATEWAY:8780/cc
+
+# The clone takes only OpenRAC, without Git LFS (unused here; agents may lack it). The decomps
+# come in the sources command, shallow and with LF endings.
+clone:
+  - name: clone
+    image: codefloe.com/crow-plugins/clone:1.3.1@sha256:caaaeba9760cbe90fea2205eb1ce529642bf1edc57af82ec4e91fc93f4954b69
+    settings:
+      recursive: false
+      lfs: false
+
+steps:
+  - name: game
+    image: bash
+    when:
+      - evaluate: '(STABLE_VERSION ?? "") == ""'
+    environment:
+      CCACHE_REMOTE_STORAGE: "${CCACHE_REMOTE}"
+    commands: &game
+      - bash .crow/scripts/dev-build.sh setup macos
+      - bash .crow/scripts/dev-build.sh version macos
+      - bash .crow/scripts/dev-build.sh sources macos
+      - bash .crow/scripts/dev-build.sh game macos
+
+  # A stable release reads the dev release's tag and its games
+  # (dev-build.sh, stable_source and stable_games).
+  - name: game-stable
+    image: bash
+    when:
+      - evaluate: '(STABLE_VERSION ?? "") != ""'
+    environment:
+      FORGEJO_REPO_TOKEN:
+        from_secret: forgejo_repo_token
+    commands: *game
+
+  - name: installer
+    image: bash
+    when:
+      - evaluate: 'SIGN != "true" && CI_COMMIT_BRANCH != "release/dev" && (STABLE_VERSION ?? "") == ""'
+    commands:
+      - bash .crow/scripts/dev-build.sh installer macos
+
+  - name: installer-signed
+    image: bash
+    when:
+      - evaluate: 'SIGN == "true" || CI_COMMIT_BRANCH == "release/dev" || (STABLE_VERSION ?? "") != ""'
+    environment:
+      TAURI_SIGNING_PRIVATE_KEY_RAW:
+        from_secret: tauri_signing_private_key
+      # The updater key has no password; Tauri still wants the variable set.
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+    commands:
+      - bash .crow/scripts/dev-build.sh installer macos
+
+  # The compiler warnings the build saw in OpenRAC's own files (tools/ci_warnings.py). A warning
+  # turns this step red but never stops the upload.
+  - name: warnings
+    image: bash
+    failure: ignore
+    commands:
+      - bash .crow/scripts/dev-build.sh warnings macos
+
+  - name: upload
+    when:
+      - evaluate: 'UPLOAD == "true" || CI_COMMIT_BRANCH == "release/dev" || (STABLE_VERSION ?? "") != ""'
+    image: bash
+    environment:
+      FORGEJO_REPO_TOKEN:
+        from_secret: forgejo_repo_token
+    commands:
+      - bash .crow/scripts/dev-build.sh upload macos

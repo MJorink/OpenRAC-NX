@@ -1,0 +1,865 @@
+{
+ "comment": "Deadlocked's routes for port/tools/regress. rac4-tour: each of the twelve story levels, entered by --level N with OPENRAC_DIRECT (rac4-ntsc host/walk.c). rac4-missions: every mission of the disc's story levels, started by OPENRAC_RAC4_NEXT=FRAME:LEVEL:MISSION as the game's own mission list starts one; the missions are the ones each level's data holds (the exports' manifests). No route places the hero: no level or mission has a start place in its data that the game always uses, its mission mobys put him where they want him. The split-screen copies (21 to 35, 61 to 74) and the online maps (41 to 54) need more players than a route has and are not routes. Not tried in the game yet: the lengths are first guesses.",
+ "addresses": {"rac4-ntsc": {}},
+ "sets": {
+  "rac4-tour": {
+   "comment": "One route a story level.",
+   "defaults": {
+    "sequence": "tour",
+    "length": 1500,
+    "max_frames": 12000,
+    "timeout": 300,
+    "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1"}
+   },
+   "sequences": {
+    "tour": [
+     {"at": 10, "what": "forward", "hold": 120, "left": [128, 0]},
+     {"at": 140, "what": "turn the camera round", "hold": 150, "right": [255, 128]},
+     {"at": 300, "what": "jump", "hold": 5, "buttons": "cross"},
+     {"at": 340, "what": "wrench", "hold": 5, "buttons": "square"},
+     {"at": 380, "what": "walk left", "hold": 90, "left": [0, 128]},
+     {"at": 480, "what": "jump while walking", "hold": 5, "buttons": "cross", "left": [128, 0]},
+     {"at": 520, "what": "fire the weapon held", "hold": 30, "buttons": "circle"},
+     {"at": 580, "what": "the quick select", "hold": 40, "buttons": "triangle"},
+     {"at": 640, "what": "the pause menu", "hold": 5, "buttons": "start"},
+     {"at": 760, "what": "its next entry", "hold": 5, "buttons": "down"},
+     {"at": 800, "what": "open it", "hold": 5, "buttons": "cross"},
+     {"at": 900, "what": "back", "hold": 5, "buttons": "triangle"},
+     {"at": 960, "what": "back again", "hold": 5, "buttons": "triangle"},
+     {"at": 1020, "what": "close the menu", "hold": 5, "buttons": "start"},
+     {"at": 1120, "what": "look through his eyes", "hold": 40, "buttons": "l2"},
+     {"at": 1200, "what": "run on", "hold": 250, "left": [128, 0]}
+    ]
+   },
+   "routes": {
+    "01-tour": {"level": 1, "name": "dreadzone_station"},
+    "02-tour": {"level": 2, "name": "catacrom_graveyard"},
+    "04-tour": {"level": 4, "name": "sarathos_swamp"},
+    "05-tour": {"level": 5, "name": "dark_cathedral"},
+    "06-tour": {"level": 6, "name": "temple_of_shaar"},
+    "07-tour": {"level": 7, "name": "valix_lighthouse"},
+    "08-tour": {"level": 8, "name": "mining_facility"},
+    "10-tour": {"level": 10, "name": "torval_ruins"},
+    "11-tour": {"level": 11, "name": "tempus_station"},
+    "13-tour": {"level": 13, "name": "maraxus_prison"},
+    "14-tour": {"level": 14, "name": "ghost_station"},
+    "15-tour": {"level": 15, "name": "control_level"}
+   }
+  },
+  "rac4-missions": {
+   "comment": "The start of every mission.",
+   "defaults": {"sequence": "start", "length": 620, "max_frames": 9000, "timeout": 240},
+   "sequences": {
+    "start": [
+     {"at": 10, "what": "forward", "hold": 200, "left": [128, 0]},
+     {"at": 230, "what": "fire the weapon held", "hold": 60, "buttons": "circle"},
+     {"at": 320, "what": "jump", "hold": 5, "buttons": "cross"},
+     {"at": 360, "what": "turn the camera round", "hold": 120, "right": [255, 128]},
+     {"at": 500, "what": "run on", "hold": 100, "left": [128, 0]}
+    ]
+   },
+   "routes": {
+    "01-m00": {
+     "level": 1,
+     "name": "dreadzone_station 0",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:0"}
+    },
+    "01-m01": {
+     "level": 1,
+     "name": "dreadzone_station 1",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:1"}
+    },
+    "01-m02": {
+     "level": 1,
+     "name": "dreadzone_station 2",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:2"}
+    },
+    "01-m03": {
+     "level": 1,
+     "name": "dreadzone_station 3",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:3"}
+    },
+    "01-m04": {
+     "level": 1,
+     "name": "dreadzone_station 4",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:4"}
+    },
+    "01-m05": {
+     "level": 1,
+     "name": "dreadzone_station 5",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:5"}
+    },
+    "01-m06": {
+     "level": 1,
+     "name": "dreadzone_station 6",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:6"}
+    },
+    "01-m07": {
+     "level": 1,
+     "name": "dreadzone_station 7",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:7"}
+    },
+    "01-m08": {
+     "level": 1,
+     "name": "dreadzone_station 8",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:8"}
+    },
+    "01-m09": {
+     "level": 1,
+     "name": "dreadzone_station 9",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:9"}
+    },
+    "01-m10": {
+     "level": 1,
+     "name": "dreadzone_station 10",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:10"}
+    },
+    "01-m11": {
+     "level": 1,
+     "name": "dreadzone_station 11",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:11"}
+    },
+    "01-m12": {
+     "level": 1,
+     "name": "dreadzone_station 12",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:12"}
+    },
+    "01-m13": {
+     "level": 1,
+     "name": "dreadzone_station 13",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:13"}
+    },
+    "01-m14": {
+     "level": 1,
+     "name": "dreadzone_station 14",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:14"}
+    },
+    "01-m15": {
+     "level": 1,
+     "name": "dreadzone_station 15",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:15"}
+    },
+    "01-m16": {
+     "level": 1,
+     "name": "dreadzone_station 16",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:16"}
+    },
+    "01-m17": {
+     "level": 1,
+     "name": "dreadzone_station 17",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:17"}
+    },
+    "01-m18": {
+     "level": 1,
+     "name": "dreadzone_station 18",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:18"}
+    },
+    "01-m19": {
+     "level": 1,
+     "name": "dreadzone_station 19",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:19"}
+    },
+    "01-m20": {
+     "level": 1,
+     "name": "dreadzone_station 20",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:20"}
+    },
+    "01-m21": {
+     "level": 1,
+     "name": "dreadzone_station 21",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:21"}
+    },
+    "01-m22": {
+     "level": 1,
+     "name": "dreadzone_station 22",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:22"}
+    },
+    "01-m23": {
+     "level": 1,
+     "name": "dreadzone_station 23",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:23"}
+    },
+    "01-m24": {
+     "level": 1,
+     "name": "dreadzone_station 24",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:24"}
+    },
+    "01-m25": {
+     "level": 1,
+     "name": "dreadzone_station 25",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:25"}
+    },
+    "01-m26": {
+     "level": 1,
+     "name": "dreadzone_station 26",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:26"}
+    },
+    "01-m27": {
+     "level": 1,
+     "name": "dreadzone_station 27",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:27"}
+    },
+    "01-m28": {
+     "level": 1,
+     "name": "dreadzone_station 28",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:28"}
+    },
+    "01-m29": {
+     "level": 1,
+     "name": "dreadzone_station 29",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:29"}
+    },
+    "01-m30": {
+     "level": 1,
+     "name": "dreadzone_station 30",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:30"}
+    },
+    "01-m31": {
+     "level": 1,
+     "name": "dreadzone_station 31",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:31"}
+    },
+    "01-m32": {
+     "level": 1,
+     "name": "dreadzone_station 32",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:32"}
+    },
+    "01-m33": {
+     "level": 1,
+     "name": "dreadzone_station 33",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:33"}
+    },
+    "01-m34": {
+     "level": 1,
+     "name": "dreadzone_station 34",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:34"}
+    },
+    "01-m35": {
+     "level": 1,
+     "name": "dreadzone_station 35",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:35"}
+    },
+    "01-m36": {
+     "level": 1,
+     "name": "dreadzone_station 36",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:36"}
+    },
+    "01-m37": {
+     "level": 1,
+     "name": "dreadzone_station 37",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:37"}
+    },
+    "01-m38": {
+     "level": 1,
+     "name": "dreadzone_station 38",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:38"}
+    },
+    "01-m39": {
+     "level": 1,
+     "name": "dreadzone_station 39",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:39"}
+    },
+    "01-m40": {
+     "level": 1,
+     "name": "dreadzone_station 40",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:40"}
+    },
+    "01-m41": {
+     "level": 1,
+     "name": "dreadzone_station 41",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:41"}
+    },
+    "01-m42": {
+     "level": 1,
+     "name": "dreadzone_station 42",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:42"}
+    },
+    "01-m43": {
+     "level": 1,
+     "name": "dreadzone_station 43",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:43"}
+    },
+    "01-m44": {
+     "level": 1,
+     "name": "dreadzone_station 44",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:44"}
+    },
+    "01-m45": {
+     "level": 1,
+     "name": "dreadzone_station 45",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:1:45"}
+    },
+    "02-m00": {
+     "level": 2,
+     "name": "catacrom_graveyard 0",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:2:0"}
+    },
+    "02-m01": {
+     "level": 2,
+     "name": "catacrom_graveyard 1",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:2:1"}
+    },
+    "02-m02": {
+     "level": 2,
+     "name": "catacrom_graveyard 2",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:2:2"}
+    },
+    "02-m03": {
+     "level": 2,
+     "name": "catacrom_graveyard 3",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:2:3"}
+    },
+    "02-m04": {
+     "level": 2,
+     "name": "catacrom_graveyard 4",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:2:4"}
+    },
+    "02-m05": {
+     "level": 2,
+     "name": "catacrom_graveyard 5",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:2:5"}
+    },
+    "02-m06": {
+     "level": 2,
+     "name": "catacrom_graveyard 6",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:2:6"}
+    },
+    "02-m07": {
+     "level": 2,
+     "name": "catacrom_graveyard 7",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:2:7"}
+    },
+    "04-m00": {
+     "level": 4,
+     "name": "sarathos_swamp 0",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:4:0"}
+    },
+    "04-m01": {
+     "level": 4,
+     "name": "sarathos_swamp 1",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:4:1"}
+    },
+    "04-m02": {
+     "level": 4,
+     "name": "sarathos_swamp 2",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:4:2"}
+    },
+    "04-m03": {
+     "level": 4,
+     "name": "sarathos_swamp 3",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:4:3"}
+    },
+    "04-m04": {
+     "level": 4,
+     "name": "sarathos_swamp 4",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:4:4"}
+    },
+    "04-m05": {
+     "level": 4,
+     "name": "sarathos_swamp 5",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:4:5"}
+    },
+    "04-m06": {
+     "level": 4,
+     "name": "sarathos_swamp 6",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:4:6"}
+    },
+    "04-m07": {
+     "level": 4,
+     "name": "sarathos_swamp 7",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:4:7"}
+    },
+    "04-m08": {
+     "level": 4,
+     "name": "sarathos_swamp 8",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:4:8"}
+    },
+    "05-m00": {
+     "level": 5,
+     "name": "dark_cathedral 0",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:5:0"}
+    },
+    "05-m01": {
+     "level": 5,
+     "name": "dark_cathedral 1",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:5:1"}
+    },
+    "05-m02": {
+     "level": 5,
+     "name": "dark_cathedral 2",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:5:2"}
+    },
+    "05-m03": {
+     "level": 5,
+     "name": "dark_cathedral 3",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:5:3"}
+    },
+    "05-m04": {
+     "level": 5,
+     "name": "dark_cathedral 4",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:5:4"}
+    },
+    "05-m05": {
+     "level": 5,
+     "name": "dark_cathedral 5",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:5:5"}
+    },
+    "05-m06": {
+     "level": 5,
+     "name": "dark_cathedral 6",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:5:6"}
+    },
+    "05-m07": {
+     "level": 5,
+     "name": "dark_cathedral 7",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:5:7"}
+    },
+    "05-m08": {
+     "level": 5,
+     "name": "dark_cathedral 8",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:5:8"}
+    },
+    "05-m09": {
+     "level": 5,
+     "name": "dark_cathedral 9",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:5:9"}
+    },
+    "05-m10": {
+     "level": 5,
+     "name": "dark_cathedral 10",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:5:10"}
+    },
+    "06-m00": {
+     "level": 6,
+     "name": "temple_of_shaar 0",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:6:0"}
+    },
+    "06-m01": {
+     "level": 6,
+     "name": "temple_of_shaar 1",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:6:1"}
+    },
+    "06-m02": {
+     "level": 6,
+     "name": "temple_of_shaar 2",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:6:2"}
+    },
+    "06-m03": {
+     "level": 6,
+     "name": "temple_of_shaar 3",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:6:3"}
+    },
+    "06-m04": {
+     "level": 6,
+     "name": "temple_of_shaar 4",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:6:4"}
+    },
+    "06-m05": {
+     "level": 6,
+     "name": "temple_of_shaar 5",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:6:5"}
+    },
+    "06-m06": {
+     "level": 6,
+     "name": "temple_of_shaar 6",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:6:6"}
+    },
+    "06-m07": {
+     "level": 6,
+     "name": "temple_of_shaar 7",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:6:7"}
+    },
+    "06-m08": {
+     "level": 6,
+     "name": "temple_of_shaar 8",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:6:8"}
+    },
+    "07-m00": {
+     "level": 7,
+     "name": "valix_lighthouse 0",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:7:0"}
+    },
+    "07-m01": {
+     "level": 7,
+     "name": "valix_lighthouse 1",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:7:1"}
+    },
+    "07-m02": {
+     "level": 7,
+     "name": "valix_lighthouse 2",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:7:2"}
+    },
+    "07-m03": {
+     "level": 7,
+     "name": "valix_lighthouse 3",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:7:3"}
+    },
+    "07-m04": {
+     "level": 7,
+     "name": "valix_lighthouse 4",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:7:4"}
+    },
+    "07-m05": {
+     "level": 7,
+     "name": "valix_lighthouse 5",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:7:5"}
+    },
+    "07-m06": {
+     "level": 7,
+     "name": "valix_lighthouse 6",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:7:6"}
+    },
+    "07-m07": {
+     "level": 7,
+     "name": "valix_lighthouse 7",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:7:7"}
+    },
+    "08-m00": {
+     "level": 8,
+     "name": "mining_facility 0",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:8:0"}
+    },
+    "08-m01": {
+     "level": 8,
+     "name": "mining_facility 1",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:8:1"}
+    },
+    "08-m02": {
+     "level": 8,
+     "name": "mining_facility 2",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:8:2"}
+    },
+    "08-m03": {
+     "level": 8,
+     "name": "mining_facility 3",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:8:3"}
+    },
+    "08-m04": {
+     "level": 8,
+     "name": "mining_facility 4",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:8:4"}
+    },
+    "08-m05": {
+     "level": 8,
+     "name": "mining_facility 5",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:8:5"}
+    },
+    "08-m06": {
+     "level": 8,
+     "name": "mining_facility 6",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:8:6"}
+    },
+    "08-m07": {
+     "level": 8,
+     "name": "mining_facility 7",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:8:7"}
+    },
+    "08-m08": {
+     "level": 8,
+     "name": "mining_facility 8",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:8:8"}
+    },
+    "10-m00": {
+     "level": 10,
+     "name": "torval_ruins 0",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:10:0"}
+    },
+    "10-m01": {
+     "level": 10,
+     "name": "torval_ruins 1",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:10:1"}
+    },
+    "10-m02": {
+     "level": 10,
+     "name": "torval_ruins 2",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:10:2"}
+    },
+    "10-m03": {
+     "level": 10,
+     "name": "torval_ruins 3",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:10:3"}
+    },
+    "10-m04": {
+     "level": 10,
+     "name": "torval_ruins 4",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:10:4"}
+    },
+    "10-m05": {
+     "level": 10,
+     "name": "torval_ruins 5",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:10:5"}
+    },
+    "10-m06": {
+     "level": 10,
+     "name": "torval_ruins 6",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:10:6"}
+    },
+    "10-m07": {
+     "level": 10,
+     "name": "torval_ruins 7",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:10:7"}
+    },
+    "10-m08": {
+     "level": 10,
+     "name": "torval_ruins 8",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:10:8"}
+    },
+    "11-m00": {
+     "level": 11,
+     "name": "tempus_station 0",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:11:0"}
+    },
+    "11-m01": {
+     "level": 11,
+     "name": "tempus_station 1",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:11:1"}
+    },
+    "11-m02": {
+     "level": 11,
+     "name": "tempus_station 2",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:11:2"}
+    },
+    "11-m03": {
+     "level": 11,
+     "name": "tempus_station 3",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:11:3"}
+    },
+    "11-m04": {
+     "level": 11,
+     "name": "tempus_station 4",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:11:4"}
+    },
+    "11-m05": {
+     "level": 11,
+     "name": "tempus_station 5",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:11:5"}
+    },
+    "11-m06": {
+     "level": 11,
+     "name": "tempus_station 6",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:11:6"}
+    },
+    "11-m07": {
+     "level": 11,
+     "name": "tempus_station 7",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:11:7"}
+    },
+    "13-m00": {
+     "level": 13,
+     "name": "maraxus_prison 0",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:13:0"}
+    },
+    "13-m01": {
+     "level": 13,
+     "name": "maraxus_prison 1",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:13:1"}
+    },
+    "13-m02": {
+     "level": 13,
+     "name": "maraxus_prison 2",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:13:2"}
+    },
+    "13-m03": {
+     "level": 13,
+     "name": "maraxus_prison 3",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:13:3"}
+    },
+    "13-m04": {
+     "level": 13,
+     "name": "maraxus_prison 4",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:13:4"}
+    },
+    "13-m05": {
+     "level": 13,
+     "name": "maraxus_prison 5",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:13:5"}
+    },
+    "13-m06": {
+     "level": 13,
+     "name": "maraxus_prison 6",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:13:6"}
+    },
+    "13-m07": {
+     "level": 13,
+     "name": "maraxus_prison 7",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:13:7"}
+    },
+    "14-m00": {
+     "level": 14,
+     "name": "ghost_station 0",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:14:0"}
+    },
+    "14-m01": {
+     "level": 14,
+     "name": "ghost_station 1",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:14:1"}
+    },
+    "14-m02": {
+     "level": 14,
+     "name": "ghost_station 2",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:14:2"}
+    },
+    "14-m03": {
+     "level": 14,
+     "name": "ghost_station 3",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:14:3"}
+    },
+    "14-m04": {
+     "level": 14,
+     "name": "ghost_station 4",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:14:4"}
+    },
+    "14-m05": {
+     "level": 14,
+     "name": "ghost_station 5",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:14:5"}
+    },
+    "14-m06": {
+     "level": 14,
+     "name": "ghost_station 6",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:14:6"}
+    },
+    "14-m07": {
+     "level": 14,
+     "name": "ghost_station 7",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:14:7"}
+    },
+    "15-m00": {
+     "level": 15,
+     "name": "control_level 0",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:0"}
+    },
+    "15-m01": {
+     "level": 15,
+     "name": "control_level 1",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:1"}
+    },
+    "15-m02": {
+     "level": 15,
+     "name": "control_level 2",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:2"}
+    },
+    "15-m03": {
+     "level": 15,
+     "name": "control_level 3",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:3"}
+    },
+    "15-m04": {
+     "level": 15,
+     "name": "control_level 4",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:4"}
+    },
+    "15-m05": {
+     "level": 15,
+     "name": "control_level 5",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:5"}
+    },
+    "15-m06": {
+     "level": 15,
+     "name": "control_level 6",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:6"}
+    },
+    "15-m07": {
+     "level": 15,
+     "name": "control_level 7",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:7"}
+    },
+    "15-m08": {
+     "level": 15,
+     "name": "control_level 8",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:8"}
+    },
+    "15-m09": {
+     "level": 15,
+     "name": "control_level 9",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:9"}
+    },
+    "15-m10": {
+     "level": 15,
+     "name": "control_level 10",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:10"}
+    },
+    "15-m11": {
+     "level": 15,
+     "name": "control_level 11",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:11"}
+    },
+    "15-m12": {
+     "level": 15,
+     "name": "control_level 12",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:12"}
+    },
+    "15-m13": {
+     "level": 15,
+     "name": "control_level 13",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:13"}
+    },
+    "15-m14": {
+     "level": 15,
+     "name": "control_level 14",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:14"}
+    },
+    "15-m15": {
+     "level": 15,
+     "name": "control_level 15",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:15"}
+    },
+    "15-m16": {
+     "level": 15,
+     "name": "control_level 16",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:16"}
+    },
+    "15-m17": {
+     "level": 15,
+     "name": "control_level 17",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:17"}
+    },
+    "15-m18": {
+     "level": 15,
+     "name": "control_level 18",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:18"}
+    },
+    "15-m19": {
+     "level": 15,
+     "name": "control_level 19",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:19"}
+    },
+    "15-m20": {
+     "level": 15,
+     "name": "control_level 20",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:20"}
+    },
+    "15-m21": {
+     "level": 15,
+     "name": "control_level 21",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:21"}
+    },
+    "15-m22": {
+     "level": 15,
+     "name": "control_level 22",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:22"}
+    },
+    "15-m23": {
+     "level": 15,
+     "name": "control_level 23",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:23"}
+    },
+    "15-m24": {
+     "level": 15,
+     "name": "control_level 24",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:24"}
+    },
+    "15-m25": {
+     "level": 15,
+     "name": "control_level 25",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:25"}
+    },
+    "15-m26": {
+     "level": 15,
+     "name": "control_level 26",
+     "env": {"OPENRAC_INVINCIBLE": "1", "OPENRAC_STUCK": "60:6000", "OPENRAC_SOFT_FAULTS": "1", "OPENRAC_RAC4_NEXT": "60:15:26"}
+    }
+   }
+  }
+ }
+}

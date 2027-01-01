@@ -682,12 +682,12 @@ void FUN_001fa480(void *q_, void *out_) {
     out[1] = xy - wz;
     out[2] = xz + wy;
     out[3] = 0.0f;
-    out[4] = wz + xy;
+    out[4] = (0.0f + wz) + xy;
     out[5] = 1.0f - xx - zz;
     out[6] = yz - wx;
     out[7] = 0.0f;
-    out[8] = xz - wy;
-    out[9] = wx + yz;
+    out[8] = (0.0f - wy) + xz;
+    out[9] = (0.0f + wx) + yz;
     out[10] = 1.0f - xx - yy;
     out[11] = 0.0f;
 }
@@ -697,22 +697,33 @@ void FUN_001fa480(void *q_, void *out_) {
 void FUN_001fa400(void *out_, void *a_, void *b_, float t) {
     float *out = out_, *a = a_, *b = b_;
     const float s = 1.0f - t;
-    float p[4], q[4], v[4];
-    float dot = 0.0f, len = 0.0f;
+    float p[4], q[4], v[4], d[4], sq[4];
+    float dot, len, scale;
     int i;
     for (i = 0; i < 4; i++) {
         p[i] = a[i] * s;
         q[i] = b[i] * t;
-        dot += p[i] * q[i];
     }
     for (i = 0; i < 4; i++) {
-        /* retail branches on the sign bit (bgez), so -0 takes the subtract path */
-        v[i] = (*(unsigned *)&dot >> 31) ? p[i] - q[i] : p[i] + q[i];
-        len += v[i] * v[i];
+        v[i] = p[i] + q[i];
+        d[i] = p[i] * q[i];
+        sq[i] = v[i] * v[i];
     }
-    len = openrac_rsqrt(1.0f, len);
+    dot = d[1] + d[0];
+    dot = dot + 1.0f * d[2];
+    dot = dot + 1.0f * d[3];
+    if (negative(dot)) {
+        for (i = 0; i < 4; i++) {
+            v[i] = p[i] - q[i];
+            sq[i] = v[i] * v[i];
+        }
+    }
+    len = sq[0] + sq[1];
+    len = len + 1.0f * sq[2];
+    len = len + 1.0f * sq[3];
+    scale = openrac_rsqrt(1.0f, len);
     for (i = 0; i < 4; i++) {
-        out[i] = v[i] * len;
+        out[i] = v[i] * scale;
     }
 }
 

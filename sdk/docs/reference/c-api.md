@@ -28,10 +28,11 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | Name | Value | |
 |---|---|---|
 | `OPENRAC_MOD_API_MAJOR` | `1` | The interface's major version. Changes when anything in the table changes or goes. |
-| `OPENRAC_MOD_API_MINOR` | `42` | The interface's minor version, which this header describes. It grows when something is added to the interface. What each minor added: docs/reference/changelog.md (made from sdk/changes/). |
+| `OPENRAC_MOD_API_MINOR` | `43` | The interface's minor version, which this header describes. It grows when something is added to the interface. What each minor added: docs/reference/changelog.md (made from sdk/changes/). |
 | `OPENRAC_LINE_LEVEL` | `0x1u` | What collision_line tests (openrac_api.collision_line): the level's walls and ground, the mobys (their collision meshes, and creatures' shapes on their joints), or both. Since 1.17. |
 | `OPENRAC_LINE_MOBYS` | `0x2u` |  |
 | `OPENRAC_ATTACH_HELD` | `0x1u` | prop_attach's flags: `joint` is one of the hero's attach points (openrac_held_piece.joint), not a joint of his skeleton. Since 1.18. |
+| `OPENRAC_GUEST_BLOCKS_SIZE` | `0x5F000u` | The bytes of the game's RAM all mods' blocks share (openrac_api.guest_block): 380 KB. Since 1.43. |
 | `OPENRAC_SAVE_DATA_MAX` | `65536u` | The most bytes of a mod's data kept with a save (openrac_api.save_data_set). Since 1.16. |
 | `OPENRAC_MOD_TARGET_MINOR` | `OPENRAC_MOD_API_MINOR` |  |
 | `OPENRAC_MOD_EXPORT` | `__declspec(dllexport)` or `__attribute__((visibility("default")))` |  |
@@ -45,7 +46,7 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_HOOK_TOO_LATE` | `(-3)` | Hooks are taken in openrac_mod_load only. |
 | `OPENRAC_HOOK_TAKEN` | `(-4)` | Another mod has it already: the views (on_views) and the Vulkan device (setup_vulkan) are one mod's each. Since 1.4. |
 | `OPENRAC_HOOK_FULL` | `(-5)` | A limit of the game is reached (its particle pool is full): nothing is made, try again later. Since 1.33. |
-| `OPENRAC_HOOK_REFUSED` | `(-6)` | The mod asks for a game its manifest does not declare (`reads_games`), or a game the port has no folder rule for. Since 1.33. |
+| `OPENRAC_HOOK_REFUSED` | `(-6)` | The mod asks for a game its manifest does not declare (`reads_games`), or a game the port has no folder rule for. Since 1.33. From 1.43 also a setting its mod keeps other mods from setting (mod_settings_lock). |
 | `OPENRAC_OK` | `OPENRAC_HOOK_OK` | The same results under names for every call of the table, not only hook: new calls are documented with these. The values are the OPENRAC_HOOK_ ones, so they work with any port. |
 | `OPENRAC_E_UNKNOWN` | `OPENRAC_HOOK_UNKNOWN` |  |
 | `OPENRAC_E_SIGNATURE` | `OPENRAC_HOOK_SIGNATURE` |  |
@@ -62,9 +63,9 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_INPUT_KEYBOARD` | `1u` | A device of openrac_api.take_input: the port's own keyboard table stops driving pad 0. Since 1.2. |
 | `OPENRAC_INPUT_MOUSE` | `2u` | A device of openrac_api.take_input: the mod uses the mouse in play. Reserved: the port has no mouse use of its own in play. Since 1.2. |
 | `OPENRAC_GRAPHICS_NONE` | `0` | No window yet, or none at all (a test, a server). |
-| `OPENRAC_GRAPHICS_OPENGL` | `1` | The desktop's OpenGL 4.1 core profile. |
-| `OPENRAC_GRAPHICS_OPENGL_ES` | `2` | OpenGL ES 3.2 (Android, or OPENRAC_GL_API=es). |
-| `OPENRAC_GRAPHICS_VULKAN` | `3` | The port's Vulkan renderer (OPENRAC_GL_API=vulkan). |
+| `OPENRAC_GRAPHICS_OPENGL` | `1` | OpenGL and OpenGL ES, in older builds of the port. No newer build reports them: the port draws with Vulkan only. |
+| `OPENRAC_GRAPHICS_OPENGL_ES` | `2` |  |
+| `OPENRAC_GRAPHICS_VULKAN` | `3` | The port's Vulkan renderer. |
 | `OPENRAC_VIEW_MAX` | `4` | The most views a frame draws (openrac_view_source.begin's `max`). Since 1.4. |
 | `OPENRAC_VIEW_FULL` | `0` | The game's whole picture: the world, with the 2D (HUD, text, menus, fades) over it at the game's 4:3 shape in its middle. |
 | `OPENRAC_VIEW_WORLD` | `1` | The world alone, without the 2D. |
@@ -93,13 +94,16 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_PAD_SQUARE` | `0x8000u` |  |
 | `OPENRAC_MENU_STAY` | `0` | What a menu page's callback returns: the page stays open, or closes and the game's menu it was opened from comes back (as the game's own back button does). Since 1.5. |
 | `OPENRAC_MENU_CLOSE` | `1` |  |
-| `OPENRAC_UI_PAGES_MAX` | `16` | The most pages the mods together make, items a page lists, footer lines, choices an item steps through, and characters a text keeps (longer ones are cut). Since 1.7. |
+| `OPENRAC_UI_PAGES_MAX` | `16` | The most pages a mod makes (before 1.43: all the mods together), items a page lists, footer lines, choices an item steps through, and characters a text keeps (longer ones are cut). Since 1.7. |
 | `OPENRAC_UI_ITEMS_MAX` | `12` |  |
 | `OPENRAC_UI_FOOTER_MAX` | `3` |  |
 | `OPENRAC_UI_CHOICES_MAX` | `64` |  |
 | `OPENRAC_UI_TEXT_MAX` | `47` |  |
 | `OPENRAC_UI_MAIN_ITEMS_MAX` | `2` | The most items the mods together add to the main menu (openrac_api.ui_main_item): Ratchet & Clank's has room for two rows below its own three. Since 1.7. |
-| `OPENRAC_UI_PAUSE_ITEMS_MAX` | `2` | The most items the mods together add to the pause menu's Options page (openrac_api.ui_pause_item). Since 1.9. |
+| `OPENRAC_UI_PAUSE_ITEMS_MAX` | `2` | The most rows the mods' items have on the pause menu's Options page (openrac_api.ui_pause_item), and so the most items but in Going Commando (OPENRAC_UI_PAUSE_LIST_ITEMS_MAX). Since 1.9. |
+| `OPENRAC_UI_PAUSE_LIST_ITEMS_MAX` | `8` | The most items the mods together add to Going Commando's pause menu's Options page (openrac_api.ui_pause_item), the built-in keyboard and mouse's not counted: those that do not fit in its rows share one, "Mods", which lists them. Since 1.43. |
+| `OPENRAC_UI_SPECIALS_ITEMS_MAX` | `8` | The most items the mods together add to the pause menu's Specials page (openrac_api.ui_specials_item). Since 1.43. |
+| `OPENRAC_UI_LIST_ITEMS_MAX` | `256` | The most items a page made with OPENRAC_UI_LIST lists (openrac_api.ui_set). Since 1.43. |
 | `OPENRAC_UI_NEW_GAME` | `"new_game"` | The main menu's own items, for openrac_api.ui_main_item's `after`. Since 1.7. |
 | `OPENRAC_UI_LOAD_GAME` | `"load_game"` |  |
 | `OPENRAC_UI_OPTIONS` | `"options"` |  |
@@ -121,6 +125,7 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_UI_TEXT` | `2u` | A line of text (a status, a name): the cursor passes over it. |
 | `OPENRAC_UI_DISABLED` | `0x1u` | Drawn dim, as the game's locked entries; the cursor passes over it, and choosing it plays the game's refusal, and no event. |
 | `OPENRAC_UI_OWN_BACK` | `0x1u` | Triangle comes to the mod as OPENRAC_UI_BACK instead of going back: the mod goes back itself (openrac_api.ui_open with OPENRAC_UI_GO_BACK), for one that asks first. |
+| `OPENRAC_UI_LIST` | `0x2u` | A list to read, such as a log: up to OPENRAC_UI_LIST_ITEMS_MAX items, each row its label on the left and, for a choice, its value on the right. Up and Down move the cursor over every row, Left and Right a screen of rows at a time; Cross does nothing, and the page has no events but SHOW, FRAME and HIDE (and BACK with OPENRAC_UI_OWN_BACK). Going Commando's pause pages draw it so; elsewhere it is an ordinary page of its first OPENRAC_UI_ITEMS_MAX items. Since 1.43. |
 | `OPENRAC_UI_SHOW` | `0u` | The page came on the screen (from the main menu, ui_open, or back from a page under it). |
 | `OPENRAC_UI_FRAME` | `1u` | Each tick the page is on the screen, after the tick's other events. |
 | `OPENRAC_UI_CHOOSE` | `2u` | Cross on a button that is not disabled: `item`. |
@@ -205,14 +210,28 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_MODEL_MENU` | `0x2u` |  |
 | `OPENRAC_AIR_FOG` | `0x1u` | the fog: fog_colour, fog_near, fog_far, fog_thickness |
 | `OPENRAC_AIR_BACKGROUND` | `0x2u` | the colour behind the world, where no sky covers |
+| `OPENRAC_TEXT_ID` | `0u` | A text id of the game's (Ratchet & Clank: msg_string's, the help messages'). |
+| `OPENRAC_TEXT_LINE` | `1u` | A line the game has no id for (Ratchet & Clank: the subtitles of the travel scenes), by its text in the disc's first language: the 32-bit FNV-1a of its bytes, without the 0 that ends it (offset basis 2166136261, prime 16777619). |
+| `OPENRAC_TEXT_CAPTION` | `2u` | A caption the game shows as a picture (Ratchet & Clank: 0 to 18 the caption of the flight to that level, "Planet Novalis"; 0x100 + k the story's caption k, 0 to 16, "Approaching Planet Veldin..."): the port draws the text in the game's large font, as the disc's pictures are drawn, for every language; a line break starts another line. |
 | `OPENRAC_JOINT_OFFSETS_MAX` | `128` | The most joints one hero_set_joints call turns. Since 1.12. |
 | `OPENRAC_SOUNDS_MAX` | `64` | The most sounds a mod loads (openrac_api.sound_load), and the most voices the mods play at once (openrac_api.sound_play). Since 1.12. |
 | `OPENRAC_SOUND_VOICES_MAX` | `16` |  |
+| `OPENRAC_SOUND_EFFECT_NONE` | `0` | What the port can do to one of the mods' sounds (openrac_api.sound_effect_set). NONE: nothing. WALL: as behind a wall, dull and a little quieter. FAR: a blast far away, late by up to 0.3 seconds and soft; how far is settled when the sound begins. ROOM: it rings as the room around the camera does, and not in the open. WATER: as under water. RADIO: as over a radio. Since 1.43. |
+| `OPENRAC_SOUND_EFFECT_WALL` | `1` |  |
+| `OPENRAC_SOUND_EFFECT_FAR` | `2` |  |
+| `OPENRAC_SOUND_EFFECT_ROOM` | `3` |  |
+| `OPENRAC_SOUND_EFFECT_WATER` | `4` |  |
+| `OPENRAC_SOUND_EFFECT_RADIO` | `5` |  |
 | `OPENRAC_CAMERA_SHAKE_FRAMES_MAX` | `600` | The most frames a camera shake may count down (openrac_api.camera_shake). Since 1.33. |
 | `OPENRAC_HAZE_MAX` | `64` | The most heat haze patches the mods together draw at once. Since 1.12. |
 | `OPENRAC_HUD_SMALL` | `0x1u` | The game's small font, else its large one. |
 | `OPENRAC_HUD_SHADOW` | `0x2u` | A dark copy of the line a pixel down and right, under it. |
 | `OPENRAC_HUD_TEXTS_MAX` | `16` | The most HUD lines the mods together show at once. Since 1.12. |
+| `OPENRAC_CARD_INFO` | `0u` | The menu's three bars, in the accent: a hint, a mod's line. |
+| `OPENRAC_CARD_DONE` | `1u` | A tick, green: something done. |
+| `OPENRAC_CARD_WARNING` | `2u` | An exclamation mark, amber: something the player can do something about. |
+| `OPENRAC_CARD_ERROR` | `3u` | A cross, red: something that failed. |
+| `OPENRAC_CARD_BOLT` | `4u` | A lightning bolt, violet: something happening in the game now, such as a timed event. |
 | `OPENRAC_DEVELOPER_MENU_INFO` | `0x1u` | A row to read, not to press: the cursor passes over it (so a controller scrolls a long tab), a press queues nothing. For a plain row; a switch or a choice ignores it. |
 | `OPENRAC_DEVELOPER_MENU_LOCKED` | `0x2u` | Drawn dim, as a locked entry: a press, a switch's turn or a choice's step does nothing. |
 | `OPENRAC_PARTY_MOD_GAMEPLAY` | `0` | What a loaded mod is to a multiplayer party: its manifest's "multiplayer". A mod that does not say is gameplay, the safe choice. Gameplay mods must be the same in every game of a party; input and cosmetic mods are each player's own; a solo mod cannot be played in a party at all. Since 1.14. |
@@ -223,6 +242,18 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_PARTY_SETTING_OWN` | `1` |  |
 | `OPENRAC_PARTY_SETTING_HOST` | `2` |  |
 | `OPENRAC_PARTY_RULES_MAX` | `1024` | The most bytes of a mod's party rules. Since 1.14. |
+| `OPENRAC_SETTING_BOOL` | `0` | openrac_mod_setting_info.type: the manifest's "type". Since 1.43. |
+| `OPENRAC_SETTING_INT` | `1` |  |
+| `OPENRAC_SETTING_FLOAT` | `2` |  |
+| `OPENRAC_SETTING_CHOICE` | `3` |  |
+| `OPENRAC_SETTING_STRING` | `4` |  |
+| `OPENRAC_SETTING_KEYBIND` | `5` |  |
+| `OPENRAC_SETTING_HAS_MINIMUM` | `0x1u` | openrac_mod_setting_info.flags: which of `minimum`, `maximum` and `step` the manifest gives. Since 1.43. |
+| `OPENRAC_SETTING_HAS_MAXIMUM` | `0x2u` |  |
+| `OPENRAC_SETTING_HAS_STEP` | `0x4u` |  |
+| `OPENRAC_SETTING_LOCKED` | `0x8u` | Its mod keeps other mods from setting it (openrac_api.mod_settings_lock). Since 1.43. |
+| `OPENRAC_SETTING_LIVE` | `0x10u` | Its mod takes a new value while the game runs. Without this bit a value set counts from the game's next start, and mod_setting gives the old one until then. Since 1.43. |
+| `OPENRAC_SETTING_OTHER_GAME` | `0x20u` | The setting is for another game (its "games"): it is its default here and cannot be set. Since 1.43. |
 | `OPENRAC_CARD_PASS` | `0` | the game's writes reach the card as always |
 | `OPENRAC_CARD_DISCARD` | `1` | they are dropped, the game told they succeeded |
 | `OPENRAC_CARD_REDIRECT` | `2` | they go to the card folder the mod names |
@@ -248,6 +279,7 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_OVERLAY_PLAYING` | `0x1u` | The phases a mod's overlay is drawn in (on_overlay_phases' `phases`, openrac_overlay.phase): bits, not the game's OPENRAC_PLAY_* values. A level with the player in control (the game's OPENRAC_PLAY_PLAYING), what on_overlay always drew over. Since 1.31. |
 | `OPENRAC_OVERLAY_MENU` | `0x2u` | A level with a menu up (OPENRAC_PLAY_MENU): the pause menu, the Gadgetron vendor, a dialog, the map. Since 1.31. |
 | `OPENRAC_OVERLAY_SCENE` | `0x4u` | A level with a scene playing (OPENRAC_PLAY_SCENE): a cutscene, the ship's landing. Since 1.31. |
+| `OPENRAC_OVERLAY_TITLE` | `0x10u` | The title's menus (OPENRAC_PLAY_FRONT_END), where no level is loaded: `project` always answers 0. Since 1.43. |
 | `OPENRAC_OVERLAY_UNDER_HUD` | `0x8u` | Not a phase but a layer, for on_overlay_phases' `phases` with the phases it is for: the callback is also called once a frame before the game's own 2D (its HUD, text and menus) is drawn, over the world, and what it draws in that call goes under the game's 2D, as heat haze does (openrac_overlay.layer says which call it is). That call comes before the frame is drawn: its `project` always answers 0. Drawn only in a frame that draws the level. Since 1.41. |
 | `OPENRAC_OVERLAY_LAYER_TOP` | `0u` | openrac_overlay.layer: the call over the finished frame (the game's 2D and menus included), or the one under the game's 2D (OPENRAC_OVERLAY_UNDER_HUD). Since 1.41. |
 | `OPENRAC_OVERLAY_LAYER_UNDER_HUD` | `1u` |  |
@@ -270,6 +302,21 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_PARTICLE_TEXTURE_FIRST` | `128` | The ids particle_texture_register returns: the value a particle record's texture byte takes. Since 1.33. |
 | `OPENRAC_PARTICLE_TEXTURE_COUNT` | `128` |  |
 | `OPENRAC_RAC1_OTHER_GAME_VISUAL` | `0x7FF` | RAC1: another game's reward, drawn as a Gold Bolt with its own vendor framing. Render-only identity, not an inventory item or gameplay moby class. Since 1.32. |
+| `OPENRAC_VISUAL_FRAMES` | `5` | Generic visual definitions: copied from the mod, retained until it unloads. Since 1.43. |
+| `OPENRAC_VISUAL_COLOURS_MAX` | `8` |  |
+| `OPENRAC_VISUAL_DEFINITIONS_MAX` | `64` |  |
+| `OPENRAC_VISUAL_IMAGE_MAX` | `512` |  |
+| `OPENRAC_VISUAL_ID_FIRST` | `65536` |  |
+| `OPENRAC_VISUAL_WORLD` | `0` | Framing paths, Ratchet & Clank only (other games keep the game's placing): world, inset picture, preview model, animated pickup, display case. |
+| `OPENRAC_VISUAL_INSET` | `1` |  |
+| `OPENRAC_VISUAL_PREVIEW` | `2` |  |
+| `OPENRAC_VISUAL_ANIMATED_PICKUP` | `3` |  |
+| `OPENRAC_VISUAL_DISPLAY_CASE` | `4` |  |
+| `OPENRAC_VISUAL_SPIN` | `1u` | Frame flags: preserve spin, and enable the local pivot. Zero holds the model still. |
+| `OPENRAC_VISUAL_PIVOT` | `2u` |  |
+| `OPENRAC_VISUAL_NEUTRAL_TEXTURE` | `1u` | Material options: remove texture hue, and remove material tint/metal reflection. |
+| `OPENRAC_VISUAL_NEUTRAL_MATERIAL` | `2u` |  |
+| `OPENRAC_VISUAL_REPLACE_COLOUR` | `4u` | Replace original vertex RGB with the tint/ramp instead of multiplying it; vertex alpha is preserved. |
 | `OPENRAC_MOBY_VISUALS_MAX` | `512` | Maximum replacements a mod submits for one frame. Since 1.22. |
 | `OPENRAC_MOBY_MATERIAL_NONE` | `0` | None: the moby drawn as the game draws it again (clears the mod's material on it). |
 | `OPENRAC_MOBY_MATERIAL_TINT` | `1` | Its colours times rgb (0xRRGGBB, 0xFF a channel as it is). |
@@ -296,6 +343,14 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_RAC1_WEAPON_EXTERNAL_SHOP` | `1u` | An existing mod can keep its own commerce or ammo rules. |
 | `OPENRAC_RAC1_WEAPON_EXTERNAL_AMMO` | `2u` |  |
 | `OPENRAC_RAC1_WEAPON_NO_HELD_MODEL` | `4u` |  |
+| `OPENRAC_MENU_PAGES` | `0x1u` | The menus whose rows OpenRAC draws inside the game's own (openrac_api.menu_view, menu_row, menu_rows_take), one bit each. OpenRAC's pages in the title's and the pause menu: Video, and the mods' pages. Since 1.43. |
+| `OPENRAC_MENU_SAVE_MARKS` | `0x2u` | The "MODS" label on each save made with mods, on the Load and Save pages: a row for each, its `item` the save's slot from 0. Since 1.43. |
+| `OPENRAC_MENU_ROW_BUTTON` | `0` | openrac_menu_row.kind. Cross chooses it. Since 1.43. |
+| `OPENRAC_MENU_ROW_CHOICE` | `1` | A value Left and Right step. Since 1.43. |
+| `OPENRAC_MENU_ROW_TEXT` | `2` | A line to read. Since 1.43. |
+| `OPENRAC_MENU_ROW_SELECTED` | `0x1u` | openrac_menu_row.flags. The cursor is on it. Since 1.43. |
+| `OPENRAC_MENU_ROW_DISABLED` | `0x2u` | Greyed out: it cannot be chosen or stepped now. Since 1.43. |
+| `OPENRAC_MENU_ROW_PLACED` | `0x4u` | `x`, `y`, `width` and `height` say where OpenRAC puts it. Without this bit the game places the row itself (Ratchet & Clank's pages) and they are 0. Since 1.43. |
 | `OPENRAC_MENU_OPTION_DEFAULT` | `0` | the port's own choice |
 | `OPENRAC_MENU_OPTION_ON` | `1` | usable, even where the port greys it out |
 | `OPENRAC_MENU_OPTION_OFF` | `2` | greyed out: shown, but it cannot be changed |
@@ -401,6 +456,13 @@ A function the port calls for each pad report (openrac_api.on_pad), with the `us
 mod gave. `report` is the report as the console's pad library hands it to the game (its bytes,
 `size` of them), which the callback may change before the game reads it; `port` is the
 controller's port, 0 or 1. Since 1.0.
+
+```c
+typedef void (*openrac_mod_setting_fn)(void* user, int index, int setting);
+```
+
+A setting of a loaded mod got another value (openrac_api.on_mod_settings): setting `setting` of
+mod `index`, as mod_setting takes them. Since 1.43.
 
 ```c
 typedef void (*openrac_party_rules_fn)(void* user, const void* data, uint32_t size);
@@ -532,7 +594,7 @@ handles), so that this header needs no Vulkan header. Since 1.4.
 |---|---|
 | `uint32_t size` | sizeof(openrac_graphics) as the port was built: a newer port's is larger. |
 | `uint32_t backend` | An OPENRAC_GRAPHICS_* value. |
-| `void* (*gl_proc)(const char* name)` | OpenGL and OpenGL ES: the context's functions by name (SDL_GL_GetProcAddress); null for Vulkan and without a window. The context is current on the game's thread. |
+| `void* (*gl_proc)(const char* name)` | The OpenGL context's functions by name in older builds of the port; null with Vulkan and without a window. |
 | `void* vk_instance` | Vulkan: the backend's instance, physical device, device and graphics queue, its family and its index in the family, and the vkGetInstanceProcAddr they were made with. Mods targeting 1.20 or later get null handles and zero queue indices unless their manifest declares "vulkan_queue": true. That declaration keeps Vulkan on the game's thread, so a mod's own use of the queue there (OpenXR's xrEndFrame) needs no lock. Mods targeting 1.19 or earlier retain the existing behavior when they register views. |
 | `void* vk_physical_device` |  |
 | `void* vk_device` |  |
@@ -559,11 +621,11 @@ Since 1.4.
 | `float angle_right` |  |
 | `float angle_up` |  |
 | `float angle_down` |  |
-| `uint32_t texture` | Where the picture goes, in the backend's own terms (openrac_api.graphics), copied as its bytes with no conversion of colour (an sRGB image gets the game's picture as it is shown): - OpenGL: `texture`, a GL_TEXTURE_2D of the port's context, RGBA8 or SRGB8_ALPHA8, at least width by height (an OpenXR swapchain image); - Vulkan: `image`, a VkImage of the port's device, VK_FORMAT_R8G8B8A8_UNORM or _SRGB, exactly width by height, usable as a transfer destination, which the port finds in `image_layout` (a VkImageLayout) and leaves in it. Zero and null: the picture is drawn only into the port's own texture (`picture`). |
+| `uint32_t texture` | Where the picture goes, in the backend's own terms (openrac_api.graphics), copied as its bytes with no conversion of colour (an sRGB image gets the game's picture as it is shown): - Vulkan: `image`, a VkImage of the port's device, VK_FORMAT_R8G8B8A8_UNORM or _SRGB, exactly width by height, usable as a transfer destination, which the port finds in `image_layout` (a VkImageLayout) and leaves in it. Null: the view is drawn and copied nowhere; - `texture` was OpenGL's target in older builds of the port and is not used with Vulkan. |
 | `void* image` |  |
 | `uint32_t image_layout` |  |
 | `uint32_t drawn` | Set by the port: 1 when this frame drew the view anew; 0 when it showed the last frame's picture again (a frame the port draws no world in, as the pause menu's repeated frames), and then that picture is copied again. |
-| `uint32_t picture` | Set by the port: its own GL texture holding the view (with OpenGL), until the next frame. |
+| `uint32_t picture` | The port's own OpenGL texture holding the view, in older builds; zero with Vulkan. |
 | `uint32_t reserved[3]` | Padding; zero. |
 
 ## `openrac_view_source`
@@ -595,8 +657,8 @@ Since 1.4.
 |---|---|
 | `uint32_t size` | sizeof(openrac_vulkan_setup) as the mod was built. |
 | `void* user` |  |
-| `int32_t (*create_instance)(void* user, void* get_instance_proc_addr, const void* create_info, void** instance)` | Makes the instance from `create_info` (a const VkInstanceCreateInfo*, the port's: the extensions and the API version it needs) in place of vkCreateInstance, through `get_instance_proc_addr` (a PFN_vkGetInstanceProcAddr), and sets `*instance`. Returns a VkResult; anything but VK_SUCCESS (0) and the port draws with OpenGL instead. Optional. |
-| `void* (*physical_device)(void* user, void* instance)` | Returns the VkPhysicalDevice to draw on, of `instance`; null lets the port choose. The port refuses a device it cannot draw with (and draws with OpenGL instead). Optional. |
+| `int32_t (*create_instance)(void* user, void* get_instance_proc_addr, const void* create_info, void** instance)` | Makes the instance from `create_info` (a const VkInstanceCreateInfo*, the port's: the extensions and the API version it needs) in place of vkCreateInstance, through `get_instance_proc_addr` (a PFN_vkGetInstanceProcAddr), and sets `*instance`. Returns a VkResult; anything but VK_SUCCESS (0) and the game stops with a message. Optional. |
+| `void* (*physical_device)(void* user, void* instance)` | Returns the VkPhysicalDevice to draw on, of `instance`; null lets the port choose. The port refuses a device it cannot draw with, and the game stops with a message. Optional. |
 | `int32_t (*create_device)(void* user, void* get_instance_proc_addr, void* physical_device, const void* create_info, void** device)` | Makes the device from `create_info` (a const VkDeviceCreateInfo*, the port's) on `physical_device` in place of vkCreateDevice, and sets `*device`. Returns a VkResult, as create_instance. Optional. |
 
 ## `openrac_menu_frame`
@@ -996,6 +1058,28 @@ A texture with sharper cells (openrac_api.sharp_cells). Since 1.36.
 | `const openrac_sharp_cell* cells` | Its cells. |
 | `int32_t count` | How many: 1 to 4096. |
 
+## `openrac_text`
+
+One text of a mod's table (openrac_api.text_table). Since 1.43.
+
+| Member | |
+|---|---|
+| `uint32_t kind` | OPENRAC_TEXT_ID, OPENRAC_TEXT_LINE or OPENRAC_TEXT_CAPTION. |
+| `uint32_t key` | The id, the line's hash, or the level. |
+| `const char* text` | What the game shows instead, in its own bytes, ending with a 0. |
+
+## `openrac_sound_place`
+
+Where a sound of the mod's is (openrac_api.sound_play_at), in the game's units and axes (z up). Set
+`size` to sizeof(openrac_sound_place). Since 1.43.
+
+| Member | |
+|---|---|
+| `uint32_t size` |  |
+| `float position[3]` |  |
+| `float near_distance` | Up to here from the camera it is as loud as it is, 0 or more. |
+| `float far_distance` | From here on it is not heard; more than near_distance. |
+
 ## `openrac_camera`
 
 A camera (openrac_api.camera_view and camera_set), in the game's units and axes (z up): the
@@ -1042,6 +1126,20 @@ channel keeps the font's own shade, 255 about doubles it). Since 1.12.
 | `float scale` |  |
 | `uint8_t rgba[4]` |  |
 | `uint32_t flags` |  |
+
+## `openrac_card`
+
+A card at the top of the screen (openrac_api.play_card), drawn as the port's own messages. The
+port copies the strings. Since 1.43.
+
+| Member | |
+|---|---|
+| `uint32_t size` | sizeof(openrac_card), set by the mod. |
+| `const char* title` | The first line (UTF-8), bold; at most two lines, wrapped. Null or "" takes the card away. |
+| `const char* text` | A quieter line under it (UTF-8), at most three lines; null or "" for none. |
+| `uint32_t icon` | OPENRAC_CARD_*. |
+| `float seconds` | Seconds on screen, counted while the card shows; 0 keeps it until the mod changes it or takes it away. A later call with another title or time starts the count again. |
+| `float progress` | The bar along the card's bottom: 0 (empty) to 1 (full), set by the mod as it goes (a timed event's time left, say). Below 0: the time left of `seconds`, or no bar when that is 0. |
 
 ## `openrac_developer_menu_item`
 
@@ -1097,6 +1195,27 @@ stay valid for the life of the program. Since 1.14.
 | `const char* shown` | Its value in words for a player ("on", "1.5", a choice's name). |
 | `int32_t party` | An OPENRAC_PARTY_SETTING_* value. |
 | `int32_t is_default` | Non-zero while it is the manifest's default. |
+
+## `openrac_mod_setting_info`
+
+What a setting of a loaded mod takes (openrac_api.mod_setting_info), as its manifest declares it.
+The strings stay valid for the life of the program, "" where the manifest says nothing. Since
+1.43.
+
+| Member | |
+|---|---|
+| `uint32_t size` | sizeof(openrac_mod_setting_info), set by the caller. |
+| `uint32_t type` | An OPENRAC_SETTING_BOOL ... OPENRAC_SETTING_KEYBIND value. |
+| `uint32_t flags` | OPENRAC_SETTING_HAS_MINIMUM ... OPENRAC_SETTING_OTHER_GAME bits. |
+| `uint32_t choices` | How many choices it has (openrac_api.mod_setting_choice): 0 but for a choice. |
+| `double minimum` | A number's range and one notch of it; 0 without their flag. |
+| `double maximum` |  |
+| `double step` |  |
+| `uint32_t max_length` | The most characters of a string (0: no limit) and the most inputs of a keybind. |
+| `uint32_t binds` |  |
+| `const char* fallback` | Its default, as mod_setting gives a value. |
+| `const char* description` | The line under its name, and the heading it is shown under. |
+| `const char* section` |  |
 
 ## `openrac_stand_in`
 
@@ -1238,9 +1357,42 @@ the kind does not use is ignored. Zero-fill the struct, then set what the effect
 | `uint8_t indices[OPENRAC_PARTICLE_TEXTURE_SIDE * OPENRAC_PARTICLE_TEXTURE_SIDE]` |  |
 | `uint8_t clut[1024]` |  |
 
+## `openrac_visual_frame`
+
+| Member | |
+|---|---|
+| `float x, y, z` | Offset in world units; inset and preview X/Y are screen pixels at the model's depth. |
+| `float scale, pitch, yaw, roll` | Multiplier, at most 1000; rotation in degrees about local X/Y/Z. Scale 0 keeps the game's framing for this path (the rest of the frame is then ignored), so a zeroed frame is valid. |
+| `float pivot[3]` | Optional local rotation pivot and OPENRAC_VISUAL_SPIN/PIVOT flags. |
+| `uint32_t flags` |  |
+
+## `openrac_visual_overlay`
+
+| Member | |
+|---|---|
+| `uint32_t width, height` | Straight-alpha RGBA8, row-major, copied during registration. Both dimensions zero disables it. |
+| `const uint8_t* rgba` |  |
+| `float source_uv[4]` | Crop of the original texture beneath the overlay: left, top, right, bottom in 0..1 UVs. |
+| `uint32_t faces` | The model's box faces to put the image on: bits 2*axis (negative) and 2*axis+1 (positive), axes X/Y/Z. A face takes the triangles that lie flat on it and cover most of it; the image is laid upright on each (local Z up, Y up on the Z faces). |
+
+## `openrac_visual_definition`
+
+| Member | |
+|---|---|
+| `uint32_t size` | sizeof(openrac_visual_definition); source_class names an extracted native class, never another definition. |
+| `int32_t source_class` |  |
+| `float tint[4]` | Multiplicative RGBA tint, each 0..1, and OPENRAC_VISUAL_NEUTRAL_* / OPENRAC_VISUAL_REPLACE_COLOUR flags. |
+| `uint32_t flags` |  |
+| `uint32_t colour_axis, colour_count` | Optional piecewise-linear vertex colour ramp along a bounds-normalised local axis (0=X, 1=Y, 2=Z). Stops are strictly increasing in 0..1; multiple stops begin at 0 and end at 1. Count 0 disables it. |
+| `float positions[OPENRAC_VISUAL_COLOURS_MAX]` |  |
+| `float colours[OPENRAC_VISUAL_COLOURS_MAX][4]` |  |
+| `openrac_visual_overlay overlay` | Caller-defined transparent overlay and framing for each display path (OPENRAC_VISUAL_WORLD and on). A frame left at scale 0 keeps the game's framing for the source class. |
+| `openrac_visual_frame frames[OPENRAC_VISUAL_FRAMES]` |  |
+
 ## `openrac_moby_visual`
 
 A render-only replacement: the live moby's address and a class from the extracted game (-1 hides it).
+oclass may also be an id returned by moby_visual_register for this mod.
 height 0 preserves the original model's displayed height; positive values set world units.
 Neither the moby's class, animation, collision nor update state is modified. Since 1.22.
 
@@ -1276,6 +1428,46 @@ Neither the moby's class, animation, collision nor update state is modified. Sin
 | `void* user` |  |
 | `float weapon_preview_rotation[3]` | Optional. Local X, Y, Z rotations in radians for the pause weapon preview. |
 | `uint32_t hud_icon` | Optional. Icon key for the in-play ammunition box; zero uses `icon`. |
+
+## `openrac_menu_view`
+
+What a menu shows now (openrac_api.menu_view). Since 1.43.
+
+| Member | |
+|---|---|
+| `uint32_t size` | sizeof(openrac_menu_view), set by the mod. |
+| `int32_t rows` | The rows on the screen (openrac_api.menu_row). |
+| `int32_t total` | A page longer than the screen scrolls: how many rows it has in all, and which of them is row 0 on the screen. |
+| `int32_t first` |  |
+| `const char* title` | The page's title, "" for none, and the question asked in place of its rows (its answers are then the rows, or Cross for yes and Triangle for no when it has none), "" for none. UTF-8, with the button tokens openrac_overlay.text draws. |
+| `const char* question` |  |
+
+## `openrac_menu_row`
+
+One row of a menu as OpenRAC shows it (openrac_api.menu_row). Since 1.43.
+
+| Member | |
+|---|---|
+| `uint32_t size` | sizeof(openrac_menu_row), set by the mod. |
+| `uint32_t kind` | An OPENRAC_MENU_ROW_BUTTON, _CHOICE or _TEXT value. |
+| `uint32_t flags` | OPENRAC_MENU_ROW_SELECTED, _DISABLED and _PLACED bits. |
+| `int32_t item` | Its place among all of the page's rows, from 0; a save mark's slot. |
+| `const char* label` | Its texts, UTF-8; `value` is "" for a row with none. |
+| `const char* value` |  |
+| `float x` | Its box in the game's 512 x 448 picture, as openrac_overlay's calls take it. |
+| `float y` |  |
+| `float width` |  |
+| `float height` |  |
+
+## `openrac_ui_pause_item_info`
+
+An item of the pause menu's "Mods" list (openrac_api.ui_pause_item_info). Since 1.43.
+
+| Member | |
+|---|---|
+| `uint32_t size` | sizeof(openrac_ui_pause_item_info), set by the caller. |
+| `int32_t mod` | The loaded mod it belongs to, as mod_entry counts them. |
+| `const char* label` | Its label, UTF-8, valid for the life of the program once every mod has loaded. |
 
 ## `openrac_play_query`
 
@@ -1339,15 +1531,15 @@ which thread, is the provider's to say. Since 1.42.
 | `int (*take_input)(openrac_mod* mod, uint32_t devices)` | Takes `devices` (OPENRAC_INPUT_*) from the port: with OPENRAC_INPUT_KEYBOARD the port's own keyboard table (WASD, Space, ...) no longer presses pad 0's buttons, and the mod presses them through on_pad instead. A gamepad goes on as before; the port's window keys (F3, F11) stay the port's. Returns 0, or OPENRAC_HOOK_TOO_LATE after openrac_mod_load. Since 1.2. |
 | `void (*capture_mouse)(openrac_mod* mod, int capture)` | Asks for the cursor captured (`capture` 1: hidden, held in the window, motion relative, as a game's mouse look wants it) or let go (0). Any time; the latest asking of any mod counts. The port lets it go anyway while the window is not focused or its overlay is open, and takes it back when the reason is gone and the mod still asks. Since 1.2. |
 | `const openrac_graphics* (*graphics)(void)` | Returns what the port draws with (openrac_graphics). Never null: before the window opens, and without one, its backend is OPENRAC_GRAPHICS_NONE. Any time. Since 1.4. |
-| `int (*on_views)(openrac_mod* mod, const openrac_view_source* source)` | Asks the port to draw views of the game besides the window's picture each frame, through `source` (openrac_view_source), with OpenGL and Vulkan. A view source from a mod targeting API 1.19 or earlier keeps Vulkan on the game's thread. From 1.20, the manifest's "vulkan_queue": true declares native Vulkan access and selects game-thread rendering for the session. Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_TAKEN when another mod has them, OPENRAC_HOOK_UNKNOWN for a source without begin or end, or OPENRAC_HOOK_TOO_LATE after openrac_mod_load. Since 1.4. |
-| `int (*setup_vulkan)(openrac_mod* mod, const openrac_vulkan_setup* setup)` | Has the port make its Vulkan device through `setup` (openrac_vulkan_setup) when the window opens, so that the mod can share it. Without Vulkan (OpenGL, a build without it) nothing is called. Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_TAKEN when another mod has it, OPENRAC_HOOK_UNKNOWN for a setup too small, or OPENRAC_HOOK_TOO_LATE after openrac_mod_load. Since 1.4. |
+| `int (*on_views)(openrac_mod* mod, const openrac_view_source* source)` | Asks the port to draw views of the game besides the window's picture each frame, through `source` (openrac_view_source). A view source from a mod targeting API 1.19 or earlier keeps Vulkan on the game's thread. From 1.20, the manifest's "vulkan_queue": true declares native Vulkan access and selects game-thread rendering for the session. Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_TAKEN when another mod has them, OPENRAC_HOOK_UNKNOWN for a source without begin or end, or OPENRAC_HOOK_TOO_LATE after openrac_mod_load. Since 1.4. |
+| `int (*setup_vulkan)(openrac_mod* mod, const openrac_vulkan_setup* setup)` | Has the port make its Vulkan device through `setup` (openrac_vulkan_setup) when the window opens, so that the mod can share it. Without a window nothing is called. Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_TAKEN when another mod has it, OPENRAC_HOOK_UNKNOWN for a setup too small, or OPENRAC_HOOK_TOO_LATE after openrac_mod_load. Since 1.4. |
 | `int (*menu_entry)(openrac_mod* mod, const char* label, openrac_menu_fn fn, void* user)` | Adds an entry named `label` (ASCII, up to 31 characters) to the game's front-end menu, which opens a page of the mod's own: `fn(user, frame)` each frame it is open (openrac_menu_fn). Ratchet & Clank has it in the title's Options list, after the port's own entries (Video, and Planets with developer tools). A game whose front end the port does not know shows none. Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_UNKNOWN for no label or fn or past OPENRAC_MENU_ENTRIES_MAX, or OPENRAC_HOOK_TOO_LATE after openrac_mod_load. Since 1.5. |
 | `void (*menu_rect)(openrac_mod* mod, int x, int y, int width, int height, uint32_t rgba)` | Fills the rectangle of `width` by `height` pixels whose top left is (x, y) on the menu page (OPENRAC_MENU_WIDTH by OPENRAC_MENU_HEIGHT) with `rgba` (OPENRAC_RGBA), blended by its alpha; what is outside the page is left out. Only during the mod's own menu callback; ignored otherwise. Since 1.5. |
 | `void (*menu_text)(openrac_mod* mod, int x, int y, int size, uint32_t rgba, const char* text)` | Writes `text` (ASCII; a newline starts a line below) on the menu page with its first character's top left at (x, y), each character OPENRAC_MENU_CHAR_WIDTH by OPENRAC_MENU_CHAR_HEIGHT times `size` (1 to 8), in `rgba`. Only during the mod's own menu callback; ignored otherwise. Since 1.5. |
 | `int (*on_tick_boundary)(openrac_mod* mod, openrac_tick_boundary_fn fn, void* user)` | Calls `fn(user, tick)` after the game's vertical-blank handlers have run, the port's tick boundary, the only place the savestate calls below are accepted (openrac_tick_boundary_fn). Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_TOO_LATE for no fn or after openrac_mod_load. Since 1.6. |
-| `size_t (*savestate_size)(void)` | The byte size of this port build's warm, same-process snapshot; 0 where the running game has none (Ratchet & Clank PAL and NTSC have one). Since 1.6. |
-| `int (*savestate_save)(void* out, size_t size)` | Captures a snapshot into `out`, `size` being savestate_size(). Only inside on_tick_boundary; returns 0 on success. The bytes are private to this process and build, not for a cold restore or another version. Since 1.6. |
-| `int (*savestate_load)(const void* data, size_t size)` | Restores a snapshot savestate_save made, under the same constraints; returns 0 on success. It may refuse when the runtime allocated new guest statics or strings since the snapshot, because translated call sites cache those addresses in process memory. Since 1.6. |
+| `size_t (*savestate_size)(void)` | The byte size of this port build's snapshot; 0 where the running game has none (Ratchet & Clank, Going Commando and Up Your Arsenal's single player have one). Since 1.6. |
+| `int (*savestate_save)(void* out, size_t size)` | Captures a snapshot into `out`, `size` being savestate_size(). Only inside on_tick_boundary; returns 0 on success. The bytes are private to this port, game and disc: a later run may load them, and another build of the port with the same savestate_format. Since 1.6. |
+| `int (*savestate_load)(const void* data, size_t size)` | Restores a snapshot savestate_save made, under the same constraints; returns 0 on success. Refused with nothing changed when the game is not where the snapshot can go on: another level in Going Commando and Up Your Arsenal, another loop of the game (a scene, the title), or a memory card command on its way. Go to the level first (play_travel, play_start) and try again at a later tick. Since 1.6. |
 | `int (*ui_page)(openrac_mod* mod, uint32_t flags, openrac_ui_fn fn, void* user)` | Makes a page of the game's own menus (OPENRAC_UI_OWN_BACK or 0 in `flags`), with nothing on it yet (ui_set), whose events go to `fn(user, page, event)` (openrac_ui_fn). Returns the page's id (0 or more), OPENRAC_HOOK_UNKNOWN for no fn or past OPENRAC_UI_PAGES_MAX, or OPENRAC_HOOK_TOO_LATE after openrac_mod_load. Since 1.7. |
 | `int (*ui_main_item)(openrac_mod* mod, const char* after, const char* label, int page)` | Adds an item named `label` to the title's main menu, after its own item `after` (OPENRAC_UI_NEW_GAME, OPENRAC_UI_LOAD_GAME, OPENRAC_UI_OPTIONS), which opens the mod's `page`. Two after the same item go in the order they were added. Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_UNKNOWN for an unknown `after`, no label, a page that is not the mod's, or past OPENRAC_UI_MAIN_ITEMS_MAX, or OPENRAC_HOOK_TOO_LATE after openrac_mod_load. Since 1.7. |
 | `int (*ui_set)(openrac_mod* mod, int page, const openrac_ui_content* content)` | Puts `content` on the mod's `page` (openrac_ui_content), in place of what it had: shown at once if the page is on the screen. Any time. The cursor stays on its item (on the last when there are fewer, and off a TEXT). Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN for a page that is not the mod's or no content. Since 1.7. |
@@ -1387,7 +1579,7 @@ which thread, is the provider's to say. Since 1.42.
 | `int (*hero_shots)(openrac_shot* out, int max)` | The shots the hero fired since the last call (any mod's), oldest first: at most `max` into `out` (each one's size set by the port), at most OPENRAC_SHOTS_MAX kept between calls. Returns how many were written. Since 1.9. |
 | `int (*figure_shot)(openrac_mod* mod, int id, const openrac_shot* shot)` | Has the mod's figure `id` fire `shot` as the hero would: the game's own projectile and its effects, owned by the figure, hitting and breaking nothing in this game (the shooter's game tells what it hit). Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN for a figure that is not the mod's, or a weapon the port cannot fire for a figure. Since 1.9. |
 | `int (*play_notice)(openrac_mod* mod, const char* text)` | Shows `text` (one line, UTF-8) at the top of the game's picture until the mod shows another or clears it (null or ""): what the game's own words cannot say, such as a party waiting for its players. Returns OPENRAC_HOOK_OK. Since 1.9. |
-| `int (*ui_pause_item)(openrac_mod* mod, const char* label, int page)` | Adds an item named `label` to the Options page of the pause menu in a level, after the game's own items (and the port's Video), which opens the mod's `page` (ui_page). Ratchet & Clank: the page is a copy of the game's Camera options page, its title the page's and its list a row per item, the label on the left and a choice's value on the right, a few rows at a time; the game's cursor, sounds and Triangle (back to Options, but for OPENRAC_UI_OWN_BACK and while a question is open, which Triangle answers no); a question (ui_confirm) is the title with two rows, Yes and No; the footer is the game's. ui_open swaps another of the mod's pages into its place, ui_cursor only reads the cursor and ui_sound plays nothing there. Two go in the order they were added. Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_UNKNOWN for no label, a page that is not the mod's, or past OPENRAC_UI_PAUSE_ITEMS_MAX, or OPENRAC_HOOK_TOO_LATE after openrac_mod_load. Since 1.9. |
+| `int (*ui_pause_item)(openrac_mod* mod, const char* label, int page)` | Adds an item named `label` to the Options page of the pause menu in a level, after the game's own items (and the port's Video), which opens the mod's `page` (ui_page). Ratchet & Clank: the page is a copy of the game's Camera options page, its title the page's and its list a row per item, the label on the left and a choice's value on the right, a few rows at a time; the game's cursor, sounds and Triangle (back to Options, but for OPENRAC_UI_OWN_BACK and while a question is open, which Triangle answers no); a question (ui_confirm) is the title with two rows, Yes and No; the footer is the game's. ui_open swaps another of the mod's pages into its place, ui_cursor only reads the cursor and ui_sound plays nothing there. Two go in the order they were added. Going Commando (since 1.43): the built-in keyboard and mouse keeps its row, and when the mods' items do not fit beside it they share one row, "Mods", which opens a list of them to pick from (or a mod's page: ui_pause_list_take). Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_UNKNOWN for no label, a page that is not the mod's, or past OPENRAC_UI_PAUSE_ITEMS_MAX (Going Commando: OPENRAC_UI_PAUSE_LIST_ITEMS_MAX), or OPENRAC_HOOK_TOO_LATE after openrac_mod_load. Since 1.9. |
 | `int (*scene_playing)(int* frame)` | The in-level scene playing now: a cutscene of the level's own, which the game starts from the level's mobys (a person spoken to, a place reached, a level's opening) or play_scene started; not a movie, a slideshow, the ship's landing and take-off, or a scene the pause menu plays again for its player. Returns its number in the level (the game's own, the same in every game of that level), or -1 with none playing; `frame` (when not null) gets how many of the scene's frames have played. Since 1.9. |
 | `int (*play_scene)(openrac_mod* mod, int scene)` | Starts the level's scene `scene` (scene_playing's number) as the game's own trigger does, from its start: its actors made, its camera, sound and music, the hero held until it ends (or is skipped: play_skip). It starts at the end of a tick with the player in control in the level (OPENRAC_PLAY_PLAYING, the hero alive); asked before that (a menu up, another scene playing), the request waits, until it starts, the level is left or loaded again, or another call replaces it (-1 drops it). For a party whose games play the same scenes. Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN outside a level, or for a game the port starts no scenes of. Since 1.9. |
 | `int (*moby_hide)(openrac_mod* mod, int slot, int hidden)` | Hides the moby in `slot` from drawing (`hidden` 1), as the game hides one, or shows it again (0); the game's own update may change it again (one a mod drives keeps it). Since 1.18, a piece the hero holds (hero_held) stays hidden while it is in that slot, though the game shows his pieces again each tick: for a mod's own model in its place (prop_attach). Listed with OPENRAC_MOBY_HIDDEN while hidden. Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN for no moby there. Since 1.9. |
@@ -1401,7 +1593,7 @@ which thread, is the provider's to say. Since 1.42.
 | `int (*save_slot_current)(void)` | The memory card slot of the game in progress (openrac_api.save_slot's numbers): the save it was loaded from (Load Game) or last saved to. -1 for none: at the title, while a level loads, a new game not saved yet, a game started by play_start, or a game without slots. Since 1.11. |
 | `int (*hero_set_pose)(openrac_mod* mod, const openrac_pose* pose)` | The hero put in a pose by the mod that has taken his update (Ratchet & Clank: the hook point rac1.player.update), from its replacement, which then does not call the original: his place, rotation (radians, z the yaw; all three) and velocity (units a second, as hero_pose gives it); his animation, a new `seq` started through the game's own (Ratchet: set_hero_animation, the pose's `frame` its first key, blending in over 4 ticks) and `anim_speed` his animation's speed (0 holds it); then what the game's update does after his movement to show him: his animation moved on, his moby and its matrices from the pose, what he holds, his drawing. The pose's state, health, item and scale are not read, and of its flags only OPENRAC_POSE_ON_GROUND and OPENRAC_POSE_IN_AIR. In a level with the hero there, and only the mod holding that hook point: else OPENRAC_HOOK_UNKNOWN. Since 1.12. |
 | `int (*collision_triangles)( const float lo[3], const float hi[3], openrac_collision_triangle* out, int max )` | The collision triangles inside the box [lo, hi] (the game's units): the level's collision whose triangle's bounds meet the box, cell by cell (z, y, x, each from low to high), each cell's faces in the game's order, then the meshes of the mobys with collision whose bounding sphere meets it, by slot, as they are placed now. The same box in the same world gives the same triangles in the same order. Up to `max` into `out`; returns how many there are (more than `max`: the rest left out), 0 outside a level. Reads the game's data only: no query of the game's is made, nothing of its state changes. Moby primitives (spheres and capsules on a creature's joints) are not triangles and are left out. Since 1.12. |
-| `int (*prop_create)(openrac_mod* mod, const char* mesh_path)` | A prop: a mesh of the mod's (`mesh_path`, a .glb inside the mod's folder, or since 1.35 "pack:<path>" inside pack_folder's, read as the meshes of an assets classes.json are) drawn in the level loaded, by the renderer each frame (OpenGL and Vulkan), at the pose prop_pose last gave it; not a moby of the game's: nothing collides with it and the game never sees it. Hidden until it is first posed. At most OPENRAC_PROPS_MAX for all mods; it goes with its level (prop_pose then answers OPENRAC_HOOK_UNKNOWN, and the mod makes another). The first prop of a mesh in a level load has the port read the mesh and add it to the level that is up when the next frame is captured (the level is not read again; the cost is that of the mesh); a mesh stays until the level is left, and the next level load starts without it. Memory: a mesh costs the process about 0.2 to 0.3 MB of working set for the small meshes measured (40 boxes +10 MB, 72 effect sprites and model parts +13 MB, 6 dense 4000-triangle spheres +2 MB); a larger mesh costs more, in proportion to its size. The graphics memory is not counted in that. Returns its id (0 or more), or OPENRAC_HOOK_UNKNOWN outside a level, for a path outside the mod's folder or a file that is not there, past OPENRAC_PROPS_MAX, or for a new mesh past OPENRAC_PROP_MESHES_MAX in one level load. Since 1.12. |
+| `int (*prop_create)(openrac_mod* mod, const char* mesh_path)` | A prop: a mesh of the mod's (`mesh_path`, a .glb inside the mod's folder, or since 1.35 "pack:<path>" inside pack_folder's, read as the meshes of an assets classes.json are) drawn in the level loaded, by the renderer each frame, at the pose prop_pose last gave it; not a moby of the game's: nothing collides with it and the game never sees it. Hidden until it is first posed. At most OPENRAC_PROPS_MAX for all mods; it goes with its level (prop_pose then answers OPENRAC_HOOK_UNKNOWN, and the mod makes another). The first prop of a mesh in a level load has the port read the mesh and add it to the level that is up when the next frame is captured (the level is not read again; the cost is that of the mesh); a mesh stays until the level is left, and the next level load starts without it. Memory: a mesh costs the process about 0.2 to 0.3 MB of working set for the small meshes measured (40 boxes +10 MB, 72 effect sprites and model parts +13 MB, 6 dense 4000-triangle spheres +2 MB); a larger mesh costs more, in proportion to its size. The graphics memory is not counted in that. Returns its id (0 or more), or OPENRAC_HOOK_UNKNOWN outside a level, for a path outside the mod's folder or a file that is not there, past OPENRAC_PROPS_MAX, or for a new mesh past OPENRAC_PROP_MESHES_MAX in one level load. Since 1.12. |
 | `int (*prop_pose)(openrac_mod* mod, int id, const openrac_prop_pose* pose)` | Places a prop of the mod's (openrac_prop_pose). OPENRAC_HOOK_UNKNOWN for a prop that is not the mod's or went with its level, or a pose with a value that is not a number. Since 1.12. |
 | `int (*prop_hide)(openrac_mod* mod, int id, int hidden)` | Hides the prop (hidden 1) or shows it again at its pose (0). Since 1.12. |
 | `int (*prop_remove)(openrac_mod* mod, int id)` |  |
@@ -1504,7 +1696,7 @@ which thread, is the provider's to say. Since 1.42.
 | `int (*moby_status)(openrac_mod* mod, int32_t slot, uint32_t status, int32_t ticks)` | moby_status: puts the moby in `slot` under `status` (OPENRAC_MOBY_STATUS_*) for `ticks` game ticks (NONE ends it at once); a later call replaces it. Writes no game memory: the moby loop leaves its update and animation out. Not for the hero. Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN (no moby there, the hero, an unknown status, OPENRAC_MOBY_STATUS_MAX). |
 | `openrac_gaddr (*weapon_record)(openrac_mod* mod, int32_t item)` | weapon_record: the game address of weapon `item`'s record in the level's weapon table (0xE0 bytes; Going Commando: +0x50 the shots' speed in units a second, +0x54 the shots a second, +0x70 the damage, +0x8E the ammo it holds), or 0 (outside a level, no such weapon). The table is the level program's: a load writes it again, so a mod that changes it does so at each level load (rac2.level.load). |
 | `int (*weapon_ignore_culling)(openrac_mod* mod, int32_t item, int32_t enabled)` | A weapon's targets on screen or not (Going Commando's; a game without it answers OPENRAC_E_UNKNOWN). enabled 1 has weapon item's target picks take every enemy in its range and in sight (no wall of the level in between), drawn last frame or not; 0 gives it back. The game picks targets only among the mobys it drew last frame (their drawn flag), and its drones aim along the camera, so a weapon that hits all around the hero misses what is behind the camera or off screen. Only the target picks of that weapon's own gun, shots, drones or turrets change: their range and caps stay the game's, and the drawn flag is the game's again for everything else. Several mods may ask; it is on while any of them holds it, and goes with the mod's unload. Going Commando: the Zodiac (item 43: its pulse), the Plasma Coil (28: the arcs of the Plasma Coil's and the Plasma Storm's shots to the enemies around them), the Synthenoid (31: its drones and the Kilonoids, their nearest enemy all around instead of in the camera's cone), the Seeker Gun (24: its seekers homing), the Miniturret Glove (41: its turrets and the Megaturrets), the Shield Charger (45: the shield's damage and the Tesla Barrier's arcs) and the Tesla Claw (18: it keeps a held target). Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN (a weapon or game the port does not know: the first 1.30 ports knew only 43 and 28, so a mod reads the answer for each item). Since 1.30. |
-| `int (*on_overlay_phases)(openrac_mod* mod, openrac_overlay_fn fn, void* user, uint32_t phases)` | Calls `fn(user, overlay)` once a frame to draw over the game, as on_overlay, in the phases of `phases` (OPENRAC_OVERLAY_PLAYING, _MENU, _SCENE; openrac_overlay.phase says which one a frame is). It replaces the mod's on_overlay: one a mod. Only during openrac_mod_load. Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_TOO_LATE, or OPENRAC_HOOK_UNKNOWN (no fn, no phase, a bit the port has not). Since 1.31. Since 1.41 OPENRAC_OVERLAY_UNDER_HUD may be added to the phases: the callback is called a second time each frame, under the game's 2D. |
+| `int (*on_overlay_phases)(openrac_mod* mod, openrac_overlay_fn fn, void* user, uint32_t phases)` | Calls `fn(user, overlay)` once a frame to draw over the game, as on_overlay, in the phases of `phases` (OPENRAC_OVERLAY_PLAYING, _MENU, _SCENE; openrac_overlay.phase says which one a frame is). It replaces the mod's on_overlay: one a mod. Only during openrac_mod_load. Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_TOO_LATE, or OPENRAC_HOOK_UNKNOWN (no fn, no phase, a bit the port has not). Since 1.31. Since 1.41 OPENRAC_OVERLAY_UNDER_HUD may be added to the phases: the callback is called a second time each frame, under the game's 2D. Since 1.43 OPENRAC_OVERLAY_TITLE is a phase too. |
 | `int (*button_label)(openrac_mod* mod, uint32_t button, char* out, uint32_t size)` | The label of the pad's button `button` (one OPENRAC_PAD_* bit) for the player's device now, into `out` (`size` bytes, ended with a 0, cut to fit): on a PlayStation pad the game's token for it where its font has an icon (OPENRAC_UI_CROSS ... OPENRAC_UI_RIGHT_STICK: L3 and R3 are the sticks') else its name ("START", "UP"); on a lettered pad its letter ("A", "LB", "RT"); on the keyboard and mouse the key the player bound to it where the game is now ("F", "SPACE", "LMB"), for the eight buttons with icons and the sticks ("WASD", "MOUSE"). Returns which: OPENRAC_BUTTONS_PLAYSTATION, _LETTERS or _KEYS, or OPENRAC_HOOK_UNKNOWN (not one button, no `out`, or a button with no key on the keyboard). Any time, from any thread. Since 1.31. |
 | `int (*prop_set_skin)( openrac_mod* mod, int id, const float* joint_matrices, uint32_t joint_count )` | Skins the mod's prop `id` with joint matrices of the mod's own: the prop's mesh (a .glb with a skin, whose vertices are stored in their bind pose with their joints and weights) is drawn deformed, as the game draws a creature, by a pose the mod computes each tick. A call replaces the prop's last skin and holds until the next call (a mod that moves a joint calls it that tick); without one, or after a call with `joint_count` 0 (and `joint_matrices` null or not), the prop is drawn in its bind pose as before. `joint_matrices` holds `joint_count` matrices of 16 floats each, column-major (the same layout as openrac_prop_pose.matrix: the images of the x, y and z axes, then the place, in [12..14]), joint number j's at [16 j]. The convention is ONE: joint j's matrix takes a vertex of the mesh as stored (its bind pose, the mesh's own coordinates) to where that joint puts it, still in the mesh's own coordinates; a vertex with joints a, b, c, d and weights wa, wb, wc, wd is drawn at M(a) wa v + M(b) wb v + M(c) wc v + M(d) wd v (v as (x, y, z, 1)), its normal turned by the same sum's upper 3 by 3. So the identity for every joint is the bind pose, and a joint's matrix is (the joint's pose) times (the inverse of its bind pose), as glTF's jointMatrix with the mesh node's own transform left out. The prop's pose (prop_pose's matrix) is applied after, taking the skinned mesh to the world as it does an unskinned one. A joint is numbered by its node's name: `joint_` and digits only (`joint_12` is 12). Any other name (`joint_`, `joint_a`, `bone_3`) takes the joint's place in the skin's `joints` array. A number past 255 is 255: the port logs it and that joint shares slot 255 with it (a clamp, not a refusal, as every model loads the same way). A joint the mesh uses beyond `joint_count` stays in its bind pose (identity); matrices past the highest joint the mesh uses are ignored. A mesh with no skin is not changed by it. The prop's shadow still follows the bind pose's box. Every matrix must be finite, and `joint_count` at most OPENRAC_PROP_JOINTS_MAX: nothing is changed otherwise. The port copies the matrices: the mod keeps its own. The frames between two ticks may blend one tick's skin with the last's, as they do a prop's pose. The skin goes with the prop (its level, prop_remove, the mod's unload). Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN for a prop that is not the mod's or went with its level, a count past OPENRAC_PROP_JOINTS_MAX, no matrices for a count above 0, or a value that is not a number. Since 1.33. |
 | `int (*model_create)(openrac_mod* mod, const char* mesh_path)` | A model: a mesh of the mod's (`mesh_path`, a .glb inside the mod's folder, read as prop_create reads one) that moby_model_slot, moby_model_class and moby_model_at can draw a moby with. The mesh is read and added to the level that is up when the next frame is captured, as a prop's is (no new read of the level: the cost is that of the mesh). A path the mod already made a model of in this level load answers that model. At most OPENRAC_MODELS_MAX for all mods; a model goes with its level (moby_model_slot then answers OPENRAC_HOOK_UNKNOWN for it, and the mod makes another) and with the mod's unload. A mesh the port cannot read is not drawn: the moby keeps its own model, and the log says so once. Returns the model's handle (0 or more), or OPENRAC_HOOK_UNKNOWN outside a level, for a path outside the mod's folder, one that is not a .glb or a file that is not there, or past OPENRAC_MODELS_MAX. Since 1.33. |
@@ -1546,3 +1738,25 @@ which thread, is the provider's to say. Since 1.42.
 | `int (*on_mods_loaded)(openrac_mod* mod, openrac_frame_fn fn, void* user)` | Calls fn(user) once, after the last mod's openrac_mod_load has returned and before the game's first tick, in load order. During a load only the mods loaded before it are there (mod_count, mod_entry, service_find); here every mod that loaded is, so this is the place to look for another mod and ask for its services. Nothing is taken here: hooks, callbacks and services are refused with OPENRAC_E_TOO_LATE, so a mod takes in its load what it may use and decides here whether to use it. Only during openrac_mod_load. Returns OPENRAC_OK, or OPENRAC_E_TOO_LATE after load or for no fn. Since 1.42. |
 | `int (*service_provide)( openrac_mod* mod, const char* name, uint32_t version, const void* table, uint32_t size )` | Offers other mods a service (openrac_service): `table`, `size` bytes, under `name`. The mod keeps the table unchanged where it is until it unloads, at the program's end (static storage). `name` is the mod's own id, a slash and one or more of a-z 0-9 - _ . / ("rumble/effects"), at most OPENRAC_SERVICE_NAME_MAX characters. `version` (1 up) grows when the table grows at its end; a change that breaks its callers takes a new name. Only during openrac_mod_load, and a mod whose load fails takes its services with it. Returns OPENRAC_OK, OPENRAC_E_TAKEN when the mod offers that name already (the first stays), OPENRAC_E_TOO_LATE after load, or OPENRAC_E_UNKNOWN for a name of another form, a null table, or a size or version of 0. Since 1.42. |
 | `int (*service_find)( openrac_mod* mod, const char* name, uint32_t min_version, openrac_service* out )` | Finds the service `name` of `min_version` or above into `out`, whose `size` the caller sets. During a load only the services of the mods loaded before it are there: ask in on_mods_loaded or later, and keep the answer, which stays valid until the program ends. Returns OPENRAC_OK, OPENRAC_E_SIGNATURE for a service older than min_version (`out` gets its version and provider, its table null), or OPENRAC_E_UNKNOWN for no such service, no name or a bad `out`. Since 1.42. |
+| `int (*play_card)(openrac_mod* mod, const char* key, const openrac_card* card)` | Shows a card at the top of the screen, as the port's own messages (openrac_card: a title, a quieter line, an icon, a time and a bar). `key` is the mod's name for the card: a later call with the same key updates it in place, and a null card or an empty title takes it away. Cards wait while the menu is out; they go with the mod when it unloads. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for no key, an icon this port lacks or a card of a size it cannot read. Since 1.43. |
+| `int (*text_table)(openrac_mod* mod, const openrac_text* texts, int count)` | The game's texts as the mod gives them (openrac_text): replaces the mod's table with `texts` (count 0 clears it; the port copies them). Each text is in the game's own bytes, as the game's text has them, at most 1,023 bytes. Wherever the game shows a text the table has, by its id or by its original line, it shows the mod's, copied into game memory at its first showing (the game's own when the port's string region is nearly full); a text of two mods' tables is the one of the mod that set its table first. Ratchet & Clank only for now: its msg_string, help window and travel scenes' subtitles. Any time. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for no mod, another game, a count below 0, a null array with a count, a null or too long text or an unknown kind (nothing changes then). Since 1.43. |
+| `int (*ui_specials_item)(openrac_mod* mod, const char* label, int page)` | Adds an item named `label` at the bottom of the pause menu's Specials page in a level, under the game's own items, which opens the mod's `page` (ui_page) as ui_pause_item's items do. Going Commando: the mods' items share one row with the Help page's Gadgets icon; one item names the row and opens its page, several are named "Mods" and open a list of them to pick from. The page is drawn as a pause item's (OPENRAC_UI_LIST suits a log). Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_UNKNOWN for no label, a page that is not the mod's, or past OPENRAC_UI_SPECIALS_ITEMS_MAX, or OPENRAC_HOOK_TOO_LATE after openrac_mod_load. A game without such a page shows none. Since 1.43. |
+| `int (*moby_visual_register)(openrac_mod* mod, const openrac_visual_definition* definition)` | Registers a private render-only variant of a native model with caller-defined colours, texture overlay and framing. Copies all input, including image pixels. Returns an id for moby_visuals, stable across level loads until the mod unloads, or OPENRAC_HOOK_UNKNOWN for invalid input or the per-mod limit. Gameplay and native classes stay unchanged. Since 1.43. |
+| `openrac_gaddr (*guest_block)(openrac_mod* mod, const char* name, uint32_t size, uint32_t align)` | A block of `size` bytes of the game's RAM for the mod, kept until the program ends: a level load leaves it alone, so a picture or a table is made once. `name` (1 to 63 bytes) is the mod's own: the same name gives the same block, and two mods may use one name. A new block is zeroed; `align` is a power of two, 4096 at most (16 at least is used). The game loads its own tables again with each level: point them at the block again then. A savestate holds the blocks too, and one from another run may move or empty them: ask for the address each time you use it (a quick lookup), and never write it in a save. All mods share OPENRAC_GUEST_BLOCKS_SIZE bytes. Returns 0, and logs why, for a bad argument, a block made smaller or less aligned than asked, no room left, or a game without it (Deadlocked). Call it on the game's thread. Since 1.43. |
+| `int (*mod_setting_info)( openrac_mod* mod, int index, int setting, openrac_mod_setting_info* out )` | What setting `setting` (0 up, in its manifest's order) of loaded mod `index` takes: its type, range, length and default (openrac_mod_setting_info), into `out`, whose `size` the caller sets. Its value now is mod_setting's. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN past the last or for a size it cannot fill. Since 1.43. |
+| `int (*mod_setting_choice)( openrac_mod* mod, int index, int setting, int choice, const char** value, const char** name )` | Choice `choice` (0 up) of a setting of type OPENRAC_SETTING_CHOICE: the value mod_setting_set takes into `*value` and the name a player reads into `*name` (each may be null). The strings stay valid for the life of the program. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN past the last or for a setting of another type. Since 1.43. |
+| `int (*mod_setting_set)(openrac_mod* mod, int index, const char* key, const char* value)` | Sets setting `key` of loaded mod `index` to `value`, the text mod_setting gives ("true", "3", "0.5", a choice's value, "KeyW"), checked as the launcher checks it: the type, range, choices, length and binds. It is written into the launcher's list, and the player finds it there. A mod that listens (on_settings) has the value from this call on and is told after the tick; any other mod keeps the value it started with until the next start, as when the launcher changes it (openrac_mod_setting_info.flags says which). Any mod may set its own this way too. Only on the game's thread. Returns OPENRAC_OK, OPENRAC_HOOK_REFUSED when the mod locked the setting (mod_settings_lock), or OPENRAC_E_UNKNOWN for no such mod or key, a setting of another game, a value it cannot take, or a value for the next start that cannot be written. Since 1.43. |
+| `int (*mod_settings_lock)(openrac_mod* mod, const char* key)` | Keeps other mods from setting this mod's setting `key` (mod_setting_set), or any of its settings when `key` is null. They can still be read, and the player, the launcher and the mod itself still change them. Only during openrac_mod_load. Returns OPENRAC_OK, OPENRAC_E_TOO_LATE after load, or OPENRAC_E_UNKNOWN for a key the manifest does not declare. Since 1.43. |
+| `int (*on_mod_settings)(openrac_mod* mod, openrac_mod_setting_fn fn, void* user)` | Calls `fn(user, index, setting)` after the tick in which a setting of any loaded mod got another value, whoever changed it: the player, the launcher, the mod itself or another mod. Once for each setting, however often it changed. One a mod. Only during openrac_mod_load. Returns OPENRAC_OK, or OPENRAC_E_TOO_LATE after load or for no fn. Since 1.43. |
+| `int (*menu_view)(openrac_mod* mod, int menu, openrac_menu_view* out)` | What menu `menu` (OPENRAC_MENU_PAGES or OPENRAC_MENU_SAVE_MARKS) shows now, into `out`, whose `size` the mod sets: its title and how many rows are on the screen. Any mod may read it. Only on the game's thread, best from an overlay callback; the strings stay valid until that callback returns. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN while that menu is not on the screen. Since 1.43. |
+| `int (*menu_row)(openrac_mod* mod, int menu, int row, openrac_menu_row* out)` | Row `row` (0 up, from the top) of menu `menu` as OpenRAC shows it now (openrac_menu_row): its label, value, kind, whether it is selected or greyed out, and where it is. As menu_view, and OPENRAC_E_UNKNOWN past the last row. Since 1.43. |
+| `int (*menu_rows_take)(openrac_mod* mod, uint32_t menus)` | This mod draws the rows of `menus` (OPENRAC_MENU_* bits) from now on, and OpenRAC leaves their texts out; 0 gives them all back. OpenRAC keeps the input, the sounds, the values and saving them, and the page's frame, title and hints stay. The mod draws from its overlay callback (on_overlay_phases): OPENRAC_OVERLAY_MENU for the pause menu, OPENRAC_OVERLAY_TITLE for the title's. In a phase its callback was not taken for, OpenRAC draws the rows itself. Each call replaces the mod's last. Only on the game's thread. Returns OPENRAC_OK, OPENRAC_E_TAKEN when another mod has one of them (nothing changes), or OPENRAC_E_UNKNOWN for a bit this port has not or a mod without an overlay callback. Since 1.43. |
+| `uint32_t (*sound_play_at)( openrac_mod* mod, int sound, const openrac_sound_place* place, float volume, float pitch, int loop )` | Plays a loaded sound as sound_play does, from a place in the world: as loud as it is up to place->near_distance from the camera, falling to nothing at far_distance, and from its side. It begins with the game's next tick, so a sound_effect_set right after counts from its first moment. Returns the voice, which sound_set and sound_stop take too, or 0 as sound_play does, and for a place that is none. Since 1.43. |
+| `int (*sound_move)(openrac_mod* mod, uint32_t voice, const float position[3])` | Has a voice sound_play_at gave be at position from the next tick on; it goes there without a jump. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for a voice that has ended, is not the mod's or is from nowhere. Since 1.43. |
+| `int (*sound_effect_set)(openrac_mod* mod, uint32_t voice, int effect, float amount)` | Puts so much (0 to 1) of an effect of the port's (OPENRAC_SOUND_EFFECT_*) on a voice of the mod's, in place of the one it had, whatever effects the player has on. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for a voice that has ended or is not the mod's, or no such effect. Since 1.43. |
+| `uint32_t (*savestate_format)(void)` | A number for the snapshots this port makes (savestate_save), the same in every build that loads them: a mod that keeps one in a file keeps this with it. After an update of the port that still gives the number, the file loads; after one that gives another it never will, and the mod should tell the player so. It is another number for each game and disc's kind of snapshot too, and 0 where savestate_size is 0. Since 1.43. |
+| `int (*vendor_paint_color_set)(openrac_mod* mod, int paint, uint32_t color)` | Going Commando: the colour of ship paint 0 to 255's icon in the Ship Shack's list (0x00BBGGRR), where the game's own table has none for it (it has the disc's paints 0-16); UINT32_MAX clears it, back to the game's cream. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for another game or a paint out of range. Since 1.43. |
+| `int (*vendor_row_add)( openrac_mod* mod, uint32_t mask, uint32_t value, int price, int skill_points, const char* name )` | Going Commando: a row of the Ship Shack's list, after the game's own (its fields as the game's rows: the ship word's bits mask to set to value, a paint's mask 0x1F0000 and value paint << 16; the price in raritanium; shown once the player has skill_points; name, UTF-8, at most 95 bytes). Like the game's rows it is left out while the ship has it; the list scrolls through every row (up to 256 a session). Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for another game, a bad row or a full list. Since 1.43. |
+| `int (*ui_pause_list_take)(openrac_mod* mod, int page)` | Going Commando: the mod's `page` (ui_page) is shown in place of OpenRAC's own list of the mods' items in the pause menu's Options (ui_pause_item). The "Mods" row is then there even with one item or none, and opens `page`; the mod lists the items there (ui_pause_item_info) and opens the one the player picks (ui_pause_item_open). A later call by the same mod names another of its pages. Only during openrac_mod_load; a mod that does not load gives the list back. Returns OPENRAC_OK, OPENRAC_E_TAKEN when another mod has the list, OPENRAC_E_TOO_LATE after load, or OPENRAC_E_UNKNOWN for a page that is not the mod's or another game. Since 1.43. |
+| `int (*ui_pause_item_info)(openrac_mod* mod, int index, openrac_ui_pause_item_info* out)` | Going Commando: item `index` (0 up, in the order added) of the pause menu's "Mods" list, into `out`, whose `size` the caller sets: its label and the loaded mod it belongs to. The built-in keyboard and mouse is not in the list: its row stays on Options. Complete once every mod has loaded. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN past the last, for a size it cannot fill or another game. Since 1.43. |
+| `int (*ui_pause_item_open)(openrac_mod* mod, int index)` | Opens item `index`'s page (as ui_pause_item_info counts them) from the page of the mod that took the list (ui_pause_list_take), or from one that page opened: the mod's page gets OPENRAC_UI_HIDE, then the item's OPENRAC_UI_SHOW, as if its own row had opened it. The item's mod then has the input and the events, opens its own pages and handles its own Back; going back from its first page (Triangle, or ui_open with OPENRAC_UI_GO_BACK) gives it OPENRAC_UI_HIDE and shows the page this was called from again. Meanwhile OpenRAC draws the rows even when the list's mod took them (menu_rows_take), and menu_view answers that mod OPENRAC_E_UNKNOWN. Leaving the pause menu closes it all. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN when the mod's page is not on the screen from the "Mods" row, for the page shown already, or past the last item. Since 1.43. |

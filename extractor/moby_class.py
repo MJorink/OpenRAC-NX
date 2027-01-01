@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 import math
 import struct
 
+import deadlocked
 from formats import wad, FormatError, Texture, span, unpack
 import games
 from level import (BOUND_CLANK, BOUND_SHIP, CLANK_TEXTURE, HERO_TEXTURES, ITEM_TEXTURES, SHIP_TEXTURE,
@@ -50,6 +51,9 @@ HERO_LOOK_CLASSES = 6000
 # (bangles()); the port draws them for the moby's bangle word (rac2/profile.cpp).
 BANGLE_CLASSES = 100000
 BANGLES = 15
+# A model of a mission's own (missions.model_class) is a class from this number up: this times the
+# mission's number plus one, plus the class's.
+MISSION_CLASSES = 1000000
 GREY = Texture(8, 8, bytes(64), bytes((0x80,) * 4) + bytes(1020))
 # A metal packet's GS texture block names the level's chrome (-2) or glass (-3) map, which the game
 # binds at load time (ReRAC moby_skinning_lighting.md 9: "Texture").
@@ -78,6 +82,9 @@ class MobyClass:
     # The class's glow colour (header 0x40, RGBA, R low): non-zero gives its mobys mode 0x10, and
     # the glow packets' vertices (light slot -2) are then drawn unlit in it, blended over the rest.
     glow_rgba: int = 0
+    # Up Your Arsenal: its textures with its other palettes (class_palettes), by palette number,
+    # then texture number; empty for a class with one palette.
+    palettes: dict[int, dict[int, Texture]] = field(default_factory=dict)
 
 
 def unpacks(data: bytes) -> list[tuple[int, int, int, bytes]]:
@@ -349,17 +356,17 @@ def orient(mesh: Mesh, a: int, b: int, c: int) -> tuple[int, int, int]:
 
 def moby_class(data: bytes, remap: bytes | list[int], name: str, sequences: list | None = None,
                fmt: games.Format = games.RAC1, joints: bool = True, mesh_file: bytes | None = None,
-               packet_range: tuple[int, int] | None = None) -> MobyClass:
+               packet_range: tuple[int, int] | None = None, low_lod: bool = False) -> MobyClass:
     """Decode a class blob's header, high-LOD packets (low LOD and metal are
     not read), skeleton and sequences: the class's own unless sequences
     lists others, as moby_anim.skeleton takes them. FMT: the game's format (games.py): the
-    packets' vertex table header, Deadlocked's 3x4 skeleton, and whether its animations are
+    packets' vertex table header, Deadlocked's 3x4 skeleton and packed sequences, and whether animations are
     read (games.Format.moby_animations; without them the class keeps its skeleton only).
     JOINTS: False leaves the skeleton out (the mesh in its bind pose, unskinned). MESH_FILE: the
     file the class's packets are in, when they are not in its blob: it starts with the four packet
     counts and the offset of the packet table, which func_002934B8 copies over the class's.
     PACKET_RANGE: (first, count) of the packets to decode instead of the high LOD's (one of the class's
-    bangles, bangles()); no metal mesh then."""
+    bangles, bangles()); no metal mesh then. LOW_LOD decodes the class's second LOD list."""
     header = span(data, 0, HEADER_SIZE)
     packet_table, = unpack("<i", header)
     high, low, metal, metal_begin, joint_count = header[4:9]
@@ -379,8 +386,8 @@ def moby_class(data: bytes, remap: bytes | list[int], name: str, sequences: list
     compact = fmt.compact_vertex_table and not (fmt.game == "rac2" and header[0xb])
     mesh, skins, state = Mesh(name, normals=[], colours=None if compact else [], light_slots=[]), [], ListState()
     # The high LOD's first glow packet (Ratchet & Clank's byte 0xa; not read for the others yet).
-    glow_from = header[0xa] if fmt.moby_glow else 256
-    first, count = packet_range if packet_range is not None else (0, high)
+    glow_from = (high + header[0xb] if low_lod else header[0xa]) if fmt.moby_glow else 256
+    first, count = (high, low) if low_lod else packet_range if packet_range is not None else (0, high)
     for i in range(first, first + count):
         try:
             packet(packets, span(packets, packet_table + i * 16, 16), state, mesh, remap, skins, i >= glow_from,
@@ -390,7 +397,7 @@ def moby_class(data: bytes, remap: bytes | list[int], name: str, sequences: list
     if not mesh.triangles:
         raise FormatError("moby class has no drawn triangles")
     metal_mesh, metal_skins, metal_state = Mesh(f"{name}_metal", normals=[]), [], ListState()
-    for i in range(metal if packet_range is None else 0):
+    for i in range(metal if packet_range is None and not low_lod else 0):
         try:
             metal_packet(packets, span(packets, packet_table + (metal_begin + i) * 16, 16), metal_state, metal_mesh,
                          metal_skins)
@@ -408,6 +415,12 @@ def moby_class(data: bytes, remap: bytes | list[int], name: str, sequences: list
     glow, = unpack("<I", header, 0x40)
     return MobyClass(scale, mesh, joint_count, skins, bones, metal_mesh if metal_mesh.triangles else None,
                      glow if fmt.moby_glow else 0)
+
+
+def bangle_class(class_id: int, number: int) -> int:
+    """The class number bangle NUMBER of CLASS_ID goes out under; a mission's model keeps its mission."""
+    mission, class_id = divmod(class_id, MISSION_CLASSES)
+    return mission * MISSION_CLASSES + BANGLE_CLASSES + class_id * 16 + number
 
 
 def bangles(data: bytes) -> list[tuple[int, int]]:
@@ -439,12 +452,45 @@ def bangle_classes(data: bytes, remap: bytes | list[int], class_id: int, fmt: ga
     for number, (first, count) in enumerate(bangles(data)):
         if not count:
             continue
-        name = f"moby_{BANGLE_CLASSES + class_id * 16 + number}"
+        part = bangle_class(class_id, number)
         try:
-            result[BANGLE_CLASSES + class_id * 16 + number] = moby_class(
-                data, remap, name, [], fmt, packet_range=(first, count))
+            result[part] = moby_class(data, remap, f"moby_{part}", [], fmt, packet_range=(first, count))
         except FormatError as exc:
             problems.append(f"moby class {class_id}: bangle {number} not extracted ({exc})")
+    return result
+
+
+def class_palettes(level, data: bytes, remap: bytes | list[int]) -> dict[int, dict[int, Texture]]:
+    """Up Your Arsenal: a class's textures with its other palettes, by palette number, then
+    texture number. Header byte 0xb counts the textures (high nibble) and the palettes of each
+    (low). The CLUTs (1 KB each, RGBA32 in CSM1 order, as the level's texture table has them) sit
+    before the texture table (+0x20): texture j's palette i at (j * palettes + i) KB from the
+    first, and 16 bytes before them a halfword per texture that the class loader fills with its
+    CLUT's address (multiplayer map 40's 0x0046C924). Palette 0 is the texture's own CLUT. A moby
+    with byte +0x7e bit 7 set is drawn with palette (+0x7e >> 4) & 7, which MobyProc uploads over
+    the textures' CLUTs (map 40's 0x0047F670 and 0x004784E8): the multiplayer troopers (class
+    4255 and its part 4254) pick their team's, 0 blue, 1 red, 2 grey. Only the palettes that
+    differ from the texture's own go out. In Deadlocked the moby's s16 at +0x36 says it, bit 15 set,
+    the palette in bits 11 to 14 (func_00470BF0, func_0046CEA0): 11 a texture for the online skins."""
+    count = data[0xb] if len(data) > 0xb else 0
+    textures, palettes = count >> 4, count & 0xf
+    if not textures or palettes < 2 or len(data) < 0x24:
+        return {}
+    table, = unpack("<i", data, 0x20)
+    first = table - textures * palettes * 1024
+    if first < HEADER_SIZE or table > len(data):
+        return {}
+    result = {}
+    for j in range(textures):
+        number = remap[j]
+        texture = level.textures.get(("moby", number)) if number != 255 else None
+        if texture is None:
+            continue
+        for i in range(1, palettes):
+            at = first + (j * palettes + i) * 1024
+            clut = bytes(data[at:at + 1024])
+            if clut != texture.palette:
+                result.setdefault(i, {})[number] = Texture(texture.width, texture.height, texture.pixels, clut)
     return result
 
 
@@ -498,10 +544,16 @@ def moby_classes(level) -> dict[int, MobyClass | None]:
                  else [SHIP_TEXTURE] * 16 if bound == BOUND_SHIP and painted
                  else [CLANK_TEXTURE] * 16 if bound == BOUND_CLANK and ("moby", CLANK_TEXTURE) in level.textures
                  else entry[16:32])
+        if fmt.game == "rac4":
+            if class_id == deadlocked.HERO_CLASS and level.hero_packs:
+                hero_classes(level, level.block(start), result, fmt)
+                continue
+            remap = deadlocked.ready_made(level, entry) or remap
         mesh_file = level.hero_mesh if hero else level.wrench_meshes[0] if wrench else None
         try:
             result[class_id] = moby_class(level.block(start), remap, f"moby_{class_id}",
-                                          ratchet_sequences(level) if class_id == 0 and fmt.moby_animations else None,
+                                          ratchet_sequences(level) if class_id == 0 and fmt.moby_animations
+                                          and fmt.ratchet_sequences else None,
                                           fmt, mesh_file=mesh_file)
         except FormatError as exc:
             if not fmt.lenient:
@@ -509,6 +561,9 @@ def moby_classes(level) -> dict[int, MobyClass | None]:
             result[class_id] = fallback(level, level.block(start), remap, class_id, fmt, exc, mesh_file)
         if fmt.moby_bangles and mesh_file is None:
             result.update(bangle_classes(level.block(start), remap, class_id, fmt, level.problems))
+        # Its other palettes, on the class (its bangles wear the same textures; port.py lists them).
+        if fmt.moby_palettes and mesh_file is None and not bound and result[class_id] is not None:
+            result[class_id].palettes = class_palettes(level, level.block(start), remap)
     # His looks past the first are classes of their own: his skeleton with another pack's packets.
     # The port asks for the class of the pack the game loaded (rac2/profile.cpp).
     starts = {c: s for s, c in (unpack("<ii", e) for e in level.table(0x18, 32))}
@@ -522,12 +577,29 @@ def moby_classes(level) -> dict[int, MobyClass | None]:
                                                        [ITEM_TEXTURES + number] * 16, WRENCH_FORM_CLASSES + number,
                                                        fmt, mesh_file)
     for class_id, (blob, place) in level.items.items():
-        result[class_id] = lenient(level, blob, [ITEM_TEXTURES + place] * 16, class_id, fmt)
+        remap = [ITEM_TEXTURES + place] * 16
+        result[class_id] = lenient(level, blob, remap, class_id, fmt)
+        # Its bangles, as a level class's: Up Your Arsenal's guns add parts by their level (the
+        # Shock Blaster's, 6243, sets its bangle word to 2 at V2 and 3 at V3 and V4:
+        # shock_blaster_update, Veldin's func_L01_0036B670), which the port draws by that word.
+        if fmt.moby_bangles:
+            result.update(bangle_classes(blob, remap, class_id, fmt, level.problems))
+    # Deadlocked's online skins, posed as the first (func_L00_005E64B0 gives them its sequences).
+    for class_id, (blob, remap) in level.skins.items():
+        result[class_id] = lenient(level, blob, remap, class_id, fmt, sequences=[])
+        result.update(bangle_classes(blob, remap, class_id, fmt, level.problems))
+        if result[class_id] is not None:
+            result[class_id].palettes = class_palettes(level, blob, remap)
     # The classes Up Your Arsenal's scenes load while they play (level.scene_classes): Clank in a
     # scene is class 10, the gun the Ranger hands over on Veldin 7322; not in the level's table.
     for class_id, (blob, remap) in level.scene_classes.items():
         if class_id not in result:
             result[class_id] = lenient(level, blob, remap, class_id, fmt)
+            # Deadlocked's missions' classes with their bangles, as the level's own.
+            if fmt.moby_bangles and level.missions:
+                result.update(bangle_classes(blob, remap, class_id, fmt, level.problems))
+            if fmt.moby_palettes and level.missions and result[class_id] is not None:
+                result[class_id].palettes = class_palettes(level, blob, remap)
     # His ship's hull is the disc's in every level, over any class 3412 of the level's own: the
     # game loads it over the class on each load (func_002925F0, from func_L00_002A3B88).
     for number, body in enumerate(level.ship_bodies):
@@ -536,11 +608,25 @@ def moby_classes(level) -> dict[int, MobyClass | None]:
     return result
 
 
+def hero_classes(level, own: bytes, result: dict, fmt: games.Format) -> None:
+    """Deadlocked's hero: the class the game loads over the level's, whose blob OWN has his sequences
+    (func_00461CD8 hands them over), then every other one as a class of its own, like the other games'
+    looks: the port poses those from the game's memory."""
+    for number, blob in enumerate(level.hero_packs):
+        class_id = HERO_LOOK_CLASSES + number if number else deadlocked.HERO_CLASS
+        remap = deadlocked.hero_remap(number)
+        result[class_id] = lenient(level, blob, remap, class_id, fmt, sequences=[] if number else class_sequences(own))
+        result.update(bangle_classes(blob, remap, class_id, fmt, level.problems))
+        # His suit's other colour: the first player wears palette 1, the second palette 0.
+        if result[class_id] is not None:
+            result[class_id].palettes = class_palettes(level, blob, remap)
+
+
 def lenient(level, data: bytes, remap: list[int], class_id: int, fmt: games.Format,
-            mesh_file: bytes | None = None) -> MobyClass | None:
+            mesh_file: bytes | None = None, sequences: list | None = None) -> MobyClass | None:
     """A class that only a later game loads at run time: as much of it as decodes."""
     try:
-        return moby_class(data, remap, f"moby_{class_id}", fmt=fmt, mesh_file=mesh_file)
+        return moby_class(data, remap, f"moby_{class_id}", sequences, fmt=fmt, mesh_file=mesh_file)
     except FormatError as exc:
         return fallback(level, data, remap, class_id, fmt, exc, mesh_file)
 

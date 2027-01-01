@@ -4,15 +4,21 @@
  * Ratchet & Clank (NTSC-U, SCUS-97199): the names and addresses of the shared host C
  * (port/game/rac1/host, rac1.h) in this version: games/rac1's name of each function the shared C
  * calls or defines, and the NTSC decomp's name of the same function; games/rac1's address of each
- * datum, and this version's. Paired by port/tools/versionmap (same instructions, or the same
+ * datum, and this version's. Paired by port/trespasser/translator/match (same instructions, or the same
  * instruction forming the address); the part below the mark is written and checked by
- * port/tools/versionmap/hostnames.py.
+ * port/trespasser/translator/match/hostnames.py.
  */
 #ifndef OPENRAC_RAC1_VERSION_H
 #define OPENRAC_RAC1_VERSION_H
 
-/* The capsule query's last argument, as this version's C declares it (host/collision.c). */
-#define RAC1_COLL_CAPSULE_IGNORE int
+/* An address some functions take, as this version's C declares the argument: a plain int here. */
+#define RAC1_ADDRESS_ARG int
+
+/* Where this version's C has a function's floats, which the PAL C declares elsewhere: the sphere
+ * queries' radius first (host/collision.c), the Blaster shot's angles last (host/figure_shots.c).
+ * Both reach the console's functions in the same registers. */
+#define RAC1_COLL_RADIUS_FIRST 1
+#define RAC1_BLASTER_ANGLES_LAST 1
 
 /* Level vtbl records carry moby update functions; the executable's vtbl is an empty sentinel. */
 #define RAC1_MOBY_VTBL(level) rac1_moby_vtbl_address(level)
@@ -29,37 +35,22 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 }
 
 /* What this version leaves out of the shared C (rac1.h, RAC1_OMIT), and why. */
-/* Native letterbox bars (letterbox.c): the caller state is proved on PAL v2.00 level 6 only. */
-#define RAC1_OMIT_func_001F5148 1
-/* Hoven's and Oltanis' effect lists on the native strip record (strips.c): carried to PAL v2.00 first. */
-#define RAC1_OMIT_func_L12_002E8530 1
-#define RAC1_OMIT_func_L14_00308EB0 1
-/* Native screen tint and the AA pass left out (screen_fade.c): checked on PAL v2.00 only. */
-#define RAC1_OMIT_func_001F55C0 1
-#define RAC1_OMIT_func_001FB848 1
-#define RAC1_OMIT_func_001FB8A8 1
-/* Native stripes of the screen colour effect and the frame copy (screen_fade.c, screen_copy.c): checked on PAL v2.00 only. */
-#define RAC1_OMIT_func_001F5368 1
-#define RAC1_OMIT_func_001F4E08 1
-#define RAC1_OMIT_func_L00_002A21A8 1
-#define RAC1_OMIT_func_L00_002A2258 1
-/* The vendor and pause panels as recorder panels (render_panel.c): checked on PAL v2.00 only. */
-#define RAC1_OMIT_func_001FB608 1
-#define RAC1_OMIT_func_001FB498 1
-#define RAC1_OMIT_func_001FB908 1
 /* The game's particle routines (particles.c, openrac_api.particle_spawn_ex) are checked at PAL's addresses only. */
 #define RAC1_OMIT_particle_spawn_ex 1
 /* Level 0's 0x2EC6B8: the NTSC decomp's catalogue places its func_001E9448 there, which returns 0. */
 #define RAC1_OMIT_func_L00_002EDB68 1
 /* PAL's assign_moby_class_data, whose level vtbl is at another address in each program. */
+#define func_001F4F90 game_FUN_001f4be0
+#define func_001F4F90__game game_FUN_001f4be0__game
+#define func_001FE588 game_FUN_001fdd58
+#define func_001FE588__game game_FUN_001fdd58__game
+#define func_001FE6C0 game_FUN_001fde90
+#define func_001FE6C0__game game_FUN_001fde90__game
 #define func_00213BB8 game_FUN_00212d68
 /* FUN_L00_0025b6b8: the NTSC decomp's C takes the two vectors by address already. */
 #define RAC1_OMIT_func_L00_0025C710 1
 /* The boot loop draws its picture with draw_bootImage (FUN_002012b8), which boot_picture.c wraps. */
 #define RAC1_OMIT_func_001F7680 1
-/* The memory card page's MODS badges (save_marks.c): the page's draw is not carried to this
- * version yet, so this disc shows the badges in the launcher only. */
-#define RAC1_OMIT_func_00224C30 1
 /* FUN_0023a2c0, the pause menu mobys' update: the NTSC decomp has C for it. */
 #define RAC1_OMIT_game_D_0023B578 1
 /* Variants (variants.c) the NTSC decomp's catalogue names apart, each with C of its own. */
@@ -73,6 +64,8 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 /* PlayMovieEntryIfIdle's second copy in levels 2, 8 and 16 (variants.c): PAL's own, not mapped for
  * this disc yet. */
 #define RAC1_OMIT_func_L02_00299F28 1
+/* scale_ticks' third neighbour is FUN_001f96f8 itself here; catalogue.c has the first. */
+#define RAC1_OMIT_func_L00_001FEED0 1
 /* Entries the version map cannot pair, checked by hand. */
 /* sceVu0Normalize, an entry inside the VU0 library object, which the map does not cut out. */
 #define func_001252C0 game_FUN_00125180
@@ -85,6 +78,8 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 
 /* The items the US game's Options list is given (Language, Sound: its enter puts them there each
  * time); PAL's list, 0x1D4810 here (Language, Video, Sound), is still in the data, unused. */
+#define RAC1_ADDR_0x0015F780u 0x0015F6A0u
+#define RAC1_ADDR_0x001997D0u 0x001996D0u
 #define RAC1_ADDR_0x001D4B90u 0x001D4840u
 
 /* The class registration tables differ from PAL: class count, resources, and the empty executable
@@ -106,6 +101,15 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 #define RAC1_TYPE_func_0012DA38_result long long
 /* DrawTexturedQuad's colour and TEX0. */
 #define RAC1_TYPE_func_001F5800_u64 long long
+/* The boxes' colour, the box's depth, and the quad's colour and TEX0 (ui_rects.c). */
+#define RAC1_TYPE_func_00201640_rgba unsigned long long
+#define RAC1_TYPE_func_002014B8_rgba unsigned long long
+#define RAC1_TYPE_func_002017C8_rgba unsigned long long
+#define RAC1_TYPE_func_00234B48_data int
+#define RAC1_TYPE_func_002017C8_z unsigned int
+#define RAC1_TYPE_func_001F5988_u64 long long
+/* sbrk's result, an address or -1 (c_heap.c). */
+#define RAC1_TYPE_func_00119110_result gaddr
 /* The text lookup's result, a string's address. */
 #define RAC1_TYPE_func_001FE540_result int
 /* The sprite's TEX0 (FUN_00200468 here, PAL's func_00200CA0). */
@@ -143,6 +147,11 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 #define func_0020D440__game game_FUN_0020c5f0__game
 #define func_00118D80 game_FlushCache
 #define RAC1_TYPE_func_00204FC0_params void
+#define RAC1_TYPE_novalis_draw_params void
+#define RAC1_TYPE_novalis_draw_args
+#define RAC1_TYPE_gaspar_strips_params                                                             \
+    gaddr list, int count, float fraction, long long first, long long second
+#define RAC1_TYPE_gaspar_strips_args list, count, fraction, first, second
 #define RAC1_TRANSFER_PAD08 0x48
 #define RAC1_ADDR_0x0018CC20u 0x0018CB20u
 #define RAC1_ADDR_0x00160588u 0x00160488u
@@ -154,6 +163,11 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 #define func_L00_002422D8 game_FUN_L00_00241940
 #define func_L00_002422D8__hooked game_FUN_L00_00241940__hooked
 #define RAC1_ADDR_L00_0x00173F00u 0x00173E00u
+/* The C library's heap (c_heap.c): PAL sbrk func_00119110 is sbrk here (the NTSC decomp's
+ * src/sdk/kernel/sbrk.c), and its heap_break, PAL D_0012FCF4, is D_0012FBF4. */
+#define func_00119110 game_sbrk
+#define func_00119110__game game_sbrk__game
+#define RAC1_ADDR_0x0012FCF4u 0x0012FBF4u
 /* The run list's builder (moby_pool.c) is func_0020E6B8 above (FUN_0020d868); its group member lists
  * and target pointer table, PAL D_001C7AC0 and D_001C7C80 (the US build's own C of FUN_0020d868
  * forms these two). */
@@ -214,6 +228,20 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 #define func_L00_00255B90 game_FUN_L00_00254b58
 #define func_L00_00255B90__game game_FUN_L00_00254b58__game
 #define func_L00_00232C10__game game_FUN_L00_002323b8__game
+/* A class's texture scroll (class_scroll.c): PAL offset_moby_class_point_pairs func_L00_0024FFE8
+ * is FUN_L00_0024efb0 here. */
+#define func_L00_0024FFE8 game_FUN_L00_0024efb0
+#define func_L00_0024FFE8__game game_FUN_L00_0024efb0__game
+/* A new particle's record (render_native.c): PAL create_part func_00218928 is FUN_00217a30 here,
+ * and its other entry func_L00_00268760 is FUN_L00_002678c0. */
+#define func_00218928 game_FUN_00217a30
+#define func_00218928__game game_FUN_00217a30__game
+#define func_L00_00268760 game_FUN_L00_002678c0
+#define func_L00_00268760__game game_FUN_L00_002678c0__game
+/* The ship's landing shadow (ship_shadow.c): PAL draw_light_flare func_0022F258 is FUN_0022df40
+ * here. */
+#define func_0022F258 game_FUN_0022df40
+#define func_0022F258__game game_FUN_0022df40__game
 /* Ratchet's held pieces a mod hid (world.c): PAL update_hero_item_moby_flags func_L00_00233950 is
  * FUN_L00_002330d0 here. */
 #define func_L00_00233950 game_FUN_L00_002330d0
@@ -453,6 +481,7 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 /* Functions: games/rac1's name, this version's. */
 #define func_00116078 game_printf
 #define func_00116248 game_sprintf
+#define func_00122598 game_sceGsSyncV
 #define func_0012DA38 game_FUN_0012d8f8
 #define func_0012DA38__game game_FUN_0012d8f8__game
 #define func_0012DDC0 game_FUN_0012dc80
@@ -470,6 +499,14 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_001F4A78 game_FUN_001f46c8
 #define func_001F4AF0 game_FUN_001f4740
 #define func_001F4BB8 game_FUN_001f4808
+#define func_001F4E08 game_FUN_001f4a58
+#define func_001F4E08__game game_FUN_001f4a58__game
+#define func_001F5148 game_FUN_001f4d98
+#define func_001F5148__game game_FUN_001f4d98__game
+#define func_001F5368 game_FUN_001f4fb8
+#define func_001F5368__game game_FUN_001f4fb8__game
+#define func_001F55C0 game_FUN_001f5210
+#define func_001F55C0__game game_FUN_001f5210__game
 #define func_001F5800 game_FUN_001f5450
 #define func_001F5800__game game_FUN_001f5450__game
 #define func_001F6668 game_FUN_001f62b0
@@ -527,6 +564,8 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_00204340 game_FUN_00203b08
 #define func_00205270 game_FUN_00204a40
 #define func_00205270__game game_FUN_00204a40__game
+#define func_00205C08 game_FUN_002053d8
+#define func_00205C08__game game_FUN_002053d8__game
 #define func_00209BB8 game_FUN_00209168
 #define func_00209BB8__game game_FUN_00209168__game
 #define func_00209DC0 game_FUN_00209370
@@ -545,6 +584,8 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_00214F78 game_FUN_00214128
 #define func_002167C0 game_FUN_00215970
 #define func_00218B10 game_FUN_00217c18
+#define func_00224C30 game_FUN_002239e0
+#define func_00224C30__game game_FUN_002239e0__game
 #define func_00228A58 game_FUN_00227740
 #define func_00228D20 game_FUN_00227a08
 #define func_00229098 game_FUN_00227d80
@@ -575,6 +616,8 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_002348E8__game game_FUN_002335d0__game
 #define func_00234948 game_FUN_00233630
 #define func_00234948__game game_FUN_00233630__game
+#define func_002349B8 game_FUN_002336a0
+#define func_00234AC8 game_FUN_002337b0
 #define func_00235118 func_00233E00
 #define func_002352C8 game_FUN_00233fb0
 #define func_00235EF0 game_FUN_00234bd8
@@ -596,7 +639,6 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_L00_001FEE50 func_L00_001FEEA0
 #define func_L00_001FEE98 func_L00_001FEEE8
 #define func_L00_001FEEC0 func_L00_001FEF10
-#define func_L00_001FEED0 func_L00_001FEF20
 #define func_L00_001FEEF8 func_L00_001FEF48
 #define func_L00_001FEF08 func_L00_001FEF58
 #define func_L00_00200290 game_FUN_001fa728
@@ -625,6 +667,10 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_L00_002A2080 func_L00_002A0DF0
 #define func_L00_002A20E0 func_L00_002A0E50
 #define func_L00_002A2148 func_L00_002A0EB8
+#define func_L00_002A21A8 game_FUN_L00_002a0f18
+#define func_L00_002A21A8__game game_FUN_L00_002a0f18__game
+#define func_L00_002A2258 game_FUN_L00_002a0fc8
+#define func_L00_002A2258__game game_FUN_L00_002a0fc8__game
 #define func_L00_002A6070 game_FUN_L00_002a4de0
 #define func_L00_002AE110 game_FUN_L00_002ace70
 #define func_L00_002AE278 game_FUN_L00_002acfd8
@@ -669,6 +715,22 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_L11_0030F4F8__hooked game_FUN_L11_0030e088__hooked
 #define func_L11_00313218 game_FUN_L11_00311d50
 #define func_L11_00313218__game game_FUN_L11_00311d50__game
+#define func_001FBAB8 game_FUN_001fb8f0
+#define func_001FBAB8__game game_FUN_001fb8f0__game
+#define func_002014B8 game_FUN_00200c80
+#define func_002014B8__game game_FUN_00200c80__game
+#define func_L00_0023C058 game_FUN_L00_0023b6c0
+#define func_L00_0023C058__game game_FUN_L00_0023b6c0__game
+#define func_L00_0023C458 game_FUN_L00_0023bac0
+#define func_L00_0023C458__game game_FUN_L00_0023bac0__game
+#define func_L02_0020BF88 game_FUN_L02_0020bc88
+#define func_L02_0020BF88__game game_FUN_L02_0020bc88__game
+#define func_L11_00311F98 game_FUN_L11_00310ad0
+#define func_L11_00311F98__game game_FUN_L11_00310ad0__game
+#define func_L11_003121C0 game_FUN_L11_00310cf8
+#define func_L11_003121C0__game game_FUN_L11_00310cf8__game
+#define func_L13_002B8FC0 game_FUN_L13_002b7d50
+#define func_L13_002B8FC0__game game_FUN_L13_002b7d50__game
 #define func_L17_002EBF08 game_FUN_L17_002ea418
 #define func_L17_002EBF08__game game_FUN_L17_002ea418__game
 #define func_L17_002ED498 game_FUN_L17_002eb9a8
@@ -706,6 +768,7 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define RAC1_ADDR_0x0013D5C8u 0x0013D4C0u
 #define RAC1_ADDR_0x0013E150u 0x0013E050u
 #define RAC1_ADDR_0x0013E15Au 0x0013E05Au
+#define RAC1_ADDR_0x0013E600u 0x0013E500u
 #define RAC1_ADDR_0x0013E604u 0x0013E504u
 #define RAC1_ADDR_0x0013E610u 0x0013E510u
 #define RAC1_ADDR_0x0013E614u 0x0013E514u
@@ -714,7 +777,6 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define RAC1_ADDR_0x0013F450u 0x0013F350u
 #define RAC1_ADDR_0x0014C150u 0x0014C050u
 #define RAC1_ADDR_0x001517D0u 0x001516D0u
-#define RAC1_ADDR_0x00151C60u 0x00151B60u
 #define RAC1_ADDR_0x0015EDA0u 0x0015ECA0u
 #define RAC1_ADDR_0x0015EEA0u 0x0015EDA0u
 #define RAC1_ADDR_0x0015EDA8u 0x0015ECA8u
@@ -731,6 +793,7 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define RAC1_ADDR_0x0015EF4Au 0x0015EE4Au
 #define RAC1_ADDR_0x0015EFD0u 0x0015EED0u
 #define RAC1_ADDR_0x0015F000u 0x0015EF00u
+#define RAC1_ADDR_0x0015F450u 0x0015F350u
 #define RAC1_ADDR_0x0015F558u 0x0015F458u
 #define RAC1_ADDR_0x0015F564u 0x0015F464u
 #define RAC1_ADDR_0x0015F568u 0x0015F468u
@@ -862,6 +925,50 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define func_L11_0030BCD8 game_FUN_L11_0030a908
 #define func_L11_0030BCD8__game game_FUN_L11_0030a908__game
 
+/* The world strips (rac1/host/strips.c). */
+#define func_L01_0021F9C8 game_FUN_L01_0021fa98
+#define func_L01_0021F9C8__game game_FUN_L01_0021fa98__game
+#define func_L01_00263338 game_FUN_L01_00262388
+#define func_L01_00263338__game game_FUN_L01_00262388__game
+#define func_L06_00216B38 game_FUN_L06_00216b88
+#define func_L06_00216B38__game game_FUN_L06_00216b88__game
+#define func_001F7868 game_FUN_001f76a0
+#define func_001F7868__game game_FUN_001f76a0__game
+#define func_L02_002A52D0 game_FUN_L02_002a40f0
+#define func_L02_002A52D0__game game_FUN_L02_002a40f0__game
+#define func_L02_002A58C0 game_FUN_L02_002a46e0
+#define func_L02_002A58C0__game game_FUN_L02_002a46e0__game
+#define func_L01_002BA380 game_FUN_L01_002b91c8
+#define func_L01_002BA380__game game_FUN_L01_002b91c8__game
+#define func_L09_0021E770 game_FUN_L09_0021e8c0
+#define func_L09_0021E770__game game_FUN_L09_0021e8c0__game
+#define func_L09_002C2B08 game_FUN_L09_002c1978
+#define func_L09_002C2B08__game game_FUN_L09_002c1978__game
+
+/* Novalis's water (rac1/host/novalis_water.c). */
+#define RAC1_ADDR_L01_0x00161240u 0x001611C0u
+#define RAC1_ADDR_L01_0x001E3780u 0x001E34C0u
+#define RAC1_ADDR_L01_0x001E32A0u 0x001E2FC0u
+#define RAC1_ADDR_L01_0x001E3660u 0x001E3380u
+#define RAC1_ADDR_L01_0x001FBF40u 0x001FBC80u
+#define RAC1_ADDR_L01_0x00203040u 0x00202D80u
+#define func_L01_002FE498 game_FUN_L01_002fd0c0
+#define func_L01_002FE498__game game_FUN_L01_002fd0c0__game
+#define func_L01_002F74D0 game_FUN_L01_002f60f8
+#define func_L01_002F74D0__game game_FUN_L01_002f60f8__game
+#define func_L01_002F7528 game_FUN_L01_002f6150
+#define func_L01_002F7528__game game_FUN_L01_002f6150__game
+#define func_L01_002FFF00 game_FUN_L01_002feb28
+#define func_L01_002FFF00__game game_FUN_L01_002feb28__game
+#define func_L01_002B9198 game_FUN_L01_002b7fe0
+#define func_L01_002B9198__game game_FUN_L01_002b7fe0__game
+#define func_L00_002A5158 game_FUN_L00_002a3ec8
+#define func_L00_002A5158__game game_FUN_L00_002a3ec8__game
+#define func_L01_0030AFD0 game_FUN_L01_00309bf8
+#define func_L01_0030AFD0__game game_FUN_L01_00309bf8__game
+#define func_L01_002635C8 game_FUN_L01_00262618
+#define func_L01_002635C8__game game_FUN_L01_00262618__game
+
 /* The ship computer's destinations (rac1/host/destinations.c). */
 #define RAC1_ADDR_0x001602E0u 0x001601E0u
 #define RAC1_ADDR_0x0013D618u 0x0013D510u
@@ -878,6 +985,7 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define RAC1_ADDR_0x0014BFC0u 0x0014BEC0u
 #define RAC1_ADDR_L00_0x0015F4FCu 0x0015F3FCu
 #define RAC1_ADDR_L00_0x001611B0u 0x001610F0u
+#define RAC1_ADDR_L00_0x00161280u 0x001611C0u
 #define RAC1_ADDR_L00_0x001CA320u 0x001CA020u
 #define RAC1_ADDR_L00_0x001CA7C0u 0x001CA4C0u
 #define RAC1_ADDR_L01_0x0015F504u 0x0015F404u
@@ -894,9 +1002,48 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused);
 #define RAC1_ADDR_0x0015F538u 0x0015F438u
 #define func_001FB498 game_FUN_001fb2d0
 #define func_001FB498__game game_FUN_001fb2d0__game
+#define func_001FB530 game_FUN_001fb368
+#define func_001FB530__game game_FUN_001fb368__game
+#define func_00232A00 game_FUN_002316e8
+#define func_00232A00__game game_FUN_002316e8__game
 #define func_001FB908 game_FUN_001fb740
 #define func_001FB908__game game_FUN_001fb740__game
 #define func_001FB608 game_FUN_001fb440
 #define func_001FB608__game game_FUN_001fb440__game
+#define func_001FB848 game_FUN_001fb680
+#define func_001FB848__game game_FUN_001fb680__game
+#define func_001FB8A8 game_FUN_001fb6e0
+/* The menus' boxes, the scaled text and the turned sprites (ui_rects.c). */
+#define func_00201640 game_FUN_00200e08
+#define func_00201640__game game_FUN_00200e08__game
+#define func_002017C8 game_FUN_00200f90
+#define func_002017C8__game game_FUN_00200f90__game
+#define func_001F5650 game_FUN_001f52a0
+#define func_001F5650__game game_FUN_001f52a0__game
+#define func_001F5988 game_FUN_001f55d8
+#define func_001F5988__game game_FUN_001f55d8__game
+#define func_001F5BB8 game_FUN_001f5808
+#define func_001F5BB8__game game_FUN_001f5808__game
+#define func_001F5E60 game_FUN_001f5ab0
+#define func_001F5E60__game game_FUN_001f5ab0__game
+#define func_001F9478 game_FUN_001f92b0
+#define func_001F9478__game game_FUN_001f92b0__game
+#define func_00234C98 game_FUN_00233980
+#define func_00234C98__game game_FUN_00233980__game
+/* The routines that set how things are drawn (draw_settings.c). */
+#define func_001FB598 game_FUN_001fb3d0
+#define func_001FB598__game game_FUN_001fb3d0__game
+#define func_001F3C10 game_FUN_001f3868
+#define func_001F3C10__game game_FUN_001f3868__game
+#define func_00234B48 game_FUN_00233830
+#define func_00234B48__game game_FUN_00233830__game
+#define func_00234D58 game_FUN_00233a40
+#define func_00234D58__game game_FUN_00233a40__game
+#define func_00234EE0 game_FUN_00233bc8
+#define func_00234EE0__game game_FUN_00233bc8__game
+#define func_00234F40 game_FUN_00233c28
+#define func_00234F40__game game_FUN_00233c28__game
+#define func_00234FA8 game_FUN_00233c90
+#define func_00234FA8__game game_FUN_00233c90__game
 
 #endif /* OPENRAC_RAC1_VERSION_H */

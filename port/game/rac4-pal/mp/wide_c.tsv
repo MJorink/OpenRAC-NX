@@ -1,0 +1,79 @@
+# Written by port/trespasser/translator/match/release_rac4.py from port/game/rac4-ntsc/mp/wide_c.tsv, which has the reasons; do not edit.
+func_0015E728	bound	i = 9
+func_005430B0	bound	func_00472E40(10)
+func_0015E7B8	bound	p + 10
+func_0015F2A8	bound	record + 10
+func_00511E28	bound	left = 9
+func_L01_003D8C08	bound	remaining = 9
+func_L00_0059A318	bound	9
+func_L00_005D6558	bound	j = 9
+func_L41_0062A0F0	bound	9
+func_0015A1A0	not bound	D_001721E0.connection_stage >= 10
+func_0015A8E0	not bound	D_001721E0->unk_00 >= 10
+func_00415F40	not bound	level < 10
+func_0041A7F8	not bound	nearby > 10
+func_00481BE0	not bound	health->f24 < 10
+func_00481BE0	not bound	level < 10
+func_004C2468	not bound	s3 < 10
+func_004C2468	not bound	i < 9
+func_004F00E0	not bound	D_00221FEC >= 10
+func_0052DDB8	not bound	hero->state_frames < 10
+func_00535F90	not bound	hero->state_frames < 10
+func_00535F90	not bound	hero->state_frames >= 10
+func_00545A90	not bound	j < 9
+func_L41_00622F98	not bound	j < 9
+func_L01_003D7DA8	not bound	pvars->rest < 10
+func_L00_0070B858	not bound	i == 10
+func_004B8640	rowoff	D_00171EF8[layout][character]
+func_004B86E0	rowoff	D_00171E80[layout][character]
+func_004B92B8	rowoff	D_00171E80[layout][character]
+func_004B93C0	rowoff	D_00171EF8[D_00171250[character]][character]
+func_L41_0043CB18	value SEEN	player->id
+func_L41_0043CB18	value CREATOR	player->id >> 28
+func_L41_00447950	value SEEN	player->id
+func_L41_00447950	value CREATOR	player->id >> 28
+func_00541708	value SEEN	*event @ *event >> 10
+func_00541708	value EVENT_SENDER	(*event >> 10) & 15
+func_0054C520	value SEEN	value[0] @ value[0] & 15
+func_0054C520	value WHOLE	value[0] & 15
+func_L00_00707320	value SEEN	t @ t & 15
+func_L00_00707320	value WHOLE	t & 15
+func_00499A50	value HUD_RESET	0xC4
+func_00499B20	ea HUD_ORDER	D_002F3508.ordered[k - 1]
+func_00499D28	ea HUD_ORDER	D_002F3508.ordered[i - 1]
+func_L99_004381F0	ea HERO_LIST	D_00336538[n]
+func_005436B0	value TEAM_COUNTS	counts
+func_005436B0	value TEAM_BYTES	sizeof(counts)
+func_L41_00419890	value TEAM_SEEN	seen
+func_L41_00419890	bound	func_00453E20(seen, 0, 10)
+func_L00_0075C4D0	value TEAM_SEEN	seen
+func_L00_0075C4D0	bound	func_0011A518(seen, 0, 10)
+func_00545A90	value CLEAR_RESULTS	&D_001E0DF8 #1
+func_00545A90	ea MEMBERS	D_001E0DF8.team_rosters[D_003367B8[i]->team].member_slots[D_001E0DF8.team_rosters[D_003367B8[i]->team].member_count]
+func_00545A90	ea MEMBERS	results->team_rosters[team].member_slots[results->team_rosters[team].member_count]
+func_L00_00741430	ea MEMBERS	D_001E0DF8.slots[i].ids[j]
+func_L00_007420E8	ea MEMBERS	D_001E0DF8.teams[t].players[j]
+func_L00_0074A4B0	ea MEMBERS	D_001E0DF8.slots[i].ids[j]
+func_L00_0074AEE0	ea MEMBERS	D_001E0DF8.teams[t].players[j]
+func_00545A90	not ea	cell->unk_00
+func_L00_006F9288	value COLOR_INDEX	index @ D_004CF308[index]
+func_0047F490	value TINT	value << 11
+func_L00_006EEAF8	value TINT	team << 11
+func_L00_006F24F0	value TINT	team << 11
+func_L01_004D5C40	value TINT	team << 11
+func_L01_004D1F20	value TINT	slot << 11
+func_L41_003E0110	value TINT	team << 11
+func_L41_003DD2E8	value TINT	mode << 11
+func_L41_003DE2A0	value TINT	team << 11
+func_L41_00446B00	value TINT	team << 11
+func_L01_00594638	not bound	j == 10
+func_L01_00594638	not bound	j > 10
+func_L00_005F3970	not bound	p->idle_frames < 10
+func_004B92B8	value SAVED_PAD	character @ D_00171DD0[layout][character]
+func_004B93C0	value SAVED_PAD	character @ D_00171E00[D_00171250[character]][character] #2
+func_004B94C8	value SAVED_PAD	character @ D_00171DB8.a[D_00171250[character]][character] #2
+func_00546F00	value START_TURN	hero->player_index @ hero->player_index * 6.28318548
+func_L00_00703198	value OWN_SLOT	i
+func_L00_007031C0	value OWN_SLOT	arg1
+func_L00_007031F0	value OWN_SLOT	arg1
+func_00528578	bound	hero->team != 10

@@ -4,7 +4,18 @@
 import type { MenuItem } from "$components/Menu.svelte";
 
 import { api, ask, type GameView, onAndroid, type VersionView } from "./api";
-import { app, gameWindow, openVersion, run, saveConfig, uninstallGame } from "./app.svelte";
+import {
+  app,
+  forgetPlace,
+  gameWindow,
+  moveGame,
+  openVersion,
+  removalBlocked,
+  run,
+  runningGame,
+  saveConfig,
+  uninstallGame,
+} from "./app.svelte";
 import { shortName } from "./labels";
 import { isBuilt, type PlayerState, rebuild, rebuildSteps } from "./player.svelte";
 
@@ -12,6 +23,7 @@ import { isBuilt, type PlayerState, rebuild, rebuildSteps } from "./player.svelt
 export const pageAsks = $state({ logs: false });
 
 async function removeSetUp(v: VersionView) {
+  if (removalBlocked()) return;
   const sure = await ask(
     `Remove the ${shortName(app.library, v.game)} setup? Your disc image and saves stay. You can run Setup again any time.`,
     "Remove",
@@ -38,11 +50,22 @@ export function gameMenu(
 
   if (next?.kind === "return") {
     items.push({
-      label: "Stop the game",
+      label: "Quit game",
       icon: "x",
       danger: true,
       run: () => void gameWindow(true),
     });
+  }
+
+  // The way out of a greyed Play, without looking for the other game's disc.
+  if (next?.kind === "waiting") {
+    const id = runningGame();
+    const other = id ? shortName(app.library, id) : "the open game";
+
+    items.push(
+      { label: `Resume ${other}`, icon: "play", run: () => void gameWindow(false) },
+      { label: `Quit ${other}`, icon: "x", danger: true, run: () => void gameWindow(true) },
+    );
   }
 
   // From scratch: everything built before is deleted first (tools/build_port.py --clean); on
@@ -61,9 +84,28 @@ export function gameMenu(
 
   if (setUp) items.push({ label: "Logs and crash reports", icon: "book", run: showLogs });
 
-  // The game's folders are in Settings, Files. Android: the activity log is the rail's running job.
+  // The game's folders are in its Storage tile. Android: the activity log is the rail's running job.
   if (!onAndroid) {
     items.push({ label: "Activity log", icon: "terminal", run: () => (app.page = "tasks") });
+  }
+
+  // Another drive or the SD card; not while the game or a step runs in its folder.
+  const busy = !!next?.job || next?.kind === "return" || next?.kind === "playing";
+
+  if (setUp && !busy) {
+    items.push({
+      label: onAndroid ? "Move to SD card or phone" : "Move to another drive",
+      icon: "folder",
+      run: () => void moveGame(v.game, game.title),
+    });
+  }
+
+  if (game.install?.place.missing) {
+    items.push({
+      label: `Forget the missing ${onAndroid ? "SD card" : "drive"}`,
+      icon: "x",
+      run: () => void forgetPlace(v.game),
+    });
   }
 
   if (setUp)
@@ -77,12 +119,10 @@ export function gameMenu(
   return items;
 }
 
-/** Whether Play would start the game now (play, or build or get levels and play): the Mods
- *  switch shows then. */
+/** Whether Play starts the game (play, or build or get levels and play), now or once another game
+ *  is closed: the Mods switch shows then. */
 export function startsPlay(next: PlayerState | null): boolean {
-  return (
-    !!next && !next.job && (next.kind === "play" || next.kind === "build" || next.kind === "levels")
-  );
+  return !!next && !next.job && ["play", "build", "levels", "waiting"].includes(next.kind);
 }
 
 /** Turns the Mods switch: off, Play starts the game without mods; on, with what the Mods tab switched on. */

@@ -16,21 +16,24 @@
   // Mods that are only a page in the launcher (tools) sit apart, under the gameplay mods: the game
   // loads nothing of theirs, so their order means nothing.
   import { tick } from "svelte";
+  import { fromAction } from "svelte/attachments";
 
   import { addMods } from "$lib/addMods";
   import {
     api,
     ask,
+    choose,
     type EnhancedView,
     type ModSources,
     type ModUpdate,
     type PluginView,
     type VersionView,
   } from "$lib/api";
-  import { app, guardShown, jobs, run } from "$lib/app.svelte";
+  import { app, guardShown, jobs, removalBlocked, run } from "$lib/app.svelte";
   import { copyText } from "$lib/clipboard";
   import { openChangeSet } from "$lib/deepLink.svelte";
   import { dragSort } from "$lib/dragSort";
+  import { gameNames } from "$lib/labels";
   import { hasRead, keepRead, lastRead } from "$lib/lastRead";
   import { checkIndex } from "$lib/modAutoUpdate.svelte";
   import { modCode } from "$lib/modCodes.svelte";
@@ -88,7 +91,7 @@
   let mods = $state<PluginView[]>(kept()?.mods ?? []);
   let listError = $state<string | null>(null);
   /** What the last add or change said, in a sentence. */
-  let said = $state<{ text: string; failed: boolean } | null>(null);
+  let said = $state<{ text: string; failed: boolean; detail?: string | null } | null>(null);
 
   /** Where each installed mod came from (sources.json), and the updates the last check found. */
   let sources = $state<ModSources["mods"]>(kept()?.sources ?? {});
@@ -156,7 +159,7 @@
   async function deleteBakes() {
     const b = enhanced?.bake;
 
-    if (!b || bakeJob) return;
+    if (!b || bakeJob || removalBlocked()) return;
     if (!(await ask(T.ENHANCED.removeAsk(b.ready + b.partial + b.failed), T.ENHANCED.removeYes)))
       return;
 
@@ -167,35 +170,68 @@
       if (request === enhancedRequest) enhanced = view;
       said = { text: T.ENHANCED.removed, failed: false };
     } catch (e) {
-      said = { text: message(e), failed: true };
+      said = { ...T.failureText(e), failed: true };
     }
   }
 
   async function setEnhanced(on: boolean) {
+    // Switched on with levels not prepared: Classic at once; better lighting once the bake is done.
+    // Without a baker here there is no choice: Classic. All prepared: the settings stay.
+    const before = enhanced?.bake;
+    const unbaked = on && !!before && before.ready < before.levels;
+    const better =
+      unbaked && before.available
+        ? await choose(T.ENHANCED.chooseAsk, T.ENHANCED.chooseBetter, T.ENHANCED.chooseClassic)
+        : false;
+    const preset = unbaked ? "classic" : null;
+
     try {
       const request = ++enhancedRequest;
-      const view = await api.enhancedSetEnabled(v.game, v.name, on);
+      const view = await api.enhancedSetEnabled(v.game, v.name, on, preset);
 
       if (request === enhancedRequest) enhanced = view;
       said = null;
     } catch (e) {
-      said = { text: message(e), failed: true };
+      said = { ...T.failureText(e), failed: true };
 
       return;
     }
 
-    // Switched on: the lighting is baked for the levels that have none yet.
-    const b = enhanced?.bake;
-
-    if (on && b && b.available && b.ready < b.levels) bake();
+    // Better lighting: the lighting is baked for the levels that have none yet.
+    if (better) {
+      betterFor = v.key;
+      bake();
+    }
   }
 
-  // The bake ended: its status again.
+  /** The version better lighting was picked for: it gets Balanced once its bake is whole. */
+  let betterFor: string | null = null;
+
+  // The bake ended: its status again. Classic stays unless every level's lighting is ready.
+  async function bakeEnded() {
+    const wanted = betterFor === v.key;
+
+    betterFor = null;
+    await loadEnhanced();
+    const b = enhanced?.bake;
+
+    if (!wanted || !b || b.ready < b.levels) return;
+
+    try {
+      const request = ++enhancedRequest;
+      const view = await api.enhancedSetEnabled(v.game, v.name, true, "balanced");
+
+      if (request === enhancedRequest) enhanced = view;
+    } catch (e) {
+      said = { ...T.failureText(e), failed: true };
+    }
+  }
+
   let wasBaking = false;
   $effect(() => {
     const now = bakeJob !== null;
 
-    if (wasBaking && !now) void loadEnhanced();
+    if (wasBaking && !now) void bakeEnded();
     wasBaking = now;
   });
   let loaded = $state(false);
@@ -217,12 +253,17 @@
     }
   });
 
-  const message = (e: unknown) => (typeof e === "string" ? e : String(e));
+  const message = (e: unknown) => T.failureText(e).text;
 
   async function load() {
     const key = keptKey();
 
     void loadTrust();
+    // Both reads at once: the tab's first slide waits for them (holdSlide).
+    const sourcesRead = api.pluginsSources(v.game).then(
+      (read) => read.mods,
+      () => ({}),
+    );
 
     try {
       mods = await api.pluginsList(v.game, v.name);
@@ -232,12 +273,7 @@
       listError = message(e);
     }
 
-    try {
-      sources = (await api.pluginsSources(v.game)).mods;
-    } catch {
-      sources = {};
-    }
-
+    sources = await sourcesRead;
     listFor = key;
   }
 
@@ -287,7 +323,7 @@
         said = { text: T.updatesFound(n, errors, index), failed: errors.length > 0 && !any };
       }
     } catch (e) {
-      if (!quiet) said = { text: message(e), failed: true };
+      if (!quiet) said = { ...T.failureText(e), failed: true };
     }
 
     if (quiet) looking = false;
@@ -303,7 +339,10 @@
       if (done.kind === "pack") {
         const added = await addMods(v, [done.path]);
 
-        said = { text: added.text, failed: added.failed };
+        said = { text: added.text, failed: added.failed, detail: added.detail };
+        onpack();
+      } else if (done.kind === "map") {
+        said = { text: T.updated(done.name, done.version), failed: false };
         onpack();
       } else {
         said = { text: T.updated(done.name, done.version), failed: false };
@@ -311,7 +350,7 @@
 
       updates = Object.fromEntries(Object.entries(updates).filter(([k]) => k !== id));
     } catch (e) {
-      said = { text: message(e), failed: true };
+      said = { ...T.failureText(e), failed: true };
     }
 
     updating = null;
@@ -341,7 +380,7 @@
         updates = Object.fromEntries(Object.entries(updates).filter(([k]) => k !== id));
       }
     } catch (e) {
-      said = { text: message(e), failed: true };
+      said = { ...T.failureText(e), failed: true };
     }
   }
 
@@ -393,7 +432,11 @@
     }
   }
 
-  /** On: with the dependencies it needs, said in a line. Off: the mods that need it are asked
+  /** The games a mod reads files of that are not installed, by name. */
+  const needed = (mod: PluginView) => gameNames(app.library, mod.missingGames ?? []);
+
+  /** On: with the dependencies it needs, said in a line, and the games it reads that are not
+   *  installed. Off: the mods that need it are asked
    *  about first, and turned off with it. */
   async function setOn(mod: PluginView, on: boolean) {
     if (on) {
@@ -401,8 +444,14 @@
         const turned = await api.pluginsTurnOn(v.game, v.name, mod.id);
 
         mods = turned.views;
-        said =
-          turned.alsoOn.length > 0 ? { text: T.alsoTurnedOn(turned.alsoOn), failed: false } : null;
+        // The mod's own page has the games in its notice already.
+        const games = page ? [] : needed(mod);
+        const lines = [
+          ...(turned.alsoOn.length > 0 ? [T.alsoTurnedOn(turned.alsoOn)] : []),
+          ...(games.length > 0 ? [T.needsGamesHint(mod.name, games)] : []),
+        ];
+
+        said = lines.length > 0 ? { text: lines.join(" "), failed: games.length > 0 } : null;
       } catch (e) {
         said = { text: typeof e === "string" ? e : String(e), failed: true };
         await load();
@@ -436,6 +485,7 @@
   }
 
   async function remove(mod: PluginView) {
+    if (removalBlocked()) return;
     if (!(await ask(T.removeConfirm(mod.name), T.PANEL.remove))) return;
     if (modNav.mod === mod.id) closeMod();
     // What only it needed: the launcher's own installs go (Clean up unused dependencies), the
@@ -580,7 +630,7 @@
 </script>
 
 {#if page?.tool && toolOpen === page.id}
-  {@const mod = page}
+  {const mod = $derived(page)}
   <ModTool
     mod={{ ...mod, tool: mod.tool ?? "" }}
     game={v.game}
@@ -588,12 +638,13 @@
     onclose={() => (toolOpen = null)}
   />
 {:else if page}
-  {@const mod = page}
+  {const mod = $derived(page)}
   <ModPage
     {mod}
     source={sources[mod.id] ?? null}
     update={updates[mod.id] ?? null}
     {purist}
+    games={needed(mod)}
     {developer}
     updating={updating === mod.id}
     onsave={(key, value) => saveSetting(mod, key, value)}
@@ -607,21 +658,30 @@
     onremove={() => void remove(mod)}
     ontool={() => (toolOpen = mod.id)}
   />
-  {#if said}<Reason text={said.text} tone={said.failed ? "err" : "ok"} role="status" />{/if}
+  {#if said}<Reason
+      text={said.text}
+      detail={said.detail}
+      tone={said.failed ? "err" : "ok"}
+      role="status"
+    />{/if}
 {:else}
   {#if (shows("gameplay") || enhancedShown || (shows("tools") && tools.length > 0)) && !(searching() && found === 0)}
     <section class="panel plugins" aria-label={title}>
       <div class="head">
         <h2>{title}</h2>
         {#if shows("gameplay") && mods.some((m) => m.enabled)}
-          <button class="small share" title={T.MOD_CODES.shareHint} onclick={() => (sharing = true)}
-            ><Icon name="share" size={14} />{T.MOD_CODES.share}</button
+          <button
+            class="small share"
+            title={T.MOD_CODES.shareHint}
+            onclick={() => (sharing = true)}
           >
+            <Icon name="share" size={14} />{T.MOD_CODES.share}
+          </button>
         {/if}
         {#if shows("gameplay") && mods.some((m) => m.enabled && !isEnhanced(m.id) && !isKeyboard(m.id))}
-          <button class="small" onclick={() => void share()}
-            ><Icon name="globe" size={14} />{T.DEPS.shareSetup}</button
-          >
+          <button class="small" onclick={() => void share()}>
+            <Icon name="globe" size={14} />{T.DEPS.shareSetup}
+          </button>
         {/if}
         {#if hasSources && shows("gameplay")}
           {#if pending > 1}
@@ -629,31 +689,38 @@
               class="small"
               disabled={checking || updating !== null}
               onclick={() => void updateAll()}
-              ><Icon name="refresh" size={14} />{T.PANEL.updateAll(pending)}</button
             >
+              <Icon name="refresh" size={14} />{T.PANEL.updateAll(pending)}
+            </button>
           {/if}
-          <button class="small" disabled={checking} onclick={() => void checkUpdates()}
-            >{#if checking}<span class="spinner"></span>{:else}<Icon
+          <button class="small" disabled={checking} onclick={() => void checkUpdates()}>
+            {#if checking}<span class="spinner"></span>{:else}<Icon
                 name="refresh"
                 size={14}
-              />{/if}{T.PANEL.checkUpdates}</button
-          >
+              />{/if}{T.PANEL.checkUpdates}
+          </button>
         {/if}
       </div>
 
-      {#if said}<Reason text={said.text} tone={said.failed ? "err" : "ok"} role="status" />{/if}
+      {#if said}<Reason
+          text={said.text}
+          detail={said.detail}
+          tone={said.failed ? "err" : "ok"}
+          role="status"
+        />{/if}
 
       {#if enhanced && enhancedShown}
-        {@const entry = enhanced.mod}
-        {@const badge = modBadge(entry, null, purist)}
+        {const entry = $derived(enhanced.mod)}
+        {const badge = $derived(modBadge(entry, null, purist))}
         <ul class="built-in">
-          <li class="mod" class:off={!entry.enabled}>
+          <li class={["mod", { off: !entry.enabled }]}>
             <input
               type="checkbox"
               role="switch"
               class="switch"
               aria-label={T.useAria(entry.name)}
               checked={entry.enabled}
+              disabled={!entry.enabled && entry.blocked !== ""}
               onchange={(e) => void setEnhanced(e.currentTarget.checked)}
             />
             <button
@@ -666,12 +733,19 @@
             >
               <span class="words">
                 <span class="name">{entry.name}</span>
-                <span class="desc">{entry.description}</span>
+                <span class="desc">
+                  {entry.blocked ? T.cannotSwitchOn(entry.blocked) : entry.description}
+                </span>
               </span>
-              <span class={`badge ${badge.tone}`} title={badge.hint}
-                ><span class="dot"></span>{badge.text}</span
-              >
-              <span class="go">{T.PANEL.settings}<Icon name="next" size={16} /></span>
+              <span class={`badge ${badge.tone}`} title={badge.hint}>
+                <span class="dot"></span>{badge.text}
+              </span>
+              <span class="go">
+                {hasSettings(entry) ? T.PANEL.settings : T.PANEL.details}<Icon
+                  name="next"
+                  size={16}
+                />
+              </span>
             </button>
           </li>
         </ul>
@@ -695,32 +769,34 @@
             <p class="empty">{modsView.query ? T.VIEW.none(modsView.query) : T.VIEW.noneInGroup}</p>
           {:else}
             <ul
-              use:dragSort={{
+              {@attach fromAction(dragSort, () => ({
                 enabled: group.id === "gameplay" && movable() && !moving,
                 onmove: (from, to) => void moveTo(group.rows[from], group.rows[to]),
-              }}
+              }))}
             >
               {#each group.rows as mod, i (mod.id)}
-                {@const update = sources[mod.id]?.pin ? null : (updates[mod.id]?.available ?? null)}
-                {@const badge = modBadge(mod, update, purist)}
-                <li class="mod" class:off={!mod.enabled && mod.kind !== "tool"}>
+                {const update = $derived(
+                  sources[mod.id]?.pin ? null : (updates[mod.id]?.available ?? null),
+                )}
+                {const badge = $derived(modBadge(mod, update, purist, needed(mod)))}
+                <li class={["mod", { off: !mod.enabled && mod.kind !== "tool" }]}>
                   {#if group.id === "gameplay" && movable() && group.rows.length > 1}
-                    <span class="grip" data-grip title={T.VIEW.grip(mod.name)} aria-hidden="true"
-                      ><Icon name="grip" size={16} /></span
-                    >
+                    <span class="grip" data-grip title={T.VIEW.grip(mod.name)} aria-hidden="true">
+                      <Icon name="grip" size={16} />
+                    </span>
                   {/if}
                   {#if mod.kind === "tool"}
                     <!-- A tool can't be off: its switch shows on, greyed, with why. -->
-                    <span class="always" title={T.VIEW.toolAlwaysOn}
-                      ><input
+                    <span class="always" title={T.VIEW.toolAlwaysOn}>
+                      <input
                         type="checkbox"
                         role="switch"
                         class="switch"
                         aria-label={`${mod.name}: ${T.VIEW.toolAlwaysOn}`}
                         checked
                         disabled
-                      /></span
-                    >
+                      />
+                    </span>
                   {:else}
                     <input
                       type="checkbox"
@@ -742,33 +818,35 @@
                     }}
                   >
                     <span class="words">
-                      <span class="name"
-                        >{mod.name}{#if modTrust.byId[mod.id]}<TrustLabel
+                      <span class="name">
+                        {mod.name}{#if modTrust.byId[mod.id]}<TrustLabel
                             trust={trustOf(mod.id)}
-                          />{/if}</span
-                      >
+                          />{/if}
+                      </span>
                       {#if mod.description}<span class="desc">{mod.description}</span>{/if}
                     </span>
-                    <span class={`badge ${badge.tone}`} title={hidePaths(badge.hint).text}
-                      ><span class="dot"></span>{badge.text}</span
-                    >
-                    <span class="go"
-                      >{hasSettings(mod) ? T.PANEL.settings : T.PANEL.details}<Icon
+                    <span class={`badge ${badge.tone}`} title={hidePaths(badge.hint).text}>
+                      <span class="dot"></span>{badge.text}
+                    </span>
+                    <span class="go">
+                      {hasSettings(mod) ? T.PANEL.settings : T.PANEL.details}<Icon
                         name="next"
                         size={16}
-                      /></span
-                    >
+                      />
+                    </span>
                   </button>
                   {#if mod.missing?.length}
-                    {@const missing = mod.missing}
+                    {const missing = $derived(mod.missing)}
                     <button
                       class="small"
                       onclick={() =>
                         void openChangeSet(
                           missing.map((id) => ({ id, version: null })),
                           v.game,
-                        )}>{T.fixInstall(missing.join(", "))}</button
+                        )}
                     >
+                      {T.fixInstall(missing.join(", "))}
+                    </button>
                   {/if}
                   {#if update}
                     <button
@@ -776,11 +854,12 @@
                       disabled={updating !== null}
                       aria-label={T.MOD_PAGE.update(update)}
                       onclick={() => void runUpdate(mod.id)}
-                      >{#if updating === mod.id}<span class="spinner"></span>{:else}<Icon
+                    >
+                      {#if updating === mod.id}<span class="spinner"></span>{:else}<Icon
                           name="refresh"
                           size={14}
-                        />{/if}{T.PANEL.updateRow}</button
-                    >
+                        />{/if}{T.PANEL.updateRow}
+                    </button>
                   {/if}
                   <Menu
                     label={T.moreAria(mod.name)}

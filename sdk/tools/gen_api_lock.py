@@ -19,7 +19,7 @@ Offsets are for a 64-bit target (all of OpenRAC's platforms are 64-bit).
 **Append only.** A built mod knows the table and the structs as they were when it was built. So a
 row of a lock never changes or goes: a new member, field, typedef or macro may only be added (a
 member or a field at the end of its struct). The tool refuses to write locks that change or drop
-a row; --check also fails when the locks are not what the headers give (CI: .github/workflows/sdk.yml).
+a row; --check also fails when the locks are not what the headers give (CI: .crow/sdk.yaml).
 --against also holds the headers to the locks of a git ref (a pull request's base), so a lock
 edited by hand cannot hide a break.
 Only OPENRAC_MOD_API_MAJOR, OPENRAC_MOD_API_MINOR and OPENRAC_MOD_TARGET_MINOR may change value. The one other way a row
@@ -69,9 +69,16 @@ def run(args: list[str], text: str | None = None) -> str:
     return done.stdout
 
 
+def system_headers() -> list[str]:
+    """On a Mac, where Clang looks for the target's C headers: it has none for another system's target."""
+    if sys.platform != "darwin":
+        return []
+    return ["-isystem", run(["xcrun", "--show-sdk-path"]).strip() + "/usr/include"]
+
+
 def ast(sdk: Path) -> dict:
     out = run([clang(), "-x", "c", "-std=c99", "-fsyntax-only", f"--target={TARGET}", f"-I{sdk / 'include'}",
-               "-Xclang", "-ast-dump=json", "-"], source(sdk))
+               *system_headers(), "-Xclang", "-ast-dump=json", "-"], source(sdk))
     return json.loads(out)
 
 
@@ -172,7 +179,8 @@ def layout(sdk: Path, structs: dict[str, list[tuple[str, str]]]) -> dict[str, tu
 
 
 def macros(sdk: Path) -> dict[str, str]:
-    out = run([clang(), "-x", "c", "-std=c99", "-E", "-dM", f"--target={TARGET}", f"-I{sdk / 'include'}", "-"],
+    out = run([clang(), "-x", "c", "-std=c99", "-E", "-dM", f"--target={TARGET}", f"-I{sdk / 'include'}",
+               *system_headers(), "-"],
               source(sdk))
     found: dict[str, str] = {}
     for line in out.splitlines():

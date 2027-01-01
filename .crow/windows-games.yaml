@@ -1,0 +1,59 @@
+# The Windows games of a dev release, built and tested in the Windows container: its C:\ci-cache
+# stays on the agent, so the build folder stays too and the next build redoes only what changed
+# (dev-build.sh, keep_build_trees). dev-build-windows.yaml, a VM that keeps nothing, takes them from a
+# draft release (hand-over) and makes the installers. By hand only when named in ONLY; with
+# ONLY=windows-games,dev-build-windows both work together as for a dev release.
+labels:
+  platform: windows/amd64
+  backend: docker
+
+when:
+  - event: push
+    branch: release/dev
+  - event: manual
+    evaluate: 'CI_WORKFLOW_NAME in split(ONLY ?? "", ",")'
+
+variables:
+  BUILD_GAMES:
+    description: Only these programs, spaces between them (rac1-pal and rac1-ntsc always); empty for all that ship
+    default: ''
+
+# Only OpenRAC: the job checks out the decomps itself, shallow and with LF endings.
+clone:
+  - name: clone
+    # Windows' own image: Crow does not add the Windows tag to an image pinned by digest.
+    image: codefloe.com/crow-plugins/clone:1.3.1-windows-ltsc2022@sha256:76122891284bf425a16d13978e96bb56629ca34a76009fe2b990acc7aae0a9a3
+    settings:
+      recursive: false
+      lfs: false
+
+steps:
+  - name: games
+    image: openrac-windows-build:ltsc2022
+    environment:
+      BUILD_GAMES: "${BUILD_GAMES}"
+    commands:
+      - bash .crow/scripts/dev-build.sh setup windows
+      - bash .crow/scripts/dev-build.sh version windows
+      - bash .crow/scripts/dev-build.sh sources windows
+      - bash .crow/scripts/dev-build.sh game windows
+      - bash .crow/scripts/dev-build.sh tests windows
+
+  # Only games whose tests passed.
+  - name: hand-over
+    image: openrac-windows-build:ltsc2022
+    when:
+      - evaluate: 'CI_COMMIT_BRANCH == "release/dev" || "dev-build-windows" in split(ONLY ?? "", ",")'
+    environment:
+      BUILD_GAMES: "${BUILD_GAMES}"
+      FORGEJO_REPO_TOKEN:
+        from_secret: forgejo_repo_token
+    commands:
+      - bash .crow/scripts/dev-build.sh hand-over windows
+
+  # The compiler warnings in OpenRAC's own files, of what this run compiled.
+  - name: warnings
+    image: openrac-windows-build:ltsc2022
+    failure: ignore
+    commands:
+      - bash .crow/scripts/dev-build.sh warnings windows

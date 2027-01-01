@@ -30,7 +30,6 @@ def main():
         executable = Path(tmp) / ("scan.exe" if os.name == "nt" else "scan")
         subprocess.run([
             args.cc, "-std=gnu11", "-O0", "-ffunction-sections", "-fdata-sections",
-            "-DOPENRAC_COMPACT_GUEST_MEMORY=1",
             '-DOPENRAC_PAL_MEMCARD_SOURCE="game/memcard.c"',
             "-I" + str(port / "runtime/include"),
             "-I" + str(port / "game/common/include"), "-I" + str(generated),

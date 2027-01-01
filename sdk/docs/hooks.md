@@ -110,6 +110,16 @@ gifts and upgrades, the vendor's price and list, ammo, bolt drops and pickups,
 enemies' deaths, hits and the level's load. Where one does a rac2 hook point's
 job it has the same `<area>.<name>` (`rac3.item.give`).
 
+Ratchet: Deadlocked's are `rac4.<area>.<name>` on its NTSC-U disc (`ntsc`), in
+`openrac/games/rac4.h` (`OPENRAC_RAC4_HOOK_<name>`) and
+[its reference](reference/hooks-rac4.md): the hero's health, weapons with their
+levels, XP, max ammo and mods, the vendor, bolts, missions and what they pay,
+skill points, the combat bots, vehicles, the weapon wheel and the saves. Its
+routines take the hero they are for, or his inventory, first: there are two
+heroes in co-op. The numbers of its levels, weapons, mods, missions, skill
+points and moby classes are in `catalogue/rac4/`, and
+`examples/mission-rules` is a script mod that uses some of them.
+
 ## Moby updates (experimental)
 
 The behaviour catalogue lists the game's moby classes (crates, enemies, ...),
@@ -143,6 +153,12 @@ mod.hook<openrac::rac1::Hero_Update>([&](auto /*original*/) {
     mod.prop_pose(board, pose.position, rotation);
 });
 ```
+
+A sound can come from somewhere (1.43): `mod.sound_play_at(sound, position, 8, 60)` plays it from
+`position`, as loud as it is up to 8 units from the camera and silent from 60 on, and
+`mod.sound_move(voice, position)` takes it along. `mod.sound_effect_set(voice, OPENRAC_SOUND_EFFECT_WALL)`
+puts one of the port's effects on a voice of the mod's; set it right after the call that plays a
+sound from a place, and it counts from the first moment on.
 
 Keep calling the original when the mod is off (the board put away): the game
 moves him again from where the pose left him.

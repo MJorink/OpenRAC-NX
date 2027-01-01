@@ -5,7 +5,7 @@
   // looks when asked. Nothing is installed without the player's click.
   import { api, type ModUpdate } from "$lib/api";
   import { app, saveConfig } from "$lib/app.svelte";
-  import { START_UPDATES as T } from "$lib/modsText";
+  import { failureText, START_UPDATES as T } from "$lib/modsText";
   import { dismissModUpdates, forgetModUpdates, modUpdates } from "$lib/modUpdates.svelte";
   import { modal } from "$lib/portal";
 
@@ -43,7 +43,7 @@
 
       forgetModUpdates(offer.game);
     } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
+      error = failureText(e).text;
     }
 
     working = false;
@@ -57,7 +57,7 @@
 <svelte:window {onkeydown} />
 
 {#if shown && offer}
-  <div class="overlay" role="presentation" use:modal>
+  <div class="overlay" role="presentation" {@attach modal}>
     <button class="backdrop" onclick={close} tabindex="-1" aria-label={T.later}></button>
     <div
       class="modal rise"
@@ -93,8 +93,10 @@
           class="ghost small grow"
           disabled={working}
           onclick={() => void never()}
-          title={T.neverHint}>{T.never}</button
+          title={T.neverHint}
         >
+          {T.never}
+        </button>
         <button class="ghost" disabled={working} onclick={close}>{T.later}</button>
         <button class="primary" disabled={working} onclick={() => void updateAll()}>
           {#if working}<span class="spinner"></span>{T.working}{:else}{T.all(

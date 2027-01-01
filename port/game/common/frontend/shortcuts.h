@@ -19,6 +19,7 @@
 
 namespace openrac::frontend::shortcuts {
 
+// The port's shortcuts, one per action; kAll in shortcuts.cpp lists them in this order.
 enum class Id : std::uint8_t {
     Screenshot,
     FullScreen,
@@ -27,6 +28,7 @@ enum class Id : std::uint8_t {
     FrameCounter,
     EnhancedGraphics,
     TexturePack,
+    PhotoMode,
     StatsPanel,
     RecordDiagnostics,
     Pause,
@@ -34,18 +36,27 @@ enum class Id : std::uint8_t {
     Slower,
     Faster,
     LevelSelect,
-    Count
+    Chat,
+    TeamChat,
+    QuickChat,
+    PushToTalk,
+    TeamPing,
+    Count  // the number of shortcuts, not one of them
 };
 
+// One shortcut: its id, its names and its default keys.
 struct Shortcut {
-    Id id;
+    Id id;                 // which shortcut this is
     const char* key;       // the controls file's shortcut_<key>, and the launcher's
     const char* name;      // as the player reads it
     const char* section;   // "Game" or "Developer"
     const char* defaults;  // the keys when the file names none
 };
 
+// Returns every shortcut, in the order of Id.
 std::span<const Shortcut> all();
+
+// Returns the shortcut `id` names.
 const Shortcut& of(Id id);
 
 // The keys bound now.

@@ -1,0 +1,176 @@
+# The hand C against the disc's own instructions (port/trespasser/translator/proof/discdiff.py says what the columns mean), a row a
+# function, sorted by name. A pass: no trial differs and every instruction ran that can; a number in the second column
+# goes with a note that names the ones nothing can reach. The seed files are in checks/.
+# name	instructions that must have run (0: all)	args	seed file	run for real	note
+func_0011A41C	0	ppi	memory_ranges.h
+func_0011A5D0	76	pp	core_strcat.h
+func_0011AC48	109	ppi	core_strcat.h
+func_00129CE0	43	pi			the data cache: nothing to do; unreachable: +AC, behind the return
+func_0012E320	0		func_0012E320.h
+func_0013C478	0	p
+func_0013C5C0	0	ppf	func_0013C5C0.h	func_0013C4A0
+func_0013C668	0	ppf	turn_about_y.h	func_0013C4A0	turn about y
+func_0013F0D8	0	ppp	func_0013F0D8.h
+func_0013F408	0	p	mpeg_motion_void.h
+func_0013F480	0	p	mpeg_motion_void.h
+func_0013F518	0	p	mpeg_motion.h
+func_0013F5D0	0	p	mpeg_motion_void.h
+func_0013F6A0	0	p	mpeg_motion.h
+func_0013F750	0	p	mpeg_motion.h
+func_0013F808	0	p	mpeg_motion.h
+func_0013F900	0	p	mpeg_motion_void.h
+func_0013FA00	0	p	mpeg_motion.h
+func_0013FAA0	0	p	mpeg_motion.h
+func_0013FB50	0	p	mpeg_motion.h
+func_0013FC30	0	p	mpeg_motion_void.h
+func_0013FD18	0	p	mpeg_motion.h
+func_0013FDF0	0	p	mpeg_motion.h
+func_0013FEC0	0	p	mpeg_motion.h
+func_0013FFE0	0	p	mpeg_motion_void.h
+func_00147DE0	0
+func_00147E00	8
+func_00147E20	10
+func_001480F8	0	pwi	func_001480F8.h
+func_001481C0	68		copy.h
+func_00148348	48		random_floats.h
+func_001484E8	0	fpipif	func_001484E8.h
+func_00148648	20
+func_001633C0	3
+func_001633D0	0
+func_00163408	0
+func_00441088	0	ppiip	func_00441088.h	func_00440FE8	the caller's VU0 lanes taken as zero
+func_004420A0	0	pipf	func_004420A0.h	func_00440FE8,func_0046D5B8	the lanes of the caller's VU0 registers are zero (the seed zeroes them); func_00440FE8 is a static in the C
+func_00442EC0	0	ppiipp	line_touches.h	func_00440FE8	the caller's VU0 lanes taken as zero
+func_00443A38	570	piipf	func_00443A38.h		+8E8 to the end is the segment routine that func_00444C98 joins, which has its own row
+func_00444710	0	ppf	func_00444710.h		the w lanes are what earlier VU0 code left; the C keeps its own
+func_00444C98	0	pp	func_00444C98.h		the w lanes are what earlier VU0 code left; the C keeps its own
+func_00444CA8	0	ppf	func_00444CA8.h	func_00444710	the w lanes are what earlier VU0 code left; the C keeps its own
+func_00444CE8	0	ppi	func_00444CE8.h		the w lanes are what earlier VU0 code left; the C keeps its own
+func_00444ED0	0	ppfi	segment_triangles.h		the w lanes are what earlier VU0 code left; the C keeps its own
+func_004450F0	0	ppffp	func_004450F0.h		the w lanes are what earlier VU0 code left; the C keeps its own
+func_00445488	12		collision_hit.h
+func_004454B8	0		func_004454B8.h
+func_0044BF48	0
+func_0044BFA8	362	pp	func_0044BFA8.h	func_0044C568,func_0044C5E8,func_0044C628,func_0044BD10,func_0044BE88,func_0044BF48	the code of rac3-pal's func_003D2DA0__frontbin but for the addresses: its note names the 6 of 368 nothing reaches
+func_004534D0	0	p	small_word.h
+func_00453508	0
+func_00453538	0	p
+func_00453568	0
+func_004535A0	0
+func_004535E0	0
+func_00453608	0	piw	small_fill.h
+func_00453630	0
+func_00453658	0	pi	func_00453658.h
+func_00453718	46
+func_004537D0	14		quads.h
+func_00453808	12		quads.h
+func_00453838	0	pppi	or_buffers.h
+func_00453868	0	pii
+func_004538B8	0	p
+func_004538F8	0
+func_00453958	0	f
+func_004539F0	70
+func_00453B10	0
+func_00453B58	0
+func_00453BA0	22
+func_00453BF8	0	ff	two_angles.h
+func_00453C30	0	ff
+func_00453C68	0
+func_00453CB0	62	pf	func_00453CB0.h
+func_00453DA8	0	ppfp	func_00453DA8.h
+func_00453EB0	16	w	func_00453EB0.h
+func_00453EF0	40	ppp	camera.h
+func_004697C0	0	pii	func_00469840.h
+func_00469800	12				unreachable: +28..+2C, the wait while the channel is busy (the copy is made)
+func_00469840	0	pii	func_00469840.h
+func_00469880	12				unreachable: +28..+2C, the wait while the channel is busy (the copy is made), and +38..+54, behind the return
+func_004698D8	0
+func_00469968	132		texture_queue.h		+210..+2D4 are the ends of other routines after its jr ra
+func_0046DAF8	22		func_0046DAF8.h
+func_0046DB50	0	ip	func_0046DB50.h
+func_0046DB80	64	iipp	func_0046DB80.h		the console marks the joints in VU0 memory as well
+func_0046E470	173	p	func_0046E470.h
+func_0046E728	0	p	func_0046E728.h
+func_0046E810	36	pi	func_0046E810.h
+func_0046E8A8	76	pif	func_0046E8A8.h		three instructions behind its last jump never run
+func_004700C8	10	pppp
+func_004700F0	0	w	func_004700F0.h	func_00470230,func_00470238
+func_00470260	52		blocks_free.h		+60..+68 is the trap for a block that is not there
+func_00470338	20	ii	func_00470338.h		unreachable: +50..+5C, the trap when a block is free already
+func_00470398	0
+func_00470410	182	pw	func_00470410.h		+2D8: a trap after the return
+func_004723E0	0	p	func_004723E0.h
+func_004797D8	16	ppfff
+func_00490968	65	i	func_00490968.h		+44..+78 and +114..+130: no branch reaches them
+func_00490AC8	0	w	func_00490AC8.h
+func_00490BC8	0		func_00490BC8.h
+func_004963C8	46		points.h
+func_004DD548	0	pi	func_004DD548.h
+func_004DDA50	0	pi	func_004DDA50.h
+func_004DE778	0	ppi	func_004DE778.h		void: the disc leaves v0 unset for an empty list; C callers discard the result
+func_004E3C40	0		spheres_in_view.h
+func_004E48B8	0	ppi	func_004E48B8.h
+func_004E4B48	0	ppi	func_004E4B48.h
+func_004E8168	0		vif1_handler.h
+func_004E8268	0
+func_004EE370	32		shifted_points.h
+func_004EE3F0	46
+func_004EE4A8	70	piiifff	func_004EE4A8.h
+func_004FE028	20	pf	func_004FE028.h		unreachable: +50..+54, a length of 0 that is more than the limit squared
+func_004FE080	22				its arm for a zero vector: none is longer than a length
+func_004FE0E0	26	pp
+func_004FE178	0	pf	angle.h	func_004FE148
+func_004FE1B8	14	pf		func_004FE148
+func_004FE1F0	0	pf	angle.h	func_004FE148
+func_004FE2B0	0	oof	func_004FE2B0.h
+func_004FE318	0	pp	func_004FE318.h
+func_004FE4A0	14		vu0_memory_apart.h
+func_004FE4D8	4
+func_01EAD5D8	0	p	numbers.h
+func_01EAD64C	0	pp	numbers.h
+func_01EAD6AC	0	pp	net_1EAD6AC.h
+func_01EAD714	0	pi	big_numbers.h
+func_01EAD840	82	pi	func_01EAD840.h
+func_01EAD988	0	pp	numbers.h
+func_01EADA00	0	pp	big_numbers.h
+func_01EADA78	244	pp	numbers.h	func_01EAD5D8	the other 5 clear whole words after a shift by one bit, which has none
+func_01EADE5C	0	ppp	big_products.h
+func_01EADF8C	0	pppp	numbers.h
+func_01EADFBC	0	ppppi	big_products.h
+func_01EAE2C0	40
+func_01EAE360	0	ppi	key_bytes.h
+func_01EAE460	0	ppi	func_01EAE460.h
+func_01EAE4F0	0	ppi	cipher.h
+func_01EAED20	0	p	key_bytes.h
+func_01EB0C70	0	pi
+func_01EB0CA0	0	ppi	byte_copy.h
+func_01EB1E90	0	p
+func_01EB2C50	0	ppi	byte_copy.h
+func_L00_005A5730	0	pwwff	capsule_push.h	func_00440FE8	the lanes of the caller's VU0 registers are zero (the seed zeroes them)
+func_L00_005A7230	0	piipf	func_L00_005A7230.h		func_00443A38 at the multiplayer program's addresses
+func_L00_005A7B18	0	pp	segment_groups.h		the w lanes are what earlier VU0 code left; the C keeps its own
+func_L00_005B4DD8	12		tube_begin.h
+func_L00_005B4E08	0	iwpppfff	tube_ring.h
+func_L00_005BCA48	11
+func_L00_005BD188	14
+func_L00_005E3688	0	
+func_L00_005E3940	0	p	func_L00_005E3940.h
+func_L00_005E5F40	0	pp	func_L00_005E5F40.h
+func_L00_00607A60	0
+func_L00_00607B58	0	p	func_L00_00607B58.h
+func_L00_00619EA8	330	p	swirl.h		+1F0..+1F4 not run: the branch for a way of no length tests a word that also holds a 1.0
+func_L00_00669130	94	ppip	func_L00_00669130.h
+func_L00_00670020	98	ppip	func_L00_00670020.h
+func_L00_00671744	0	p	idle_channel.h
+func_L00_006735D8	0	w	func_L00_006735D8.h
+func_L00_00673898	0		func_L00_00673898.h	func_L00_00673FE0,func_L00_00674008,func_L00_00674128
+func_L00_006753F8	0	ppip	light_slots.h
+func_L00_00695700	14	pf		func_L00_00695658:48
+func_L01_004BE540	0	pp	func_L01_004BE540.h
+func_L01_0055D508	0	ppi	same_doubles.h
+func_L01_0055D570	0	pp
+func_L01_0062F6A8	0	pwww	func_L01_0062F6A8.h
+func_L01_00652110	16	pf		func_L01_006520A0:48
+func_L02_004CA368	498	p	flyer.h		the rest: in each of the six turns, the branches for the axes it is not about
+func_L02_0050F9B8	0
+func_L13_005226C0	0

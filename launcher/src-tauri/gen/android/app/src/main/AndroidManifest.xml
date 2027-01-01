@@ -1,17 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- A game's set-up goes on with the launcher in the background, its status in a notification
          (SetupService.kt). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Keeps the CPU on while the set-up runs with the screen off (SetupService.kt). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- The launcher installs its own updates, the APK of a release (OpenracPlugin.installApk). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- The game draws with OpenGL ES 3.2 (docs/port/ANDROID.md). -->
-    <uses-feature android:glEsVersion="0x00030002" android:required="true" />
+    <!-- The game draws with Vulkan 1.1 or later, else with OpenGL ES 3.2 (docs/port/ANDROID.md). -->
+    <uses-feature
+        android:name="android.hardware.vulkan.version"
+        android:version="0x00401000"
+        android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
@@ -90,6 +97,13 @@
             android:name=".SetupService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- The player's profile, bound by the game and apart from the launcher, which Android can
+             end behind the game (LauncherLink.java). -->
+        <service
+            android:name=".LauncherLink"
+            android:process=":player"
+            android:exported="false" />
 
         <receiver
             android:name=".UpdateReceiver"

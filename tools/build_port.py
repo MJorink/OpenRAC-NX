@@ -6,7 +6,8 @@ that nobody has to put a compiler's environment together by hand.
   python3 tools/build_port.py [GAME ...] [--source DIR] [--preset NAME] [--target NAME ...]
 
 GAME is one of the port's games (port/game/<id>/hostgen.json: rac1-pal,
-rac1-ntsc, ...), rac1-pal when none is named. The build makes openrac-GAME
+rac1-ntsc, ...), rac1-pal when none is named, or one whose port is only being
+tried (hostgen.trial.json). The build makes openrac-GAME
 for each, and the C++ extractor (openrac-extractor), in port/build/PRESET
 (a CMake preset, "release" by default). The first run configures that
 folder; later runs rebuild only what changed, hostgen included when the
@@ -23,15 +24,18 @@ another --source.
 --disc IMAGE names the image of GAME's disc (one game; the launcher passes the
 one set up). What the decompilation still has only as assembly is then
 translated from that disc's own programs (OPENRAC_<ID>_RETAIL_IMAGE,
-port/tools/hostgen/retail.py) instead of staying a stub that does nothing; the
+port/trespasser/translator/disc/retail.py) instead of staying a stub that does nothing; the
 build folder keeps it too.
 
---clean deletes the build folder first and builds everything again (the
-launcher's "Rebuild the game", and what it runs after an update); the
---source and --disc choices the folder kept are kept.
+--clean deletes what the build folder holds first and builds everything
+again (the launcher's "Rebuild the game", and what it runs after an update);
+the --source and --disc choices the folder kept are kept. So are the
+dependencies CMake downloaded into it (_deps/*-src, and *-subbuild, its
+record of each download): it downloads again only one whose pin changed.
+Delete the folder itself to download them all again.
 
 --probe-baker also builds openrac-enhanced-baker, the offline baker of the
-enhanced rendering's probe lighting (port/enhanced/tools/baker), which the
+enhanced rendering's probe lighting (port/polaris/enhanced/tools/baker), which the
 launcher runs on the player's own extracted levels. It needs Embree 4
 (Apache-2.0): a pinned release's source is downloaded once, checked against
 its SHA-256 and built as a static library in port/build/embree/, so the
@@ -70,6 +74,7 @@ import time
 import urllib.request
 from pathlib import Path
 
+import sources
 from openrac_common import background, digest, paths, proc
 from build_port_tools import (
     BuildError, MissingTool, NO_CLANG, NO_NINJA, find_clang, find_cmake, find_program,
@@ -83,7 +88,7 @@ DEFAULT_GAME = "rac1-pal"
 
 # Embree, for the probe baker only (never linked into a game): this release's source, checked
 # against its SHA-256, built static with Embree's own task scheduler (no TBB) and only the
-# triangle geometry the baker traces (port/enhanced/lighting/bake.cpp).
+# triangle geometry the baker traces (port/polaris/enhanced/lighting/bake.cpp).
 EMBREE_VERSION = "4.4.1"
 EMBREE_URL = f"https://github.com/RenderKit/embree/archive/refs/tags/v{EMBREE_VERSION}.tar.gz"
 EMBREE_SHA256 = "dcf338cc61b636c871ccf370e673bfd380c5ecb71ce49ad50f28e1d4ec9995dc"
@@ -133,6 +138,8 @@ EMBREE_WINDOWS = {
     "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreadedDLL",
 }
 EMBREE_DIR = PORT / "build" / "embree"
+# --arm64: the port for arm64 Linux, built on x86_64 Linux.
+ARM64_TOOLCHAIN = PORT / "cmake" / "toolchains" / "linux-arm64.cmake"
 # Tries at Embree's download, and the wait before the second (doubled each time): GitHub's archives
 # sometimes answer a request with a 5xx.
 EMBREE_TRIES = 4
@@ -140,7 +147,7 @@ EMBREE_RETRY_WAIT = 5.0
 BAKER = "openrac-enhanced-baker"
 # Intel Macs ship without the baker (the maintainers' decision): AppleClang builds Embree's static
 # library for one ISA only, and x86-64 needs several (EMBREE_X86_ISAS), so it cannot be built there.
-# A level without a bake keeps the original lighting (port/enhanced/viewer/probe_lighting.cpp), and
+# A level without a bake keeps the original lighting (port/polaris/enhanced/viewer/probe_lighting.cpp), and
 # the launcher says the same (launcher/core/src/enhanced.rs, NO_BAKER_HERE).
 NO_BAKER_HERE = "Intel Macs ship without the probe baker: their enhanced graphics keep the original lighting."
 
@@ -166,6 +173,11 @@ def games() -> list[str]:
     return sorted(p.parent.name for p in (PORT / "game").glob("*/hostgen.json"))
 
 
+def trials() -> list[str]:
+    """The games whose port is only being tried (hostgen.trial.json): built when named, and by nothing else."""
+    return sorted(p.parent.name for p in (PORT / "game").glob("*/hostgen.trial.json"))
+
+
 def source_variable(game: str) -> str:
     """The cache variable naming GAME's decompilation (Games.cmake): rac1-pal is OPENRAC_RAC1_PAL_SOURCE."""
     return f"OPENRAC_{game.upper().replace('-', '_')}_SOURCE"
@@ -178,8 +190,26 @@ def retail_variable(game: str) -> str:
 
 def default_source(game: str) -> Path:
     """The decompilation in this checkout that GAME is built from unless told otherwise (hostgen.json)."""
-    config = json.loads((PORT / "game" / game / "hostgen.json").read_text(encoding="utf-8"))
+    name = "hostgen.trial.json" if game in trials() else "hostgen.json"
+    config = json.loads((PORT / "game" / game / name).read_text(encoding="utf-8"))
     return ROOT / config["source"]
+
+
+def align_decomps(folders: list[Path]) -> None:
+    """Puts each decomp of this checkout that is built from at the commit OpenRAC needs
+    (sources.align). Raises BuildError when it can't."""
+    if not (ROOT / ".git").exists():
+        return  # an installed launcher's copy: it comes with the right ones, and there may be no git
+    for tree in sources.trees(ROOT).values():
+        if not any(same_path(folder, tree.dir) for folder in folders):
+            continue
+        try:
+            told = sources.align(tree)
+        except (SystemExit, subprocess.CalledProcessError, OSError) as e:
+            why = (getattr(e, "stderr", None) or b"").decode(errors="replace").strip() or str(e)
+            raise BuildError(f"{tree.key} could not be put at the commit that OpenRAC needs: {why}") from e
+        if told:
+            say(told)
 
 
 def targets(names: list[str], more: list[str] | None = None) -> list[str]:
@@ -208,10 +238,19 @@ def ships_baker(system: str | None = None, machine: str | None = None) -> bool:
     return not ((system or platform.system()) == "Darwin" and is_x86(machine))
 
 
-def embree_stamp(env: dict[str, str]) -> dict:
-    """What an Embree build in EMBREE_DIR is of, built with ENV: a different one is built again.
-    ENV's CXXFLAGS count, since Embree is compiled with them (EMBREE_OPTIONS)."""
-    return {"version": EMBREE_VERSION, "sha256": EMBREE_SHA256, "options": embree_options(),
+def target_options(cache: dict[str, str]) -> dict[str, str]:
+    """embree_options for the machine CACHE builds for: arm64 with --arm64's toolchain file, else
+    this computer."""
+    if same_path(cache.get("CMAKE_TOOLCHAIN_FILE", ""), ARM64_TOOLCHAIN):
+        return {"CMAKE_TOOLCHAIN_FILE": ARM64_TOOLCHAIN.as_posix(), **embree_options("aarch64")}
+    return embree_options()
+
+
+def embree_stamp(env: dict[str, str], options: dict[str, str] | None = None) -> dict:
+    """What an Embree build in EMBREE_DIR is of, built with ENV and OPTIONS (embree_options()
+    unless given): a different one is built again. ENV's CXXFLAGS count, since Embree is compiled
+    with them (EMBREE_OPTIONS)."""
+    return {"version": EMBREE_VERSION, "sha256": EMBREE_SHA256, "options": options or embree_options(),
             "cxxflags": env.get("CXXFLAGS", "")}
 
 
@@ -269,8 +308,9 @@ def build_embree(cmake: str, env: dict[str, str], compilers: tuple[str, str, str
     embree_DIR. With the port's own compilers and Ninja, so it links with the baker."""
     install = EMBREE_DIR / "install"
     stamp = EMBREE_DIR / "openrac-embree.json"
+    options = target_options(cache)
     try:
-        if json.loads(stamp.read_text(encoding="utf-8")) == embree_stamp(env):
+        if json.loads(stamp.read_text(encoding="utf-8")) == embree_stamp(env, options):
             return embree_config(install)
     except (OSError, ValueError, BuildError):
         pass
@@ -291,7 +331,7 @@ def build_embree(cmake: str, env: dict[str, str], compilers: tuple[str, str, str
     configure = [cmake, "-S", str(source), "-B", str(work), "-G", "Ninja",
                  f"-DCMAKE_INSTALL_PREFIX={install.as_posix()}",
                  *(f"-D{key}={value}" for key, value in tools.items() if value),
-                 *(f"-D{key}={value}" for key, value in embree_options().items())]
+                 *(f"-D{key}={value}" for key, value in options.items())]
     build = [cmake, "--build", str(work), "--parallel", str(build_jobs())]
     for command in (configure, build, [cmake, "--install", str(work)]):
         say("> " + " ".join(f'"{part}"' if " " in part else part for part in command))
@@ -303,7 +343,7 @@ def build_embree(cmake: str, env: dict[str, str], compilers: tuple[str, str, str
     notices.mkdir(parents=True, exist_ok=True)
     for name in ("LICENSE.txt", "third-party-programs.txt"):
         shutil.copy2(source / name, notices / name)
-    stamp.write_text(json.dumps(embree_stamp(env), indent=2) + "\n", encoding="utf-8")
+    stamp.write_text(json.dumps(embree_stamp(env, options), indent=2) + "\n", encoding="utf-8")
     return embree_config(install)
 
 
@@ -364,21 +404,62 @@ def remove_tree(path: Path) -> None:
     (_deps/*-src/.git) stopped --clean with "Access is denied". Such a file is made writable and
     deleted again; one held for a moment (a virus scanner reading an object file just written)
     is tried again a few times."""
-    def writable_then_again(function, name, _error):
-        for attempt in range(5):
-            try:
-                os.chmod(name, stat.S_IWRITE)
-                function(name)
-                return
-            except PermissionError:
-                if attempt == 4:
-                    raise
-                time.sleep(0.5)
-
     if sys.version_info >= (3, 12):
-        shutil.rmtree(path, onexc=writable_then_again)
+        shutil.rmtree(path, onexc=_writable_then_again)
     else:
-        shutil.rmtree(path, onerror=writable_then_again)
+        shutil.rmtree(path, onerror=_writable_then_again)
+
+
+def _writable_then_again(function, name, _error) -> None:
+    for attempt in range(5):
+        try:
+            os.chmod(name, stat.S_IWRITE)
+            function(name)
+            return
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(0.5)
+
+
+def remove_entry(path: Path) -> None:
+    """Deletes the file or folder PATH, as remove_tree does."""
+    if path.is_dir() and not path.is_symlink():
+        remove_tree(path)
+        return
+    try:
+        path.unlink()
+    except PermissionError as e:
+        _writable_then_again(os.unlink, path, e)
+
+
+def clear_build(build: Path) -> None:
+    """Deletes everything in the build folder BUILD except the dependencies CMake downloaded into
+    it: each one's source (_deps/<name>-src) and CMake's record of its download
+    (_deps/<name>-subbuild). The next configure checks those against the pins
+    (port/cmake/Dependencies.cmake and the others) as any build does, and downloads again only a
+    dependency whose pin changed. Deleting them too made each rebuild fetch 2.4 GB again: about
+    twenty minutes before anything was built."""
+    for entry in build.iterdir():
+        if entry.name == "_deps" and entry.is_dir() and not entry.is_symlink():
+            for dependency in entry.iterdir():
+                if not downloaded_here(dependency):
+                    remove_entry(dependency)
+        else:
+            remove_entry(entry)
+
+
+def downloaded_here(dependency: Path) -> bool:
+    """Whether DEPENDENCY (_deps/<name>-src or <name>-subbuild) is a download clear_build keeps:
+    CMake's record of it (<name>-subbuild/CMakeCache.txt) was made in this very folder. CMake
+    stops at a record made elsewhere ("is different than the directory ... where CMakeCache.txt
+    was created"): after the checkout moved, the rebuild meant to set it right would fail."""
+    for suffix in ("-src", "-subbuild"):
+        if dependency.name.endswith(suffix) and dependency.is_dir() and not dependency.is_symlink():
+            record = dependency.with_name(dependency.name[:-len(suffix)] + "-subbuild")
+            made_in = read_cache(record).get("CMAKE_CACHEFILE_DIR")
+            return bool(made_in) and same_path(made_in, record)
+    return False
 
 
 def kept_choices(cache: dict[str, str]) -> dict[str, str]:
@@ -412,6 +493,14 @@ def checkout_commit() -> str | None:
     return commit if len(commit) == 40 else None
 
 
+def configured_games(build: Path, names: list[str], cache: dict[str, str]) -> str:
+    """OPENRAC_GAMES for this build: NAMES, what the folder was configured for and what it has built
+    (CMake has Ninja delete the files of a game it no longer knows), of the games in port/game."""
+    built = {path.parent.name for path in build.glob("games/*/gen")}
+    kept = set(cache.get("OPENRAC_GAMES", "").split(";"))
+    return ";".join(name for name in games() if name in {*names} | built | kept)
+
+
 def write_stamp(build: Path, names: list[str]) -> None:
     """openrac-build.json: what this build is of, for the launcher (port_build.rs). Games built
     before with the same version and commit stay listed."""
@@ -425,9 +514,10 @@ def write_stamp(build: Path, names: list[str]) -> None:
     except (OSError, ValueError, AttributeError):
         pass
     data = {"version": version, "commit": commit, "games": sorted(games)}
-    # The GitHub repository CI built it in (a fork's commit is only there): where an installed
-    # launcher fetches this commit's source to build a game from the disc (tools/build_game.py).
-    repository = os.environ.get("GITHUB_REPOSITORY", "")
+    # The GitHub repository that has this commit, when it is not OpenRAC/OpenRAC (a fork's CI sets
+    # it): where an installed launcher fetches the source to build a game from the disc
+    # (tools/build_game.py).
+    repository = os.environ.get("OPENRAC_SOURCE_REPOSITORY", "")
     if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9._-]*", repository):
         data["repository"] = repository
     stamp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
@@ -462,7 +552,7 @@ def commands(
     (C, C++, Ninja) when given. `python` is the interpreter hostgen runs under in a new folder
     (this one: CMake's own choice may be an older Python than hostgen reads). `disc` is the
     player's image of the first game's disc, kept as its OPENRAC_<ID>_RETAIL_IMAGE: hostgen reads
-    the instructions of the functions with no C from it (port/tools/hostgen/retail.py). `kept`:
+    the instructions of the functions with no C from it (port/trespasser/translator/disc/retail.py). `kept`:
     choices a deleted folder held (kept_choices), passed again where `source` and `disc` do not
     name new ones. `defines`: more cache entries to set (the probe baker's)."""
     wanted = dict(kept or {})
@@ -555,7 +645,7 @@ def prepare_tools(cache: dict[str, str]) -> tuple[dict[str, str], Path, tuple[st
             raise MissingTool(NO_NINJA, "Ninja-build.Ninja")
         compilers = (clang.as_posix(), cxx.as_posix(), ninja.as_posix())
     say(f"Clang: {clang}")
-    # hostgen reads the decompilation with the same Clang (port/tools/hostgen/clangast.py).
+    # hostgen reads the decompilation with the same Clang (port/trespasser/translator/csource/clangast.py).
     env["OPENRAC_CLANG"] = str(clang)
     # The user's own CMake before the one Visual Studio puts first on its PATH.
     return env, find_cmake(cache, user_path, env.get("PATH")), compilers
@@ -590,8 +680,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tracy", action="store_true", help="build optional Tracy CPU and Vulkan GPU profiling")
     parser.add_argument("--tracy-system", action="store_true", help="enable Tracy system tracing (implies --tracy)")
     parser.add_argument("--tracy-sampling", action="store_true", help="enable Tracy sampling (implies system tracing)")
+    parser.add_argument("--arm64", action="store_true",
+                        help="on x86_64 Linux: build for arm64 Linux "
+                             "(port/cmake/toolchains/linux-arm64.cmake says what it needs)")
+    parser.add_argument("--official", action="store_true",
+                        help="mark the games as an official build on the player's card (release packaging only)")
     parser.add_argument("--clean", action="store_true",
-                        help="delete the build folder first and build everything again (its --source and --disc kept)")
+                        help="delete what the build folder holds first and build everything again (its --source "
+                             "and --disc kept, and the dependencies it downloaded)")
+    parser.add_argument("--keep-decomps", action="store_true",
+                        help="build each decompilation at the commit it is at, even if OpenRAC needs another one")
     parser.add_argument("--no-install-deps", action="store_true",
                         help="report missing Windows build tools without installing them through WinGet")
     args = parser.parse_args(argv)
@@ -599,7 +697,7 @@ def main(argv: list[str] | None = None) -> int:
     background.lower_priority()
 
     names = args.games or [DEFAULT_GAME]
-    unknown = [name for name in names if name not in known]
+    unknown = [name for name in names if name not in known + trials()]
     if unknown:
         parser.error(f"no such game in port/game: {', '.join(unknown)} (the games: {', '.join(known)})")
     source = None
@@ -622,8 +720,9 @@ def main(argv: list[str] | None = None) -> int:
     kept: dict[str, str] = {}
     if args.clean and build.exists():
         kept = kept_choices(cache)
-        say(f"deleting {build.relative_to(ROOT).as_posix()} to build everything again")
-        remove_tree(build)
+        say(f"deleting what {build.relative_to(ROOT).as_posix()} holds to build everything again "
+            "(the dependencies it downloaded are kept)")
+        clear_build(build)
         cache = {}
     try:
         env, cmake, compilers = prepare(cache, install_deps=not args.no_install_deps)
@@ -631,27 +730,50 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {e}", file=sys.stderr, flush=True)
         return 1
 
+    decompilations = []
     for name in names:
         decompilation = (source if name == names[0] and source
                          else cache.get(source_variable(name)) or kept.get(source_variable(name)) or default_source(name))
         say(f"{name}: from {decompilation}")
+        decompilations.append(Path(decompilation))
+    if not args.keep_decomps:
+        try:
+            align_decomps(decompilations)
+        except BuildError as e:
+            print(f"error: {e}", file=sys.stderr, flush=True)
+            return 1
     python = plain_path(sys.executable).as_posix()
     more = list(args.target)
     defines: dict[str, str] = {}
+    toolchain: dict[str, str] = {}
+    if args.arm64 != same_path(cache.get("CMAKE_TOOLCHAIN_FILE", ""), ARM64_TOOLCHAIN):
+        if cache:
+            print(f"error: {build.relative_to(ROOT).as_posix()} was made for another processor: "
+                  "build again with --clean", file=sys.stderr, flush=True)
+            return 1
+        toolchain = {"CMAKE_TOOLCHAIN_FILE": ARM64_TOOLCHAIN.as_posix()}
     if (args.probe_baker or args.require_baker or cache.get("OPENRAC_PROBE_BAKER") == "ON"
             or kept.get("OPENRAC_PROBE_BAKER") == "ON"):
         try:
-            defines, baker = probe_baker(str(cmake), env, compilers, cache, required=args.require_baker)
+            defines, baker = probe_baker(str(cmake), env, compilers, {**cache, **toolchain},
+                                         required=args.require_baker)
         except BuildError as e:
             print(f"error: {e}", file=sys.stderr, flush=True)
             return 1
         more += baker
         kept.pop("OPENRAC_PROBE_BAKER", None)
+    defines.update(toolchain)
     defines.update({
         "OPENRAC_TRACY": "ON" if args.tracy or args.tracy_system or args.tracy_sampling else "OFF",
         "OPENRAC_TRACY_SYSTEM": "ON" if args.tracy_system or args.tracy_sampling else "OFF",
         "OPENRAC_TRACY_SAMPLING": "ON" if args.tracy_sampling else "OFF",
+        # Always given: a build folder kept from a release must not mark the next build.
+        "OPENRAC_OFFICIAL_BUILD": "ON" if args.official else "OFF",
     })
+    if any(name in trials() for name in names):
+        defines["OPENRAC_TRIAL_GAMES"] = ";".join(name for name in names if name in trials())
+    # A target named with --target can be another game's: every game is configured then.
+    defines["OPENRAC_GAMES"] = "" if args.target else configured_games(build, names, cache)
     for command in commands(str(cmake), args.preset, build, names, source, cache, compilers, python, more,
                             disc, kept, defines):
         say("> " + " ".join(f'"{part}"' if " " in part else part for part in command))

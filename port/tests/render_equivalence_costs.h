@@ -9,7 +9,7 @@
 #include <cstddef>
 #include <utility>
 
-#include "renderer/settings/render_opt.h"
+#include "polaris/core/settings/render_opt.h"
 
 namespace openrac::test {
 
@@ -34,13 +34,10 @@ inline constexpr std::array kEquivalenceMeasuredCosts{
     std::pair{renderer::render_opt::Opt::GtaoDirectDepth, 5100u},
     std::pair{renderer::render_opt::Opt::VkBufferDirectFill, 5600u},
     std::pair{renderer::render_opt::Opt::ShadowFrameReuse, 5000u},
-    std::pair{renderer::render_opt::Opt::ProbeTranslucentTiles, 4400u},
     std::pair{renderer::render_opt::Opt::ShadowDryShaders, 4800u},
     std::pair{renderer::render_opt::Opt::ShadowGeometryCull, 6200u},
     std::pair{renderer::render_opt::Opt::ShadowStaticGeometryCull, 8600u},
     std::pair{renderer::render_opt::Opt::PrepassRigid, 4700u},
-    std::pair{renderer::render_opt::Opt::ProbeSelectionVariants, 4400u},
-    std::pair{renderer::render_opt::Opt::EarlyProbeSetup, 8500u},
     std::pair{renderer::render_opt::Opt::ShaderFloat16, 19200u},
     std::pair{renderer::render_opt::Opt::CameraVisibilityReuse, 6500u},
     std::pair{renderer::render_opt::Opt::ShadowDepthOnly, 6500u},
@@ -53,10 +50,14 @@ inline constexpr std::array kEquivalenceMeasuredCosts{
 inline auto equivalence_entry_costs() {
     constexpr unsigned kNewEntryCost = 5600;  // Median milliseconds for unmeasured entries.
     std::array<unsigned, renderer::render_opt::kOptCount> costs;
+
     costs.fill(kNewEntryCost);
+
+    // A measured entry replaces the median with its own cost.
     for (const auto& [opt, milliseconds] : kEquivalenceMeasuredCosts) {
         costs[static_cast<std::size_t>(opt)] = milliseconds;
     }
+
     return costs;
 }
 

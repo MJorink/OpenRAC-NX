@@ -1,0 +1,11 @@
+# Going Commando: moby classes that keep the game's own draw distance until their first update.
+# These enemies wait under the ground. The level data places them above it: their first update puts
+# them down and hides them, and the game runs it only near the hero. Until then only their draw
+# distance hides them, so drawn farther they hang in the air. Once started (state past 0), they are
+# drawn as far as any other moby.
+# Fields, split by tabs: class number, levels, name, reason. game/common/draw_distance_list.h reads
+# it.
+# class	levels	name	reason
+2502	Tabora	Spitting Dune Crawler (0x9C6, update func_L08_003D9F68)	Placed up to 7 units above the sand, draw distance 64. herd_animal_init puts it down and hides it.
+4095	Tabora	Mutant Sandfly (0xFFF, update func_L08_00423970)	As 2502: sandfly_init.
+4098	Tabora	Desert Dune Monster (0x1002, update func_L08_00426730)	As 2502: hover_init_defaults.

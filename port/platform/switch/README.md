@@ -30,8 +30,7 @@ installation from before `shared.ini` gets it from the first game's settings; th
 display, audio and controller settings give way to it. With `--settings FILE` a game reads and writes
 that file alone.
 
-The launcher is drawn on the CPU and shown with deko3d (OpenGL in the OpenGL build, whose programs
-are `OpenRAC-NX-OpenGL.nro` and `games/openrac-<id>-opengl.nro`).
+The launcher is drawn on the CPU and shown with deko3d.
 
 ## Controls and settings
 
@@ -188,7 +187,7 @@ OPENRAC_HOSTGEN_NO_DISC=1 cmake --build build-switch-rac2 --target openrac-rac2-
   its page leaves those three rows out.
 - There is no vibration: the Switch port has no rumble output yet.
 
-The scenes are converted by `port/scene/disc_import_rac2.cpp`. To compare them with the PC export, build
+The scenes are converted by `port/polaris/features/scene/disc_import_rac2.cpp`. To compare them with the PC export, build
 `openrac-disc-setup-check` and `openrac-disc-compare-check` on a PC and run:
 
 ```sh
@@ -219,9 +218,9 @@ cmake --build build-switch --target openrac-launcher_nro openrac-rac1-pal_nro -j
 Homebrew Menu. The launcher opens even before disc files are copied.
 Use the NRO output; an ELF alone is not a Homebrew Menu application.
 
-The game draws with deko3d, the Switch's own GPU API (`renderer/dkgl`, its shaders
-precompiled in `renderer/dkgl/pack`). `-DOPENRAC_SWITCH_DEKO3D=OFF` builds the OpenGL
-(Mesa) renderer instead, as `openrac-rac1-pal-opengl.nro`.
+The game draws with deko3d, the Switch's own GPU API: Polaris's OpenGL backend over
+`polaris/backends/dkgl`, whose shaders are precompiled in `polaris/backends/dkgl/pack`. The build with
+Mesa's OpenGL (`-DOPENRAC_SWITCH_DEKO3D=OFF`) went with launcher v1.3.0's renderer.
 
 Compilation and packaging have been checked, and basic gameplay has been
 reported working on a Switch. Broader testing of display, controller behavior,

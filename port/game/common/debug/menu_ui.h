@@ -19,9 +19,9 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 
-#include "audio/ui_sounds.h"
 #include "debug/overlay.h"
 #include "menu_catalog.h"
+#include "taunter/library/ui_sounds.h"
 #include "ui_colors.h"
 
 namespace openrac::frontend::debug_overlay {
@@ -55,29 +55,42 @@ float ease_out(float t);
 // Moves `at` (0 shut, 1 open) one frame towards open over kMedium, or towards shut over 0.2 s.
 float slide(float at, bool open);
 
-// The menu's typefaces (the launcher's: Inter for text, Orbitron for headings), added to ImGui's
+// The menu's typefaces (the launcher's and openrac.dev's Inter), added to ImGui's
 // atlas beside the overlay's own font; each is ImGui's default font when its file could not be
 // read. Set by add_menu_fonts.
 struct MenuFonts {
     ImFont* body = nullptr;    // Inter, the rows
     ImFont* strong = nullptr;  // Inter SemiBold, the buttons
     ImFont* bar = nullptr;     // Inter Medium, the bar's tabs and chips (as thin as the logo)
-    ImFont* head = nullptr;    // Orbitron, the headings
-    ImFont* title = nullptr;   // Orbitron, larger: the open tab's name over its rows
+    ImFont* head = nullptr;    // Inter SemiBold, the headings
+    ImFont* title = nullptr;   // Inter SemiBold, larger: the open tab's name over its rows
     ImFont* small = nullptr;   // Inter SemiBold, smaller: a section's kicker, the version
     ImFont* panel = nullptr;   // Inter, the debug panel's and the other overlay windows' text
 };
 
+// The menu's typefaces, set once by add_menu_fonts; only the overlay's thread reads them.
+// Kept as it is for main.cpp and debug_overlay.cpp, outside this pass; renamed when the overlay's
+// state becomes an object (11.4).
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables,readability-identifier-naming)
 extern MenuFonts menu_fonts;
 
 // Adds the menu's typefaces to the atlas at s.ui_scale (debug_overlay.cpp's style_and_font).
 void add_menu_fonts(bool touch);
 
+// Reserve and then fill the multiplayer marks alongside the logo on every font rebuild.
+int reserve_badges();
+void fill_badges(int rect, unsigned char* pixels, int width);
+
+// Publish the current menu marks once the game window is ready.
+void load_match_badges();
+// A tinted mark at the given point in the current menu.
+void menu_badge(int icon, ImU32 colour, ImVec2 a, float side);
+
 // The logo from the font atlas (debug_overlay.cpp, add_logo): its mark in `mark`, its name in
 // `name`. `left_middle` is its left edge at the height of its letters.
 void draw_logo(ImDrawList* list, ImVec2 left_middle, ImU32 mark, ImU32 name);
 
-// The focus ring a gamepad or the keyboard moves, around the item just drawn.
+// The focus ring a gamepad or the keyboard moves, around the item drawn last.
 void focus_ring(ImDrawList* list, ImVec2 a, ImVec2 b, float round);
 
 // The main button's fill: the accent, flat; darker as `held`.
@@ -120,7 +133,9 @@ void soft_shadow(
 // Draws a key or pad button as a rounded cap (menu footer, notifications), left edge at `x`,
 // vertical centre at `middle`. Returns its width.
 float key_cap(ImDrawList* list, float x, float middle, const std::string& key, float alpha);
+// The width key_cap gives `key`: its text with 7 dp each side, at least as wide as it is high.
 float key_cap_width(const std::string& key);
+// A cap's height, 22 dp.
 float key_cap_height();
 
 // Keys pressed together as caps with a "+" between them ("Ctrl+F3"). Returns their width;
@@ -136,12 +151,28 @@ void game_backdrop(const ImGuiViewport* viewport, const Shown& shown, float ease
 SDL_GamepadType pad_type();
 std::string pad_name(SDL_GamepadType type, SDL_GamepadButton button);
 
-// Where to draw `text` so its letters (not its line box) are centred on `centre`: across by the
-// ink, from the first letter's left edge to the last's right; down by a capital's height.
+// A pad's make, as it names the buttons SDL gives no label: Sony's, Nintendo's, or Xbox's names
+// for any other pad.
+enum class PadMake : std::uint8_t {
+    Sony,
+    Nintendo,
+    Xbox,
+};
+
+// Returns the make of a pad of `type`.
+PadMake pad_make(SDL_GamepadType type);
+
+// Returns the name a pad of `make` gives a button: `sony`, `nintendo` or `xbox`.
+const char* make_name(PadMake make, const char* sony, const char* nintendo, const char* xbox);
+
+// Centres a caption across by its visible ink and down by the height of a capital.
 ImVec2 centred_text(ImFont* font, float size, std::string_view text, ImVec2 centre);
 
+// Positions a key or pad label by its visible ink on both axes.
+ImVec2 centred_key(ImFont* font, float size, std::string_view text, ImVec2 centre);
+
 // The y to draw `font` text at so it lines up with caps centred at `middle`.
-float beside_caps(const ImFont* font, float middle);
+float beside_caps(ImFont* font, float middle);
 
 // ---- Rows on cards ----
 
@@ -162,12 +193,15 @@ using RowRight = std::function<void(ImDrawList* list, ImVec2 right)>;
 // drawn by `icon` into the square from `a`, `size` wide; a bar under it filled `progress` of the way
 // (0 to 1; negative: none), in the accent, or grey when `dim`.
 struct RowExtra {
+    // Draws the icon into its square; empty for a row with none.
     std::function<void(ImDrawList* list, ImVec2 a, float size)> icon;
-    float progress = -1.0f;
-    bool dim = false;
-    bool quiet = false;  // a press plays no sound (a row to read, a locked one: the caller's)
+
+    float progress = -1.0f;  // the bar's fill, 0 to 1; negative: no bar
+    bool dim = false;        // the bar's fill in grey, not the accent
+    bool quiet = false;      // a press plays no sound (a row to read, a locked one: the caller's)
 };
 
+// Draws a row as RowRight's comment says; `stable_id` keeps its id when its label changes.
 bool menu_row(
     const char* label,
     ImU32 ink,
@@ -176,6 +210,7 @@ bool menu_row(
     const char* stable_id = nullptr,
     const RowExtra* extra = nullptr
 );
+// A row with nothing on its right.
 bool menu_row(const char* label, ImU32 ink = ui().text);
 
 // A row that turns something on and off: true when pressed.
@@ -193,12 +228,18 @@ int menu_choice(
     const RowExtra* extra = nullptr
 );
 
+// A slider's value, and the range and step it moves over.
+struct SliderValue {
+    int value = 0;    // The value now.
+    int minimum = 0;  // The lowest value.
+    int maximum = 0;  // The highest value.
+    int step = 1;     // One step of an arrow, a key or the track.
+};
+
 // A percentage slider in a menu row, between two arrows: the new value after a drag, a tap on the
 // track or an arrow, or left and right while it has the focus (the d-pad). Not `enabled`: greyed
 // out, and the value stays.
-int menu_percent_slider(
-    const char* label, int value, int minimum, int maximum, int step, bool enabled = true
-);
+int menu_percent_slider(const char* label, const SliderValue& slider, bool enabled = true);
 
 // The same slider over `count` steps (0..count), its value shown as `text`: the new step after a
 // drag, a tap or an arrow (Shift with an arrow moves ten). `label_pressed`, when given, is set when
@@ -224,10 +265,11 @@ void menu_note(const char* line, ImU32 ink = ui().soft);
 // A list of keys or buttons and what each does, one per line in a card, the caps on the left
 // and the words lined up after them.
 struct KeyRow {
-    std::vector<std::string> keys;
-    std::string does;
+    std::vector<std::string> keys;  // the caps, pressed together
+    std::string does;               // what they do, after the caps
 };
 
+// Draws `rows` in the card open now, in two columns when they fit side by side.
 void menu_key_rows(const std::vector<KeyRow>& rows);
 
 // ---- The menu's entries ----
@@ -235,7 +277,7 @@ void menu_key_rows(const std::vector<KeyRow>& rows);
 // Draws the entries of `tab` offered on `where` (menu::Where), a heading and a card for each
 // section with anything to show. The entry under the pointer or the focus is kept in s.menu_hover
 // (for the desktop's help). False when nothing of the tab is shown.
-// With `only`, draws just the sections (by heading) it returns true for.
+// With `only`, draws only the sections (by heading) it returns true for.
 using SectionFilter = std::function<bool(std::string_view section)>;
 bool draw_tab(menu::Tab tab, std::uint8_t where, const SectionFilter& only = {});
 
@@ -250,6 +292,16 @@ bool controller_section(std::string_view section);
 // (the controller's sections and the gyro) and Keyboard and mouse, opening on the device in use;
 // else draw_tab's one page. False when nothing of it is shown.
 bool draw_controls_tab(std::uint8_t where);
+
+// The page for a match with another computer (openrac/match_room.h), on both too.
+void match_room_panel();
+
+// The multiplayer panel is shared by the desktop menu and mobile drawer.
+void chat_panel(bool controls);
+void open_chat_controls();
+void drawer_chat_controls();
+// Moves the drawer to the Multiplayer section, once it has laid it out.
+void drawer_multiplayer();
 
 // Says whether `tab` has anything to show on `where` now.
 bool tab_shown(menu::Tab tab, std::uint8_t where);
@@ -274,7 +326,7 @@ std::string menu_key_label();
 // An entry's label now, and its help: what the catalog says, or what it says of itself now.
 std::string entry_label(menu::Id id, std::uint8_t where);
 
-// Remembers `entry` (a menu::Id) as the one under the pointer or the focus when the item just drawn
+// Remembers `entry` (a menu::Id) as the one under the pointer or the focus when the item drawn last
 // is, for the desktop's help: a focus moved by a controller or keys wins over the pointer.
 void note_hover(int entry);
 // The same for a row of the entry's panel with help of its own: its heading (in place of the
@@ -285,15 +337,16 @@ void note_hover_row(int entry, std::string section, std::string title, std::stri
 
 // What one of the Controls tab's plain entries shows now (its file, its player, a setting).
 struct ControlsRow {
-    bool shown = true;
-    bool enabled = true;  // false: drawn greyed out, takes no press
-    std::string label;    // empty: the catalog's
-    bool on = false;
-    std::string value;
-    bool can_lower = true;
-    bool can_raise = true;
+    bool shown = true;      // false: the entry is left out
+    bool enabled = true;    // false: drawn greyed out, takes no press
+    std::string label;      // empty: the catalog's
+    bool on = false;        // a switch's state
+    std::string value;      // a choice's value, between its arrows
+    bool can_lower = true;  // false: the back arrow is dim and a move back is denied
+    bool can_raise = true;  // the same for the arrow on
 };
 
+// Returns what Controls entry `id` shows now.
 ControlsRow controls_row(menu::Id id);
 
 // Does what a plain Controls entry does: `by` -1 or 1 for a choice moved, 1 for a press.
@@ -308,10 +361,25 @@ void draw_controls_panel(menu::Id id);
 bool keyboard_mouse_shown();
 void keyboard_mouse_panel();
 
-// The Files tab's rows (debug/menu_files.cpp): each folder OpenRAC writes to, opened when pressed.
+// What the menu says of all the sound engine's extra effects together: Off, On, or Custom for some.
+struct SoundEffectsNow {
+    const char* value = "";  // The word for it.
+    bool any = false;        // One or more is on.
+    bool all = false;        // Every one is on.
+};
+
+// Returns how many of the extra effects the player has on (debug/menu_sound.cpp).
+SoundEffectsNow sound_effects_now();
+// Turns every extra effect on or off, for the caller to save.
+void set_all_sound_effects(bool on);
+// The extra effects one by one: a switch for each.
+void sound_effects_panel();
+
+// The Storage tab's rows (debug/menu_files.cpp): each folder OpenRAC writes to, opened when pressed.
 void file_places_panel();
 // The built-in's gyro settings, a heading and a card of their own (the Gamepad sub tab).
 void keyboard_mouse_gyro();
+// The Keyboard and mouse panel's key capture: `e` taken as the new key; true when it is used up.
 bool keyboard_mouse_capture_event(const SDL_Event& e);
 
 // Each frame: a press awaited for a binding arrives, gives up after a while, or ends with the
@@ -333,7 +401,7 @@ void draw_mod_menu(int index);
 void set_menu(bool open);
 void menu_closed();
 
-// The menu's own soft tones (audio/ui_sounds.h).
+// The menu's own soft tones (taunter/library/ui_sounds.h).
 using MenuSound = audio::ui_sounds::Sound;
 // Plays one now, unless one already played this frame (debug/menu_sound.cpp).
 void menu_sound(MenuSound sound);

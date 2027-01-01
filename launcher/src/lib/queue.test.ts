@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MAX_LINES, Queue } from "./queue";
+import { type Job, MAX_LINES, mayRunBeside, Queue } from "./queue";
 
 const repo = { kind: "repository" } as const;
 
@@ -19,6 +19,17 @@ describe("queue", () => {
     expect(a.state).toBe("succeeded");
     expect(a.lines).toEqual([{ stream: "stdout", line: "missing: ..." }]);
     expect(q.next()).toBe(b);
+  });
+
+  it("counts a game's start among the jobs, but not as set-up", () => {
+    const q = new Queue();
+
+    q.add(repo, "overrides-stack", "Put the mods together");
+    q.add(repo, "play", "Play");
+    expect(q.pending()).toBe(2);
+    expect(q.pendingSetUp()).toBe(0);
+    q.add(repo, "port-levels", "Get the levels");
+    expect(q.pendingSetUp()).toBe(1);
   });
 
   it("keeps the folders a job wrote, for Open folder", () => {
@@ -149,6 +160,98 @@ describe("queue", () => {
     expect(a.lines).toEqual([]);
     q.started(a, 4, "cmd");
     expect(a.lines.map((l) => l.line)).toEqual(["first", "second"]);
+  });
+
+  describe("a game beside other jobs", () => {
+    const version = (key: string) => ({ kind: "version", key }) as const;
+    const uya = version("rac3/pal");
+    const deadlocked = version("rac4/ntsc");
+    let id = 0;
+    const start = (q: Queue, job: Job) => {
+      q.started(job, ++id, "cmd");
+    };
+
+    it("starts while another game is built, and that build's next step does not wait for it", () => {
+      const q = new Queue();
+      const build = q.add(uya, "port-build", "Build");
+
+      start(q, build);
+      const stack = q.add(deadlocked, "overrides-stack", "Mods");
+
+      expect(q.next()).toBe(stack);
+      start(q, stack);
+      q.apply({ type: "exit", id, code: 0, cancelled: false, outputs: [] });
+      const play = q.add(deadlocked, "play-edited", "Play with mods");
+
+      expect(q.next()).toBe(play);
+      start(q, play);
+      // The header shows the build, which has progress to show.
+      expect(q.running()).toBe(build);
+      q.launched(build, "cmd");
+      expect(q.running()).toBe(play);
+      const levels = q.add(uya, "port-levels", "Levels");
+
+      expect(q.next()).toBe(levels);
+    });
+
+    it("waits for its own game's jobs, running or asked for before it", () => {
+      const q = new Queue();
+
+      start(q, q.add(uya, "port-build", "Build"));
+      q.add(uya, "play", "Play");
+      expect(q.next()).toBeUndefined();
+      // Another version of the same game, and its set-up from the disc.
+      q.add(version("rac3/ntsc"), "play", "Play");
+      expect(q.next()).toBeUndefined();
+      q.add(deadlocked, "port-build", "Build");
+      q.add(deadlocked, "play", "Play");
+      expect(q.next()).toBeUndefined();
+      expect(
+        mayRunBeside({ scope: repo, actionId: "install:rac3" }, { scope: uya, actionId: "play" }),
+      ).toBe(false);
+      expect(
+        mayRunBeside(
+          { scope: repo, actionId: "install:rac3" },
+          { scope: deadlocked, actionId: "play" },
+        ),
+      ).toBe(true);
+    });
+
+    it("waits for another game, a Rebuild and a job of the whole checkout", () => {
+      for (const other of [
+        { scope: uya, actionId: "play" },
+        { scope: uya, actionId: "port-rebuild" },
+        { scope: repo, actionId: "setup" },
+      ]) {
+        expect(mayRunBeside({ scope: deadlocked, actionId: "play" }, other)).toBe(false);
+        expect(mayRunBeside(other, { scope: deadlocked, actionId: "play" })).toBe(false);
+      }
+
+      // Two builds share the build folder.
+      expect(
+        mayRunBeside(
+          { scope: uya, actionId: "port-build" },
+          { scope: deadlocked, actionId: "port-build" },
+        ),
+      ).toBe(false);
+    });
+
+    it("starts while the lighting is baked, but no bake begins under a game", () => {
+      const q = new Queue();
+      const bake = q.add(uya, "probe-bake", "Lighting");
+
+      start(q, bake);
+      const play = q.add(deadlocked, "play", "Play");
+
+      expect(q.next()).toBe(play);
+      start(q, play);
+      q.launched(bake, "cmd");
+      const again = q.add(uya, "probe-bake", "Lighting");
+
+      expect(q.next()).toBeUndefined();
+      q.launched(play, "cmd");
+      expect(q.next()).toBe(again);
+    });
   });
 
   it("finds the live job a second request would repeat", () => {

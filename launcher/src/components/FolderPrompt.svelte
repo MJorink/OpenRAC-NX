@@ -12,7 +12,10 @@
   let { primary = true }: { primary?: boolean } = $props();
 
   const lib = $derived(app.library);
-  const nothingYet = $derived(!!lib && !lib.games.some((g) => g.install?.extracted));
+  // A game on an SD card or drive that is out counts as set up: its card says where it is.
+  const nothingYet = $derived(
+    !!lib && !lib.games.some((g) => !!g.install?.extracted || !!g.install?.place.missing),
+  );
   const askFolder = $derived(nothingYet && !app.config?.discsDir);
   const emptyFolder = $derived(nothingYet && !!app.config?.discsDir && app.discs.length === 0);
   let looking = $state(false);
@@ -48,7 +51,7 @@
         </p>
       {/if}
     </div>
-    <button class:primary disabled={looking} onclick={() => void choose()}>
+    <button class={{ primary }} disabled={looking} onclick={() => void choose()}>
       {#if looking}<span class="spinner"></span>{/if}{onAndroid
         ? "Choose disc image"
         : askFolder

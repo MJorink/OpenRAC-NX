@@ -1,248 +1,197 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// The Switch's window, pads and event pump behind platform/window.h, input.h and pump.h: deko3d
+// (polaris/backends/dkgl) under Polaris's OpenGL backend, the pads through libnx, SDL2's events.
 #include "platform/sdl.h"
+
 #include <switch.h>
+
+#include <bit>
+#include <mutex>
+#include <vector>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
+#include <string>
+
 #include "common/log.h"
 #include "common/stats.h"
-#include "platform/window.h"
 #include "platform/input.h"
+#include "platform/opengl_context.h"
 #include "platform/pump.h"
 #include "platform/switch/clocks.h"
 #include "platform/switch/input.h"
 #include "platform/switch/overlay_stats.h"
-#if defined(OPENRAC_VULKAN)
-#include <volk.h>
-#include "renderer/vulkan/vkgl.h"
-// Native driver function, distinct from volk's renamed dispatch pointer.
-extern "C" PFN_vkVoidFunction switch_nvk_proc(VkInstance, const char*)
-    __asm__("vkGetInstanceProcAddr");
-#endif
-#if defined(OPENRAC_DKGL)
-#include "renderer/dkgl/dkgl.h"
-#endif
+#include "platform/window.h"
+#include "polaris/backends/dkgl/dkgl.h"
+#include "polaris/backends/opengl/opengl.h"
 
 namespace openrac::platform {
+namespace {
+
+// Replaces a report on the card with `text`.
+void write_report(const char* path, const std::string& text, const char* mode = "w") {
+    if (std::FILE* report = std::fopen(path, mode)) {
+        std::fprintf(report, "%s\n", text.c_str());
+        std::fclose(report);
+    }
+}
+
+// The buttons (active high) that read as let go until they are let go (Input::hold_back_held).
+std::uint16_t g_held_back = 0;
+
+// The console's own controller, as the menus name it.
+const Device kPad{.id = "switch", .name = "Nintendo Switch controller", .player = 0};
+
+}  // namespace
+
+// The window goes with deko3d: there is no context of SDL's (~Window needs the type whole).
+OpenGlContext::~OpenGlContext() = default;
+
+// ---- SDL and the displays ----
+
 Platform::Platform(unsigned systems) {
     Uint32 flags = 0;
-    if (systems & kVideo) flags |= SDL_INIT_VIDEO;
-    if (systems & kAudio) flags |= SDL_INIT_AUDIO;
+
+    if (systems & kVideo) {
+        flags |= SDL_INIT_VIDEO;
+    }
+
     m_ok = SDL_Init(flags) == 0;
-    if (!m_ok) m_error = SDL_GetError();
+
+    if (!m_ok) {
+        m_error = SDL_GetError();
+    }
+
     // The clocks: logged, and set only when env.txt asks (platform/switch/clocks.h).
     switch_clocks::start();
 }
-Platform::~Platform() { switch_clocks::stop(); overlay_stats::shutdown(); SDL_Quit(); }
+
+Platform::~Platform() {
+    switch_clocks::stop();
+    overlay_stats::shutdown();
+    SDL_Quit();
+}
+
 void Platform::use_offscreen_video() {}
 bool Platform::display_available() { return true; }
 void prefer_discrete_gpu() {}
 void set_app_metadata(const char*, const char*) {}
 void install_app_menus(bool) {}
-std::vector<DisplayInfo> displays() { return {{"Switch", 1280, 720, 60.0f}}; }
-GlApi default_gl_api() {
-#if defined(OPENRAC_VULKAN)
-    return GlApi::Vulkan;
-#else
-    return GlApi::Desktop;
-#endif
+GraphicsApi chosen_graphics() { return GraphicsApi::OpenGl; }
+
+std::vector<DisplayInfo> displays() {
+    return {{"Switch", 1280, 720, 60.0f}};
 }
-bool is_software_renderer(const std::string& renderer, const std::string&) {
-    return renderer.find("llvmpipe") != std::string::npos;
-}
+
+// ---- The window ----
+
 std::unique_ptr<Window> Window::open(const WindowConfig& config, std::string& error) {
     auto out = std::unique_ptr<Window>(new Window);
-#if defined(OPENRAC_DKGL)
-    // The deko3d test build draws with deko3d only: no OpenGL fallback to mistake for it.
-    (void)config.gl_api;
-    if (out->open_deko3d(config, error)) return out;
+
+    if (out->open_opengl(config, error)) {
+        return out;
+    }
+
     log::error("Switch deko3d unavailable: {}", error);
-    if (FILE* report = std::fopen("sdmc:/switch/openrac/deko3d-startup.log", "w")) {
-        std::fprintf(report, "deko3d startup failed: %s\n", error.c_str());
-        std::fclose(report);
-    }
+    write_report("sdmc:/switch/openrac/deko3d-startup.log", "deko3d startup failed: " + error);
+
     return nullptr;
-#endif
-#if defined(OPENRAC_VULKAN)
-    if (config.gl_api == GlApi::Vulkan) {
-        if (out->open_vulkan(config, error)) return out;
-        log::warn("Switch Vulkan unavailable: {}", error);
-        if (FILE* report = std::fopen("sdmc:/switch/openrac/vulkan-startup.log", "w")) {
-            std::fprintf(report, "Vulkan startup failed: %s\n", error.c_str());
-#if OPENRAC_SWITCH_VULKAN_FALLBACK
-            std::fprintf(report, "OpenGL fallback enabled. This run is NOT Vulkan.\n");
-#else
-            std::fprintf(report, "Stopped: OpenGL fallback is disabled in this Vulkan test.\n");
-#endif
-            std::fclose(report);
-        }
-#if !OPENRAC_SWITCH_VULKAN_FALLBACK
-        return nullptr;
-#endif
-        error.clear();
-    }
-#endif
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
-    out->m_window = SDL_CreateWindow(config.title.c_str(), 0, 0, 1280, 720,
-                                     SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN);
-    if (!out->m_window) { error = SDL_GetError(); return nullptr; }
-    out->m_context = static_cast<SDL_GLContextState*>(SDL_GL_CreateContext(out->m_window));
-    if (!out->m_context) { error = SDL_GetError(); return nullptr; }
-    using GetString = const unsigned char* (*)(unsigned);
-    auto get = reinterpret_cast<GetString>(SDL_GL_GetProcAddress("glGetString"));
-    if (!get) { error = "Switch OpenGL loader has no glGetString"; return nullptr; }
-    const auto text = [get](unsigned key) {
-        const auto* value = get(key);
-        return value ? std::string(reinterpret_cast<const char*>(value)) : std::string();
-    };
-    out->m_gl_version = text(0x1F02);
-    out->m_gl_renderer = text(0x1F01);
-    out->m_gl_vendor = text(0x1F00);
-    out->m_mode = DisplayMode::Borderless;
-    out->m_software = is_software_renderer(out->m_gl_renderer, out->m_gl_vendor);
-    out->set_vsync(config.vsync);
-    return out;
 }
-#if defined(OPENRAC_VULKAN)
-bool Window::open_vulkan(const WindowConfig& config, std::string& error) {
-    // This SDK is experimental on Maxwell and requires this opt-in before enumeration.
-    setenv("NVK_I_WANT_A_BROKEN_VULKAN_DRIVER", "1", 0);
-    const Result sized = nwindowSetDimensions(nwindowGetDefault(), 1280, 720);
-    if (R_FAILED(sized)) { error = "Could not size the native Switch Vulkan window"; return false; }
-    vkgl::Config vk;
-    vk.native_window = nwindowGetDefault();
-    vk.width = 1280;
-    vk.height = 720;
-    vk.vsync = config.vsync;
-    vk.get_instance_proc_addr = reinterpret_cast<void*>(switch_nvk_proc);
-    // Keep bring-up independent of optional presentation extensions.
-    vk.present_id = false;
-    vk.present_wait = false;
-    vk.fifo_latest_ready = false;
-    if (!vkgl::open(vk, error)) {
+
+// Polaris's OpenGL backend, with deko3d carrying out its calls.
+bool Window::open_opengl(const WindowConfig& config, std::string& error) {
+    if (R_FAILED(nwindowSetDimensions(nwindowGetDefault(), 1280, 720))) {
+        error = "Could not size the native Switch window";
         return false;
     }
-    m_vulkan = true;
-    m_gl_api = GlApi::Vulkan;
-    m_mode = DisplayMode::Borderless;
-    m_gl_version = "Vulkan " + vkgl::api_version();
-    m_gl_renderer = vkgl::device_name();
-    m_gl_vendor = vkgl::driver_version();
-    if (FILE* report = std::fopen("sdmc:/switch/openrac/vulkan-startup.log", "w")) {
-        std::fprintf(report, "%s\n%s\n%s\n", m_gl_version.c_str(), m_gl_renderer.c_str(), m_gl_vendor.c_str());
-        std::fputs(vkgl::device_report().c_str(), report);
-        std::fclose(report);
-    }
-    return true;
-}
-#endif
-#if defined(OPENRAC_DKGL)
-bool Window::open_deko3d(const WindowConfig& config, std::string& error) {
-    const Result sized = nwindowSetDimensions(nwindowGetDefault(), 1280, 720);
-    if (R_FAILED(sized)) { error = "Could not size the native Switch window"; return false; }
+
     dkgl::Config dk;
+
     dk.native_window = nwindowGetDefault();
     dk.width = 1280;
     dk.height = 720;
     dk.vsync = config.vsync;
-    if (!dkgl::open(dk, error)) return false;
-    // OPENRAC_DK_PASS_TIMING: the renderer's kGpu sections become dkgl's timed passes.
-    if (dkgl::pass_timing_enabled()) {
-        stats::set_pass_hooks({[](std::string_view name) { dkgl::pass_begin(name); },
-                               [] { dkgl::pass_end(); }});
+
+    if (!dkgl::open(dk, error)) {
+        return false;
     }
+
     m_deko3d = true;
-    m_gl_api = GlApi::Desktop;
-    m_mode = DisplayMode::Borderless;
-    m_gl_version = dkgl::api_version();
-    m_gl_renderer = dkgl::device_name();
-    m_gl_vendor = dkgl::driver_version();
-    if (FILE* report = std::fopen("sdmc:/switch/openrac/deko3d-startup.log", "w")) {
-        std::fprintf(report, "%s\n%s\n%s\n", m_gl_version.c_str(), m_gl_renderer.c_str(), m_gl_vendor.c_str());
-        std::fclose(report);
+
+    // No folder of built programs (they come precompiled), and no thread of its own: the render
+    // worker records the world and presents it (Limits::any_thread).
+    if (!renderer::gpu::opengl::open(&dkgl::get_proc, {}, error, true)) {
+        dkgl::close();
+        m_deko3d = false;
+        return false;
     }
+
+    // OPENRAC_DK_PASS_TIMING: the renderer's timed sections become dkgl's passes, whose times are in
+    // its own log lines.
+    if (dkgl::pass_timing_enabled()) {
+        stats::set_gpu_hooks(
+            {.begin =
+                 [](std::uint64_t serial, int section) {
+                     dkgl::pass_begin(stats::gpu_section_name(serial, section));
+                     return true;
+                 },
+             .end = [] { dkgl::pass_end(); },
+             .poll = [] {}}
+        );
+    }
+
+    m_mode = DisplayMode::Borderless;
+    m_device_name = dkgl::device_name();
+    write_report(
+        "sdmc:/switch/openrac/deko3d-startup.log",
+        dkgl::api_version() + "\n" + m_device_name + "\n" + dkgl::driver_version()
+    );
+
     return true;
 }
-#endif
+
 Window::~Window() {
-#if defined(OPENRAC_DKGL)
-    if (m_deko3d) dkgl::close();
-#endif
-#if defined(OPENRAC_VULKAN)
-    if (m_vulkan) vkgl::close();
-#endif
-    if (m_context) SDL_GL_DeleteContext(m_context);
-    if (m_window) SDL_DestroyWindow(m_window);
+    close_graphics();
 }
+
+void Window::close_graphics() {
+    if (m_deko3d) {
+        renderer::gpu::opengl::close();
+        dkgl::close();
+        m_deko3d = false;
+    }
+}
+
 bool Window::set_display_mode(DisplayMode, int) { return true; }
-bool Window::set_vsync(bool on) {
-#if defined(OPENRAC_DKGL)
-    if (m_deko3d) return dkgl::set_swap_interval(on ? 1 : 0) == (on ? 1 : 0);
-#endif
-#if defined(OPENRAC_VULKAN)
-    if (m_vulkan) return vkgl::set_swap_interval(on ? 1 : 0) == (on ? 1 : 0);
-#endif
-    return SDL_GL_SetSwapInterval(on ? 1 : 0) == 0;
-}
+bool Window::take_screen() { return false; }
+
 SwapInterval Window::set_swap_interval(SwapInterval interval) {
-#if defined(OPENRAC_DKGL)
-    if (m_deko3d) return dkgl::set_swap_interval(interval == SwapInterval::Immediate ? 0 : 1) == 0
-        ? SwapInterval::Immediate : SwapInterval::VSync;
-#endif
-#if defined(OPENRAC_VULKAN)
-    if (m_vulkan) return vkgl::set_swap_interval(interval == SwapInterval::Immediate ? 0 : 1) == 0
-        ? SwapInterval::Immediate : SwapInterval::VSync;
-#endif
-    set_vsync(interval != SwapInterval::Immediate);
-    return SDL_GL_GetSwapInterval() == 0 ? SwapInterval::Immediate : SwapInterval::VSync;
+    const bool wait = interval == SwapInterval::VSync || interval == SwapInterval::Adaptive;
+
+    return dkgl::set_swap_interval(wait ? 1 : 0) == 0 ? SwapInterval::Immediate
+                                                      : SwapInterval::VSync;
 }
+
 float Window::refresh_rate() const { return 60.0f; }
 bool Window::focused() const { return true; }
 void Window::set_icon(const unsigned char*, int, int) {}
-void Window::submit_drawn() {
-#if defined(OPENRAC_DKGL)
-    if (m_deko3d) dkgl::submit();
-#endif
-}
+
 void Window::swap() {
-#if defined(OPENRAC_DKGL)
-    if (m_deko3d) {
-        const auto before = dkgl::accepted_presents();
-        dkgl::present();
-        m_last_swap_presented = dkgl::accepted_presents() > before;
-        if (!dkgl::presentation_error().empty()) {
-            if (FILE* report = std::fopen("sdmc:/switch/openrac/deko3d-runtime.log", "a")) {
-                std::fprintf(report, "%s\n", dkgl::presentation_error().c_str()); std::fclose(report);
-            }
-            throw std::runtime_error(dkgl::presentation_error());
-        }
-        return;
+    const auto before = dkgl::accepted_presents();
+
+    dkgl::present();
+    m_last_swap_presented = dkgl::accepted_presents() > before;
+
+    if (!dkgl::presentation_error().empty()) {
+        write_report("sdmc:/switch/openrac/deko3d-runtime.log", dkgl::presentation_error(), "a");
+        throw std::runtime_error(dkgl::presentation_error());
     }
-#endif
-#if defined(OPENRAC_VULKAN)
-    if (m_vulkan) {
-        const auto before = vkgl::accepted_presents();
-        vkgl::present();
-        m_last_swap_presented = vkgl::accepted_presents() > before;
-        if (!vkgl::presentation_error().empty()) {
-            if (FILE* report = std::fopen("sdmc:/switch/openrac/vulkan-runtime.log", "a")) {
-                std::fprintf(report,"%s\n",vkgl::presentation_error().c_str()); std::fclose(report);
-            }
-            throw std::runtime_error(vkgl::presentation_error());
-        }
-        return;
-    }
-    m_last_swap_presented = true;
-#endif
-    SDL_GL_SwapWindow(m_window);
 }
-// The Switch presents through its own swap: the drawable size it was given changes nothing.
+
+// deko3d presents a picture of its own size: the drawable's changes nothing.
 void Window::swap(int, int) { swap(); }
 // A swap that does not wait is shown at the next refresh (FIFO-like), never torn in at once.
 bool Window::swap_shows_at_once() const { return false; }
@@ -254,85 +203,195 @@ hdr::Output Window::hdr_output() const { return hdr::Output::Sdr; }
 bool Window::hdr_offered() const { return false; }
 double Window::latency_sleep(std::chrono::steady_clock::time_point) { return 0.0; }
 void Window::latency_begin(double) {}
-void Window::close_vulkan() {}
+
+void Window::drawable_size(int& w, int& h) const {
+    u32 width = 1280, height = 720;
+
+    nwindowGetDimensions(nwindowGetDefault(), &width, &height);
+    w = static_cast<int>(width);
+    h = static_cast<int>(height);
+}
 
 // The Vulkan hooks mods use: the Switch builds no Vulkan context.
 void set_vulkan_setup(const VulkanSetup&) {}
 VulkanNative vulkan_native() { return {}; }
 bool copy_to_vulkan_image(unsigned, void*, std::uint32_t, int, int) { return false; }
 
-void Window::drawable_size(int& w, int& h) const {
-#if defined(OPENRAC_DKGL)
-    if (m_deko3d) {
-        u32 width = 1280, height = 720;
-        nwindowGetDimensions(nwindowGetDefault(), &width, &height);
-        w = static_cast<int>(width); h = static_cast<int>(height); return;
-    }
-#endif
-#if defined(OPENRAC_VULKAN)
-    if (m_vulkan) {
-        u32 width = 1280, height = 720;
-        nwindowGetDimensions(nwindowGetDefault(), &width, &height);
-        w = static_cast<int>(width); h = static_cast<int>(height); return;
-    }
-#endif
-    SDL_GL_GetDrawableSize(m_window, &w, &h);
-}
-GlLoader Window::gl_loader() {
-#if defined(OPENRAC_DKGL)
-    if (dkgl::active()) return dkgl::get_proc;
-#endif
-#if defined(OPENRAC_VULKAN)
-    if (vkgl::active()) return vkgl::get_proc;
-#endif
-    return +[](const char* name) -> GlProc { return reinterpret_cast<GlProc>(SDL_GL_GetProcAddress(name)); };
-}
+// ---- The pads, read through libnx (platform/switch/input.h): port 0 alone ----
 
 Input::~Input() = default;
 void Input::handle_event(const SDL_Event&) {}
-// The Switch's pads, read through libnx (platform/switch/input.h): port 0.
+
 void Input::refresh_pads() {
     auto& p = m_pads[0];
     std::uint8_t analog[4];
+
     p.connected = switch_read_pad(0, &p.buttons, analog) != 0;
-    p.right_x = analog[0]; p.right_y = analog[1];
-    p.left_x = analog[2]; p.left_y = analog[3];
+    p.right_x = analog[0];
+    p.right_y = analog[1];
+    p.left_x = analog[2];
+    p.left_y = analog[3];
+    g_held_back &= static_cast<std::uint16_t>(~p.buttons);
+    p.buttons |= g_held_back;
+
+    // Plus and Minus together open the port's menu, and the game does not see them.
+    if (m_menu_chord_on) {
+        p.buttons = m_menu_chord[0].filter(p.buttons, SDL_GetTicksNS());
+    }
 }
-// Rumble (Going Commando's, or a mod's), the mouse and the gyro options: the Switch port has none of them.
+
+void Input::update() {
+    refresh_pads();
+
+    auto& p = m_pads[0];
+
+    // The pressure of each button, from whether it is held.
+    for (unsigned bit = 0; bit < 16; ++bit) {
+        const auto button = static_cast<Button>(1u << bit);
+
+        p.set(button, p.held(button));
+    }
+
+    if (m_devices.empty()) {
+        m_devices.push_back(kPad);
+    }
+
+    ++m_km.tick;
+    m_km.focused = true;
+}
+
+void Input::taps_read(int port) { m_menu_chord[static_cast<std::size_t>(port)].read(); }
+
+void Input::set_menu_chord(bool on) {
+    if (on != m_menu_chord_on) {
+        m_menu_chord_on = on;
+        m_menu_chord = {};
+    }
+}
+
+bool Input::take_menu_chord() { return m_menu_chord[0].take_fired(); }
+
+void Input::hold_back_held() {
+    std::uint16_t buttons = 0xFFFF;
+    std::uint8_t analog[4];
+
+    m_menu_chord[0].reset();
+    switch_read_pad(0, &buttons, analog);
+    g_held_back = static_cast<std::uint16_t>(~buttons);
+}
+
+// Rumble, the mouse, typing, the gyro and the choice of controllers: the Switch port has none.
 void Input::set_motors(int, const MotorCommand&) {}
 void Input::set_extra_motors(const void*, int, const MotorCommand&) {}
 void Input::drop_extra_motors(const void*) {}
+MotorCommand Input::motors_now(int) const { return {}; }
+void Input::stop_rumble() {}
 void Input::mouse_rate(float& vx, float& vy) const { vx = vy = 0.0f; }
 void Input::pull_raw_mouse() {}
 void Input::set_gyro_options(const GyroOptions&) {}
+void Input::set_typing(bool on) { m_typing = on; }
+int Input::take_typed(std::uint32_t*, int) { return 0; }
+void Input::set_captured(bool) {}
+void Input::begin_capture() {}
+void Input::end_capture() {}
+void Input::poll_capture() {}
+PadInputs Input::read_device(std::size_t) const { return {}; }
+SDL_Gamepad* Input::gamepad(int) const { return nullptr; }
+bool Input::take_devices_changed() { return false; }
 void Input::set_bindings(const std::array<Bindings, kPadPorts>& bindings) { m_bindings = bindings; }
 void Input::set_players(const Players& players) { m_players = players; }
-bool Input::take_devices_changed() { return false; }
-void Input::update() {
-    auto& p = m_pads[0];
-    std::uint8_t analog[4];
-    p.connected = switch_read_pad(0, &p.buttons, analog) != 0;
-    p.right_x = analog[0]; p.right_y = analog[1];
-    p.left_x = analog[2]; p.left_y = analog[3];
-    for (unsigned bit = 0; bit < 16; ++bit) {
-        auto button = static_cast<Button>(1u << bit);
-        p.set(button, p.held(button));
-    }
-    m_km.focused = true;
+void Input::set_ports(int count) { m_ports = std::clamp(count, 1, kPadPorts); }
+void Input::set_local_players(int count) { m_local_players = std::clamp(count, 1, m_ports); }
+
+PlayerInput Input::player_input(int port) const {
+    return port == 0 ? PlayerInput::Controller : PlayerInput::None;
 }
+
+const Device* Input::controller(int port) const { 
+    return port == 0 && m_pads[0].connected ? &kPad : nullptr;
+}
+
+// ---- The events ----
+
 int run_pumped(int (*program)(void*), void* arg) { return program(arg); }
 // The Switch's applet loop runs in poll_event: nothing to read without taking events.
 void pump_events() {}
+
+namespace {
+
+// The program's event watches (SDL_AddEventWatch, platform/sdl.h). Theirs to add and remove on any
+// thread; called on the main one.
+struct EventWatch {
+    SDL3_EventWatch call;
+    void* user;
+};
+
+std::mutex g_watch_mutex;
+std::vector<EventWatch> g_watches;
+std::uint16_t g_watched_pad = 0xFFFF;  // The pad as poll_event last saw it, a pressed button 0.
+const SDL_threadID g_main_thread = SDL_ThreadID();  // Static initialisation runs on the main thread.
+
+// Tells the watches of an event of `type`.
+void tell_watches(Uint32 type) {
+    std::vector<EventWatch> watches;
+
+    {
+        const std::lock_guard lock(g_watch_mutex);
+        watches = g_watches;
+    }
+
+    for (const EventWatch& watch : watches) {
+        SDL_Event event{};
+
+        event.type = type;
+        watch.call(watch.user, &event);
+    }
+}
+
+// Tells the watches of a press on the pad since the last call.
+void watch_pad() {
+    std::uint16_t buttons = 0xFFFF;
+    std::uint8_t analog[4];
+
+    switch_read_pad(0, &buttons, analog);
+
+    if ((g_watched_pad & ~buttons & 0xFFFF) != 0) {
+        tell_watches(SDL_EVENT_GAMEPAD_BUTTON_DOWN);
+    }
+
+    g_watched_pad = buttons;
+}
+
+}  // namespace
+
 bool poll_event(SDL_Event& event) {
     // appletMainLoop runs the applet hooks (the clocks' focus watch) on this thread; the clocks'
     // minute log runs here too, so both stay on one thread.
-    if (!appletMainLoop()) { event.type = SDL_EVENT_QUIT; return true; }
+    if (!appletMainLoop()) {
+        event.type = SDL_EVENT_QUIT;
+        return true;
+    }
+
     switch_clocks::tick();
-    if (switch_clocks::take_unexpected()) { event.type = SDL_EVENT_QUIT; return true; }
+
+    if (switch_clocks::take_unexpected()) {
+        event.type = SDL_EVENT_QUIT;
+        return true;
+    }
+
     SDL2_Event input;
-    if (!SDL_PollEvent(&input)) return false;
+
+    if (!SDL_PollEvent(&input)) {
+        watch_pad();
+        return false;
+    }
+
     event.type = 0;
-    if (input.type == SDL_QUIT) event.type = SDL_EVENT_QUIT;
+
+    if (input.type == SDL_QUIT) {
+        event.type = SDL_EVENT_QUIT;
+    }
+
     if (input.type == SDL_KEYDOWN) {
         event.key = SDL_KeyboardEvent{};
         event.key.type = SDL_EVENT_KEY_DOWN;
@@ -342,16 +401,61 @@ bool poll_event(SDL_Event& event) {
         event.key.down = true;
         event.key.repeat = input.key.repeat != 0;
     }
+
     if (input.type == SDL_WINDOWEVENT) {
         switch (input.window.event) {
             case SDL_WINDOWEVENT_SIZE_CHANGED:
                 event.window = {SDL_EVENT_WINDOW_RESIZED, input.window.data1, input.window.data2};
                 break;
-            case SDL_WINDOWEVENT_FOCUS_LOST: event.type = SDL_EVENT_WINDOW_FOCUS_LOST; break;
-            case SDL_WINDOWEVENT_FOCUS_GAINED: event.type = SDL_EVENT_WINDOW_FOCUS_GAINED; break;
-            default: break;
+            case SDL_WINDOWEVENT_FOCUS_LOST:
+                event.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+                break;
+            case SDL_WINDOWEVENT_FOCUS_GAINED:
+                event.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+                break;
+            default:
+                break;
         }
     }
+
     return true;
 }
-} // namespace openrac::platform
+
+}  // namespace openrac::platform
+
+bool SDL_AddEventWatch(SDL3_EventWatch watch, void* user) {
+    const std::lock_guard lock(openrac::platform::g_watch_mutex);
+
+    openrac::platform::g_watches.push_back({watch, user});
+    return true;
+}
+
+void SDL_RemoveEventWatch(SDL3_EventWatch watch, void* user) {
+    const std::lock_guard lock(openrac::platform::g_watch_mutex);
+
+    std::erase_if(openrac::platform::g_watches, [&](const auto& one) {
+        return one.call == watch && one.user == user;
+    });
+}
+
+bool SDL_IsMainThread() { return SDL_ThreadID() == openrac::platform::g_main_thread; }
+
+bool SDL_SetCurrentThreadPriority(SDL_ThreadPriority priority) {
+    if (priority != SDL_THREAD_PRIORITY_TIME_CRITICAL) {
+        return SDL_SetThreadPriority(priority) == 0;
+    }
+
+    // A thread starts on its creator's core and stays there, in turns with it: a new one would wait
+    // for the game's tick to end. Any core of the process, the highest first (the render worker
+    // takes the lowest), and one priority ahead of the others (0x2C), which it then interrupts.
+    u64 allowed = 0;
+
+    if (R_FAILED(svcGetInfo(&allowed, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0)) || allowed == 0) {
+        return false;
+    }
+
+    const s32 highest = 63 - std::countl_zero(allowed);
+
+    return R_SUCCEEDED(svcSetThreadCoreMask(CUR_THREAD_HANDLE, highest, static_cast<u32>(allowed)))
+           && R_SUCCEEDED(svcSetThreadPriority(CUR_THREAD_HANDLE, 0x2B));
+}

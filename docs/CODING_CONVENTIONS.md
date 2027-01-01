@@ -101,7 +101,7 @@ what to do instead.
 | The C-boundary wrapper that catches everything (13.4) | landed with P2-08: `c_boundary::call` in `common/c_boundary.h` | use it |
 | `common/env.h`, the table of `OPENRAC_*` variables (16) | landed with P1-03; its C entry point, `openrac/host_env.h`, with P2-19 | use it |
 | `host::GameProfile`, one per game version (15) | P2-03 (rac1), P3-02 (all) | per-game knowledge in `port/game/<id>/`; nothing new in shared code |
-| The `scene` module and `renderer/ui` (9.1) | `scene/` landed with P2-02: `openrac_scene`, and `openrac_scene_renderer` as its one exception to 9.1 ([scene/README.md](../port/scene/README.md)), in the namespace `openrac::scene`; `renderer/ui` landed with P2-06 | new scene code in `scene/`, overlay drawing in `renderer/ui` |
+| The `scene` module and `polaris/features/ui` (9.1) | `polaris/features/scene/` landed with P2-02: `openrac_scene`, and `openrac_scene_renderer` as its one exception to 9.1 ([polaris/features/scene/README.md](../port/polaris/features/scene/README.md)), in the namespace `openrac::scene`; `polaris/features/ui` landed with P2-06 | new scene code in `polaris/features/scene/`, overlay drawing in `polaris/features/ui` |
 
 ---
 
@@ -111,10 +111,10 @@ what to do instead.
 |---|---|---|---|
 | clang-format, [`port/.clang-format`](../port/.clang-format) | layout (section 5) | your editor; CI on new files and changed lines | new C++ files and changed lines: yes (24.4) |
 | [`tools/cpp_style.py`](../tools/cpp_style.py) | clang-format, then the blank lines around control blocks (5.4); with `--comments`, the control blocks with no comment above them (6.2) | you, on the files you touch; CI ("Port conventions"), report only | no: reported, not failing yet (5.6) |
-| [`tools/conventions/check_conventions.py`](../port/tools/conventions/README.md) | licence lines, tabs, dashes, issue or pull request numbers (6.7), `std::jthread` (11.6.7), and `getenv` of an `OPENRAC_*` variable outside `common/env.cpp` and `runtime/host_env.cpp` (16), everywhere; on new C++ files: `static` at namespace scope, raw `new`/`delete`/`malloc`/`free`, `using namespace` in headers, `extern "C"` outside contract files, console output outside tests and `main` | CI ("Port conventions"), and you before you commit | yes |
+| [`tools/conventions/check_conventions.py`](../port/tools/conventions/README.md) | licence lines, tabs, dashes, issue or pull request numbers (6.7), `std::jthread` (11.6.7), and `getenv` of an `OPENRAC_*` variable outside `common/env.cpp` and `runtime/host_env.cpp` (16), everywhere; on new C++ files: `static` at namespace scope, raw `new`/`delete`/`malloc`/`free`, `using namespace` in headers, `extern "C"` outside contract files, console output outside tests and `main`, `get_` names (8.3), `auto` numbers (10.5), hexadecimal case and `'` separators (10.3), log message style (17.3); on added and changed C and C++ lines: commented-out code outside a hidden block (6.1); on lines added to `.md`, `.py` and CMake files: dashes | CI ("Port conventions"), and you before you commit | yes |
 | clang-tidy, [`port/.clang-tidy`](../port/.clang-tidy) | naming, ownership, function size, `else` after `return`, missing `override`, nested ternaries, `goto` | you, on the C++ files you touch (it needs a configured build) | not in CI; new code has zero findings |
 | The compiler, `openrac_warnings` (`port/cmake/Warnings.cmake`) | `-Wall -Wextra -Wshadow`, and for C++ `-Wpedantic -Wconversion` | every build | no new warning is accepted in review |
-| [`tools/dup_check.py`](../tools/dup_check.py) | repeated code: a run of 60 or more tokens found twice in the C and C++ under `port/` and `sdk/`, outside tests; today's copies are the baseline (22.6) | you, before you commit; CI ("Port conventions"), report only | no: reported, not failing yet |
+| [`tools/dup_check.py`](../tools/dup_check.py) | repeated code: a run of 60 or more tokens found twice in the C and C++ under `port/` and `sdk/`, outside tests; today's copies are the baseline (22.6) | you, before you commit; CI ("Repeated code") | yes, on a pull request: a new copy fails |
 | [`tools/layering/layering.py`](../port/tools/layering/README.md) | includes against the layers and allowed edges of section 18; today's violations are listed exceptions | CI ("Port layering"), and you before you commit | yes: it exits 1 on a new violation |
 | ctest, the Python tests | behaviour | every build, CI | yes |
 
@@ -127,12 +127,12 @@ From the top of OpenRAC:
 
 ```sh
 # Layout: apply it to each file you change, then check it (prints nothing when clean).
-clang-format -i port/renderer/textures/texture.cpp
-clang-format --dry-run -Werror port/renderer/textures/texture.cpp
+clang-format -i port/polaris/assets/textures/texture.cpp
+clang-format --dry-run -Werror port/polaris/assets/textures/texture.cpp
 
 # Layout and the blank lines of 5.4 in one pass (--fix writes them; the bare form only checks).
-python3 tools/cpp_style.py --fix port/renderer/textures/texture.cpp
-python3 tools/cpp_style.py port/renderer/textures/texture.cpp
+python3 tools/cpp_style.py --fix port/polaris/assets/textures/texture.cpp
+python3 tools/cpp_style.py port/polaris/assets/textures/texture.cpp
 
 # The countable rules, on every file and on what you added since master.
 python3 port/tools/conventions/check_conventions.py --since origin/master --touched
@@ -144,7 +144,7 @@ python3 tools/dup_check.py
 python3 port/tools/layering/layering.py
 
 # Naming and ownership on the C++ you changed (needs port/build/release configured).
-clang-tidy -p port/build/release port/renderer/textures/texture.cpp
+clang-tidy -p port/build/release port/polaris/assets/textures/texture.cpp
 ```
 
 ---
@@ -351,9 +351,9 @@ python3 tools/cpp_style.py --trees          # the folders it covers
 ```
 
 It runs clang-format with [`port/.clang-format`](../port/.clang-format), then adds the blank lines of
-5.4. It covers the C++ under `port/` and `sdk/`: `.cpp`, `.cc`, `.hpp`, `.inl` and `.h`. It never
-touches `games/`, a game's hand C, generated files, `.c` and `.mm` files (left to clang-format
-itself), or a region fenced with `// clang-format off` (5.5). It never rewraps or rewrites a
+5.4. It covers the C++ under `port/` and `sdk/` (`.cpp`, `.cc`, `.hpp`, `.inl`, `.h` and `.mm`) and
+the port's own C of 1.1. It never touches `games/`, a game's hand C, generated files, or a region
+fenced with `// clang-format off` (5.5). It never rewraps or rewrites a
 comment. CI runs it as a report on every push and pull request; it does not fail the build yet
 (24.4). `--comments` lists what 6.2 asks for and never fails.
 
@@ -378,6 +378,22 @@ a formatting pass of its own (24.4), decided on its own, not a side effect of a 
 
 Nothing else: no `/** */`, no `///`, no `/*!`, no Doxygen tags, no `#if 0`, no commented-out code
 (git keeps it). The port has always documented with `//`, and this keeps one form.
+
+One exception: code hidden on purpose for a short time, that someone comes back to soon. For
+example, a patch for the stable release that must ship without a feature develop already has.
+Such code sits in a hidden block, each of its lines behind `// `:
+
+```cpp
+// hidden: The map key waits for the next release; the stable patch ships without it.
+// if (hit(SId::Map, key)) {
+//     open_map();
+// }
+// hidden end
+```
+
+The first line says why it is hidden and when it comes back. `check_conventions.py` reports
+commented-out code outside a hidden block, and a hidden block with no reason or no end. Bring the
+code back, or delete it, as soon as the reason is gone.
 
 A comment starts with `// ` (two slashes and a space). Above a line it is a complete sentence:
 capital letter, full stop. Trailing labels are the exception (6.8).
@@ -758,18 +774,19 @@ They share a name.
 | `runtime/` | `openrac::runtime` | `openrac_runtime` | exists |
 | `platform/` | `openrac::platform` | `openrac_platform` | exists |
 | `assets/` | `openrac::assets` (`::disc`, `::rac1` for subdirectories) | `openrac_assets` | exists |
-| `audio/`, `media/` | `openrac::audio`, `openrac::media` | `openrac_audio`, `openrac_media` | exist |
-| `renderer/` | `openrac::renderer` (`::world` for `world/`) | `openrac_renderer` | exists, with `renderer/ui/` |
-| `renderer/vulkan/` | `openrac::vkgl` | `openrac_renderer_vulkan` | exists |
-| `scene/` | `openrac::scene` | `openrac_scene` | exists (with `openrac_scene_renderer`, its GPU library) |
-| `enhanced/` | `openrac::lighting` | `openrac_enhanced` | exists |
+| `taunter/` | `openrac::taunter`; what moved in keeps its own (`openrac::audio` in `library/` and `sequencer/pitch.h`, `openrac::assets` in `formats/`) | `openrac_taunter`, `openrac_taunter_formats`, `openrac_taunter_output` | exists |
+| `media/` | `openrac::media` | `openrac_media` | exists |
+| `polaris/` | `openrac::renderer` (`::gpu`, `::world` for those folders) | `openrac_renderer` | exists, with the modules below in it |
+| `polaris/backends/vulkan/` | `openrac::vk` | `openrac_renderer_vulkan` | exists |
+| `polaris/features/scene/` | `openrac::scene` | `openrac_scene` | exists (with `openrac_scene_renderer`, its GPU library) |
+| `polaris/enhanced/` | `openrac::lighting` | `openrac_enhanced` | exists |
 | `game/common/` | `openrac::host` once P3-02 makes the target; until then new code uses the namespace of the files beside it (`openrac::frontend`, `openrac::program`, `openrac::mods`), so one directory never mixes two | `openrac_host` | arriving with P3-02 |
 | `game/<game>/` | `openrac::game::<game>` (`openrac::game::rac1`) | `openrac_game_<id>` | C today; C++ with the profiles (P2-03) |
 | `viewer/`, `extract/` | `openrac::viewer`, `openrac::extract` | the programs | exist |
 
 A subdirectory of a module may have a namespace of its own, named for the subdirectory
 (`openrac::assets::disc` for `assets/disc/`). A namespace that differs from its directory today
-(`openrac::gl` in `renderer/gl/gl.h`, `openrac::lighting` in `enhanced/`) keeps its name until its
+(`openrac::vk` in `polaris/backends/vulkan/`, `openrac::lighting` in `polaris/enhanced/`) keeps its name until its
 module's package renames it as a `refactor(port)` commit of its own; new code in such a directory
 uses the namespace the directory already uses.
 
@@ -845,9 +862,11 @@ Include what the file itself uses, directly. The tool groups and sorts them; the
 line between each:
 
 1. The file's own header (a `.cpp` only).
-2. The standard library and the C library, in angle brackets: `<array>`, `<cstdint>`.
+2. The standard library, the C library and the operating system's headers, in angle brackets:
+   `<array>`, `<cstdint>`, `<sys/mman.h>`, `<windows.h>`. `<windows.h>` comes first in the group,
+   since `<psapi.h>` and `<dbghelp.h>` use its types without including it.
 3. SDL3: `<SDL3/SDL.h>`.
-4. The port's own headers, in double quotes, written from `port/`: `"renderer/gl/gl.h"`,
+4. The port's own headers, in double quotes, written from `port/`: `"polaris/gpu/device.h"`,
    `"common/log.h"`. The C contracts as `"openrac/guest.h"`.
 5. Other third-party headers in angle brackets with a directory (`<vulkan/vulkan.h>`): the tool
    puts them last. One without a directory (`<imgui.h>`) looks like a standard header to the tool
@@ -1200,10 +1219,9 @@ They stay C.
 | `game_lib.h` | `port/game/common/include/openrac/` | the library replacements the games call (`libraries.tsv` binds them) |
 | `script_binding.h` | `port/game/common/include/openrac/` | a game's binding for script mods |
 | `sound_engine.h` | `port/game/common/include/openrac/` | the sound engine the games' C drives |
-| `asm_part.h` | `port/game/common/include/openrac/` | between a game built without the disc and its part built from the disc later (`tools/asm_part.py`) |
 | `frame.h` | `port/game/common/include/openrac/` | the native frame recorder, as a game's host C feeds it ([FRAME_RECORDER.md](port/FRAME_RECORDER.md)) |
 | `material.h` | `port/game/common/include/openrac/` | a native material: how a draw of the world's effects blends, tests alpha and depth, and writes |
-| `mp_ui.h` | `port/game/common/include/openrac/` | the native multiplayer screens (`port/mpui`) as the games' C uses them |
+| `mp_ui.h` | `port/game/common/include/openrac/` | what a server describes for the multiplayer menus, and the touch, the clipboard and the input they share, as the games' C uses them |
 | `picture.h` | `port/game/common/include/openrac/` | what a game's host C says about the picture its display lists make |
 | `pose_anim.h` | `port/game/common/include/openrac/` | what a posed moby's animation does at a pose, on plain numbers so a test runs it without the game |
 | `ui.h`, `ui_item.h` | `port/game/common/include/openrac/` | the 2D layer every game shares (`port/ui`), and its quads as the game's data alone |
@@ -1237,7 +1255,7 @@ them, the rest of the page does.
   - `game/common`: `fixes.cpp`, `frontend.cpp`, `frontend/world.cpp`, `main.cpp`, `mods.cpp`,
     `mod_scripts.cpp`, `program/levels.cpp`, `program/sound.cpp`;
   - `platform`: `window.cpp`;
-  - `renderer/vulkan`: `pipelines/builtin_shader_package.cpp` and `pipelines/empty_shader_package.cpp`
+  - `polaris/backends/vulkan`: `pipelines/builtin_shader_package.cpp` and `pipelines/empty_shader_package.cpp`
     (`openrac_shader_package`).
 - C++ never includes a header hostgen generates. What it needs from the game comes through a
   contract.
@@ -1325,7 +1343,7 @@ reads `~`).
 The modules form layers. A module includes and links only modules at or below its own layer:
 
 ```
-common, sdk  <  runtime  <  platform, assets, audio, media, mpui  <  renderer (gl, vulkan, world), materials
+common, sdk  <  runtime  <  platform, assets, taunter, media, mpui  <  renderer (gl, vulkan, world), materials
              <  scene  <  enhanced  <  host (game/common), ui  <  game/<id>
              <  apps (viewer, extract, tools, android, ios, tests)
 ```
@@ -1333,10 +1351,10 @@ common, sdk  <  runtime  <  platform, assets, audio, media, mpui  <  renderer (g
 - Lower never includes higher.
 - Modules on one layer do not include each other unless the checker's allow-list names the edge.
 - `enhanced` plugs into `renderer` and `scene` through interfaces those modules own and it
-  registers with; `renderer` never includes `enhanced/`.
+  registers with; `renderer` never includes `polaris/enhanced/`.
 - Apps depend on libraries, never the other way round.
-- A third-party library belongs to one module (4.5): SDL3 to `platform` (and the program), the
-  graphics APIs to `renderer`, Luau to the host's script mods.
+- A third-party library belongs to one module (4.5): SDL3 to `platform` (and the program), and
+  to `taunter` for the sound's device, the graphics APIs to `renderer`, Luau to the host's script mods.
 
 The layering checker ([`port/tools/layering/`](../port/tools/layering/README.md)) reads every include,
 fails on an edge the diagram does not allow, and lists today's violations as known exceptions to be
@@ -1489,7 +1507,9 @@ The copies that existed when it arrived are listed in
 [`tools/dup_check_baseline.tsv`](../tools/dup_check_baseline.tsv); it reports only new ones. A
 new copy is merged (22.1) before review, or, when two pieces of code look alike by accident (two
 tables, two unrelated parsers of the same format), added to the baseline with the reason in the
-same commit.
+same commit. CI fails a pull request with a new copy. The baseline otherwise only shrinks: a line
+whose copy is gone is dropped (the tool lists it), and each module's pass removes its copies or
+gives the reason of each line that stays.
 
 ---
 
@@ -1532,7 +1552,7 @@ over the tree (the restructure's rules in [PROGRESS.md](restructure/PROGRESS.md)
 | From | To | When |
 |---|---|---|
 | `static` at namespace scope | anonymous namespace | when a file is restructured, in a `refactor(port)` commit |
-| file-global `g` state | a state object (11.4) | one module per package: `renderer/vulkan` with P3-03, the rest as each module is restructured |
+| file-global `g` state | a state object (11.4) | one module per package: `polaris/backends/vulkan` with P3-03, the rest as each module is restructured |
 | `getenv` | `common/env.h` | done (P1-03 to P2-38); only a test reads one directly (`GETENV_EXCEPTIONS`) |
 | `extern "C"` outside contract files, no catch-all | the contract's file, the wrapper | P2-08 made the wrapper; the sites move with their module's pass (14.3) |
 | game-id branches and addresses in shared code | `GameProfile` | P2-03, P3-02 |
@@ -1602,7 +1622,8 @@ line reads yes.
    fewer?
 10. Zero em or en dashes? (`git diff -U0 | perl -CSD -ne 'print if /\x{2014}|\x{2013}/'`)
 11. Zero banned words from 6.7? (`git diff -U0 | grep -niE 'furthermore|moreover|additionally|robust|comprehensive|seamless|simply|basically|ensure|utilize|leverage'`)
-12. Zero comments that restate their line; no `TODO` without what and why, no dates or author names?
+12. Zero comments that restate their line; no `TODO` without what and why, no dates or author names;
+    no commented-out code outside a hidden block (6.1)?
 13. Every comment you did not break is byte for byte unchanged?
 14. A new module has its README with the sections of 7.7, and the docs that describe what you moved
     are updated?

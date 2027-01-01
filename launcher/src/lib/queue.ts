@@ -1,9 +1,11 @@
 // The job queue's rules, without Svelte or Tauri so they can be tested:
 // jobs run one at a time in the order they were asked for (two builds never
-// share the build container or a game's folder), and the Rust side's events
+// share the build container or a game's folder), except a game, which runs
+// beside the other games' jobs (mayRunBeside), and the Rust side's events
 // are matched to jobs by id, including events that arrive before the call
 // that started the job has returned.
 import type { JobEvent, Scope } from "./api";
+import { PLAY_ACTIONS } from "./reports";
 
 export type JobState = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
@@ -41,6 +43,32 @@ export type ActionGroups = readonly (readonly string[])[];
 
 const sameScope = (a: Scope, b: Scope) =>
   a.kind === b.kind && (a.kind === "repository" || (b.kind === "version" && a.key === b.key));
+
+type Asked = Pick<Job, "scope" | "actionId">;
+
+const isPlay = (job: Pick<Job, "actionId">) => PLAY_ACTIONS.includes(job.actionId);
+
+/** What starting a game runs: its mods put together (a second or two, in its own folder), then it. */
+export const startsGame = (job: Pick<Job, "actionId">) =>
+  isPlay(job) || job.actionId === "overrides-stack";
+
+/** The game a job works on ("rac3"), or null for one of the whole checkout. */
+function gameOf(job: Asked): string | null {
+  if (job.scope.kind === "version") return job.scope.key.split("/")[0] ?? null;
+
+  return job.actionId.startsWith("install:") ? job.actionId.slice("install:".length) : null;
+}
+
+/** Whether A and B may run at once: a game (or its mods being put together) beside a job of another
+ *  game, whose files it does not use. Two games never do, nor a game and a Rebuild, which deletes
+ *  the build folder every game's program is in. */
+export function mayRunBeside(a: Asked, b: Asked): boolean {
+  if (startsGame(a) === startsGame(b)) return false;
+  if (a.actionId === "port-rebuild" || b.actionId === "port-rebuild") return false;
+  const [one, other] = [gameOf(a), gameOf(b)];
+
+  return one !== null && other !== null && one !== other;
+}
 
 /** Older lines are dropped past this many, so a chatty build cannot exhaust memory. */
 export const MAX_LINES = 5000;
@@ -100,20 +128,40 @@ export class Queue {
     );
   }
 
+  /** The running job to show: the work, when a game runs beside it. */
   running(): Job | undefined {
-    return this.jobs.find((j) => j.state === "running");
+    const running = this.jobs.filter((j) => j.state === "running");
+
+    return running.find((j) => !isPlay(j)) ?? running[0];
   }
 
-  /** The job to start now: the oldest queued one, if nothing runs. */
+  /** The job to start now: the oldest queued one that may run beside every running job. It passes
+   *  only the queued jobs it may run beside too, so a game never starts before its own build. */
   next(): Job | undefined {
-    if (this.running()) return undefined;
+    const before = this.jobs.filter((j) => j.state === "running");
 
-    return this.jobs.find((j) => j.state === "queued");
+    for (const job of this.jobs) {
+      if (job.state !== "queued") continue;
+      // The lighting is baked on the graphics card: it does not begin under a game being played.
+      const bakes = job.actionId === "probe-bake" && before.some((j) => isPlay(j));
+
+      if (!bakes && before.every((other) => mayRunBeside(job, other))) return job;
+      before.push(job);
+    }
+
+    return undefined;
   }
 
   /** Jobs not finished: running and queued. */
   pending(): number {
     return this.jobs.filter((j) => j.state === "queued" || j.state === "running").length;
+  }
+
+  /** Those of them that set a game up: not a game's start, which needs no background service. */
+  pendingSetUp(): number {
+    return this.jobs.filter(
+      (j) => (j.state === "queued" || j.state === "running") && !startsGame(j),
+    ).length;
   }
 
   started(job: Job, id: number, command: string, now = Date.now()) {

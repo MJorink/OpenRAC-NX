@@ -1,8 +1,9 @@
 # Keyboard, mouse and gyro
 
-Ratchet & Clank (PAL v2, PAL v1, NTSC-U, NTSC-J) and Going Commando (NTSC-U,
-NTSC-U v2, PAL) work with a keyboard and mouse out of the box. It is built into
-the port and always on. (R&C PAL v1 and NTSC-J are not tested on a disc yet.)
+Ratchet & Clank (PAL v2, PAL v1, NTSC-U, NTSC-J), Going Commando (NTSC-U,
+NTSC-U v2, PAL), Up Your Arsenal (PAL, NTSC-U) and Size Matters (NTSC-U) work
+with a keyboard and mouse out of the box. It is built into the port and always
+on. (R&C PAL v1 and NTSC-J are not tested on a disc yet.)
 
 ## Gamepad or keyboard
 
@@ -12,6 +13,8 @@ use them, and back when you touch the pad.
 - **To keyboard and mouse:** a game key, a mouse button, the wheel, or a real
   mouse move.
 - **Back to the pad:** a button, a stick or trigger past half way, or a touch.
+- **Both at once:** it stays on keyboard and mouse after a few switches, until
+  they rest for a second.
 - **Never:** F1 to F12, Alt, system keys, a repeating key.
 
 The switch only picks the icons and the menu cursor. In play both always work
@@ -35,8 +38,29 @@ set *Button icons* to *Always keys* or *Always gamepad*.
 - In rac1's turrets (Batalia, Gaspar, Hoven) the mouse aims the turret
   directly, by the same angle for each pixel, within the turret's own range.
   The keys and a pad's left stick aim it as before.
+- In Up Your Arsenal the mouse turns the camera behind Ratchet and the
+  free-look camera (first person and lock-strafe) directly too. In
+  multiplayer it turns the first local player's camera the same way, in all
+  three camera modes.
+- In UYA multiplayer keys 1 to 8 take the weapons in the order of the match's
+  Quick Select ring (N60, Gravity Bomb, Rocket, Lava Gun, Blitz, Mine, Flux,
+  Morph-o-Ray). The wheel steps round that ring to the next weapon you have.
+  The keys use the game's own equip by weapon id, as the Horizon server's
+  patch does, so no ring opens.
+- In UYA's vehicles and turrets the mouse aims or looks directly too, in single
+  player and in a match: the turret, the Hovership with its gunner, and the
+  camera of the Turboslider's driver. That camera goes back behind the car when
+  the mouse rests. Only single player's Hovership keeps the stick: it steers at
+  the game's own speed and stops where the mouse points.
+- In Size Matters the mouse turns the camera behind Ratchet and his own view
+  (looking around and the weapons that aim from far) directly too, whatever the
+  game's own invert options say: those are the stick's. The game steps its cameras
+  30 times a second.
 - Other cameras (scenes, GC's ship and vehicles) get the mouse as the right
   stick. A pad's right stick always wins.
+- With the *Mirrored Levels* cheat on (GC and UYA), the mouse still turns the
+  view the way it moves. The game flips the picture but not the camera's turn,
+  so the mouse and the gyro turn the other way round there.
 
 ## Gyro
 
@@ -77,27 +101,106 @@ follow camera.
 | First person | V, back side button | L1 |
 | R2 | R, front side button | R2 |
 | Map, pause | Tab or M, Escape or P | Select, Start |
-| Camera behind Ratchet | Q | none |
+| Camera behind Ratchet | Q | none (Size Matters: a tap of L1) |
 | Weapon 1 to 8, next, previous (on foot) | 1 to 8, wheel | none |
 | GC: Last weapon (on foot) | none (Modern preset: X) | none: takes the item held before the one in hand |
 | GC: Dodge (on foot) | none (Modern preset: Left Shift) | L2 with the stick and Cross: a flip the way you move, back when you stand still |
 
-In menus: arrows, WASD or the wheel move; Enter or left click confirm;
+In Deadlocked the menus' direction keys (the arrows) are also the d-pad in play,
+which gives the combat bots their orders. A key that does something else in play
+does not count: with the *Arrow keys* preset, bind Up, Down, Left and Right to
+other keys.
+
+In menus: arrows, WASD or the wheel move; Page Up and Page Down change the page
+(L2 and R2); Enter or left click confirm;
 Escape, Backspace or right click go back; E is Circle. Space, Enter or Escape
-skip scenes. A key held while the game changes screen is ignored until you let
+skip scenes and movies, and leave a title screen that says "Press START". A key held while the game changes screen is ignored until you let
 it go.
+
+**Typing:** while UYA's on-screen keyboard is up you type on your own. Letters
+are letters there (E is not Circle), Backspace deletes, Enter is done, Escape
+cancels, and the icons on it name those keys. A click presses the key under the
+cursor.
 
 **Clicking in menus:** the item under the cursor gets selected, a click
 confirms it, and a click next to the items does nothing. This works for lists,
 grids, vendors, the Quick Select ring, button icons with text ("Exit", "Yes")
 and the map (drag to move, wheel to zoom). *Mouse in menus* turns it off.
 
+In UYA's vehicles W and S are the gas and the reverse of the Turboslider, and
+Space makes it slide. Space and Crouch take the Hovership up and down. Clank, and
+Qwark without a gun, punch with Fire too.
+
+In UYA's pause menu you can click list rows, *Yes* and *No*, the page keys at the
+sides, and drag the sliders. On the weapons, gadgets, Quick Select and items
+pages the picture under the cursor gets selected and a click takes it; a click on
+the Quick Select ring picks the slot to fill. At a vendor a click brings an item
+to the middle, a click on the middle one buys it, and the wheel steps through
+them.
+
+In Size Matters the row under the cursor gets selected in every list (the main
+menu, the pause menu, the options, the vendor), and so does the picture under it
+on the weapons, gadgets and Quick Select pages; a click takes it, and on the
+Quick Select page a click on a slot picks the one to fill. Under Multiplayer
+Game, Join Game takes the room's code from the keyboard, typed or pasted; Enter
+joins and Escape goes back. The game's texts write L1, R1, L2, R2, Start and
+Select as words, which stay; the four round buttons are drawn as your keys.
+
+## Up Your Arsenal multiplayer
+
+- **Crouch, strafe and first person.** In lock-strafe and first person mode the
+  game puts crouch on R2 and first person on L2, so the keys press those there.
+  You always strafe in these modes, so the Strafe key does nothing.
+- **Weapons.** After the wrench, any weapon key or the wheel brings a weapon back.
+  With two weapons the wheel swaps them.
+- **Health.** The camera key (Q) shows your health (L3). A match has no camera
+  reset.
+- **Aiming.** The mouse is not pulled towards targets. A scope slows the mouse as
+  it slows the stick.
+- **Vehicles.** The mouse steers the Hovership, aims for its gunner and looks
+  around from the Turboslider. The driver's guns fire where the car points. R
+  changes seats.
+- **Respawn map.** WASD or the mouse picks the place, a click respawns.
+- **After a pause.** A movement key you still hold keeps working.
+
+## Online rooms that take no keyboard or touch
+
+In UYA and Deadlocked the host picks which devices a room takes: *All*, *Pads and
+touch*, or *Keyboard and mouse only*. A device the room does not take cannot
+play its match:
+
+- The keys, the mouse and the team ping key do nothing in the match, for both
+  players of a split screen. The controller's gyro still aims. The cursor is free
+  and the icons are the pad's.
+- The on-screen pad shows only its options button, and the team ping swipe is off.
+- The first press of such a device tells you so in the chat, once a match.
+- The port's menu, the online menus and the chat still take every device.
+- The player's card keeps the controller, so a key pressed by mistake no longer
+  puts you out of the room.
+
+The server names the devices when you enter (`PARTY_RULES` in
+[MP_PROTOCOL.md](../../port/game/rac3-pal/docs/MP_PROTOCOL.md#room-policy-and-moderation)).
+An older server does not, and then nothing is blocked.
+
 ## Key icons
 
 While you use the keyboard and mouse, the game's button icons show your keys
-instead, drawn in the game's own style and sharp at 4K. On the pad the PS2
+instead, drawn in the game's own style and sharp at 4K. Letters and digits
+come from the game's own font (the one without a gradient), and so do the signs
+it has (`- = + / \ ; , . '`); other signs, arrows and the mouse are drawn by the
+port in the same style. Every icon is centred on its
+key, and all key names (SPACE, SHIFT, ESC) are one size. On the pad the PS2
 icons come back. Only the font picture changes. *Key icons on screen* turns it
 off.
+
+A texture pack changes them with its font picture and one picture of the other
+glyphs ([TEXTURE_PACKS.md](TEXTURE_PACKS.md), "Key icons").
+
+In UYA the shoulder keys are drawn over the game's own tabs. The round buttons
+and the sticks are drawn into empty space of the same font picture, and their
+glyphs point there. The larger font has no room left for the sticks: their keys
+go over the game's own sticks, in the nearest colours those have. Glyph sizes
+stay the same, so text keeps its layout. The gamepad puts every byte back.
 
 Keys are bound by their place on the keyboard (`KeyW` is the key above `KeyS`
 whatever it prints), and the game names them as your layout prints them: on an AZERTY
@@ -147,17 +250,26 @@ strafe keeps no key: Ratchet strafes while you fire), X takes the last weapon.
 |---|---|
 | `port/game/common/keyboard_mouse/kbm.hpp` | Shared logic with no game in it: binds, keys to stick, mouse camera (`turn_orbit`), Quick Select, pad report |
 | `port/game/common/keyboard_mouse/core.hpp` | Shared glue: settings, binds per tick, menu keys, cursor, pad report, key icons |
+| `port/game/common/keyboard_mouse/direct.hpp` | Shared by games whose mouse turns the cameras itself (GC, UYA): tick state, weapon keys, follow and first-person cameras |
+| `port/game/common/keyboard_mouse/strafe_buttons.hpp` | The shoulder buttons' other jobs where the hero always strafes (UYA, Size Matters) |
 | `port/game/common/keyboard_mouse/openrac-mod.json` | Settings and binds for all games (the launcher reads it too) |
 | `port/platform/gyro.h` | The gyro filter: calibration, spaces, dead zone, smoothing (no SDL) |
 | `port/platform/input.cpp` | Reads the gyro: player 1's gamepad, or the device's own |
 | `port/game/<game>/keyboard_mouse/` | Only the game's own parts: where the game is, its menus, its camera, its addresses per version |
+| `port/game/common/key_prompts.h` | Key icons: GC's fonts, and fonts with a glyph table (UYA, `paint_sheets`) |
+| `port/game/rac3/keyboard_mouse/mp_weapons.hpp` | UYA multiplayer's weapon keys |
+| `port/game/rac3/keyboard_mouse/key_icons.hpp` | UYA's fonts read from game memory, glyphs moved and put back |
+| `port/game/rac5-ntsc/host/look.h` | Size Matters' cameras: what a player's mouse and gyro do to them |
+| `port/game/rac5-ntsc/host/menu_mouse.h`, `key_caps.h` | Size Matters' lists under the cursor; its texts' buttons drawn as keys |
+| `port/game/rac3-pal/host/mouse_cameras.h` | UYA's camera hooks and addresses, in its host C (shared by PAL and NTSC-U) |
 
 ### Adding a game
 
 1. Write `port/game/<game>/keyboard_mouse/keyboard_mouse.cpp` on top of
-   `core.hpp`.
+   `core.hpp`. If the mouse turns the game's cameras itself, use `direct.hpp`
+   (as GC and UYA do).
 2. Add addresses for **every** version of the game. CI checks this
-   (`port/tools/versionmap/test_kbm_discs.py`).
+   (`port/trespasser/tests/test_kbm_discs.py`).
 3. Turn the follow camera with `kbm::turn_orbit`.
 4. List it in `port/game/<game>/built_in_mods.cpp` and add a test.
 
@@ -166,4 +278,4 @@ route.
 
 ## Tests
 
-`ctest -R "keyboard_mouse|key_prompts|active_device|gyro|mod_"` (`input_gyro` reads SDL virtual gamepads with a gyro).
+`ctest -R "keyboard_mouse|key_prompts|key_icons|active_device|gyro|mod_"` (`input_gyro` reads SDL virtual gamepads with a gyro).

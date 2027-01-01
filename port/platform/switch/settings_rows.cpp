@@ -54,7 +54,6 @@ const char* label(Row row) {
         case Row::VSync: return "VSync";
         case Row::FrameRate: return "Frame rate";
         case Row::FrameCap: return "Frame cap";
-        case Row::SteadyFrames: return "Steady frame timing";
         case Row::FrameCounter: return "Frame counter";
         case Row::HandheldResolution: return "Handheld resolution";
         case Row::DockedResolution: return "Docked resolution";
@@ -96,7 +95,6 @@ std::string value(Row row) {
         case Row::VSync: return name(s.vsync);
         case Row::FrameRate: return frame_rate_name(s);
         case Row::FrameCap: return std::to_string(s.frame_cap);
-        case Row::SteadyFrames: return on_off(s.switch_steady_frames);
         case Row::FrameCounter: return name(s.show_fps);
         case Row::HandheldResolution: return profile_resolution(s.switch_handheld_resolution);
         case Row::DockedResolution: return profile_resolution(s.switch_docked_resolution);
@@ -133,9 +131,6 @@ const char* help(Row row) {
                    "higher values and Unlimited draw more of a level in the distance.";
         case Row::VSync: return "Waits for the display's refresh, so the picture does not tear.";
         case Row::FrameCap: return "The highest frame rate allowed when the frame rate is capped.";
-        case Row::SteadyFrames:
-            return "Keeps the time between frames even once a scene gets heavy. Off may make "
-                   "the controls feel up to one frame quicker.";
         case Row::FrameCounter: return "Shows the frame rate while you play.";
         case Row::HandheldResolution: return "Overrides Render resolution while the console is handheld.";
         case Row::DockedResolution: return "Overrides Render resolution while the console is docked.";
@@ -186,7 +181,6 @@ void step(Row row, int by) {
             s.frame_cap = std::clamp(s.frame_cap + by * 5, 20, 120);
             s.frame_rate = FrameRate::Capped;
             break;
-        case Row::SteadyFrames: s.switch_steady_frames = !s.switch_steady_frames; break;
         case Row::FrameCounter: step_frame_counter(by); break;
         case Row::HandheldResolution: step_profile(s.switch_handheld_resolution, by); break;
         case Row::DockedResolution: step_profile(s.switch_docked_resolution, by); break;

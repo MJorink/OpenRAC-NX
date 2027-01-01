@@ -75,3 +75,8 @@ func_001F9E58	game_sound_math.c
 func_L02_00250A58	level_liquid_grid.c
 func_L02_002100E8	level_liquid_grid.c
 func_L00_001F3980	level_return_minus_one.c
+func_001FA058	game_vu0_math.c
+func_L00_001FF328	game_vu0_math.c
+func_L00_001FF3E0	game_vu0_math.c
+func_L00_001FF610	game_vu0_math.c
+func_L00_00251468	game_vu0_math.c

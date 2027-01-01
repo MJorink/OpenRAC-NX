@@ -20,7 +20,6 @@ The benchmark draws offscreen: no window is shown and no picture is written.
 import argparse
 import itertools
 import json
-import os
 import statistics
 import subprocess
 import sys
@@ -293,10 +292,8 @@ def comparison_table(before, after, label_before="before", label_after="after"):
 def run_once(bench, arguments):
     """One run of the benchmark: (frames, summary), or None when it skipped; raises when it
     failed."""
-    environment = dict(os.environ)
-    environment.setdefault("OPENRAC_GL_API", "vulkan")
     process = subprocess.run(
-        [str(bench)] + arguments, capture_output=True, text=True, env=environment, check=False
+        [str(bench)] + arguments, capture_output=True, text=True, check=False
     )
     if process.returncode == SKIPPED:
         return None
@@ -353,6 +350,8 @@ def compare_files(before_path, after_path):
 
 
 def main(argv=None):
+    """Run the matrix, or compare saved results, as the command line asks, and return the exit
+    code."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--bench", type=Path, default=DEFAULT_BENCH, help="openrac_render_bench")
     parser.add_argument("--synthetic", action="store_true", help="the synthetic scene (default)")

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
- * The kernel library's debug prints (libkernl's kprintf, src/core/00119D88.c), answered by the
+ * The kernel library's debug prints (libkernl's kprintf, src/core/kernel/kprintf.c), answered by the
  * port (hostgen.json, "host_functions"). Both hand their format and a va_list to the print core
  * (func_0011A0A0), which walks the console's argument area and writes each character through a
  * hook: the debugger's console, or nothing on a retail console. hostgen
@@ -16,6 +16,7 @@
 
 /* kprintf: the format and its arguments, through the print hook of the moment. */
 void func_0011A690(gaddr format, ...) {
+    /* One message's text: at most 1023 characters, the rest cut (guest_format.h). */
     char out[1024];
     va_list args;
 
@@ -28,6 +29,7 @@ void func_0011A690(gaddr format, ...) {
 /* scePrintf: the same with the debugger's console writer (func_00119DC0) as the hook for the
  * call; the count the print core wrote. */
 int func_0011A6C8(gaddr format, ...) {
+    /* One message's text: at most 1023 characters, the rest cut (guest_format.h). */
     char out[1024];
     int n;
     va_list args;
@@ -36,6 +38,7 @@ int func_0011A6C8(gaddr format, ...) {
     n = openrac_guest_vformat(out, sizeof(out), (const char*)G(format), args);
     va_end(args);
     fprintf(stderr, "[game] %s", out);
+
     return n;
 }
 

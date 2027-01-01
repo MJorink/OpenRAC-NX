@@ -1,149 +1,353 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Tests the C contract of the native multiplayer screens (openrac/mp_ui.h, game/common/lib/mp_ui.cpp)
-// as a game's binding uses it: a description, a screen over the game's, a modal screen opened with
-// open:, a notice, and which events the game still sees. The skin is a recording one with fixed
-// measures; the expected values follow from the descriptions written here.
+// Tests what the multiplayer menus share (openrac/mp_ui.h, game/common/lib/mp_ui.cpp): a server's
+// texts and limit, the input from the window and the pad, and the pages of a match's live scores.
 
 #include <cstddef>
 #include <cstdint>
 #include <string>
-#include <vector>
+#include <string_view>
 
+#include "mpui/front/keys.h"
+#include "mpui/scoreboard.h"
+#include "openrac/game_host.h"
+#include "openrac/mp_front_input.h"
 #include "openrac/mp_ui.h"
+#include "openrac/openrac_mod.h"
 #include "tests/check.h"
+
+// The game's input callbacks run on the test thread, with a menu open and no text field.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the game's C contract.
+struct openrac_online_session openrac_online{};
+
+// Uses the same keyboard table as the native canvas.
+extern "C" std::uint32_t openrac_front_key_press(int usage) {
+    return openrac::mpui::front::key_press(usage);
+}
+
+// Keeps the front end in navigation mode.
+extern "C" int openrac_front_editing() {
+    return 0;
+}
+
+// Leaves text input off throughout these tests.
+extern "C" void openrac_game_text_input(int on) {
+    CHECK(!on);
+}
+
+// Returns an empty queue of characters.
+extern "C" int openrac_game_text_take(std::uint32_t*, int) {
+    return 0;
+}
 
 namespace {
 
-// A description with a list whose button opens a rules screen, and the rules screen.
-constexpr const char* DESCRIPTION = R"({"schema": 1, "screens": [
-  {"id": "game_list", "items": [{"kind": "button", "label": "RULES", "action": "open:rules"},
-                                {"kind": "table", "key": "games", "action": "game:join"}],
-   "columns": [{"field": "name", "width": 100}]},
-  {"id": "rules", "title": "RULES", "items": [{"kind": "text", "label": "Play fair"},
-                                              {"kind": "button", "label": "OK", "action": "back"}]}]})";
+// Returns whether `ui` took `json`.
+bool describe(openrac_mp_ui* ui, std::string_view json) {
+    return openrac_mp_ui_describe(ui, json.data(), json.size()) != 0;
+}
 
-// What the skin was asked to do, for the checks.
-struct Record {
-    std::vector<std::string> texts;  // Every text drawn.
-    std::vector<int> layers;         // Every layer begun, 0 or 1.
-    int panels = 0;                  // Panels drawn.
+// A server's texts and limit count, and a refused description leaves the last ones.
+void test_a_description() {
+    openrac_mp_ui* ui = openrac_mp_ui_create();
+
+    CHECK(std::string(openrac_mp_ui_text(ui, 0)).empty() && openrac_mp_ui_text(ui, 1) == nullptr);
+    CHECK(openrac_mp_ui_max_players(ui, 8) == 8);
+    CHECK(describe(ui, R"({"schema":3,"limits":{"max_players":12},
+        "text":{"motd":"Hello","announcements":["One","Two"]}})"));
+    CHECK(!describe(ui, "{") && !describe(ui, R"({"schema":3,"script":"x"})"));
+    CHECK(std::string(openrac_mp_ui_text(ui, 0)) == "Hello");
+    CHECK(std::string(openrac_mp_ui_text(ui, 2)) == "Two");
+    CHECK(openrac_mp_ui_text(ui, 3) == nullptr && openrac_mp_ui_text(ui, -1) == nullptr);
+    CHECK(openrac_mp_ui_max_players(ui, 8) == 12);
+    CHECK(describe(ui, R"({"schema":1})") && openrac_mp_ui_max_players(ui, 8) == 8);
+    openrac_mp_ui_destroy(ui);
+}
+
+void test_live_pages() {
+    mpui_score_clock clock{};
+
+    CHECK(mpui_score_turn(&clock, 3990, 3, 0) == 0);
+    CHECK(mpui_score_turn(&clock, 3999, 3, -1) == 2);
+    CHECK(mpui_score_turn(&clock, 4000, 3, 0) == 2);
+    CHECK(mpui_score_turn(&clock, 7999, 3, 0) == 0);
+    CHECK(mpui_score_turn(&clock, 8000, 3, 1) == 1);
+    CHECK(mpui_score_turn(&clock, 8000, 3, 0) == 1);
+    CHECK(mpui_score_turn(&clock, 8001, 1, 1) == 0);
+    CHECK(mpui_score_turn(&clock, 8002, 0, 1) == 0);
+    CHECK(mpui_score_turn(&clock, 12, 2, 0) == 0);
+
+    for (int count : {2, 8, 9, 12, 24}) {
+        for (int teams : {0, 1, 2, 8}) {
+            bool seen[24] = {};
+
+            for (int page = 0; page < (count + 7) / 8; ++page) {
+                mpui_score rows[24];
+
+                for (int i = 0; i < count; ++i) {
+                    rows[i] = {23 - i, teams ? i % teams : 23 - i, 2 * i - 1, i};
+                }
+
+                const auto p = mpui_live_page(rows, count, teams, static_cast<unsigned>(page));
+
+                CHECK(p.player_count <= 8 && p.group_count <= 8);
+
+                for (int g = 0; g < p.group_count; ++g) {
+                    CHECK(p.length[g] > 0);
+
+                    if (teams == 1) {
+                        CHECK(p.groups[g].score == count * (count - 2));
+                    }
+
+                    for (int j = 0; j < p.length[g]; ++j) {
+                        const auto& r = p.players[p.first[g] + j];
+
+                        CHECK(r.team == p.groups[g].team);
+                        CHECK(!seen[r.slot]);
+                        seen[r.slot] = true;
+                    }
+                }
+            }
+
+            for (int i = 0; i < count; ++i) {
+                CHECK(seen[23 - i]);
+            }
+        }
+    }
+
+    mpui_score rows[] = {{0, 0, 12, 0}, {1, 1, -1, 1}, {2, 1, -1, 0}, {3, 1, -1, 0}};
+
+    mpui_rank(rows, 4, 1, 0);
+    CHECK(rows[0].slot == 2 && rows[1].slot == 3 && rows[3].slot == 0);
+    mpui_rank(rows, 4, -1, 0);
+    CHECK(rows[0].slot == 0);
+
+    // Equal captures put the player with more returns on the first page.
+    mpui_score flags[24]{};
+
+    // Give the last slot the most returns.
+    for (int i = 0; i < 24; ++i) {
+        flags[i] = {i, 0, 1, i};
+    }
+
+    CHECK(mpui_live_board(flags, 24, 1, 0, 1).players[0].slot == 23);
+    CHECK(mpui_live_board(flags, 24, 1, 2, 1).players[7].slot == 0);
+}
+
+// A shared menu polls the frontend even when a mod has no assigned keyboard.
+// Changing seats must take effect without waiting for another presentation.
+void test_input_source() {
+    static int reads = 0;
+
+    openrac_mp_ui_set_input_source([]() -> const openrac_input* {
+        ++reads;
+        return nullptr;
+    });
+    CHECK(openrac_mp_ui_input() == nullptr && reads == 1);
+    CHECK(openrac_mp_ui_input() == nullptr && reads == 2);
+    openrac_mp_ui_set_input_source(nullptr);
+    CHECK(openrac_mp_ui_input() == nullptr && reads == 2);
+}
+
+// One poll from the window and the pad, including directions from the left stick.
+struct Poll {
+    openrac_input window{};   // The input a mod sees.
+    openrac_front_pad pad{};  // The buttons the game sees.
+
+    // Starts a fresh poll, keeping the tick counter across tests.
+    void tick() {
+        const std::uint32_t next = window.tick + 1;
+
+        window = {};
+        window.size = sizeof window;
+        window.tick = next;
+        window.focused = 1;
+        pad = {};
+    }
 };
 
-// The skin's width: 8 a byte.
-float text_width(void* /*user*/, const char* /*text*/, std::size_t length, int /*style*/) {
-    return 8.0f * static_cast<float>(length);
+// The callbacks have no context pointer. The test thread lends them main's poll.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): C callbacks.
+const Poll* g_poll = nullptr;
+
+// Supplies the first pad after the menu has claimed the keyboard and mouse.
+int read_pad(openrac_front_pad* out) {
+    CHECK(openrac_online.front_input);
+    *out = g_poll->pad;
+    return 1;
 }
 
-// The skin's text: recorded.
-void text(
-    void* user, float /*x*/, float /*y*/, const char* text, std::size_t length, int /*style*/
-) {
-    static_cast<Record*>(user)->texts.emplace_back(text, length);
+// Draws from the current poll, with the first player on both the keyboard and the pad.
+openrac_front_input read_input() {
+    return openrac_front_read_input(0, read_pad, 0);
 }
 
-// The skin's highlight bar: nothing to record.
-void highlight(void* /*user*/, float /*x*/, float /*y*/, float /*w*/, float /*h*/) {}
+// Checks that a lobby event or a polled direction can follow a key without waiting for release.
+void test_pad_after_keys(Poll& input) {
+    // HID Down and left Alt, and the pad's menu bits from mp_front_input.h.
+    constexpr int kDown = 0x51;
+    constexpr int kAlt = 0xE2;
+    constexpr std::uint32_t kPadUp = 0x1000u;
+    constexpr std::uint32_t kPadDown = 0x4000u;
 
-// The panel's field colour, told apart from its edge's.
-constexpr std::uint32_t FILL_COLOUR = 0x7C000000u;
+    input.tick();
+    input.window.keys[kDown] = OPENRAC_KEY_PRESSED | OPENRAC_KEY_HELD;
+    CHECK(read_input().presses == OPENRAC_FRONT_PRESS_DOWN);
+    CHECK(read_input().presses == 0);
 
-// The skin's rectangles: the panel's fields counted.
-void rect(void* user, float /*x*/, float /*y*/, float /*w*/, float /*h*/, std::uint32_t rgba) {
-    // Only the field is drawn in the fill colour.
-    if (rgba == FILL_COLOUR) {
-        ++static_cast<Record*>(user)->panels;
+    input.tick();
+    input.window.keys[kDown] = OPENRAC_KEY_HELD;
+    input.pad = {kPadUp, kPadUp};
+    CHECK(read_input().presses == OPENRAC_FRONT_PRESS_UP);
+
+    // Wait beyond the first repeat and two more, as timed in mp_front_input.c.
+    constexpr int kHeldTicks = 36;
+
+    // A stuck direction must not repeat over the pad after it takes over.
+    for (int n = 0; n < kHeldTicks; ++n) {
+        input.tick();
+        input.window.keys[kDown] = OPENRAC_KEY_HELD;
+        CHECK(read_input().presses == 0);
+    }
+
+    input.tick();
+    input.window.keys[kAlt] = OPENRAC_KEY_HELD;
+    input.window.mouse_held = OPENRAC_MOUSE_MIDDLE;
+    openrac_front_input_event(OPENRAC_FRONT_PRESS_RIGHT, 1);
+    const openrac_front_input event = read_input();
+
+    CHECK(event.presses == OPENRAC_FRONT_PRESS_RIGHT);
+    CHECK(event.held == OPENRAC_FRONT_PRESS_L2);
+    CHECK(read_input().presses == 0);
+
+    input.tick();
+    input.window.keys[kDown] = OPENRAC_KEY_PRESSED;
+    CHECK(read_input().presses == OPENRAC_FRONT_PRESS_DOWN);
+
+    // A lobby event delivered on a second draw must not suppress the next tick's poll.
+    openrac_front_input_event(OPENRAC_FRONT_PRESS_LEFT, 0);
+    CHECK(read_input().presses == OPENRAC_FRONT_PRESS_LEFT);
+    input.tick();
+    input.pad = {kPadDown, kPadDown};
+    CHECK(read_input().presses == OPENRAC_FRONT_PRESS_DOWN);
+}
+
+// Checks that an uninterrupted key hold repeats at the menu's pace, once per tick.
+void test_key_repeat(Poll& input) {
+    // HID Up and the initial repeat delay in mp_front_input.c.
+    constexpr int kUp = 0x52;
+    constexpr int kDelay = 24;
+
+    input.tick();
+    input.window.keys[kUp] = OPENRAC_KEY_HELD | OPENRAC_KEY_PRESSED;
+    CHECK(read_input().presses == OPENRAC_FRONT_PRESS_UP);
+
+    // Extra draws between the first press and the repeat must not advance the timer.
+    for (int n = 1; n <= kDelay; ++n) {
+        input.tick();
+        input.window.keys[kUp] = OPENRAC_KEY_HELD;
+        CHECK(read_input().presses == (n == kDelay ? OPENRAC_FRONT_PRESS_UP : 0u));
+        CHECK(read_input().presses == 0);
     }
 }
 
-// The skin's images: none used.
-void sprite(void* /*user*/, float /*x*/, float /*y*/, float /*w*/, float /*h*/, int /*sprite*/) {}
+// Checks that losing focus cancels a click and leaves the first pad event on return usable.
+void test_pad_after_focus_loss(Poll& input) {
+    input.tick();
+    input.window.mouse_pressed = OPENRAC_MOUSE_LEFT;
+    CHECK(read_input().pointer_down);
+    input.tick();
+    input.window.focused = 0;
+    CHECK(!read_input().has_pointer);
+    input.tick();
+    openrac_front_input_event(OPENRAC_FRONT_PRESS_ACCEPT, 0);
+    const openrac_front_input back = read_input();
 
-// The skin's sounds: nothing to record.
-void sound(void* /*user*/, int /*sound*/) {}
-
-// The skin's layers: recorded.
-void layer(void* user, int modal) {
-    static_cast<Record*>(user)->layers.push_back(modal);
+    CHECK(back.presses == OPENRAC_FRONT_PRESS_ACCEPT);
+    CHECK(!back.pointer_released);
 }
 
-// Returns a skin recording into `record`.
-openrac_mp_ui_skin skin_of(Record& record) {
-    return openrac_mp_ui_skin{
-        &record,
-        16.0f,
-        FILL_COLOUR,
-        0x8066CCFFu,
-        text_width,
-        text,
-        rect,
-        sprite,
-        highlight,
-        sound,
-        layer
-    };
+// Checks that rescaling the picture under a resting pointer is not mouse motion.
+void test_pointer_motion(Poll& input) {
+    // The centre and a point further right in the resized picture.
+    constexpr float kCentre = 0.5f;
+    constexpr float kRight = 0.6f;
+
+    input.tick();
+    input.window.pointer_x = kCentre;
+    CHECK(!read_input().pointer_moved);
+    input.tick();
+    input.window.pointer_x = kRight;
+    input.window.mouse_dx = 1.0f;
+    CHECK(read_input().pointer_moved);
 }
 
-// Returns a context with the description above and the game list open over the game's screen.
-openrac_mp_ui* open_list() {
-    openrac_mp_ui* ui = openrac_mp_ui_create();
-    CHECK(openrac_mp_ui_describe(ui, DESCRIPTION, std::string(DESCRIPTION).size()) == 1);
-    CHECK(
-        openrac_mp_ui_open(ui, "game_list", 0.0f, 0.0f, 400.0f, 300.0f, OPENRAC_MP_UI_OVERLAY) == 1
-    );
-    openrac_mp_ui_set_modal_area(ui, 50.0f, 50.0f, 300.0f, 200.0f);
-    return ui;
-}
+// A swipe can begin and end between polls. Another owner or a lost focus ends
+// both kinds of capture, including edits waiting on the previous owner.
+void test_touch_and_ownership() {
+    auto* ui = openrac_mp_ui_create();
+    openrac_mp_ui_contact c{};
 
-// An open: action opens its screen modally; the modal one takes every event, and Back closes it.
-void test_open_shows_a_modal_screen_until_back() {
-    Record record;
-    const openrac_mp_ui_skin skin = skin_of(record);
-    openrac_mp_ui* ui = open_list();
-    openrac_mp_ui_outcome out;
-    openrac_mp_ui_event(ui, &skin, OPENRAC_MP_UI_CROSS, &out);
-    CHECK(out.consumed == 1 && out.action == OPENRAC_MP_UI_ACTION_NONE);
-    CHECK(openrac_mp_ui_modal(ui) == 1);
-    openrac_mp_ui_event(ui, &skin, OPENRAC_MP_UI_SQUARE, &out);
-    CHECK(out.consumed == 1);
-    openrac_mp_ui_event(ui, &skin, OPENRAC_MP_UI_TRIANGLE, &out);
-    CHECK(out.consumed == 1 && openrac_mp_ui_modal(ui) == 0);
-    openrac_mp_ui_event(ui, &skin, OPENRAC_MP_UI_SQUARE, &out);
-    CHECK(out.consumed == 0);
-    openrac_mp_ui_destroy(ui);
-}
+    openrac_mp_ui_bind(ui, 39, 12, 0);
+    CHECK(!openrac_mp_ui_touch(40, 7, OPENRAC_MP_UI_DOWN_TOUCH, 0.5f, 0.5f));
+    CHECK(!openrac_mp_ui_touch(39, 7, OPENRAC_MP_UI_DOWN_TOUCH, -0.1f, 0.5f));
+    CHECK(openrac_mp_ui_touch(39, 7, OPENRAC_MP_UI_DOWN_TOUCH, 0.5f, 0.5f));
+    CHECK(!openrac_mp_ui_touch(39, 9, OPENRAC_MP_UI_UP_TOUCH, 0.5f, 0.5f));
+    CHECK(openrac_mp_ui_touch(39, 7, OPENRAC_MP_UI_UP_TOUCH, 0.5f, 0.5f));
+    CHECK(openrac_mp_ui_contact_read(ui, 12, &c) && c.pressed && c.tap && !c.held);
+    CHECK(!openrac_mp_ui_contact_read(ui, 12, &c));
+    CHECK(openrac_mp_ui_touch(39, 7, OPENRAC_MP_UI_DOWN_TOUCH, 0.5f, 0.5f));
+    CHECK(openrac_mp_ui_touch(39, 7, OPENRAC_MP_UI_MOVE_TOUCH, 0.5f, 0.28f));
+    CHECK(openrac_mp_ui_contact_read(ui, 12, &c) && c.held && c.rows == 4);
+    CHECK(openrac_mp_ui_touch(39, 7, OPENRAC_MP_UI_UP_TOUCH, 0.5f, 0.28f));
+    CHECK(openrac_mp_ui_contact_read(ui, 12, &c) && !c.tap && !c.rows);
+    CHECK(openrac_mp_ui_touch(39, 1, OPENRAC_MP_UI_DOWN_TOUCH, 0.5f, 0.5f));
+    openrac_mp_ui_bind(ui, 39, 19, 1);
+    CHECK(!openrac_mp_ui_touch(39, 1, OPENRAC_MP_UI_UP_TOUCH, 0.5f, 0.5f));
+    char text[32]{};
 
-// A notice is drawn as a second layer with its own panel, over the screen under it.
-void test_a_notice_is_a_modal_layer() {
-    Record record;
-    const openrac_mp_ui_skin skin = skin_of(record);
-    openrac_mp_ui* ui = open_list();
-    openrac_mp_ui_notice(ui, "Vote counted");
-    openrac_mp_ui_draw(ui, &skin);
-    CHECK(record.layers.size() == 2 && record.layers[0] == 0 && record.layers[1] == 1);
-    CHECK(record.panels == 1);
-    CHECK(!record.texts.empty() && record.texts.back() == "\x10 OK");
-    openrac_mp_ui_outcome out;
-    openrac_mp_ui_event(ui, &skin, OPENRAC_MP_UI_CROSS, &out);
-    CHECK(openrac_mp_ui_modal(ui) == 0);
-    openrac_mp_ui_destroy(ui);
-}
-
-// A refused description keeps the one before.
-void test_a_refused_description_keeps_the_last() {
-    openrac_mp_ui* ui = open_list();
-    const std::string bad = R"({"schema": 1, "screens": [{"id": "x", "onload": 1}]})";
-    CHECK(openrac_mp_ui_describe(ui, bad.c_str(), bad.size()) == 0);
-    CHECK(openrac_mp_ui_open(ui, "rules", 0.0f, 0.0f, 10.0f, 10.0f, OPENRAC_MP_UI_MODAL) == 1);
+    openrac_mp_ui_paste(39, "draft");
+    CHECK(!openrac_mp_ui_take_paste(ui, 12, text, sizeof text));
+    CHECK(openrac_mp_ui_take_paste(ui, 19, text, sizeof text) == 5);
+    CHECK(std::string(text) == "draft");
+    openrac_mp_ui_paste(40, "other overlay");
+    CHECK(!openrac_mp_ui_take_paste(ui, 19, text, sizeof text));
+    openrac_mp_ui_paste(39, "private");
+    openrac_mp_ui_blur();
+    CHECK(!openrac_mp_ui_editing(39));
+    CHECK(!openrac_mp_ui_take_paste(ui, 19, text, sizeof text));
+    openrac_mp_ui_bind(ui, 39, 12, 0);
+    CHECK(openrac_mp_ui_touch(39, 7, OPENRAC_MP_UI_DOWN_TOUCH, 0.4f, 0.5f));
+    CHECK(openrac_mp_ui_touch(39, 7, OPENRAC_MP_UI_UP_TOUCH, 0.8f, 0.5f));
+    CHECK(openrac_mp_ui_contact_read(ui, 12, &c) && c.back && !c.tap);
+    CHECK(openrac_mp_ui_touch(39, 7, OPENRAC_MP_UI_DOWN_TOUCH, 0.4f, 0.5f));
+    CHECK(openrac_mp_ui_touch(39, 7, OPENRAC_MP_UI_CANCEL_TOUCH, 0.4f, 0.5f));
+    CHECK(openrac_mp_ui_contact_read(ui, 12, &c) && !c.held && !c.tap && !c.back);
     openrac_mp_ui_destroy(ui);
 }
 
 }  // namespace
 
+// Runs each case in turn.
 int main() {
-    test_open_shows_a_modal_screen_until_back();
-    test_a_notice_is_a_modal_layer();
-    test_a_refused_description_keeps_the_last();
+    test_a_description();
+    test_input_source();
+
+    Poll input;
+
+    g_poll = &input;
+    // The menu reads this snapshot on the test thread.
+    openrac_mp_ui_set_input_source([]() -> const openrac_input* { return &g_poll->window; });
+    test_pad_after_keys(input);
+    test_key_repeat(input);
+    test_pad_after_focus_loss(input);
+    test_pointer_motion(input);
+    openrac_mp_ui_set_input_source(nullptr);
+    g_poll = nullptr;
+
+    test_touch_and_ownership();
+    test_live_pages();
+
     return openrac::test::result();
 }

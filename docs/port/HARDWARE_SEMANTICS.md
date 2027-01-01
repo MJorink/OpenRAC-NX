@@ -8,19 +8,19 @@ something visible there), and says for each how OpenRAC's native port stands.
 
 The port does not emulate the console ([DESIGN.md](DESIGN.md)): the decompiled C is compiled
 for the PC, and the functions that still have no C are translated from their assembly into C
-by hostgen ([asmc.py](../../port/tools/hostgen/asmc.py), with the instruction helpers in
+by hostgen ([asmc.py](../../port/trespasser/translator/mips/asmc.py), with the instruction helpers in
 [ee.h](../../port/runtime/include/openrac/ee.h) and
 [ee_ops.h](../../port/runtime/include/openrac/ee_ops.h)). The kernel, the graphics library, the
 IOP and the sound are replaced at their library calls
 ([port/game/common/lib](../../port/game/common/lib)), and the renderer draws what the game
 builds with renderers of its own. So an item can matter in three places: the matched C the
-compiler translates (hostgen's [lower.py](../../port/tools/hostgen/lower.py)), the assembly
+compiler translates (hostgen's [lower.py](../../port/trespasser/translator/lower/lower.py)), the assembly
 hostgen translates, and the library replacements and renderer. Some items only concern an
 implementation that runs the console's own programs, which the port never does.
 
 Verdicts: **a**, it applied to the port and was fixed (the commit is named); **b**, it was
 already handled (where); **c**, it does not apply (why). The tests named are in
-[test_hostgen.py](../../port/tools/hostgen/test_hostgen.py) (`FromAssembly`) unless said
+[test_hostgen.py](../../port/trespasser/tests/test_hostgen.py) (`FromAssembly`) unless said
 otherwise.
 
 | # | Behaviour | Verdict | Where |
@@ -35,8 +35,8 @@ otherwise.
 | 8 | VU0 macro memory ops address VU0 data memory | a (`b9046220`) | asmc.py `vu0`, `openrac_vu0_addr` (ee_ops.h) |
 | 9 | VCLIP, MAC and STATUS flags via CFC2 | a (`b9046220`) | asmc.py `vu0`, `openrac_vu0_mac`, `openrac_vu0_set_mac`, `openrac_vu0_set_div`, `openrac_vu0_clip` (ee_ops.h) |
 | 10 | MMI semantics | b (most), a (the rest, `5b7f0765`) | `openrac_ee_mmi`, `openrac_ee_pmul`, `openrac_ee_pmfhl_*` (ee_ops.h); asmc.py `stmt` |
-| 11 | VIF UNPACK V4-5 | b (sizes), c (contents) | `direct_packets` ([frontend.cpp](../../port/game/common/frontend.cpp)) |
-| 12 | The GIF is a stream | b (`910fef95`) | `GifInterpreter::gif` ([direct.cpp](../../port/renderer/direct/direct.cpp)), `direct_packets` |
+| 11 | VIF UNPACK V4-5 | b (sizes), c (contents) | `ListDecoder` ([display_list.cpp](../../port/game/common/frontend/display_list.cpp)) |
+| 12 | The GIF is a stream | b (`910fef95`) | `ListDecoder` ([display_list.cpp](../../port/game/common/frontend/display_list.cpp)) |
 | 13 | Progressive XGKICK | c | no VU1 program runs |
 | 14 | Kernel thread priorities, no time-slicing | c | one thread: [kernel.c](../../port/game/common/lib/kernel.c) |
 | 15 | SetupHeap with an explicit size | b | `openrac_lib_EndOfHeap` (kernel.c), rac4's `rac4EndOfHeap` |
@@ -59,35 +59,35 @@ FPCR.FZ on AArch64), for the game's thread only. `OPENRAC_DENORMALS=1` keeps the
 behaviour, as `OPENRAC_ROUND_NEAREST=1` does for the rounding. Test: `runtime_test`
 (`ee_float_mode`: 1.5 plus and minus 12582912 is 1, 1/3 truncates, denormals are zero).
 
-## 2. No infinities or NaNs
+## 2. No infinities or NaNs, and other last bits
 
-**b, in part.** The game's float `/` becomes `openrac_fdiv`, which gives ±FLT_MAX with the XOR of
-the signs for a zero (or denormal) divisor and saturates an overflowing quotient (`23cecd12`);
-`div.s` and VU0's `vdiv` in translated assembly use it too. `sqrt.s`, `rsqrt.s`, `vsqrt` and
-`vrsqrt` take the root of the magnitude (`4afc86af`; the camera snaps of 2026-10-11 were a root of
-a negative number). `cvt.w.s` and `vftoi` saturate (item 5).
+**b.** Every function hostgen translates computes its float `+ - * /`, comparisons and conversions
+through [ps2float.h](../../port/runtime/include/openrac/ps2float.h) (hostgen.json `"ps2_float":
+"every"`, in every game). The port's own C for the game's routines calls the same functions. The
+model is [ps2_float.h](../../port/common/ps2_float.h):
 
-Not modelled: an operand with exponent 255 in an addition or a multiplication, and a sum or a
-product that overflows. The host computes those in IEEE arithmetic, so a value such as
-`0x7FFFEF02` is a NaN that spreads where the VU would have read a large number. Clamping every
-operand and every result would cost each float operation of the game a compare or two; the
-port fixes such places where they show (`OPENRAC_WATCH`, docs/port/DEBUGGING.md) rather than
-everywhere. The MAC flags of item 9 do report an exponent-255 result as an overflow.
+- An overflow is ±`0x7FFFFFFF`, and so is a divide by zero. An exponent of 255 is an ordinary number.
+- The adder drops the smaller operand's bits more than one place below the larger one's last bit
+  before it adds: `1 - 1.5 * 2^-24` is `0x3F7FFFFF`, where the host cuts to `0x3F7FFFFE`.
+- The multiplier drops some low bits of its partial products, so a product can be one place too
+  small, and `a * b` is not always `b * a`.
+- The divider and the root do not correct their last digit: the result is the cut one or the one
+  above it (`1 / 3` is `0x3EAAAAAB`).
+- `sqrt.s`, `rsqrt.s`, `vsqrt` and `vrsqrt` take the root of the magnitude. `cvt.w.s` and `vftoi`
+  saturate (item 5).
 
-Where a function needs all of it, it can have it: a function named in its game's hostgen.json
-`"ps2_float"` computes its float `+ - * /`, comparisons and conversions through
-[ps2float.h](../../port/runtime/include/openrac/ps2float.h), the model of
-[ps2_float.h](../../port/common/ps2_float.h) in software: an overflow is ±`0x7FFFFFFF`, an
-exponent of 255 an ordinary number, and the adder drops the smaller operand's bits more than one
-place below the larger one's last bit before it adds (where the host, even rounding toward zero,
-cuts the exact sum: `1 - 1.5 * 2^-24` is `0x3F7FFFFF` on the console, `0x3F7FFFFE` on the host).
-The port's own C calls the same functions. A name there whose function is still assembly (or a
-call-site variant of it, `NAME_N`) has its translation's FPU and VU0 arithmetic computed the same way
-(asmc.py `ps2_float_named`): Going Commando names its vector and matrix leaves (0x282890 to
-0x2839D0), whose last places otherwise moved the hero's position and rotation off retail's within
-a few hundred ticks. That is for functions whose result the game cuts to an
-integer or compares, or that a value goes through every tick, where one last place decides; the test is `ps2float` (ctest) and
-`test_ps2_float_computes_as_the_ee_does`.
+Since the order of a product's factors matters, hostgen writes them as the game's compiler had them
+([ee_products.py](../../port/trespasser/translator/lower/ee_products.py)). C that is not matched
+keeps the order it is written in.
+
+A `double` is computed in software on the console too (its compiler's library), rounded to nearest:
+`openrac_ps2_dadd` and the others.
+
+The generated C uses [ps2float_fast.h](../../port/runtime/include/openrac/ps2float_fast.h): the host's
+own instruction where its result is the console's, the model where it may not be. The bits are the same.
+
+Tests: `ps2float` (ctest) has 174 results a console gave (ps2autotests) and compares the fast forms with
+the model. The multiplier, divider and root follow PCSX2's software floats.
 
 ## 3. 128-bit registers, 64-bit branches, the upper halves across system calls
 
@@ -124,6 +124,7 @@ A local the original keeps in a stack slot across calls holds only the sign-exte
 after its `lw`; nothing in the C tells it apart from one kept in a saved register, so hostgen.json
 `spilled_locals` names it (rac1-pal's freeze screen). Tests
 (`Translate`, `Preparation`, `Places`): `test_a_long_long_copy_of_the_games_compiler_moves_a_quadword`,
+`test_a_128_bit_copy_ignores_the_address_low_bits` (`lq` and `sq` drop them; lower.py `gref`),
 `test_a_mode_ti_cast_on_any_integer_type_is_128_bit`,
 `test_a_32_bit_argument_to_a_64_bit_parameter_is_sign_extended`,
 `test_a_parameter_only_passed_on_to_64_bits_is_64_bit`,
@@ -219,7 +220,7 @@ rs, results sign-extended to 64 bits), `padsbh`, `pmfhl.slw`, `pmfhl.lh` and `pm
 ## 11. VIF UNPACK V4-5
 
 **b** for the size: the frontend's walk over the game's DMA lists steps over an `UNPACK` by
-its size, and V4-5's is two bytes an element (`direct_packets`). **c** for the contents: the
+its size, and V4-5's is two bytes an element (`display_list.cpp`). **c** for the contents: the
 port does not run the VU1 programs the unpacked data is for; the world, the mobys and the
 effects are drawn by the port's own renderers from what the game holds in memory, and no
 renderer reads V4-5 data. One that does must expand it as R = `(p & 0x1F) << 3`,
@@ -227,11 +228,10 @@ G = `(p & 0x3E0) >> 2`, B = `(p & 0x7C00) >> 7`, A = `(p & 0x8000) >> 8`.
 
 ## 12. The GIF is a stream
 
-**b.** `GifInterpreter::gif` keeps a tag's unfinished data and joins it with the next transfer
-(`910fef95`), so an `IMAGE` whose data runs on into the next DIRECT, or the next packet, is read
-whole; image data continues only where a transfer was opened (TRXDIR), and only with the data of
+**b.** No packet is drawn, but the walk over the list reads the registers and images the world's
+effect strips use. An `IMAGE` whose data runs on into the next DIRECT is read whole; image data continues only where a transfer was opened (TRXDIR), and only with the data of
 the following DIRECT or DIRECTHL. The DMA walk reads the upper eight bytes of every tag as VIF
-codes, as a list sent with TTE has them (`direct_packets`), so a `REF`'s `NOP` + `DIRECT` is not
+codes, as a list sent with TTE has them, so a `REF`'s `NOP` + `DIRECT` is not
 taken for image data.
 
 ## 13. Progressive XGKICK
@@ -266,15 +266,14 @@ late starts the schedule again from now (`kResyncFields`). The interpolated pres
 
 **c.** There is no IOP. `sceSifCallRpc` answers the game's calls in host code
 ([kernel.c](../../port/game/common/lib/kernel.c)), and the sound engine is the port's own
-([snd.c](../../port/game/common/lib/snd.c), [sound_engine.cpp](../../port/game/common/lib/sound_engine.cpp));
+([snd.c](../../port/game/common/lib/snd.c), [taunter](../../port/taunter/README.md));
 nothing waits on another IOP thread.
 
 ## What to check in play
 
 The fixes of items 3, 8, 9 and 10 turn functions that were stubs (logged as missing when they
 ran) into translations that run. That is what they are for, and it can also bring out the next
-bug in the code they feed ([RAC1_PAL_BUGFIX_GUIDE.md](RAC1_PAL_BUGFIX_GUIDE.md), "making a dead
-path live"). On 2026-10-20, with the owner's discs and decompilations, they were:
+bug in the code they feed ([WORKFLOW.md](WORKFLOW.md), "kinds of cause"). On 2026-10-20, with the owner's discs and decompilations, they were:
 
 - rac1/pal: `func_L00_001FD428` and `func_L01_002A0D78` (`vclipw`); a third, `func_L00_00257EBC`,
   now stops at an input register no caller passes instead.

@@ -19,7 +19,6 @@ enum class Row {
     VSync,
     FrameRate,
     FrameCap,
-    SteadyFrames,
     FrameCounter,
     HandheldResolution,
     DockedResolution,

@@ -1,0 +1,178 @@
+# Deadlocked's skill points (NTSC-U; sdk/tools/catalogue_rac4.py). key: the number
+# rac4.skill_point.complete takes.
+# key	level	name	bolts
+0	1	Skillful	100
+1	1	Fiver	200
+2	1	Get Some Balls	100
+3	1	Ankle Biters	100
+4	1	The Protector	200
+5	1	Eagle Eye	300
+6	1	Can't Touch This	500
+7	1	Speedy	400
+8	1	Dead Again	400
+9	1	The Bomb	100
+10	1	Five In One	200
+11	1	Two In One	300
+12	1	Reactionary	4000
+13	1	Eviscerator Raider	6000
+14	1	Ace In The Hole	8000
+30	2	Piece Meal	200
+31	2	Nap Time	800
+32	2	Crank It Up	200
+33	2	The Perfect Mod	500
+34	2	All Scattered	200
+35	2	Lights Out	500
+36	2	Tough As Nails	1400
+37	2	I Dare Ya!	1400
+38	2	Cha Ching	200
+39	2	Vandalism	200
+40	2	Camera Shy	500
+41	2	Chase the Goose	800
+42	2	Derby Death	800
+43	2	Unstoppable	1100
+44	2	Holey Warriors	200
+90	4	Shocking	800
+91	4	Long Shot	1200
+92	4	Mystic Warrior	2000
+93	4	Mix and Match	1200
+94	4	Beat Em Up	1200
+95	4	The Big Bang	1200
+96	4	That'll Fix Em	400
+97	4	No Fly Zone	800
+98	4	Camera Shy	400
+99	4	No Peas Allowed	800
+100	4	Death From Above	800
+101	4	Denied	1200
+102	4	Don't Come Back	400
+103	4	Time To Kill	1600
+104	4	Gone In 30 Seconds	800
+120	5	Cow Patties	1400
+121	5	Raining Shells	1400
+122	5	Slip and Slide	1900
+123	5	Punishment	400
+124	5	Too Nimble	1400
+125	5	Big Changes	400
+126	5	Can't Hit Me	2300
+127	5	Jet Assist	1400
+128	5	Lucky Shot	1900
+129	5	Dizzy	400
+130	5	Flying High	1900
+131	5	Who Am I?	900
+132	5	Don't Flail Me Now	400
+133	5	Now It's Personal	900
+134	5	Just Passing Through	2300
+150	6	Drunk For Joy	700
+151	6	Catch Me If You Can	3900
+152	6	Hot Stuff	1500
+153	6	That's Gotta Hurt	3100
+154	6	The Smashing Machine	700
+155	6	Boom Stick	1500
+156	6	All Balls	3100
+157	6	The Run Away	3900
+158	6	Far Far Away	1500
+159	6	Tea Cups	2300
+160	6	Shocking	1500
+161	6	Look Out Below	2300
+162	6	Blow Ships Up	700
+163	6	Locked and Loaded	1500
+164	6	Lights Out	700
+180	7	The Disease	1100
+181	7	Medieval Power	2200
+182	7	Touchy Feely	2200
+183	7	Invulnerable	5700
+184	7	Fuselage	2200
+185	7	Schooled	3400
+186	7	Healthy	4500
+187	7	Mix And Match	3400
+188	7	Turret Syndrome	3400
+189	7	Chill Out	1100
+190	7	A Baker's Dozen	1100
+191	7	Ring My Bell	1100
+192	7	The Big Bang	3400
+193	7	In A Row	2200
+194	7	Bombs Away	2200
+210	8	Hard To Hit	2900
+211	8	The Frying Pan	2100
+212	8	Running in Circles	1400
+213	8	The Electrical Socket	700
+214	8	Snooker	700
+215	8	Counter Sniper	1400
+216	8	Batter Up	1400
+217	8	Toughen Up	2900
+218	8	Iron Skin	3600
+219	8	Light Them Up	700
+220	8	Light Speed	2100
+221	8	Special Delivery	2100
+222	8	Half And Half	1400
+223	8	Chilly Proposition	2100
+224	8	Don't Be A Wimp	3600
+270	10	Frenzied	2000
+271	10	Bits And Pieces	2000
+272	10	Hard Luck	5000
+273	10	Hard To Hit	2000
+274	10	Unfair Game	3000
+275	10	Mined Out	3000
+276	10	No Help	4000
+277	10	Dead On	4000
+278	10	Not A Scratch	5000
+279	10	In The Open	1000
+280	10	Muniez	2000
+281	10	Stripped	3000
+282	10	I'm Melting	1000
+283	10	Far Away From It All	1000
+284	10	Quick Fix	2000
+300	11	Skilled Warrior	2900
+301	11	Clean Sweep	1400
+302	11	Shocking Conclusions	1400
+303	11	All Mixed up	4400
+304	11	Electrical Storm	1400
+305	11	Well Protected	1400
+306	11	Low Blow	4400
+307	11	Don't Come Back	7300
+308	11	Drop Dead	2900
+309	11	Strange Changes	1400
+310	11	Payback	1400
+311	11	Super Hero	7300
+312	11	Ravaged	2900
+313	11	Bash 'Em	2900
+314	11	Hot Seat	5800
+360	13	Kill 'Em All	5100
+361	13	Frenzy	3400
+362	13	Watch Your Step	3400
+363	13	True Shot	6800
+364	13	AA Assault	3400
+365	13	Speed Bumps	1700
+366	13	Rapid-Fire	1700
+367	13	Modified	3400
+368	13	Chill Out	1700
+369	13	Heatwave	1700
+370	13	Heavy Metal	3400
+371	13	Dead Last	1700
+372	13	Pocket Rocket	3400
+373	13	Fatal Frenzy	1700
+374	13	Time Will Tell	6800
+390	14	Mine Forever	5100
+391	14	Meltdown	3400
+392	14	Friendly Fire	6800
+393	14	No Landing	5100
+394	14	Death Is Near	5100
+395	14	Double Trouble	3400
+396	14	Warming Up	1700
+397	14	Sharpshooter	8500
+398	14	The Great Escape	8500
+399	14	Too Hot to Handle	3400
+400	14	Fodder Follies	1700
+401	14	No Medic Here	8500
+402	14	Skill Kill	5100
+403	14	Show me the Money	1700
+404	14	Put Em On Ice	1700
+420	15	No Disassemble	12100
+421	15	Ballrooom Dancing	4800
+422	15	Onslaught	4800
+423	15	Trooper Trouble	4800
+424	15	Stuck on You	12100
+425	15	Unstoppable	12100
+426	15	All Powerful	12100
+427	15	Fix The Problem	12100
+428	15	Defeat The Problem	12100
+429	15	Master The Problem	12100

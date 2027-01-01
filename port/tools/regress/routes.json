@@ -66,7 +66,7 @@
     "18": {"name": "Veldin (final)"}
   },
   "addresses": {
-    "comment": "Each version's addresses (hex) for the set steps' actions, paired by the version map (build/versionmap): the hero D_0013F450 (include/hero.h: position +0x80, rotation +0x90, pending item +0x20B8, health +0x22A8), owned and acquired u8[37] and ammo s32[37] by item id (launcher/core/src/save_edit.rs), gBolts, the planets unlocked u8[20], the quick select s32[8].",
+    "comment": "Each version's addresses (hex) for the set steps' actions, paired by the version map (build/versionmap): the hero D_0013F450 (include/structs/hero.h: position +0x80, rotation +0x90, pending item +0x20B8, health +0x22A8), owned and acquired u8[37] and ammo s32[37] by item id (launcher/core/src/save_edit.rs), gBolts, the planets unlocked u8[20], the quick select s32[8].",
     "rac1-pal": {
       "hero": "0x13F450",
       "owned": "0x13D5C8",
@@ -84,6 +84,24 @@
       "bolts": "0x15ED98",
       "planets": "0x13DD40",
       "quick": "0x141EA0"
+    },
+    "rac1-pal1": {
+      "hero": "0x13F350",
+      "owned": "0x13D4C0",
+      "acquired": "0x13D4E8",
+      "ammo": "0x13D428",
+      "bolts": "0x15ED98",
+      "planets": "0x13DD40",
+      "quick": "0x141EA0"
+    },
+    "rac1-jp": {
+      "hero": "0x13F450",
+      "owned": "0x13D5C8",
+      "acquired": "0x13D5F0",
+      "ammo": "0x13D530",
+      "bolts": "0x15EE98",
+      "planets": "0x13DE48",
+      "quick": "0x141FA0"
     }
   },
   "items": {
@@ -914,7 +932,39 @@
             {"at": 1300, "buttons": "cross", "hold": 5},
             {"at": 1400, "buttons": "cross", "hold": 5},
             {"at": 1500, "buttons": "cross", "hold": 5}
-          ]
+          ],
+          "rac1-pal1": {
+            "comment": "Europe v1.00 asks after New Game whether to create a save file, with Yes on Circle (Cross does nothing there).",
+            "boot": [
+              {"at": 100, "buttons": "cross", "hold": 5},
+              {"at": 600, "buttons": "start", "hold": 5},
+              {"at": 700, "buttons": "cross", "hold": 5},
+              {"at": 800, "buttons": "cross", "hold": 5},
+              {"at": 900, "buttons": "circle", "hold": 5},
+              {"at": 1000, "buttons": "cross", "hold": 5},
+              {"at": 1100, "buttons": "cross", "hold": 5},
+              {"at": 1200, "buttons": "cross", "hold": 5},
+              {"at": 1300, "buttons": "cross", "hold": 5},
+              {"at": 1400, "buttons": "cross", "hold": 5},
+              {"at": 1500, "buttons": "cross", "hold": 5}
+            ]
+          },
+          "rac1-jp": {
+            "comment": "Japan confirms with Circle (Cross cancels): with Cross the new game is not saved.",
+            "boot": [
+              {"at": 100, "buttons": "circle", "hold": 5},
+              {"at": 600, "buttons": "start", "hold": 5},
+              {"at": 700, "buttons": "circle", "hold": 5},
+              {"at": 800, "buttons": "circle", "hold": 5},
+              {"at": 900, "buttons": "circle", "hold": 5},
+              {"at": 1000, "buttons": "circle", "hold": 5},
+              {"at": 1100, "buttons": "circle", "hold": 5},
+              {"at": 1200, "buttons": "circle", "hold": 5},
+              {"at": 1300, "buttons": "circle", "hold": 5},
+              {"at": 1400, "buttons": "circle", "hold": 5},
+              {"at": 1500, "buttons": "circle", "hold": 5}
+            ]
+          }
         },
         "title-load-0": {
           "start": "title",
@@ -1061,6 +1111,21 @@
           "max_frames": 4000,
           "steps": [],
           "boot": [{"at": 100, "buttons": "cross", "hold": 5}]
+        }
+      }
+    },
+    "scorecard": {
+      "comment": "The renderer's fixed routes (port/tools/scorecard): the hero stands still where the route puts him, the view held, so every run of a build draws the same frames.",
+      "defaults": {"steps": [], "length": 1800, "max_frames": 12000, "timeout": 600},
+      "routes": {
+        "novalis": {"level": 1, "name": "Novalis: the start, world drawing"},
+        "blarg-field": {
+          "level": 6,
+          "name": "Blarg Station: the effect field (~1200 quads)",
+          "steps": [
+            {"at": 10, "teleport": [243.4, 142.8, 138.3], "hold_place": 1800},
+            {"at": 10, "camera": [242.1, 137.8, 140.3, 0.237, 0.912, -0.335]}
+          ]
         }
       }
     }

@@ -4,10 +4,11 @@
  * Ratchet & Clank: what the window's own menus and drawing need of the game (game_host.h,
  * openrac_front_end): the developer menu's level start, the front end's page menu that the
  * Planets entry and the port's Video rows go into (port/game/common/debug_menu.cpp,
- * options_menu.cpp), and the words the window reads. boot.c installs it. One table for every disc: the addresses are
- * games/rac1's, each version's through its rac1_version.h.
+ * options_menu.cpp), and the words the window reads. boot.c installs it. One table for every disc:
+ * the addresses are games/rac1's, each version's through its rac1_version.h.
  */
 #include "hero_attachments.h"
+#include "openrac/hero_mobys.h"
 #include "rac1.h"
 
 const char* const rac1_level_names[] = {
@@ -38,6 +39,7 @@ static const int16_t planet_texts[] =
      20170,
      20190};
 
+/* Plays the frame moby class's menu sound `sound` at `moby` (game_host.h, menu_sound). */
 static void menu_sound(int sound, gaddr moby) {
     func_0022ED80(0, sound, moby);
 }
@@ -48,7 +50,7 @@ static void menu_cue(int cue, gaddr moby) {
 }
 
 /* The page menu's frame mobys (panel_slots): one cut to a frame of a seq and played on at a speed,
- * as update_menu_system's page switch does (pause.c): MobySetAnimation, then the speed at +0x58.
+ * as update_title_menu's page switch does (pause.c): MobySetAnimation, then the speed at +0x58.
  * A seq's frame count is the class's seq table's (class +0x24, seqs +0x48, count +0x10). */
 #define PANEL_SLOTS RAC1_ADDR(0x001D6120u)
 #define PANEL_SLOT_COUNT 14
@@ -57,28 +59,64 @@ static void menu_cue(int cue, gaddr moby) {
 #define SEQ_FRAMES 0x10u
 #define MOBY_ANIM_SPEED 0x58u
 
+/* Cuts panel `slot`'s moby to `seq`, at its first frame or its `last`, then plays on at `speed`. */
 static void panel_animation(int slot, int seq, int last, float speed) {
+    /* A slot or sequence out of range names no moby to animate. */
     if (slot < 0 || slot >= PANEL_SLOT_COUNT || seq < 0) {
         return;
     }
+
     const gaddr moby = GREF(gaddr, PANEL_SLOTS + 4u * (unsigned)slot);
+
     /* The menu's mobys exist only while it is open. */
     if (moby == 0) {
         return;
     }
+
     int frame = 0;
+
+    /* The last frame is the sequence's frame count less one. */
     if (last) {
         const gaddr seqs = GREF(gaddr, moby + MOBY_CLASS) + CLASS_SEQS;
+
         frame = (int)GREF(uint8_t, GREF(gaddr, seqs + 4u * (unsigned)seq) + SEQ_FRAMES) - 1;
     }
+
     func_00213D28(moby, seq, frame);
     GREF(float, moby + MOBY_ANIM_SPEED) = speed;
 }
 
-/* HeroAttachState is resident and uses the same slot layout in PAL and NTSC (level_hero_attach.c). */
+/* HeroAttachState is resident and uses the same slot layout in PAL and NTSC
+ * (level_hero_attach.c). */
+/* The hero's body and equipped mobys, for the separate hero shadow map. */
 static unsigned hero_shadow_casters(gaddr* addresses, unsigned capacity) {
     return openrac_rac1_hero_attachments(
         openrac_guest_base, openrac_guest_ram_size, RAC1_ADDR(0x0013F450u), addresses, capacity
+    );
+}
+
+/* Where HeroAttachState keeps his mobys (level_hero_attach.c), and the ones hero_idle_sequence.c
+ * makes for Clank: his rotor, his antenna's lamp and the prop of an idle animation. */
+static const openrac_hero_layout hero_layout = {
+    .body = 0x2080u,
+    .slots = 0x1090u,
+    .slot_bytes = 0x50u,
+    .slot_count = 7,
+    .parts = {0, 4, 0xC},
+    .paired_slots = 0x7Fu,
+    .oclass = 0xA6u,
+    .extras = {{0x1614u, 0}, {0x1620u, 0x47A}, {0x1624u, 0x4B4}},
+};
+
+/* Every moby of the hero, for photo mode's Ratchet: Hidden. */
+static unsigned hero_mobys(gaddr* addresses, unsigned capacity) {
+    return openrac_hero_mobys(
+        openrac_guest_base,
+        openrac_guest_ram_size,
+        RAC1_ADDR(0x0013F450u),
+        &hero_layout,
+        addresses,
+        capacity
     );
 }
 
@@ -118,6 +156,9 @@ const openrac_front_end rac1_front_end = {
     .title_exit = RAC1_ADDR(0x0015F690u),
     .ship_state = RAC1_ADDR(0x0013E150u),
     .hero_shadow_casters = hero_shadow_casters,
+    .hero_mobys = hero_mobys,
+    /* His ship and its copies in other colours (529 to 533, 913), and the jets he flies. */
+    .ship_classes = {{529, 533}, {913, 913}, {69, 69}, {1379, 1379}},
     .language = RAC1_ADDR(0x0015EE88u),
     .main_page = RAC1_ADDR(0x001D4948u),
     .options_page = RAC1_ADDR(0x001D4B08u),

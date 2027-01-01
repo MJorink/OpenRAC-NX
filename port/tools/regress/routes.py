@@ -16,6 +16,9 @@ health, write any word, and repeat a block for each entry of a list ("each"). A 
 "camera": [x, y, z, fx, fy, fz] (an eye and forward, as the debug drawer shows them) holds the
 whole run's view there (OPENRAC_CAMERA, in a level, whatever the step's "at"); with several, each
 holds from its "at" till the next.
+
+Not run on its own: regress.py, runner.py and interface_runs/run.py import it, and
+`regress.py sets` lists its sets.
 """
 
 from __future__ import annotations
@@ -36,7 +39,7 @@ BUTTONS = {
     "triangle": 0x1000, "circle": 0x2000, "cross": 0x4000, "square": 0x8000,
 }
 
-GAMES = ("rac1-pal", "rac1-ntsc", "rac2-ntsc", "rac3-pal")
+GAMES = ("rac1-pal", "rac1-ntsc", "rac1-pal1", "rac1-jp", "rac2-ntsc", "rac3-pal", "rac4-ntsc", "rac5-ntsc")
 LEVELS = range(19)
 # Going Commando's programs on the disc (level 30, the Insomniac Museum, has not been seen to run
 # its own code yet) and its routes, a file of their own beside rac1's.
@@ -46,6 +49,13 @@ ROUTES_RAC2 = HERE / "routes_rac2.json"
 # routes, in a file of their own as well.
 RAC3_LEVELS = (*range(1, 15), *range(16, 25), *range(26, 30))
 ROUTES_RAC3 = HERE / "routes_rac3.json"
+# Deadlocked's story levels (their split-screen copies, 21 to 35 and 61 to 74, and the online maps, 41
+# to 54, need more players than a route has) and its routes.
+RAC4_LEVELS = (1, 2, 4, 5, 6, 7, 8, 10, 11, 13, 14, 15)
+ROUTES_RAC4 = HERE / "routes_rac4.json"
+# Size Matters' levels (20 is the menu before the maps for two players) and its routes.
+RAC5_LEVELS = (*range(1, 11), *range(15, 20), *range(21, 25))
+ROUTES_RAC5 = HERE / "routes_rac5.json"
 
 # What a step can do besides pressing (a set's routes): each becomes words of game memory written
 # from control, at the version's addresses (routes.json "addresses").
@@ -73,6 +83,8 @@ def presses(step: dict) -> bool:
 
 @dataclass
 class Route:
+    """One route: the level, what it plays, how it starts and ends, and what it writes on the
+    way."""
     level: int
     name: str
     game: str
@@ -150,19 +162,22 @@ def levels_of(game: str) -> tuple | range:
     """The levels of a game's standard routes."""
     if game == "rac3-pal":
         return RAC3_LEVELS
+    if game == "rac4-ntsc":
+        return RAC4_LEVELS
+    if game == "rac5-ntsc":
+        return RAC5_LEVELS
     return RAC2_LEVELS if game == "rac2-ntsc" else LEVELS
 
 
 def load(path: Path = ROUTES) -> dict:
-    """The routes file; the default one with Going Commando's and Up Your Arsenal's sets and addresses beside rac1's."""
+    """The routes file; the default one with the later games' sets and addresses beside rac1's."""
     data = json.loads(Path(path).read_text())
     if Path(path) == ROUTES:
-        rac2 = json.loads(ROUTES_RAC2.read_text())
-        data["sets"].update(rac2["sets"])
-        data["addresses"]["rac2-ntsc"] = rac2["addresses"]["rac2-ntsc"]
-        rac3 = json.loads(ROUTES_RAC3.read_text())
-        data["sets"].update(rac3["sets"])
-        data["addresses"]["rac3-pal"] = rac3["addresses"]["rac3-pal"]
+        for game, file in (("rac2-ntsc", ROUTES_RAC2), ("rac3-pal", ROUTES_RAC3), ("rac4-ntsc", ROUTES_RAC4),
+                           ("rac5-ntsc", ROUTES_RAC5)):
+            own = json.loads(file.read_text())
+            data["sets"].update(own["sets"])
+            data["addresses"][game] = own["addresses"][game]
     return data
 
 
@@ -294,6 +309,7 @@ def writes_of(steps: list, game: str, data: dict) -> list[tuple]:
 
 
 def sets(data: dict | None = None) -> list[str]:
+    """The route set names: "standard" first, then the named sets."""
     data = data if data is not None else load()
     return ["standard"] + sorted(data.get("sets", {}))
 

@@ -1,0 +1,102 @@
+# What port/trespasser/translator/csource/wide_c.py cannot tell by its rule in the functions of mp/wide.json: function, edit, expression.
+# The edits are wide_c.py's EDITS, the tables host/mp_wide.h's. An expression is the C's, its macros read and without casts
+# or needless parentheses; "not" leaves it as it is. A row the function's C has no place for stops the build.
+# Last record in the reset countdown, and the random Juggernaut slot.
+func_0015E718	bound	i = 9
+func_00541B68	bound	func_00472560(10)
+# The end of the players' records, which their pointer goes up to.
+func_0015E7A8	bound	p + 10
+func_0015F298	bound	record + 10
+# Counts down from the last player.
+func_00510D50	bound	left = 9
+func_L01_003D8760	bound	remaining = 9
+func_L00_00599710	bound	9
+func_L00_005D3EB0	bound	j = 9
+func_L41_00625818	bound	9
+# Tens and nines that count something else than players.
+func_0015A170	not bound	D_00172160.connection_stage >= 10
+func_0015A8B0	not bound	D_00172160->unk_00 >= 10
+func_00415F40	not bound	level < 10
+func_0041A7A8	not bound	nearby > 10
+func_00481298	not bound	health->f24 < 10
+func_00481298	not bound	level < 10
+func_004C1640	not bound	s3 < 10
+func_004C1640	not bound	i < 9
+func_004EF078	not bound	D_00221EEC >= 10
+func_0052CBA8	not bound	hero->state_frames < 10
+func_00534D70	not bound	hero->state_frames < 10
+func_00534D70	not bound	hero->state_frames >= 10
+func_00544548	not bound	j < 9
+func_L41_0061E808	not bound	j < 9
+func_L01_003D7900	not bound	pvars->rest < 10
+func_L00_00707A98	not bound	i == 10
+# The options by mode and slot, where their address is taken.
+func_004B7750	rowoff	D_00171E78[layout][character]
+func_004B77F0	rowoff	D_00171E00[layout][character]
+func_004B83C8	rowoff	D_00171E00[layout][character]
+func_004B84D0	rowoff	D_00171E78[D_001711D0[character]][character]
+# A player's number cut to four bits: an id's creator, an event's sender, a byte with a flag beside it.
+func_L41_0043BB28	value SEEN	player->id
+func_L41_0043BB28	value CREATOR	player->id >> 28
+func_L41_00446848	value SEEN	player->id
+func_L41_00446848	value CREATOR	player->id >> 28
+func_00540308	value SEEN	*event @ *event >> 10
+func_00540308	value EVENT_SENDER	(*event >> 10) & 15
+func_0054AFB8	value SEEN	value[0] @ value[0] & 15
+func_0054AFB8	value WHOLE	value[0] & 15
+func_L00_00703588	value SEEN	t @ t & 15
+func_L00_00703588	value WHOLE	t & 15
+# The HUD clears 0xC4 bytes and marks the ten scores unused. The address of
+# order[i - 1] before adding i is inside the last score.
+func_00498D18	value HUD_RESET	0xC4
+func_00498DE8	ea HUD_ORDER	D_002F3408.ordered[k - 1]
+func_00498FF0	ea HUD_ORDER	D_002F3408.ordered[i - 1]
+# Frontbin has its own copy of the hero list.
+func_L99_00437C30	ea HERO_LIST	D_003365B8[n]
+# Local arrays indexed by team. Redirect both the clear and the subscripts.
+func_00542168	value TEAM_COUNTS	counts
+func_00542168	value TEAM_BYTES	sizeof(counts)
+func_L41_00418CE8	value TEAM_SEEN	seen
+func_L41_00418CE8	bound	func_00453608(seen, 0, 10)
+func_L00_007575D8	value TEAM_SEEN	seen
+func_L00_007575D8	bound	func_0011A518(seen, 0, 10)
+# Match finish clears the previous results first, then fills the lists of twenty per team.
+func_00544548	value CLEAR_RESULTS	&D_001E0D78 #1
+func_00544548	ea MEMBERS	D_001E0D78.team_rosters[D_003367B8[i]->team].member_slots[D_001E0D78.team_rosters[D_003367B8[i]->team].member_count]
+func_00544548	ea MEMBERS	results->team_rosters[team].member_slots[results->team_rosters[team].member_count]
+func_L00_0073CD78	ea MEMBERS	D_001E0D78.slots[i].ids[j]
+func_L00_0073DA30	ea MEMBERS	D_001E0D78.teams[t].players[j]
+func_L00_007459C8	ea MEMBERS	D_001E0D78.slots[i].ids[j]
+func_L00_007463F8	ea MEMBERS	D_001E0D78.teams[t].players[j]
+# Two tables' addresses in one variable, each made a row's where it is formed.
+func_00544548	not ea	cell->unk_00
+# The material colour has a different table in each program (data_copies.tsv).
+func_L00_006F5670	value COLOR_INDEX	index @ D_004CF008[index]
+# A team in the four bits of a model's flags.
+func_0047EB60	value TINT	value << 11
+func_L00_006EAF38	value TINT	team << 11
+func_L00_006EE930	value TINT	team << 11
+func_L01_004D3CE8	value TINT	team << 11
+func_L01_004CFFF8	value TINT	slot << 11
+func_L41_003DF978	value TINT	team << 11
+func_L41_003DCB50	value TINT	mode << 11
+func_L41_003DDB08	value TINT	team << 11
+func_L41_00445A00	value TINT	team << 11
+# The hero scan reuses j for inventory slots. The same weapon filters occur in all three passes.
+func_L01_00590358	not bound	j == 10
+func_L01_00590358	not bound	j > 10
+# Idle ticks of a hero request saturate at ten, even when there are more requests.
+func_L00_005F0F58	not bound	p->idle_frames < 10
+# The options as the save keeps them, by camera mode and pad (four). The pause menu takes the player's slot for the pad.
+func_004B83C8	value SAVED_PAD	character @ D_00171D50[layout][character]
+func_004B84D0	value SAVED_PAD	character @ D_00171D80[D_001711D0[character]][character] #2
+func_004B85D8	value SAVED_PAD	character @ D_00171D38.a[D_001711D0[character]][character] #2
+# A hero starts on a ring of eight places about his team's start: the turn is his slot's eighth, and the sine is wrong past
+# a whole turn (slot 10 began 17 units off, over the void).
+func_005459B8	value START_TURN	hero->player_index @ hero->player_index * 6.28318548
+# Whether the trigger is held, in the player's own weapon record: ten entries, of which it uses that of its player's slot.
+func_L00_006FF400	value OWN_SLOT	i
+func_L00_006FF428	value OWN_SLOT	arg1
+func_L00_006FF458	value OWN_SLOT	arg1
+# Nobody's team is ten; without teams the eleventh player's is too.
+func_00527380	bound	hero->team != 10

@@ -1,6 +1,6 @@
 [package]
 name = "openrac-launcher"
-description = "OpenRAC Launcher: set up, build and play the Ratchet & Clank decompilations"
+description = "Play the Ratchet & Clank games from your own discs"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -26,6 +26,11 @@ tauri-plugin-opener = "2.7.2"
 # mod codes (openrac://modset/CODE).
 tauri-plugin-deep-link = "2.6.3"
 
+# The player's profile runs in a service without Tauri (src/player_service.rs). Already in the build
+# through Tauri.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21.1"
+
 # Android installs the launcher from the APK, and updates it with its own updater (src/android.rs).
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2.14.1"
@@ -35,4 +40,30 @@ tauri-plugin-single-instance = { version = "2.5.5", features = ["deep-link"] }
 
 # Windows: the openrac:// handler's command, rewritten with the link after "--" (src/lib.rs).
 [target.'cfg(windows)'.dependencies]
-windows-registry = "0.100.0"
+windows-registry = "0.101.0"
+# The launcher's title bar (src/title_bar.rs): the window's system menu and Windows 11's snap
+# layouts, which Tauri does not offer. Already in the build through Tauri.
+windows-sys = { version = "0.101.0", features = [
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+# The launcher's title bar on Linux: GNOME's button layout (src/title_bar.rs). Already in the
+# build through Tauri.
+# Already in the build through Tauri (tao): only to hear macOS' full screen notifications.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6.2"
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWindow"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "block2",
+  "NSNotification",
+  "NSOperation",
+  "NSString",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19.0"
+# The version of the system's WebKitGTK (src/lib.rs, tune_webkit). Already in the build through Tauri.
+webkit2gtk-sys = "3.1.0"

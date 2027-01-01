@@ -1,10 +1,9 @@
 # Deko3D experiment — source stage
 
 > **Status (v0.3.0, 2026-12-21):** this page records the October 2026 prototype. The game is now
-> drawn by `port/renderer/dkgl` (OpenGL calls translated to deko3d, shaders precompiled in
-> `renderer/dkgl/pack`), which is the default Switch build (`OPENRAC_SWITCH_DEKO3D=ON`) and holds
-> 60 fps on Veldin and Novalis at raised clocks. `-DOPENRAC_SWITCH_DEKO3D=OFF` builds the OpenGL
-> renderer as `openrac-rac1-pal-opengl.nro`. The tuning switches (`OPENRAC_DK_*`) are listed in
+> drawn by `port/polaris/backends/dkgl` (OpenGL calls translated to deko3d, shaders precompiled in
+> `polaris/backends/dkgl/pack`), the only renderer of the Switch build since launcher v1.3.0 was
+> merged (January 2027). The tuning switches (`OPENRAC_DK_*`) are listed in
 > [DEBUGGING.md](DEBUGGING.md).
 
 This is a separate native graphics prototype, not a selectable game renderer.
@@ -171,7 +170,7 @@ destination factors. It cannot yet express every game blend faithfully.
 
 The full native game renderer remains unfinished, and this document does not
 claim otherwise. No success-returning GL replacement functions or OpenGL fallback
-have been installed as a substitute. OpenGL remained the working game path then. (Since 2026-12-21 the deko3d game renderer, renderer/dkgl, is the default Switch build; OPENRAC_SWITCH_DEKO3D=OFF builds OpenGL.)
+have been installed as a substitute. OpenGL remained the working game path then. (The deko3d game renderer, polaris/backends/dkgl, took its place on 2026-12-21.)
 
 ## Test build produced 2026-10-28
 

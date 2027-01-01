@@ -28,7 +28,7 @@ void func_00282D30(gaddr dst, gaddr a, float s) {
 /* Leaves `size` bytes where the game's C has its frame. */
 static inline void leave(const void* locals, uint32_t size) {
     GFRAME(frame, size);
-    memcpy(GFRAMEP(frame), locals, size);
+    memcpy(G(frame), locals, size);
 }
 
 /* dst = v through m, as a direction. */
@@ -64,7 +64,7 @@ static int angles_rotation(float* out, const float* angles) {
                                           0x3C08873Eu, 0xB94FB21Du, 0x362E9C14u};
     const float last = angles[2];
     GFRAME(frame, sizeof(angles_frame));
-    angles_frame* locals = GFRAMEP(frame);
+    angles_frame* locals = G(frame);
     if (!openrac_ps2_angles_rotation(out, angles, &locals->steps)) return 0;
     locals->angle = last;
     memcpy(locals->constants, constants, sizeof constants);

@@ -15,7 +15,7 @@ A pack holds audio/<key>.wav for each sound it replaces. A sound is known by its
 SHA-256 of what it is, not by where it is: the same effect is in many levels under other numbers, and
 the same music on both discs. So one file reaches a sound everywhere, and a pack works on either disc
 wherever the sound is the same. The port works out the same keys when it loads a sound
-(port/audio/sound_replacements.h):
+(port/taunter/library/sound_replacements.h):
 
 - a stream (music, speech: a VAG file on the disc): the file, up to its first megabyte (recordings of
   one line in several languages can start alike for many sectors);
@@ -64,7 +64,7 @@ MOST_VAG = 64 << 20
 MOST_WAV_BYTES = 512 << 20
 LOWEST_RATE, HIGHEST_RATE = 500, 192000  # the discs' slowest effect is about 1030 Hz
 
-# 989snd grains and sounds (port/assets/sound/sound_bank.h).
+# 989snd grains and sounds (port/taunter/formats/sound_bank.h).
 SOUND_RECORD = 12
 GRAIN_RECORD = 0x28
 TONES = (1, 9)
@@ -122,7 +122,7 @@ These sounds come from your disc: do not share them.
 
 
 def key_of(*parts: bytes) -> str:
-    """The first 8 bytes of a SHA-256, in hex: port/audio/sound_replacements.cpp's make_key."""
+    """The first 8 bytes of a SHA-256, in hex: make_key of port/taunter/library/sound_replacements.cpp."""
     digest = hashlib.sha256()
     for part in parts:
         digest.update(part)
@@ -172,7 +172,7 @@ class Bank:
 
 
 def parse_bank(file: bytes) -> Bank:
-    """A bank file, as port/assets/sound/sound_bank.cpp reads it."""
+    """A bank file, as port/taunter/formats/sound_bank.cpp reads it."""
     file_type, chunks = unpack("<II", file)
     if file_type != 3 or chunks != 2:
         raise FormatError(f"sound bank: type {file_type}, {chunks} chunks (a 989snd bank is type 3 with 2)")
@@ -202,7 +202,8 @@ def parse_bank(file: bytes) -> Bank:
 
 
 def sample_bytes(samples: bytes, offset: int) -> bytes:
-    """A sample's frames, up to and including the one with the end flag (port/assets/sound/adpcm.cpp)."""
+    """A sample's frames, up to and including the one with the end flag, as
+    port/taunter/formats/adpcm.cpp walks them."""
     if offset % 16:
         raise FormatError(f"sample offset {offset:#x} is not frame aligned")
     at = offset
@@ -226,9 +227,10 @@ def sound_key(bank: Bank, sound: Sound) -> str:
 
 
 def tone_rate(center_note: int, center_fine: int) -> float:
-    """The rate a tone's sample plays at when the game asks for nothing else (port/audio/pitch.h,
-    tone_pitch): note 60 against its centre, which its fine step raises. A negative centre is a sample
-    at the console's rate, any other one a 44.1 kHz sample of the first PlayStation's kind."""
+    """The rate a tone's sample plays at when the game asks for nothing else (tone_pitch of
+    port/taunter/sequencer/pitch.h): note 60 against its centre, which its fine step raises. A negative
+    centre is a sample at the console's rate, any other one a 44.1 kHz sample of the first
+    PlayStation's kind."""
     note = abs(center_note) * 128 - center_fine
     ratio = 2.0 ** ((60 * 128 - note) / (12 * 128))
     return OUTPUT_RATE * ratio * (1.0 if center_note < 0 else 44100 / 48000)
@@ -239,7 +241,7 @@ def tone_rate(center_note: int, center_fine: int) -> float:
 
 def level_owners(index: bytes, number: int, classes: dict[int, str]) -> dict[int, str]:
     """Who plays each bank sound of a level, as the sound's name: the moby class the level's remap
-    gives it to (CLASSES names them), or the level itself (port/assets/sound/level_sounds_rac1.h).
+    gives it to (CLASSES names them), or the level itself (port/taunter/formats/level_sounds_rac1.h).
     {bank sound: name}."""
     base, = unpack("<i", index, 0x70)
     if base <= 0:
@@ -468,7 +470,7 @@ def read_sounds(iso: Path) -> tuple[str, list[AudioFile]]:
 
 def decode_adpcm(adpcm: bytes) -> bytes:
     """The console's sound ADPCM as 16-bit samples, from zero history, the flags not read: as
-    port/assets/sound/adpcm.cpp decodes it. 16-byte frames: byte 0 is `shift | filter << 4`, byte 1
+    port/taunter/formats/adpcm.cpp decodes it. 16-byte frames: byte 0 is `shift | filter << 4`, byte 1
     the flags, then 28 four-bit samples, low nibble first."""
     positive, negative = (0, 60, 115, 98, 122), (0, 0, -52, -55, -60)
     signed = tuple((n - 16 if n >= 8 else n) * 4096 for n in range(16))
@@ -538,7 +540,7 @@ def check_shape(channels: int, rate: int, samples: bytes) -> None:
 
 
 def check_wav(data: bytes) -> None:
-    """A file in a pack, or ValueError: 16-bit PCM, mono or stereo (port/assets/sound/wav.h)."""
+    """A file in a pack, or ValueError: 16-bit PCM, mono or stereo (port/taunter/formats/wav.h)."""
     if len(data) > MOST_WAV_BYTES:
         raise ValueError(f"larger than {MOST_WAV_BYTES >> 20} MB")
     kind, channels, rate, bits, samples = wav_format(data)

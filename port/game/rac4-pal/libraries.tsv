@@ -1,0 +1,599 @@
+# Written by port/trespasser/translator/match/release_rac4.py from port/game/rac4-ntsc/libraries.tsv; do not edit.
+# Additional hostgen roots: 34 memory-card state callbacks in the NTSC data table 0x003D8038..0x003D80BF; executable targets and entry code independently checked.
+# Module lifecycle roots: 14 unique callbacks in 24 descriptors at 0x003D7EB8 (16-byte records).
+# The libraries Ratchet: Deadlocked (NTSC-U) calls, by entry point, and what the port does with
+# each: the same columns and port values as port/game/rac1-pal/libraries.tsv.
+# Seeded from the decompilation's config/libc.tsv: every function there whose name is one of the
+# replacements every game shares (port/game/common/libraries.tsv). Entry points
+# the game calls that are not here are stubs until a row binds them.
+#
+# symbol	library	name	port	notes	signature (optional)
+func_0011A2DC	libc	memcmp	host	config/libc.tsv
+func_0011A8A0	libc	strcmp	host	config/libc.tsv
+func_0011AE00	libc	strncmp	host	config/libc.tsv
+strcpy	libc	strcpy	host	net/01EECD38.c names it; the compiler wrote the copy out there, so the disc has no such function
+func_00131968	vu	sceGsResetPath	host	retail resets VIF/GIF paths and sends setup packets; no asynchronous GPU paths in the native port
+func_00131A08	vu	sceGsSyncPath	host	retail polls DMA/VIF path status; host submissions are synchronous
+func_0012D420	kernel	DIntr	host	retail reads COP0 Status.EIE and disables interrupts; native guest callbacks run at defined points
+func_0012D470	kernel	EIntr	host	retail reads COP0 Status.EIE and enables interrupts
+func_0012DB90	kernel	KernelStore	host	hand-written kernel-mode store, by which the timer setters write T0 (host/entry.c); rac3 func_00125090	void (unsigned int, int)
+func_00127600	kernel	DisableIntc	host	retail interrupt-safe wrapper around syscall 0x15
+func_00127668	kernel	EnableIntc	host	retail interrupt-safe wrapper around syscall 0x14; verified call target 0x001268E0
+func_001276D0	kernel	DisableDmac	host	retail interrupt-safe wrapper around syscall 0x17
+func_00127738	kernel	EnableDmac	host	retail interrupt-safe wrapper around syscall 0x16; verified call target 0x00126900
+func_001385A0	graph	sceGsSetDefDispEnv	host	libgraph.a strict relocation-field comparison; display environment output
+func_00138918	graph	sceGsPutDispEnv	host	NTSC function entry writes the five display-environment registers to GS privileged memory
+func_00138C88	graph	sceGsPutDrawEnv	host	NTSC function entry submits the drawing environment on GIF DMA channel 2
+func_00138D70	graph	sceGsSyncV	host	libgraph.a strict relocation-field comparison; native frame timing
+func_00139130	graph	sceGsExecLoadImage	host	libgraph.a strict relocation-field comparison; upload pixels through native renderer
+func_00139940	graph	sceGsSyncVCallback	host	libgraph.a strict relocation-field comparison
+func_00139AE0	dma	sceDmaReset	host	libdma.a strict relocation-field comparison
+func_00139DA0	dma	rac4DmaSend	host	the library's DMA send: no list is sent (host/dma.c); its callers, the frame's end and the movie player, are native	int (unsigned int, unsigned int)
+func_00129D90	sif	sceSifInitRpc	host	libkernl.a strict relocation-field comparison
+func_0012A538	sif	sceSifBindRpc	host	bypasses the PS2 SIF bind queue; binds immediately in the native IOP service
+func_0012A718	sif	sceSifCallRpc	host	synchronous native IOP service for the retail RPC client
+func_0012A918	sif	sceSifCheckStatRpc	host	libkernl.a strict relocation-field comparison
+func_0012C1B8	sif	sceSifInitIopHeap	host	libkernl.a strict relocation-field comparison
+func_0012C240	sif	sceSifAllocIopHeap	host	libkernl.a strict relocation-field comparison
+func_0012CBC0	sif	sceSifLoadModuleBuffer	host	libkernl.a/eeloadfile.o strict relocation-field comparison, 28 bytes; native service module boundary
+func_0012CE00	sif	sceSifRebootIop	host	libkernl.a strict relocation-field comparison
+func_0012CDB0	sif	sceSifSyncIop	host	checks IOP reboot-complete flag 0x40000; the native port has no IOP	int (void)
+func_00155AE0	sif	sceSifMInitRpc	host	the network library's own RPC: no IOP to answer (host/net_rpc.c); rac3 func_00192460	void (int)
+func_00155E10	sif	sceSifMBindRpc	host	bound at once (host/net_rpc.c); rac3 func_00192790	int (unsigned int, int, int, int, int, int)
+func_00155FE0	sif	sceSifMUnBindRpc	host	unbound at once (host/net_rpc.c)	int (unsigned int, int)
+func_00156120	sif	sceSifMCallRpc	host	fails: online play does not go through it (host/net_rpc.c)	int (unsigned int, int, int, unsigned int, int, unsigned int, int, unsigned int, unsigned int)
+func_001555C0	scf	sceScfGetLanguage	host	libscf.a strict relocation-field comparison
+func_00155A98	scf	sceScfGetLocalTimefromRTC	host	libscf.a strict relocation-field comparison
+func_001376B0	cdvd	sceCdInit	host	debugger found bind loop for CDVD RPC server 0x80000592; one mode argument; native disc service
+func_00137DD0	cdvd	sceCdRead	host	libcdvd.a strict relocation-field comparison
+func_00137FB0	cdvd	sceCdGetError	host	libcdvd.a strict relocation-field comparison
+func_00138048	cdvd	sceCdBreak	host	libcdvd.a strict relocation-field comparison
+func_00137998	cdvd	sceCdDiskReady	host	retail CDVD disk-ready RPC routine, one mode argument
+func_00137BB0	cdvd	sceCdDiskReady	host	retail NEW DiskReady Call diagnostic and RPC server 0x8000059C; synchronous native disc readiness
+func_00126BA0	kernel	CreateSema	host	retail syscall 0x40; ps2tek EE kernel table
+func_00126BB0	kernel	DeleteSema	host	retail syscall 0x41
+func_00126BC0	kernel	SignalSema	host	retail syscall 0x42
+func_00126BD0	kernel	SignalSema	host	retail interrupt variant -0x43
+func_00126BE0	kernel	WaitSema	host	retail syscall 0x44
+func_00126BF0	kernel	PollSema	host	retail syscall 0x45
+func_00126C00	kernel	PollSema	host	retail interrupt variant -0x46
+func_00126E20	kernel	FlushCache	host	retail syscall 0x64; coherent host memory
+func_001267A0	kernel	SetGsCrt	host	retail simple syscall wrapper 0x2; ps2tek/kernel.c
+func_001267C0	kernel	Exit	host	retail simple syscall wrapper 0x4; ps2tek/kernel.c
+func_00126880	kernel	AddIntcHandler	host	retail simple syscall wrapper 0x10; ps2tek/kernel.c
+func_00126890	kernel	AddIntcHandler	host	retail simple syscall wrapper 0x10; ps2tek/kernel.c
+func_001268A0	kernel	RemoveIntcHandler	host	retail simple syscall wrapper 0x11; ps2tek/kernel.c
+func_001268B0	kernel	AddDmacHandler2	host	retail simple syscall wrapper 0x12; ps2tek/kernel.c
+func_001268C0	kernel	AddDmacHandler2	host	retail simple syscall wrapper 0x12; ps2tek/kernel.c
+func_001268D0	kernel	RemoveDmacHandler	host	retail simple syscall wrapper 0x13; ps2tek/kernel.c
+func_001268E0	kernel	EnableIntc	host	retail simple syscall wrapper 0x14; ps2tek/kernel.c
+func_001268F0	kernel	DisableIntc	host	retail simple syscall wrapper 0x15; ps2tek/kernel.c
+func_00126900	kernel	EnableDmac	host	retail simple syscall wrapper 0x16; ps2tek/kernel.c
+func_00126910	kernel	DisableDmac	host	retail simple syscall wrapper 0x17; ps2tek/kernel.c
+func_001269A0	kernel	CreateThread	host	retail simple syscall wrapper 0x20; ps2tek/kernel.c
+func_001269B0	kernel	DeleteThread	host	retail simple syscall wrapper 0x21; ps2tek/kernel.c
+func_001269C0	kernel	StartThread	host	retail simple syscall wrapper 0x22; ps2tek/kernel.c
+func_001269F0	kernel	TerminateThread	host	retail simple syscall wrapper 0x25; ps2tek/kernel.c
+func_00126A00	kernel	TerminateThread	host	retail simple syscall wrapper 0x26; ps2tek/kernel.c
+func_00126A30	kernel	ChangeThreadPriority	host	retail simple syscall wrapper 0x29; ps2tek/kernel.c
+func_00126A40	kernel	ChangeThreadPriority	host	retail simple syscall wrapper 0x2a; ps2tek/kernel.c
+func_00126A50	kernel	RotateThreadReadyQueue	host	retail simple syscall wrapper 0x2b; ps2tek/kernel.c
+func_00126A60	kernel	RotateThreadReadyQueue	host	retail simple syscall wrapper 0x2c; ps2tek/kernel.c
+func_00126A90	kernel	GetThreadId	host	retail simple syscall wrapper 0x2f; ps2tek/kernel.c
+func_00126AA0	kernel	ReferThreadStatus	host	retail simple syscall wrapper 0x30; ps2tek/kernel.c
+func_00126AB0	kernel	ReferThreadStatus	host	retail simple syscall wrapper 0x31; ps2tek/kernel.c
+func_00126AC0	kernel	SleepThread	host	retail simple syscall wrapper 0x32; ps2tek/kernel.c
+func_00126AD0	kernel	WakeupThread	host	retail simple syscall wrapper 0x33; ps2tek/kernel.c
+func_00126AE0	kernel	WakeupThread	host	retail simple syscall wrapper 0x34; ps2tek/kernel.c
+func_00126B10	kernel	SuspendThread	host	retail simple syscall wrapper 0x37; ps2tek/kernel.c
+func_00126B20	kernel	SuspendThread	host	retail simple syscall wrapper 0x38; ps2tek/kernel.c
+func_00126C40	kernel	SetOsdConfigParam	host	retail simple syscall wrapper 0x4a; ps2tek/kernel.c
+func_00126C50	kernel	GetOsdConfigParam	host	retail simple syscall wrapper 0x4b; ps2tek/kernel.c
+func_00126EB0	kernel	GetOsdConfigParam2	host	retail simple syscall wrapper 0x6f; ps2tek/kernel.c
+func_00126F10	kernel	SetVSyncFlag	host	retail simple syscall wrapper 0x73; ps2tek/kernel.c
+func_00126F80	kernel	sceSifSetDChain	host	retail simple syscall wrapper 0x78; ps2tek/kernel.c
+func_00126F90	kernel	sceSifSetDChain	host	retail simple syscall wrapper 0x78; ps2tek/kernel.c
+func_00126FA0	kernel	sceSifSetReg	host	retail simple syscall wrapper 0x79; ps2tek/kernel.c
+func_00126FB0	kernel	sceSifGetReg	host	retail simple syscall wrapper 0x7a; ps2tek/kernel.c
+func_00126FD0	kernel	Deci2Call	host	retail simple syscall wrapper 0x7c; ps2tek/kernel.c
+func_00127000	kernel	GetMemorySize	host	retail simple syscall wrapper 0x7f; ps2tek/kernel.c
+func_00127010	kernel	_InitTLB	host	retail simple syscall wrapper 0x82; ps2tek/kernel.c
+func_00126D00	kernel	_SetTLBEntry	host	retail simple syscall wrapper 0x56; ps2tek/kernel.c
+func_00126D40	kernel	Copy	host	retail simple syscall wrapper 0x5a; ps2tek/kernel.c
+func_00126D50	kernel	GetEntryAddress	host	retail simple syscall wrapper 0x5b; ps2tek/kernel.c
+func_00126DF0	kernel	EnableCache	host	retail simple syscall wrapper 0x61; ps2tek/kernel.c
+func_00126E50	kernel	FlushCache	host	retail simple syscall wrapper 0x68; ps2tek/kernel.c
+func_00126E70	kernel	sceSifStopDma	host	retail simple syscall wrapper 0x6b; ps2tek/kernel.c
+func_00126EE0	kernel	GsPutIMR	host	retail simple syscall wrapper 0x71; ps2tek/kernel.c
+func_00126EF0	kernel	GsPutIMR	host	retail simple syscall wrapper 0x71; ps2tek/kernel.c
+func_00126F20	kernel	SetSyscall	host	retail simple syscall wrapper 0x74; ps2tek/kernel.c
+func_00126F40	kernel	sceSifDmaStat	host	retail simple syscall wrapper 0x76; ps2tek/kernel.c
+func_00126F50	kernel	sceSifDmaStat	host	retail simple syscall wrapper 0x76; ps2tek/kernel.c
+func_00126F60	kernel	sceSifSetDma	host	retail simple syscall wrapper 0x77; ps2tek/kernel.c
+func_00126F70	kernel	sceSifSetDma	host	retail simple syscall wrapper 0x77; ps2tek/kernel.c
+func_0012CF18	kernel	Copy	host	retail simple syscall wrapper 0x5a; ps2tek/kernel.c
+func_0012CF60	kernel	GetEntryAddress	host	retail simple syscall wrapper 0x5b; ps2tek/kernel.c
+func_0012CF70	kernel	SetSyscall	host	retail simple syscall wrapper 0x74; ps2tek/kernel.c
+func_0012D048	kernel	_SetTLBEntry	host	retail simple syscall wrapper 0x56; ps2tek/kernel.c
+func_0012D568	kernel	FindAddress	host	retail simple syscall wrapper 0x83; ps2tek/kernel.c
+func_0012D680	kernel	SetSyscall	host	retail simple syscall wrapper 0x74; ps2tek/kernel.c
+func_0012D6E8	kernel	SetSyscall	host	retail simple syscall wrapper 0x74; ps2tek/kernel.c
+func_0012D6F8	kernel	Copy	host	retail simple syscall wrapper 0x5a; ps2tek/kernel.c
+func_0012D740	kernel	GetEntryAddress	host	retail simple syscall wrapper 0x5b; ps2tek/kernel.c
+func_0012D868	kernel	Copy	host	retail simple syscall wrapper 0x5a; ps2tek/kernel.c
+func_0012D8A8	kernel	SetSyscall	host	retail simple syscall wrapper 0x74; ps2tek/kernel.c
+func_0012DA50	kernel	SetSyscall	host	retail simple syscall wrapper 0x74; ps2tek/kernel.c
+func_0012DA60	kernel	Copy	host	retail simple syscall wrapper 0x5a; ps2tek/kernel.c
+func_0012DAA8	kernel	GetEntryAddress	host	retail simple syscall wrapper 0x5b; ps2tek/kernel.c
+func_004E8378	dma	rac4LoadVu0Programs	host	a chain of VU0 programs loaded: they are native functions (host/dma.c)	void (int)
+func_00138290	cdvd	sceCdReadClock	host	S-command 0xF, RPC 1 into 0x001671C0 (+4 the eight BCD bytes); its callers date the saves (func_004692C8); rac3 func_0012BE28
+func_001381B8	cdvd	sceCdMmode	host	one media argument, S-command 0x22; replace media selection instead of shared command initializer
+func_00139EC8	mc	sceMcInit	host	no-argument card initialization; sceMc_sema_regs diagnostic and RPC 0x80000400
+func_0013A8C0	mc	sceMcGetInfo	host	retail RPC command 1; port/slot and three optional type/free/format outputs; native card query
+func_0013A7A0	mc	sceMcSync	host	retail pending-command/semaphore query with command and result outputs; native card completion
+func_00454140	vu	rac4FastCos	host	VU0 entry 0xC78 adds pi/2 before shared sine polynomial	float (float)
+func_00454158	vu	rac4FastSin	host	VU0 entry 0xC88; coefficients read from retail patch	float (float)
+func_00127438	kernel	SyncDCache	host	interrupt-safe cache range wrapper; aligns endpoints and calls cache-op routine 0x00127390
+func_0046A500	wad	rac4WadDecompress	host	retail WAD header, scratchpad DMA and decoded-size return; shared native asset decoder	int (int, int)
+func_00127568	kernel	InvalidDCache	host	interrupt-safe range invalidation; endpoints aligned to 64 and cache-op 0x16 in 0x001274C0
+func_00159140	989snd	snd_InitVAGStreamingEx	host	four streaming setup parameters; IOP command 0x2A and one-time streaming state, native streaming service
+func_001574E8	boot	rac4NativeEntry	host	native equivalent of retail startup initialization without PS2 thread syscalls	int (void)
+func_00158C70	989snd	rac4SndCommandNoWait	host	process supported sound commands and queue their callbacks for flush	int (int, int, int, int, long long)
+func_00158A40	989snd	rac4SndCommandSync	host	command 0 starts the native sound service; supported commands return their value, unsupported requests return zero without an IOP wait	int (int, int, int)
+func_00157FA8	989snd	rac4SndFlushCommands	host	flush queued RAC4 sound callbacks and deferred disc completion	int (void)
+func_001593D8	989snd	snd_StreamSafeCdRead	host	sector/count/destination read wrapper; PS2 transfer mode handled by native disc service
+func_00159498	989snd	snd_StreamSafeCdSync	host	stream-safe read completion query; native reads complete synchronously
+func_00159580	989snd	snd_StreamSafeCdGetError	host	streaming flag selects cached error or sceCdGetError
+func_001595C8	989snd	snd_StreamSafeCdCallback	host	installs stream-safe read callback or forwards to sceCdCallback
+func_00126B80	kernel	rac4EndOfHeap	host	retain explicit NTSC startup heap limit, 0x01F38000 + 0xC6500	void *(void)
+func_00127298	libc	rac4Sbrk	host	libkernl.a/glue.o binary identification; preserves retail break and errno	void *(int)
+func_00127168	fileio	sceWrite	host	libkernl.a/glue.o relocation-field sequence comparison, 124 bytes; console output to native log
+func_0013B1D0	pad	rac4PadInit	host	old libpad startup; native controller ports	int (int)
+func_0013B460	pad	rac4PadEnd	host	close native controller ports	int (void)
+func_0013B628	pad	rac4PadPortOpen	host	libpad.a strict relocation-field identification; host port/slot binding	int (int, int, int)
+func_0013B810	pad	rac4PadPortClose	host	libpad.a strict relocation-field identification	int (int, int)
+func_0013BA20	pad	rac4PadRead	host	retail copies a padman snapshot packet; status/id prefix and shared native pad payload	int (int, int, int)
+func_0013BA98	pad	rac4PadGetState	host	retail state field at snapshot +112; native stable/disconnected state	int (int, int)
+func_0013BBD0	pad	rac4PadGetReqState	host	retail request-state field at snapshot +113; synchronous native configuration	int (int, int)
+func_0013BC30	pad	rac4PadInfoAct	host	retail actuator capability query; a DualShock 2's two motors	int (int, int, int, int)
+func_0013BD50	pad	rac4PadInfoMode	host	retail current-id, extended-id, mode-index and mode-table queries	int (int, int, int, int)
+func_0013BE88	pad	rac4PadSetMainMode	host	libpad.a strict relocation-field identification; digital/analog mode	int (int, int, int, int)
+func_0013BF40	pad	rac4PadSetActDirect	host	retail actuator command; the motors played by the window (openrac_game_set_motors)	int (int, int, int)
+func_0013C008	pad	rac4PadSetActAlign	host	libpad.a strict relocation-field identification; which command byte drives which motor	int (int, int, int)
+func_0013C0E0	pad	rac4PadSetButtonInfo	host	libpad.a strict relocation-field identification; pressure mode	int (int, int, int)
+func_0013C190	pad	rac4PadInfoPressMode	host	retail pressure capability query; native analog pad supports pressures	int (int, int)
+func_0013C210	pad	rac4PadEnterPressMode	host	libpad.a strict relocation-field identification; enable pressure bytes	int (int, int)
+func_0013C280	pad	rac4PadGetModVersion	host	libpad.a strict relocation-field identification; native API version	int (void)
+func_004EFEF8	mpeg	rac4PlayMovie	host	retail sector/byte-count entry, EE allocator, audio channel and display mode; native movie player and development skip option	int (int, int, int, int, int)
+func_001579A0	boot	load_next_program	wrap	copies the next program in (a level or frontbin) and returns its entry; the port then says which program is loaded (host/program.c)
+# The 2D layer and the frame, recorded natively: every program carries these routines, so a row serves them all.
+func_004E88B8	draw	SetSetting	host	one drawing setting by its name and word, read into the native 2D state (host/draw_state.c); rac3 func_003A97F8	void (int, unsigned long long, int)
+func_004E8998	draw	SetScissor	host	the 2D layer's cut, x0, x1, y0, y1 (host/draw_state.c); rac3 func_003A98B8	void (int, int, int, int)
+func_00448DC8	draw	FrameSettings	wrap	a frame's first settings, a view's cut and fog: followed (host/draw_state.c)	void (void)
+func_0044D690	draw	BeginEffects	wrap	the effects' pass begins with all its settings, which the game takes for set from then on: followed (host/draw_state.c)	void (unsigned int)
+func_0044D860	draw	RestoreDepthBuffer	wrap	the usual depth settings when others were set: followed (host/draw_state.c)	void (unsigned int)
+func_0044D8E0	draw	RestoreFilter	wrap	the usual filter when another was set: followed (host/draw_state.c)	void (unsigned int)
+func_L00_005B60A8	draw	RestoreDepthBufferLevel	wrap	the levels' copy of RestoreDepthBuffer, under a name of its own (host/draw_state.c)	void (unsigned int)
+func_L00_005B6128	draw	RestoreFilterLevel	wrap	the levels' copy of RestoreFilter, under a name of its own (host/draw_state.c)	void (unsigned int)
+func_0044D960	draw	SetBlendMode	wrap	a prepared blend by its number, and a wrap: followed (host/draw_state.c)	void (unsigned int, int, int, int)
+func_0044DD78	draw	SetWrapMode	wrap	a prepared wrap by its number: followed (host/draw_state.c)	void (unsigned int, int)
+func_00459C48	draw	PutDrawEnv	host	the frame's drawing environment: the whole screen and the usual settings (host/draw_state.c); rac3 func_00392698	void (void)
+func_004E8560	draw	ListInit	wrap	the display list started over: a new recording (host/screen.c); rac3 func_003A94C0	void (void)
+func_004E85B0	draw	ListSwap	wrap	the other list buffer: a new recording (host/screen.c); rac3 func_003A9508	void (void)
+func_004E8630	draw	ListSend	host	the frame's end: the recording is the frame, no list is sent (host/screen.c); rac3 func_003A9588	void (void)
+func_00459CE0	draw	ClearView	host	the view and its depth cleared, to the frame's colour or black (host/screen.c); rac3 func_00392730	void (int)
+func_00459EF8	draw	PutDisplayBuffer	host	drawing pointed at the shown buffer: nothing, the window shows what was drawn (host/screen.c); rac3 func_003927B0	void (void)
+func_00459FD0	draw	FrameHandOver	host	the drawn frame copied to the shown buffer: nothing (host/screen.c)	void (int)
+func_004F64A8	draw	FrameHandOverTransition	host	the same during a transition: nothing (host/screen.c)	void (void)
+func_00459F70	draw	FrameCopy	host	the settings left by the drawn frame's copy for the next effects (host/screen.c)	void (void)
+func_L00_005C63B8	draw	FrameCopyLevel	host	the levels' copy of FrameCopy, after the target markers (host/screen.c)	void (void)
+func_00449B28	draw	FadeToBlack	host	the picture faded to black over a number of frames, the sound with it (host/screen.c); rac3 func_0038A618	void (int, int)
+func_0044A2A0	draw	CoverView	host	r, g, b, a over the view by the blend that holds (host/screen.c); rac3 func_0038B200	void (int, int, int, int)
+func_L00_00683260	draw	UpgradeFrame	wrap	a weapon's upgrade: the black that clears its frame is not laid over the weapon (host/screen.c); rac3 func_L01_004CA8C8	void (void)
+func_L00_005B06F8	draw	MobyScreenFrame	wrap	a moby's own screen, game mode 7: the same (host/screen.c); rac3 func_L01_00403C48	void (void)
+func_004DDC18	draw	ResetViewAlpha	host	the view's alpha set to full, its colour kept (host/screen.c); rac3 func_003D13E8	void (void)
+func_004E8D80	draw	LoadPicture	host	a 32-bit picture put in video memory: drawn at once when it goes into the frame, else kept against its handle (host/screen.c); rac3 func_003A9BE8	unsigned long long (unsigned int, int, int, int)
+func_0044E200	draw	DrawWorldQuad	wrap	the world's quad (heat and lenses show the frame behind them): handed to the window (host/world_quad.c); rac3 func_L01_00407E28	void (unsigned int, unsigned int, unsigned int, int)
+func_0044E158	draw	DrawCornerQuad	wrap	the world's quad without a matrix: a scene's monitors and an arena's screens, drawn after the strips (host/world_quad.c)	void (unsigned int, int)
+func_L01_005528B0	draw	DrawCornerQuadMoved	wrap	the same, its corners moved by a matrix first (host/world_quad.c)	void (unsigned int, unsigned int, int)
+func_00498818	draw	FillBar	wrap	a bar filled over its track; the menus' sliders are kept for the mouse (host/menu_font.c)	void (unsigned int, unsigned int, unsigned int, float, float)
+func_004F4868	draw	ChangePass	wrap	a pass of the change of levels: the campaign's flight is held as long as the console reads, and Start skips it (host/loading.c); rac3 func_003BCE00	int (int)
+func_00501318	draw	DrawInterfacePage	wrap	the interface's page, the HUD's slots of which go to a wide picture's edges (host/hud.c); rac3 func_L01_00478B10	void (unsigned int)
+func_0050D348	draw	DrawInterfaceElement	wrap	an element of the page: a HUD part is placed (host/hud.c); rac3 func_003E60C8	void (unsigned int, unsigned int, int, float)
+func_004BB770	menu	BuildVideoOptions	wrap	the audio and video options' page: the port's Video page takes the wide picture's row (host/options.c); rac3 func_L01_00490A50	void (void)
+func_004BACE8	menu	CloseVideoOptions	wrap	the page goes: the port's Video page with it (host/options.c)	void (void)
+func_004BB6A0	menu	VideoOptionsButtons	wrap	the page's buttons, the port's rows' while they show (host/options.c); rac3 func_L01_00490970	void (void)
+func_004BB228	menu	WidePictureRow	host	the wide picture's row opens the port's Video page; the byte stays off (host/options.c); rac3 func_003B6588	void (int)
+func_L00_00645570	menu	WidePictureRowLevel	host	the levels' copy of WidePictureRow, which their page's table names (host/options.c)	void (int)
+func_L00_00594AC8	draw	DrawSplitFrame	wrap	the lines between a split screen's views and the panels beside them, over the whole of a wider window (host/hud.c)	void (void)
+func_L00_005B1A78	draw	DrawLetterbox	wrap	the cutscenes' bars, drawn by the window (host/letterbox.c); rac3 func_L01_004054F0	void (void)
+func_004FB950	draw	StartScreenGlow	host	the frame's glowing pixels copied and blurred: the window's own passes (host/screen.c); rac3 func_L01_004DE670	void (void)
+func_004FBB28	draw	DrawScreenGlow	host	the glow added over the frame (host/screen.c); rac3 func_L01_004DE6F0	void (void)
+func_L00_0068FB38	draw	WeatherCopy	host	the current view as the source for both weather tints (host/screen.c)	void (void)
+func_L00_0068F6A8	draw	WeatherLayer	host	a scrolling weather texture, its two mappings and their weights (host/screen.c)	void (unsigned int, int)
+func_004F97F8	draw	WeatherComposite	wrap	the depth and fixed colour layers of the weather (host/screen.c)	void (int, int, int, int, int, int, unsigned int, unsigned int)
+func_L00_0068E420	draw	Monochrome	host	Colorblind and Sepia Tone, from the green channel of the world (host/screen.c)	void (int, int, int)
+func_004FC9B0	draw	FinishScreenEffects	wrap	weather and colour filter together before the HUD (host/screen.c)	void (void)
+func_0011D920	libc	sprintf	host	newlib's, which walks the saved argument registers: formatted by the port (host/print.c); rac3 func_0011B2E8	int (unsigned int, unsigned int, ...)
+func_0011D878	libc	snprintf	host	newlib's: formatted by the port (host/print.c)	int (unsigned int, unsigned int, unsigned int, ...)
+func_0011D5D8	libc	printf	host	newlib's, to the console's TTY: formatted by the port, to the log (host/print.c); rac3 func_0011AF48	int (unsigned int, ...)
+func_0011EB70	libc	atof	host	newlib's, whose double the matching C has as an int (host/numbers.c)	double (unsigned int)
+func_00121CF8	libc	strtod	host	newlib's, whose double the matching C has as an int (host/numbers.c)	double (unsigned int, unsigned int)
+func_00120E00	libc	_strtod_r	host	newlib's (host/numbers.c)	double (unsigned int, unsigned int, unsigned int)
+func_0044E528	draw	SetSettingOnce	host	one setting unless it is known to be set (host/world_quad.c): the decompiled C cuts its word to 32 bits	void (int, int, unsigned long long, int)
+func_004495D8	draw	EffectTex0	wrap	an effect texture's handle by its number: its picture and palette noted (host/textures.c); rac3 func_00389978	unsigned long long (int)
+func_0045F440	draw	HudTextureTex0	wrap	a HUD texture's handle by its number: its picture and palette noted (host/textures.c); rac3 func_00396E18	unsigned long long (int)
+func_00464FB8	draw	PictureTex0	wrap	a picture file's handle: its texels and palette noted (host/textures.c); rac3 func_0039B088	unsigned long long (unsigned int)
+func_00449760	draw	PlacePicture	wrap	a font page's picture given its place: noted (host/textures.c)	int (int, int, int, int)
+func_004498D8	draw	PlacePalette	wrap	a font page's palette given its place: noted (host/textures.c)	int (int, int)
+func_0045FA18	draw	SendImage	host	a picture sent once from a buffer used again: its bytes kept (host/textures.c); rac3 func_00397D60	void (int, int, int, int, int, int)
+func_0044A540	draw	DrawFlatBox	host	a box of flat colour, y0, y1, x0, x1 (host/ui2d.c); rac3 func_0038B310	void (int, int, int, int, unsigned long long)
+func_0044A728	draw	DrawSprite	host	a textured sprite of whole pixels (host/ui2d.c); rac3 func_0038B8B0	void (int, int, int, int, int, int, int, int, unsigned long long, unsigned long long)
+func_0044A8E0	draw	DrawSpriteFloat	host	the same at fractions of a pixel (host/ui2d.c)	void (int, int, int, int, unsigned long long, unsigned long long, float, float, float, float)
+func_0044AAB8	draw	DrawGlyph	host	a glyph kept to its cell, in one colour (host/ui2d.c); rac3 func_0038BA50	int (int, int, int, int, unsigned long long, unsigned long long, int, float, float, float, float)
+func_0044AC70	draw	DrawGlyphShaded	host	a glyph with a colour a corner (host/ui2d.c); rac3 func_0038BC30	int (int, int, int, int, unsigned int, unsigned long long, int, float, float, float, float)
+func_0044AE78	draw	DrawGlyphShadowed	host	a glyph over its drop shadow (host/ui2d.c); rac3 func_0038BE10	int (int, int, int, int, unsigned long long, unsigned long long, unsigned long long, int, float, float, float, float, float, float)
+func_0044B100	draw	DrawShadedBox	host	a box shaded from left to right (host/ui2d.c); rac3 func_0038C628	void (unsigned int, unsigned int)
+func_0044B920	draw	DrawScreenQuad	host	the interface's quad: four points, a colour each, its image or none (host/ui2d.c)	void (unsigned int, unsigned int, unsigned long long)
+func_0044BEA8	draw	DrawScreenPicture	host	a picture on a parallelogram over the interface's part of the screen (host/ui2d.c)	void (unsigned int, unsigned int, unsigned long long)
+func_0045F6A8	draw	DrawTurnedSprite	host	a sprite turned about its centre (host/ui2d.c); rac3 func_00397A18	void (float, float, float, float, float, int, int, unsigned long long)
+func_L00_005B2D98	draw	DrawTargetMarker	host	a target marker turned about its pivot, optionally mirrored (host/ui2d.c); rac3 func_0038C0B8	void (float, float, float, float, float, int, int, long long, long long, int, unsigned char, unsigned char, float, float)
+func_L00_005B3198	draw	DrawRingSegment	host	one textured segment of a target's health arc (host/ui2d.c); rac3 func_0038C518	void (unsigned int, unsigned int, unsigned int, long long, int)
+func_L00_005CC040	draw	DrawHudIcon	host	the HUD picture behind the spinning sprite (host/ui2d.c)	void (int, int, int, int, int, int)
+func_004EF608	draw	DrawShapePart	host	a sprite file's shape: filled quads or lines of points in the scratchpad (host/ui2d.c)	void (unsigned int, unsigned int, int)
+func_00455288	draw	FontPrint	wrap	a string: what its glyphs draw is text (host/ui2d.c); rac3 func_0038EBC8	void (float, float, float, float, unsigned long long, unsigned int, int, int, int, unsigned long long, float, float)
+func_00455BF0	draw	FontPrintShaded	wrap	a string with a colour a corner (host/ui2d.c); rac3 func_0038F458	void (unsigned int, unsigned int, int, int, int, unsigned long long, float, float, float, float, float, float)
+# The sound library's own calls (the instructions of rac3's): answered at its interface, not as commands.
+func_001582B8	989snd	rac4SndBankLoadByLoc	host	the instructions of rac3-pal func_0013BAB8: a bank by sector and offset, its handle told to the callback at once (host/sound.c)	void (int, int, int, long long)
+func_00158578	989snd	snd_ResolveBankXREFS	host	the instructions of rac3-pal func_0013BED0
+func_001585A8	989snd	snd_UnloadBank	host	the instructions of rac3-pal func_0013BF00
+func_00158608	989snd	snd_SetMasterVolume	host	the instructions of rac3-pal func_0013BF30
+func_001586B8	989snd	snd_SetPlaybackMode	host	the instructions of rac3-pal func_0013BFE0
+func_001587F0	989snd	snd_StopSound	host	the instructions of rac3-pal func_0013C118
+func_00158848	989snd	snd_StopAllSounds	host	the instructions of rac3-pal func_0013C170
+func_00158878	989snd	snd_PauseAllSoundsInGroup	host	the instructions of rac3-pal func_0013C1A0
+func_001588A8	989snd	snd_ContinueAllSoundsInGroup	host	the instructions of rac3-pal func_0013C1D0
+func_00159268	989snd	rac4SndPlayStream	host	the instructions of rac3-pal func_0013CB20 (snd_PlayVAGStreamTwoParts_CB); its left file comes first unless it is queued (host/sound.c)	int (int, int, int, int, int, int, int, int, int, int, int, long long)
+func_001592E8	989snd	snd_PauseVAGStream	host	the instructions of rac3-pal func_0013CC10
+func_00159318	989snd	snd_ContinueVAGStream	host	the instructions of rac3-pal func_0013CC40
+func_00159378	989snd	snd_GetVAGStreamTimeRemaining_CB	host	the instructions of rac3-pal func_0013CCA0
+func_001593A8	989snd	snd_IsVAGStreamBuffered_CB	host	the instructions of rac3-pal func_0013CCD0
+func_00159538	989snd	snd_StreamSafeCdBreak	host	the instructions of rac3-pal func_0013CEB0
+func_00159648	989snd	snd_PreAllocReverbWorkArea	host	the instructions of rac3-pal func_0013CFC0
+func_00159680	989snd	snd_AutoReverb	host	the instructions of rac3-pal func_0013CFF8
+# The memory card library: one request at a time, ended by sceMcSync.
+func_0013A160	mc	sceMcOpen	host	request 2: port, slot, path, mode; the shared card service
+func_0013A288	mc	sceMcMkdir	host	an open with the mode 0x40; the shared card service
+func_0013A2C0	mc	sceMcClose	host	request 3; the shared card service
+func_0013A380	mc	sceMcSeek	host	request 4; the shared card service
+func_0013A510	mc	sceMcRead	host	request 5; the shared card service
+func_0013A628	mc	sceMcWrite	host	request 6; the shared card service
+func_0013AA40	mc	sceMcGetDir	host	request 13; the shared card service
+func_0013AB98	mc	sceMcFormat	host	request 16; the shared card service
+func_0013AC68	mc	sceMcDelete	host	request 15; the shared card service
+func_0013AD98	mc	sceMcUnformat	host	request 17; the shared card service
+# The cameras and guns the mouse turns itself.
+func_L00_0058F098	camera	FollowCameraReadStick	wrap	the follow camera's sticks: the mouse's turn, the late latch (host/camera_latch.c); rac3 func_L01_003E92F8	void (unsigned int, unsigned int, unsigned int)
+func_L00_005C33C0	camera	FreeLookUpdate	wrap	first person and lock-strafe turned by the mouse first (host/aim_mouse.c); rac3 func_L01_00413138
+func_L01_004EAD78	camera	VehicleGunAim	wrap	a vehicle's gun turned by the mouse first (host/aim_mouse.c)
+func_L05_00469988	camera	VehicleTurretAim	wrap	a flying vehicle's gun turned by the mouse first (host/aim_mouse.c)
+# The save page.
+func_00465338	save	CardState	wrap	send a save without a playable level through the load menu's read error (host/play.c)	void (int)
+func_004CB8E8	draw	SaveSlotRedraw	wrap	a slot's texts, with the mark of a save that has mods in it (host/save_marks.c)
+# The world (p3): each pass of DrawFrame (level 0's 0x005AECE8) handed to the native renderers.
+func_004E3DF8	render	TfragDraw	host	the terrain, and the world's place in the frame (host/render.c); rac3 func_L01_004B1728	void (void)
+func_L00_00673A10	render	TieDraw	host	the ties drawn natively (host/render.c); rac3 func_L01_004B3238	void (void)
+func_L00_0066A320	render	ShrubDraw	host	the shrubs drawn natively (host/render.c); rac3 func_L01_004A59F8	void (void)
+func_004E4F28	render	TfragLight	host	the terrain's lights, which the export carries: nothing (host/render.c); rac3 func_L01_004B27B8	void (unsigned int)
+func_004E3D58	render	TfragGifs	host	texture packets of the replaced pass: nothing (host/render.c); rac3 func_L01_004B1688	void (void)
+func_L00_006777D0	render	TieLight	host	the ties' lights, which the export carries: nothing (host/render.c); rac3 func_L01_004B6ED0	void (void)
+func_L00_00673950	render	TieGifs	host	texture packets of the replaced pass: nothing (host/render.c); rac3 func_L01_004B3178	void (void)
+func_L00_0066BFA8	render	ShrubLight	host	the shrubs' lights, which the export carries: nothing (host/render.c); rac3 func_L01_004A75E0	void (unsigned int)
+func_L00_0066A218	render	ShrubGifs	host	texture packets of the replaced pass: nothing (host/render.c); rac3 func_L01_004A58F0	void (void)
+func_0046D4B8	render	MobyGifs	host	texture packets of the replaced pass: nothing (host/render.c); rac3 func_L01_0043AAC0	void (void)
+func_004DFFF8	render	SkyDrawShell	host	a sky shell with the matrix 0x004DEBA0 made (host/render.c); rac3 func_L01_004A8158	void (int)
+func_004E03C8	render	SkySpriteProc	host	the stars between the shells (host/render.c); rac1's SkySpriteProc, func_0022CEB8	void (void)
+func_004714D0	render	MobyProc	host	hand-written: the drawn flags as the console sets them, the mobys drawn natively (host/render.c); rac3 func_003CB798	int (int, int, int, int)
+func_0046DC20	render	MobyDrawFinish	host	the mobys' textures, shadow volumes and palettes sent: nothing, all native (host/render.c)	void (void)
+func_00491738	render	PartProc	host	hand-written: each live particle to the window (host/render.c); rac3 func_003CD3D8	void (void)
+func_0044B3D0	render	StripSetup	wrap	the strip program's setup: the view it fogs and cuts with is taken (host/render.c); rac2 func_00280328	void (void)
+func_0044D2D0	render	StripDraw	host	hand-written: a strip of arrays recorded (host/render.c); rac3 func_003D3A24	void (int, unsigned int, unsigned int, unsigned int, int)
+func_0044D4B0	render	StripDrawVectors	host	hand-written: the same with positions of four floats and shapes with no texture (host/render.c)	void (int, unsigned int, unsigned int, unsigned int, int, int)
+func_00449A88	render	RunDrawCallbacks	host	DrawFrame's lists of draw callbacks, the view opened as wide as the picture, each callback the owner of its quads (host/wide_view.c); rac3 func_L01_00404858 and its four twins	void (unsigned int)
+func_004544C8	render	SphereTest	wrap	a sphere against the view, opened while a list or an effect's test runs (host/wide_view.c); rac3 func_L01_0040F5F0	int (unsigned int, float)
+func_004545C0	render	SphereTestCamera	wrap	a sphere against one player's camera, opened as wide as the split screen's views (host/wide_view.c)	int (unsigned int, unsigned int, float, unsigned int)
+func_L00_005AFA40	render	ViewLayoutApply	wrap	a split screen's layout: starts and ends each player's view in the recorder, two players' in the port's rows (host/views.c); rac3 view_layout_apply
+func_L00_005E47C0	render	SnowDraw	wrap	the weather's flakes (snow, dust, embers) as world quads, after the game's own update (host/snow.c)
+func_0047C6F8	render	CameraTestSphere	wrap	what effects ask before they show: the view opened as wide as the picture (host/wide_view.c)
+func_L00_006913C0	render	ViewSidePlanes	wrap	the picture's four sides, which weather seen through a doorway is cut to: as far out as the picture (host/wide_view.c)	void (void)
+func_L00_005AC738	render	ViewProjectPoint	wrap	view_project_point, a world point's place on the screen: placed with the player's Field of View, so the aim markers stay on their targets (game fix fix_fov_marks, host/wide_view.c); rac3 func_L01_00400720
+func_L02_003C67F8	render	WaterPlaneDraw	host	the open water, 31 levels: its grid and two layers drawn as world strips (host/water_plane.c, common/lib/water_plane.c); rac3 func_L02_00310838	void (int)
+func_004416B0	collision	rac4CollLine	wrap	the line query (hand-written, every program's copy) on a line the scratchpad holds, mobys with no finite sphere left out (host/coll_line.c); rac3 func_L01_003FA5F0	int (int, int, int, int, int)
+func_L00_005C60F8	draw	PanelOpen	wrap	draws into an off-screen panel, cleared: the panel opens in the recorder (host/render_panel.c); rac3 func_L01_00415480	void (int, int, int, int, int)
+func_L00_005C6538	draw	PanelClearDepth	wrap	strips that clear the depth and change no colour: recorded as a depth clear (host/render_panel.c); rac3 func_L01_004158A8	void (int, int)
+func_0012EEE0	libgcc	__main	host	rac4-decomp config/libgcc.tsv: rebuilt from GCC's source; the host compiler's
+func_0012EF00	libgcc	__divdi3	host	rac4-decomp config/libgcc.tsv: rebuilt from GCC's source; the host compiler's
+func_0012F650	libgcc	__fixunsdfdi	host	rac4-decomp config/libgcc.tsv: rebuilt from GCC's source; the host compiler's
+func_0012F7E0	libgcc	__moddi3	host	rac4-decomp config/libgcc.tsv: rebuilt from GCC's source; the host compiler's
+func_0012FE48	libgcc	__muldi3	host	rac4-decomp config/libgcc.tsv: rebuilt from GCC's source; the host compiler's
+func_0012FEB0	libgcc	__udivdi3	host	rac4-decomp config/libgcc.tsv: rebuilt from GCC's source; the host compiler's
+func_00130480	libgcc	__umoddi3	host	rac4-decomp config/libgcc.tsv: rebuilt from GCC's source; the host compiler's
+func_00130DD0	libgcc	__adddf3	host	rac4-decomp config/libgcc.tsv: rebuilt from GCC's source; the host compiler's
+func_00130E28	libgcc	__subdf3	host	rac4-decomp config/libgcc.tsv: rebuilt from GCC's source; the host compiler's
+func_00130E90	libgcc	__muldf3	host	rac4-decomp config/libgcc.tsv: rebuilt from GCC's source; the host compiler's
+func_00131138	libgcc	__divdf3	host	rac4-decomp config/libgcc.tsv: rebuilt from GCC's source; the host compiler's
+func_001313B8	libgcc	__cmpdf2	host	rac4-decomp config/libgcc.tsv: rebuilt from GCC's source; the host compiler's
+func_00131408	libgcc	__floatsidf	host	rac4-decomp config/libgcc.tsv: rebuilt from GCC's source; the host compiler's
+func_001314C0	libgcc	__fixdfsi	host	rac4-decomp config/libgcc.tsv: rebuilt from GCC's source; the host compiler's
+func_00131558	libgcc	__fixunsdfsi	host	rac4-decomp config/libgcc.tsv: rebuilt from GCC's source; the host compiler's
+func_00131628	libgcc	__truncdfsf2	host	rac4-decomp config/libgcc.tsv: rebuilt from GCC's source; the host compiler's
+func_00131918	libgcc	__extendsfdf2	host	rac4-decomp config/libgcc.tsv: rebuilt from GCC's source; the host compiler's
+func_00126B30	kernel	ResumeThread	host	syscall wrapper 0x39 (rac4-decomp src/core/00126790.c)
+func_00126B40	kernel	ResumeThread	host	syscall wrapper -0x3A, from an interrupt (rac4-decomp src/core/00126790.c)
+func_00126AF0	kernel	CancelWakeupThread	host	syscall wrapper 0x35 (rac4-decomp src/core/00126790.c)
+func_00126B00	kernel	CancelWakeupThread	host	syscall wrapper -0x36, from an interrupt (rac4-decomp src/core/00126790.c)
+func_00126A70	kernel	ReleaseWaitThread	host	syscall wrapper 0x2D (rac4-decomp src/core/00126790.c)
+func_00126A80	kernel	ReleaseWaitThread	host	syscall wrapper -0x2E, from an interrupt (rac4-decomp src/core/00126790.c)
+func_00126C10	kernel	ReferSemaStatus	host	syscall wrapper 0x47 (rac4-decomp src/core/00126790.c)
+func_00126C20	kernel	ReferSemaStatus	host	syscall wrapper -0x48, from an interrupt (rac4-decomp src/core/00126790.c)
+func_00126EC0	kernel	GsGetIMR	host	syscall wrapper 0x70 (rac4-decomp src/core/00126790.c)
+func_00126ED0	kernel	GsGetIMR	host	syscall wrapper -0x70, from an interrupt (rac4-decomp src/core/00126790.c)
+func_00126940	kernel	EnableIntc	host	syscall wrapper -0x1A, from an interrupt (rac4-decomp src/core/00126790.c)
+func_00126950	kernel	DisableIntc	host	syscall wrapper -0x1B, from an interrupt (rac4-decomp src/core/00126790.c)
+func_00126960	kernel	EnableDmac	host	syscall wrapper -0x1C, from an interrupt (rac4-decomp src/core/00126790.c)
+func_00126970	kernel	DisableDmac	host	syscall wrapper -0x1D, from an interrupt (rac4-decomp src/core/00126790.c)
+# The cameras and guns the mouse turns itself.
+# The joints and places of mobys: hand-written routines that start VU0's programs (host/moby_anim.c).
+func_0046E560	anim	MobyAnimDecode	host	hand-written: a sequence's joints between two frames, VU0 0x160 (host/moby_anim.c)	void (float)
+func_0046E7D8	anim	MobyAnimDecodeOver	host	hand-written: the same blended over the joints in place, VU0 0x330 and 0x620 (host/moby_anim.c)	void (float, float)
+func_0046E9C0	anim	MobyAnimChain	host	hand-written: joints to matrices on top of their parents, VU0 0x738 and 0x858 (host/moby_anim.c)	void (unsigned int, int, unsigned int)
+func_0046EBD0	anim	MobyAnimSkinMatrices	host	hand-written: matrices times the inverse bind matrices, VU0 0xA40 and 0xAA8 (host/moby_anim.c)	void (unsigned int, unsigned int, int)
+func_00470FD0	anim	MobyPlace	host	hand-written: a moby's rows, sphere and grid cells, VU0 0xB58 (host/moby_anim.c); rac3 func_003C7FF0	void (unsigned int)
+# The headset's voice (host/voice.c): the port's own voice stands in for it, and no VU0 program runs.
+func_001518C8	voice	HeadsetInit	host	no headset, as rac3's func_0018E628 (host/voice.c)	int (unsigned int, unsigned int)
+func_00161E70	voice	VoiceChatUpdate	host	speech between the headset and DME's stream: the port has its own (host/voice.c)	void (void)
+func_00147300	voice	VoiceTransform	host	VU0's 256 point transform, no caller left without a headset (host/voice.c)	void (unsigned int, unsigned int, int)
+func_001473E8	voice	VoiceRealTransform	host	the same for real input (host/voice.c)	void (unsigned int, unsigned int, int)
+func_0014EEB8	voice	VoiceEnvelope	host	the codec's envelope, VU0 0x7B0 (host/voice.c)	void (unsigned int, unsigned int, int, int, float, float)
+# Hook points for mods (docs/port/MODS.md, section 4; sdk/bindings/rac4.json says more of each): the game's own C runs when no mod takes one.
+func_00513880	player	Hero_TakeDamage	hook	hero_take_damage: takes a hit's points from a hero's health. A hook point for mods; the game's C with none.
+func_00513988	player	Hero_Heal	hook	hero_heal: adds health to a hero, up to his most, and shows his health bar. A hook point for mods; the game's C with none.
+func_005196E0	player	Hero_HandleHit	hook	hero_handle_hit: reads the hit waiting on a hero's moby. A hook point for mods; the game's C with none.
+func_0051B270	player	Hero_Respawn	hook	hero_respawn: brings a hero back after his death. A hook point for mods; the game's C with none.
+func_L00_006C2C90	player	Hero_Update	hook	hero_update: a hero's whole update each tick. A hook point for mods; the game's C with none.
+func_0051D040	player	Hero_ApproachSpeed	hook	hero_approach_speed: eases a hero's speed toward the speed he wants each tick, by up when speeding up and by down when slowing. A hook point for mods; the game's C with none.
+func_0051CCC0	player	Hero_TurnToHeading	hook	hero_turn_to_heading: eases a hero's facing toward the way he moves. A hook point for mods; the game's C with none.
+func_00528248	player	Hero_InitInventory	hook	hero_init_inventory: gives a hero his inventory record as a level starts, and in a new game his first weapons. A hook point for mods; the game's C with none.
+func_0054A360	item	Item_Give	hook	weapon_give: gives weapon or gadget item at level. A hook point for mods; the game's C with none.
+func_0054A4B0	item	Item_Remove	hook	weapon_remove: takes weapon item away. A hook point for mods; the game's C with none.
+func_0054A668	weapon	Weapon_LevelUp	hook	weapon_level_up: steps weapon item to its next level. A hook point for mods; the game's C with none.
+func_00549710	weapon	Weapon_AddExperience	hook	weapon_add_experience: adds experience to weapon item and returns 1 when it is enough for the next level. A hook point for mods; the game's C with none.
+func_00549610	weapon	Weapon_LevelExperience	hook	weapon_get_level_experience: the experience weapon item needs to leave level. A hook point for mods; the game's C with none.
+func_005494C0	weapon	Weapon_AddAmmo	hook	weapon_add_ammo: adds rounds to weapon item's ammo, up to its max ammo. A hook point for mods; the game's C with none.
+func_00549560	weapon	Weapon_TakeAmmo	hook	weapon_remove_ammo: takes rounds of weapon item's ammo as it fires. A hook point for mods; the game's C with none.
+func_00549398	weapon	Weapon_MaxAmmo	hook	weapon_get_max_ammo: weapon item's max ammo. A hook point for mods; the game's C with none.
+func_0054B288	weapon_mod	WeaponMod_GiveAlpha	hook	alpha_mod_add: adds one alpha mod of kind mod to the spares, fits it to weapon item when that is 2 or more, and shows its message for player popup. A hook point for mods; the game's C with none.
+func_0054B7F8	weapon_mod	WeaponMod_FitAlpha	hook	alpha_mod_install: fits a spare alpha mod to weapon item's first free slot, one slot a level up to 10. A hook point for mods; the game's C with none.
+func_0054B328	weapon_mod	WeaponMod_UnlockOmega	hook	omega_mod_unlock: unlocks omega mod mod for every weapon that takes it and fits it to weapon item when that is 2 or more. A hook point for mods; the game's C with none.
+func_0054B8D8	weapon_mod	WeaponMod_FitOmega	hook	omega_mod_equip: fits omega mod mod to weapon item in place of the one it has. A hook point for mods; the game's C with none.
+func_004E6F70	vendor	Vendor_BuildList	hook	fills the vendor's rows at rows, at most max, and returns how many. A hook point for mods; the game's C with none.
+func_004E7F28	vendor	Vendor_Buy	hook	vendor_buy_item: buys the vendor's row. A hook point for mods; the game's C with none.
+func_004732B8	moby	Moby_RecordDeath	hook	moby_destroy_reward: pays for a destroyed enemy or object. A hook point for mods; the game's C with none.
+func_00474D60	combat	Moby_PostHit	hook	moby_damage_queue: queues a damage record for moby victim in the hit ring. A hook point for mods; the game's C with none.
+func_00481BE0	combat	Moby_ResolveHit	hook	moby_resolve_hit: works out what the hit waiting on a moby does to it. A hook point for mods; the game's C with none.
+func_00473F30	bolt	Bolt_SpawnPickups	hook	bolt_drops_spawn: throws a burst of bolts out of moby. A hook point for mods; the game's C with none.
+func_L01_0046C268	bolt	Bolt_Collect	hook	collects a bolt. A hook point for mods; the game's C with none.
+func_00474058	bolt	Bolt_RaiseMultiplier	hook	bolt_multiplier_advance: counts a kill toward the next step of challenge mode's bolt multiplier. A hook point for mods; the game's C with none.
+func_0046AB50	mission	Mission_Start	hook	challenge_start: starts mission number mission of the level, from 0. A hook point for mods; the game's C with none.
+func_0054C250	mission	Mission_IsAvailable	hook	challenge_is_available: whether a mission's requirement is met. A hook point for mods; the game's C with none.
+func_0046BC78	mission	Mission_BoltReward	hook	challenge_bolt_reward: the bolts a mission pays. A hook point for mods; the game's C with none.
+func_0046BBF0	mission	Mission_PointsReward	hook	challenge_experience_reward: the Dread Points a mission pays, half as much each time it was done before. A hook point for mods; the game's C with none.
+func_L01_00654C20	skill_point	SkillPoint_Complete	hook	challenge_complete: earns a skill point of level, once. A hook point for mods; the game's C with none.
+func_L01_00588828	mission	Mission_Complete	hook	mission_complete: the current mission won. A hook point for mods; the game's C with none.
+func_004F4E10	level	Level_Load	hook	level_change_begin: the way to the next level. A hook point for mods; the game's C with none.
+func_0045D258	level	Level_Request	hook	level_change_request: asks for a level. A hook point for mods; the game's C with none.
+func_L00_00668120	level	Level_RestoreCheckpoint	hook	checkpoint_restore_level: puts the players, the fog and the level's part back as the last checkpoint kept them, or clears it when there is none. A hook point for mods; the game's C with none.
+func_L01_0049E7C8	squad	Squad_UpdateBot	hook	squad_bot_update: a combat bot's whole update each tick. A hook point for mods; the game's C with none.
+func_L01_0049F6C0	squad	Squad_RunOrder	hook	squad_bot_run_order: runs a combat bot's current order. A hook point for mods; the game's C with none.
+func_L01_004A82F0	squad	Squad_Revive	hook	squad_bot_revive: brings a combat bot back on his feet. A hook point for mods; the game's C with none.
+func_0053E580	vehicle	Vehicle_EnterDriver	hook	a hero takes a vehicle's wheel. A hook point for mods; the game's C with none.
+func_0053E158	vehicle	Vehicle_EnterPassenger	hook	vehicle_enter_passenger: a hero takes a vehicle's second seat. A hook point for mods; the game's C with none.
+func_0053E800	vehicle	Vehicle_ExitDriver	hook	vehicle_exit_driver: the driver leaves a vehicle. A hook point for mods; the game's C with none.
+func_0053F568	vehicle	Vehicle_UpdateDamage	hook	vehicle_update_damage: applies the hit waiting on a vehicle to its health and wrecks it at 0. A hook point for mods; the game's C with none.
+func_004AA708	hud	Hud_QuickSelect_Init	hook	quick_select_build_ui: builds the quick select for the player whose screen it is. A hook point for mods; the game's C with none.
+func_004AA2E0	hud	Hud_QuickSelect_Update	hook	quick_select_wheel_update: the quick select's wheel each tick. A hook point for mods; the game's C with none.
+func_L00_0058F098	camera	FollowCamera_ReadStick	hook	camera_read_look_stick: the follow camera's read of the look stick each tick. A hook point for mods; the game's C with none.
+func_0045E850	text	Text_ById	hook	text_get: finds the game's text of an id. A hook point for mods; the game's C with none.
+func_00469308	save	Save_Serialize	hook	save_pack_game_data: writes the game's progress into the save at output. A hook point for mods; the game's C with none.
+# The console's own hardware (host/clock.c, texels.c, kept_picture.c): what these did, done by the port.
+func_00138350	graph	sceGsResetGraph	host	resets the console's drawing chip and sets its video mode; the shared answer keeps the mode
+func_001392B0	graph	sceGsExecStoreImage	host	reads video memory back; the shared answer has the frame. Left with level 0's 0x005C5428 (a picture of the screen)
+func_0012E370	kernel	TimerTicks	host	timer 0 in ticks of 147456 a millisecond: the host's clock (host/clock.c); rac3 0x0012DCB0	long long (void)
+func_0012EAA8	kernel	iSetTimerAlarm	host	an alarm from an interrupt: its handler runs at once (host/clock.c); rac3 0x0012E3E8	int (unsigned long long, int, int)
+func_0012E978	kernel	SetTimerAlarm	host	the same from a thread (host/clock.c)	int (unsigned long long, unsigned int, unsigned int)
+func_0012EB98	kernel	ReleaseTimerAlarm	host	takes an alarm back; none is ever pending (host/clock.c)	int (int)
+func_00461C80	graph	StoreTexels	host	8-bit texels in rows to the order video memory keeps, in place; retail sends them through it (host/texels.c)	int (unsigned int, int, int, int)
+func_004E8CB8	graph	SaveFrame	host	the frame under the pause menu kept as a port picture (host/kept_picture.c); rac3 func_L01_004C5F70	void (int, int, int)
+func_L00_0067CD40	graph	RestoreFrame	host	that picture drawn over the window, each frame of the menu (host/kept_picture.c); rac3 func_L01_004C6030	void (int, int, int)
+# From hand-written assembly (h1): the program started again, a thread woken from an interrupt, a matrix turned.
+func_0012D9D8	kernel	rac4LoadExec	host	LoadExecPS2's wrapper (0x0012D8B8 builds the argument block, then syscall 6): the game started again with "multi" or without (host/exec.c); rac3 func_00124ED8	void (unsigned int, int, unsigned int)
+func_00127968	kernel	WakeupThread	host	iGetThreadId, then iWakeupThread or a queued wake-up for the calling thread itself, from the SIF calls' end and an alarm; rac3's multiplayer func_00127068
+func_0013C518	vu0	rac4RotMatrixZ	host	turn about Z using the same series as the X and Y turns (host/trig.c)	void (void *, void *, float)
+# Hand-written routines whose work the port does another way.
+func_0011A1F0	libc	memchr	host	newlib's in assembly (src/core/0011A1F0.c); rac3 func_00119F3C
+func_0011A370	libc	memcpy	host	newlib's in assembly (src/core/0011A370.c); rac3 func_0011A0B0
+func_0015A0A8	dma	KickVif0Chain	host	sends a program to VU0; the port has those as C (host/vif0.c, vu0_programs.c); rac3 func_003A9348	void (unsigned int)
+func_01EA9C98	net	RandomSeedPool	host	14 words of chance from the cycle counter and the Random register: the system's (host/entropy.c); no two runs agree, on the console neither	void (unsigned int)
+# Online play (host/mp_*.c, docs/MP_PROTOCOL.md): SCE-RT's libraries at the calls the game makes. Without the port's online
+# entry each answers that there is no network.
+func_0015DBC8	net	NetLibraryStart	host	starts SCE-RT's libraries: nothing to start; the game's messages and objects register with the port (host/mp_dme.c)	int (void)
+func_0015ADC8	net	NetUpdate	wrap	the game's network frame, after the port's link has read and sent (host/mp_net.c)	int (void)
+func_01E9DE38	dme	dmeInitialize	host	the DME library: never started (host/mp_dme.c)	int (unsigned int, unsigned int)
+func_01E9DF88	dme	dmeShutdown	host	ends the game's part in the room (host/mp_dme.c)	int (void)
+func_01E9E060	dme	dmeGetMedianPing	host	a client's ping: 0, as shots are shown when they come (host/mp_dme.c)	int (unsigned int, int)
+func_01E9E0C0	dme	dmeSetTimeouts	host	the server decides who is gone (host/mp_dme.c)	int (int, int, int)
+func_01E9E138	dme	dmeRegisterAppHandler	host	the game's message handlers, 0 to 23 (host/mp_dme.c)	int (unsigned int, unsigned int)
+func_01E9E198	dme	dmeSendMessage	host	a message to one client or all, through the server (host/mp_dme.c)	int (int, int, int, int, int, int, unsigned int)
+func_01E9E270	dme	dmeSendApp	host	the same for the game's class (host/mp_dme.c)	int (int, int, int, int, int, unsigned int)
+func_01E9E360	dme	dmeConnect	host	a connection: the room the port's screens entered (host/mp_dme.c)	int (unsigned int, unsigned int)
+func_01E9E3E0	dme	dmeDefaultJoinOptions	host	zeroes the options (host/mp_dme.c)	int (unsigned int)
+func_01E9E428	dme	dmeOpenSession	host	the disc's search of the local network: none (host/mp_dme.c)	int (unsigned int, unsigned int)
+func_01E9E580	dme	dmeGetLocalAddress	host	an empty address (host/mp_dme.c)	int (unsigned int)
+func_01E9E5D0	dme	dmeMyIndex	host	this console's client number, the server's seat (host/mp_dme.c)	int (unsigned int, int)
+func_01E9E630	dme	dmeGetLocalTime	host	the host's clock in milliseconds (host/mp_dme.c)	int (unsigned int)
+func_01E9E668	dme	dmeGetTime	host	the room's clock (host/mp_dme.c)	int (int, unsigned int)
+func_01E9E6B0	dme	dmeConnectStatus	host	up while the port is in a room (host/mp_dme.c)	int (unsigned int, int)
+func_01E9E710	dme	dmeDefaultVoiceConfig	host	zeroes it: the voice is the port's (host/mp_dme.c)	int (unsigned int)
+func_01E9E798	dme	dmeUpdate	host	runs the room's callbacks, messages and objects (host/mp_dme.c)	int (void)
+func_01E9E7E8	dme	dmeGetPollStatus	host	no sockets to report (host/mp_dme.c)	int (unsigned int)
+func_01E9E838	dme	dmeLeave	host	the game leaves the room, the server's stays (host/mp_dme.c)	int (int)
+func_01E9E898	dme	dmeDefaultDisconnect	host	nothing to fill in (host/mp_dme.c)	int (unsigned int)
+func_01E9E8C8	dme	dmeDisconnect	host	done at once, with the game's callback (host/mp_dme.c)	int (unsigned int)
+func_01E9E918	dme	dmeConfigureVoice	host	DME's voice stream: none (host/mp_dme.c)	int (int, unsigned int)
+func_01E9EB08	dme	dmeJoin	host	the callbacks of a room; they run in the next update (host/mp_dme.c)	int (unsigned int, unsigned int)
+func_01EA2750	dme	dmeDefaultConnect	host	nothing to fill in (host/mp_dme.c)	int (unsigned int)
+func_01EC9730	dme	dmeGetHost	host	the host's client number (host/mp_dme.c)	int (unsigned int, int)
+func_01EC9238	nwobj	nwobjBegin	host	a type's fields begin (host/mp_netobj.c)	int (void)
+func_01EC9340	nwobj	nwobjField	host	a field's number, in order (host/mp_netobj.c)	int (unsigned int, int, int, int, int, unsigned int)
+func_01EC93E8	nwobj	nwobjCreate	host	an object of this console's (host/mp_netobj.c)	int (unsigned int, int, int, int, int, int, int, unsigned int, unsigned int, int)
+func_01EC94C0	nwobj	nwobjGetData	host	an object's record by its id (host/mp_netobj.c)	int (unsigned int, int)
+func_01EC9530	nwobj	nwobjSetMain	host	the server chooses the host (host/mp_netobj.c)	int (int)
+func_01EC9580	nwobj	nwobjRelease	host	the settings stay the host's (host/mp_netobj.c)	int (int)
+func_01EC95D0	nwobj	nwobjEnd	host	a type's number (host/mp_netobj.c)	int (unsigned int, unsigned int, int)
+func_01EC9640	nwobj	nwobjCallbacks	host	a type's callbacks (host/mp_netobj.c)	int (int, unsigned int, unsigned int, unsigned int)
+func_01EC96C0	nwobj	nwobjSend	host	sends an object whole with the next update (host/mp_netobj.c)	int (int, int)
+func_004609C0	netcnf	FindNetworkAdaptor	host	the adaptor's module, which ONLINE PLAY asks for: always there (host/net_rpc.c)	int (void)
+func_01E9A000	netcnf	netConfigInit	host	the network adaptor: nothing to set up (host/mp_medius.c)	int (void)
+func_01E9A0F0	netcnf	netConfigShutdown	host	the same (host/mp_medius.c)	int (void)
+func_01E9A4A0	netcnf	netControlInit	host	the same (host/mp_medius.c)	int (void)
+func_01E9A590	netcnf	netControlShutdown	host	the same (host/mp_medius.c)	int (int)
+func_01E9A7C8	netcnf	netDownInterface	host	the same (host/mp_medius.c)	int (void)
+func_01E9A858	netcnf	netGetStatus	host	a status of zeros (host/mp_medius.c)	int (unsigned int, unsigned int, int)
+func_01ED5B90	medius	mediusStart	host	the lobby is never started: the port's screens have its work (host/mp_medius.c)	int (unsigned int, unsigned int)
+func_01ED5DD0	medius	mediusSendMessage	host	refused (host/mp_medius.c)	int (int, int, int, unsigned int)
+func_01ED5E08	medius	mediusConnect	host	refused (host/mp_medius.c)	int (unsigned int, unsigned int, int)
+func_01ED6098	medius	mediusUpdate	host	nothing to update (host/mp_medius.c)	int (void)
+func_01ED6120	medius	mediusUpdate	host	nothing to update (host/mp_medius.c)	int (void)
+func_01ED6218	medius	mediusUpdate	host	nothing to update (host/mp_medius.c)	int (void)
+func_01ED7948	medius	mediusTimeRequest	host	the lobby's time, asked each second of a match: answered at once (host/mp_medius.c)	int (unsigned int, unsigned int, int)
+func_L00_006F0088	hero	NetRemoteInput	wrap	hero_net_remote_input_update: a remote player's pad for this tick (common/net/playback.c)	void (unsigned int)
+func_L00_006F0DB8	hero	NetRemoteUpdate	wrap	a remote player's update, held or repeated as the packets come (common/net/playback.c)	void (unsigned int)
+func_L00_006EC988	hero	LocalUpdate	wrap	a local player's update, which sends his movement (common/net/playback.c)	void (unsigned int)
+func_00474D60	combat	NetHitQueue	wrap	online the shooter's console decides about a direct hit (host/mp_hits.c); rac3 func_L39_005B5FD0
+func_00474E58	combat	NetHitAdd	wrap	the same for a hit in pieces; rac3 func_L39_005B60C8
+func_00518C90	combat	NetHitAttacker	wrap	a claimed hit keeps its weapon (host/mp_hits.c); rac3 func_L39_00626998
+func_005196E0	combat	HeroHit	wrap	a hit on a dead player does not take the kill (host/mp_hits.c); rac3 func_L39_00626D38	int (unsigned int, int)
+# Rooms of more than ten players, and of more than 16, whose numbers do not fit in four bits (host/mp_wide.h).
+func_0015F308	online	TeamOfSlot	wrap	a player who wants no team joins the smaller of the first two (host/mp_wide_room.c)	int (int, int, int, int)
+func_00160078	online	RoomJoinRequest	wrap	a player asks for a slot: the game's own answer has ten rows on its stack (host/mp_wide_room.c); rac3 func_001970F8	int (int, int, int, unsigned int)
+func_0015C2E8	online	ConsoleCameOrLeft	wrap	frees a leaver's slots and kept places, for any width (host/mp_wide_room.c)	void (unsigned int)
+func_0015C6F8	online	ObjectId	wrap	the id of a player or a shot has its creator's fifth bit (host/mp_wide_ids.c); rac3 func_00197498	int (int)
+func_005123F0	online	GuberId	wrap	guber_make_id: the same for a guber (host/mp_wide_ids.c); rac3 func_L39_0061D800	int (int, int, int)
+func_00513820	online	TeamOfPoints	wrap	past ten the Juggernaut's points go to the player, not to his colour (host/mp_wide_ids.c)	int (unsigned int, int)
+func_0053DCD0	online	EventNew	wrap	an event has its sender's fifth bit (host/mp_wide_ids.c)	unsigned int (unsigned int, int, int, int)
+func_0053DE30	online	EventTake	wrap	extend the shared free list before its last record (host/mp_wide_ids.c)	unsigned int (void)
+func_L00_007070B8	online	ReceiveShot	wrap	a shot of a player past 16 (host/mp_wide_ids.c); rac3 func_L39_00677A20	int (int, int, int, unsigned int)
+func_L00_00707250	online	ReceivePush	wrap	a push of a player past 16 (host/mp_wide_ids.c); rac3 func_L39_00677BB8	int (int, int, int, unsigned int)
+func_L00_006EE588	online	SendPush	wrap	a push names its whole slot (host/mp_wide_ids.c)	void (unsigned int, unsigned int, int, signed char, int)
+func_0051A9E0	online	SendShove	wrap	the same for a push without a kick (host/mp_wide_ids.c)	void (unsigned int, unsigned int, int)
+# A player's own buttons and shots without the disc's delay.
+func_L00_00609350	pad	PadLead	wrap	the ticks a local pad is kept back in a match: none (host/mp_shots.c); rac3 func_L39_005C2FA8	void (unsigned int, int)
+func_00549B88	combat	ShotQueue	wrap	a shot of this console acts at the press, another's a little before its stamp (host/mp_shots.c); rac3 func_L39_00672DD8	int (unsigned int, int, unsigned int, int, int, int, int, int, unsigned int, unsigned int)
+func_L00_006F77E8	vehicle	VehicleMotion	wrap	a vehicle driven here is told to the others after 34 ms, not 67 (host/mp_shots.c); rac3 func_L39_0066A690	void (unsigned int, int)
+# The C library's hand-written assembly and the 32 MB console's memory map, as Up Your Arsenal's rows (rac4/h3).
+func_0011A518	libc	memset	host	rac3-pal func_0011A264
+func_0011A700	libc	strchr	host	the vector C library's search for a byte
+func_0011AB04	libc	strlen	host	rac3-pal func_0011B868
+func_0011AFC8	libc	strncpy	host	rac3-pal func_0011BB58
+func_0012D058	kernel	_InitTLB	host	on a 32 MB console the library writes the TLB itself (func_0012D098, the code of rac3-pal's 0x001245A0), else the system call (func_00127010): the port has no TLB
+func_L00_0071D280	menu	MenuChangePage	wrap	mp_menu_change_page: the port's online screens in place of the network setup (host/mp_front.c)	void (unsigned int)
+func_L00_0071C758	menu	MenuUpdate	wrap	mp_menu_manager_update: stands still while the online screens are up (host/mp_front.c)	void (unsigned int)
+func_L00_0070BCE8	menu	MenuDrawFrame	wrap	mp_menu_draw_frame: the picture behind the menus, then the online screens (host/mp_front.c)	void (void)
+func_L00_006FBA70	online	TakeScores	wrap	the host's scores: before the last ones the kills that wait are counted (host/mp_results.c)	void (unsigned int)
+func_0054DE28	menu	LoadingScreenDraw	wrap	loading_screen_draw: a match of the port's own menus keeps its map's picture (host/mp_front.c)	void (void)
+func_0054E1C8	menu	LoadingScreenDrawBars	wrap	the bars above and below the loading texts, drawn last: the port's page in their place (host/mp_front.c)	void (void)
+func_004A0D78	menu	TitleRows	wrap	add QUIT to the title and ONLINE to its two-player list before the box opens (host/title_coop.c)	void (int, int, gaddr)
+func_004A2B60	menu	TitleUpdate	wrap	keep the idle movie from interrupting the quit question (host/title_coop.c)	void (void)
+func_004A2D58	menu	TitleCoopOpen	wrap	COOPERATIVE PLAY opens without a second controller: online needs none (host/title_coop.c)	void (void)
+func_004A3020	menu	TitleNewGame	wrap	New Game: two players here need the second controller (host/title_coop.c)	void (void)
+func_004A3040	menu	TitleLoad	wrap	Load: two players here need the second controller (host/title_coop.c)	void (void)
+# What a player sees during an online match (rac4/m3).
+func_L00_005A0868	hud	ViewReticles	wrap	reticles_draw: a view's reticles, then the port's match HUD and marks (host/mp_hud.c); rac3 func_L39_00588CE0	void (int)
+func_00542488	hud	KillLines	wrap	the last kills, at the HUD's side and not under the port's pages (host/mp_hud.c); rac3 func_L39_0066FC08	int (void)
+func_00542F18	hud	DepartureLines	wrap	who left, the same (host/mp_hud.c); rac3 func_L39_006702A0	int (void)
+func_00457E60	draw	TextLine	wrap	a line with a shadow: those two's are moved (host/mp_hud.c)	void (unsigned long long, unsigned int, int, float, float, float)
+func_L00_006B4A70	hud	PlayerNames	wrap	the names over the players' heads (host/mp_hud.c)	void (unsigned int)
+func_00457AF8	draw	TextCentred	wrap	a line about its middle: a name gets its team's badge (host/mp_hud.c)	int (int, int, int, unsigned int, int)
+func_005140F0	hero	CameraRecord	wrap	what a player's camera reads of his hero, or of the one he watches (host/mp_spectate.c)	void (unsigned int)
+func_0045D420	game	OptionsBack	wrap	the end of a match takes its players' look and camera options back; changed ones are kept (host/mp_controls.c)	void (void)
+func_L00_0074C1E8	pad	LocalGamePlayersJoin	wrap	the local game's page of players: up to four controllers are shared out while it is up (host/players.c)	void (unsigned int)
+func_00497D50	hud	HudSetUp	wrap	two views side by side: the option is read when the HUD is laid out (host/views.c)	void (int)
+func_00498468	hud	HudLayout	wrap	a player's HUD layout; of two side by side a quarter's (host/views.c)	int (unsigned int)
+func_004984A0	hud	HudLayoutWith	wrap	the same for the number given with the layout (host/views.c)	int (unsigned int)
+func_004984D8	hud	HudViewPlace	wrap	the same for where the view starts (host/views.c)	void (int, gaddr, gaddr)
+# The campaign's co-op levels with three and four heroes (rac4/k2). With two each calls the game's.
+func_004FAB48	coop	LevelPlayers	wrap	how many heroes a co-op level is made for (host/coop_heroes.c)	void (void)
+func_L00_006EE750	coop	HeroMake	wrap	the third and fourth hero, after the second (host/coop_heroes.c)	void (int, int)
+func_00448FA0	coop	LoopEnd	wrap	a split asked for is as many views as heroes (host/coop_heroes.c)	void (void)
+func_L00_00596EF8	coop	SplitLoop	wrap	the same, when the split screen's loop ends (host/coop_heroes.c)	void (void)
+func_L00_005B0630	coop	OverlayViews	wrap	three and four views behind an overlay (host/coop_heroes.c)	void (void)
+func_0046BDA0	coop	PlaceToReturn	wrap	by the nearest hero who is up (host/coop_place.c)	unsigned int (unsigned int)
+func_00535F90	coop	HeroStates	wrap	the level is lost when all are down (host/coop_place.c)	void (unsigned int)
+func_L01_00494538	coop	Tether	wrap	between the two who are farthest apart (host/coop_place.c)	void (unsigned int)
+func_00499120	coop	MenuButton	wrap	every hero's button works the menus (host/coop_menu.c)	int (int)
+func_0047FEB0	coop	ModeRequest	wrap	refused with all heroes down (host/coop_menu.c)	int (int, int, int, int, unsigned int)
+func_00498BF0	coop	HudPage	wrap	the third's and fourth's HUD with the second's (host/coop_menu.c)	void (int, int)
+func_00498E90	coop	WeaponMayTake	wrap	more than two may hold the same weapon (host/coop_menu.c)	int (int, int)
+func_004B8078	coop	QuitAnswer	wrap	only the player who asked quits a campaign online (host/coop.c)	void (int)
+func_00499688	coop	HudColor	wrap	four heroes have four colours (host/coop_menu.c)	int (int)
+func_004A9E18	coop	WeaponsAnew	wrap	every hero's weapon display is drawn anew (host/coop_menu.c)	void (void)
+func_004A8B40	coop	WeaponTake	wrap	the same (host/coop_menu.c)	int (int, int, int)
+func_0043A120	coop	WeaponBanks	wrap	the third and fourth hero's weapons get their sounds too (host/coop_banks.c)	void (void)
+func_0043A320	coop	WeaponBankHere	wrap	the same: whether a weapon may be taken up (host/coop_banks.c)	int (int)
+func_00439F98	coop	WeaponBanksAway	wrap	the same, before a level loads (host/coop_banks.c)	void (void)
+
+# Campaign-only imports from rac4_campaign.py. No guest code addresses. host/coop_store.c.
+coop_history	campaign	coop_history	host	One hero's ring, after level relocation	void *(void *, int)
+coop_prepare	campaign	coop_prepare	host	Reserve campaign rows at roster initialization	void (void)
+coop_page_hero	campaign	coop_page_hero	host	Whose controls the page of the second hero shows (host/coop_menu.c)	int (int)
+coop_extra_up	campaign	coop_extra_up	host	Whether the third or fourth hero has health (host/coop_rules.c)	int (void)
+coop_slot_of	campaign	coop_slot_of	host	The third or fourth hero of a moby, 1 for any other (host/coop_rules.c)	int (void *)
+coop_slot_in	campaign	coop_slot_in	host	The first hero whose bit is so (host/coop_rules.c)	int (int, int)
+coop_hunted	campaign	coop_hunted	host	Whom an enemy hunts when not the first hero (host/coop_rules.c)	int (void)
+coop_nearest	campaign	coop_nearest	host	The nearest hero who is up (host/coop_rules.c)	int (void *)
+coop_boss	campaign	coop_boss	host	Control Level's boss picks two of more than two heroes (host/coop_rules.c)	int (void *)
+coop_pad_row	campaign	coop_pad_row	host	One hero's row of the weapons beside the pad's cross	void *(void *, int)
+coop_bolt_row	campaign	coop_bolt_row	host	One hero's row of the bolts' panel	void *(void *, int)
+coop_level	campaign	coop_level	host	Discard the previous level's extra rows	void (void)
+coop_weapon	campaign	coop_weapon	host	Remembered weapon word	void * (void *, int)
+coop_start	campaign	coop_start	host	Starting item outside the unlock list	void * (void *, int)
+coop_limit	campaign	coop_limit	host	Local loop bound in extended campaigns	int (int)
+coop_forget	campaign	coop_forget	host	Clear a removed weapon without touching unlocks	int (void *, void *, int)
+coop_progress	campaign	coop_progress	host	Reset volatile progress on card load	void (void)
+coop_stats	campaign	coop_stats	host	Player statistics	void * (void *, int)
+coop_stat_slot	campaign	coop_stat_slot	host	Validate the participating player	int (int)
+coop_compare	campaign	coop_compare	host	Snapshot additional statistics for class 2682	void (void)
+coop_changed	campaign	coop_changed	host	Compare fields for participating additional players	int (int, int)
+coop_sum	campaign	coop_sum	host	Additional statistics on the results page	int (void *)
+coop_backup	campaign	coop_backup	host	Preserve extended progress over the final reset	void (int)
+coop_credit	campaign	coop_credit	host	Add one kill to the selected local	void (void *, int)
+coop_results	campaign	coop_results	host	Capture the extra personal results beside the normal 29 words	void (void *)
+coop_clear_kills	campaign	coop_clear_kills	host	Clear the extra mission counters	void (void)
+coop_winner	campaign	coop_winner	host	Most personal kills, first on ties	int (void *, int)
+coop_kill_text	campaign	coop_kill_text	host	Two personal counts in each of the existing kill widgets	int (void *)
+coop_vital	campaign	coop_vital	host	Objective health sample for a particular player	void * (void *, int)
+coop_sample	campaign	coop_sample	host	Remember the additional players at the same instant	void (void *)
+coop_damaged	campaign	coop_damaged	host	Any additional player took damage	int (void *)
+coop_ratio	campaign	coop_ratio	host	High water ratio for one hero	void * (void *, int)
+coop_clear_ratios	campaign	coop_clear_ratios	host	Begin a fresh boss damage window	void (void *)
+coop_turrets	campaign	coop_turrets	host	Station owner counters by original slot	void * (void *, int)
+coop_clear_turrets	campaign	coop_clear_turrets	host	Clear additional counters with the owner	void (void *)
+coop_release	campaign	coop_release	host	Release an assigned gun	void (void *, int)
+coop_candidate	campaign	coop_candidate	host	First turret before second	int (void *, int, int)
+coop_lost	campaign	coop_lost	host	Missing or dead target in an extended campaign	int (void *)
+coop_bag	campaign	coop_bag	host	Save and restore each distinct inventory once	int (void *, int, void *, int)
+coop_held	campaign	coop_held	host	Equipped weapon before temporary challenge	void * (void *, int)
+coop_pickup	campaign	coop_pickup	host	Temporary weapon index	void * (void *, int)
+coop_other	campaign	coop_other	host	Any other holder of this item	int (void *, int, int)
+func_00464648	scene	scene_block_load	wrap	unpacks a scene's block and hangs it on the scene: spread over 96 ticks (host/scene60.c)	void (void)
+func_0046F6B8	moby	moby_pose	wrap	makes a moby's matrices from its pose: a scene's moby at the pose of this tick (host/scene60.c)	void (unsigned int)

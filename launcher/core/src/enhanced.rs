@@ -2,12 +2,12 @@
 // Copyright (c) 2026 the OpenRAC contributors
 
 //! Enhanced graphics: the experimental probe lighting, modern shadows and ambient occlusion of the
-//! native port (port/enhanced), as a built-in entry of the Mods tab. It is not a mod the player
+//! native port (port/polaris/enhanced), as a built-in entry of the Mods tab. It is not a mod the player
 //! installs: the game carries the code, off unless `enhanced_rendering = 1` is in the version's
 //! settings file (docs/port/SETTINGS.md), and the entry writes that key and the others it shows
 //! there, a line at a time, as the game fixes are (differences.rs).
 //!
-//! With it on, Play starts the game with the Vulkan renderer, the only one that has it, and with
+//! With it on, Play starts the game with
 //! `--probes <data>/probes/<version>`: the probe bakes made on this computer from the player's own
 //! extracted levels by the `probe-bake` action (openrac-enhanced-baker --bake-all --update).
 //! Each baked level records what it was made from (`openrac-bake.json`); a level whose export or
@@ -45,11 +45,17 @@ pub const NO_BAKER_HERE: &str =
 pub const SHIPS_BAKER: bool = !cfg!(all(target_os = "macos", target_arch = "x86_64"));
 
 /// Whether a version has the entry: the bake planner reads RAC1's levels (PAL and NTSC-U), RAC2's
-/// (its three discs) and RAC3's (PAL and NTSC-U), as the baker's `bake_identity_supported` does.
+/// (its three discs), RAC3's and RAC4's (PAL and NTSC-U each), as the baker's `bake_identity_supported` does.
 pub fn supported(game: &str, version: &str) -> bool {
     (game == "rac1" && matches!(version, "pal" | "ntsc"))
         || (game == "rac2" && matches!(version, "ntsc" | "pal" | "ntsc2"))
-        || (game == "rac3" && matches!(version, "pal" | "ntsc"))
+        || (matches!(game, "rac3" | "rac4") && matches!(version, "pal" | "ntsc"))
+}
+
+/// Why a game's entry cannot be switched on yet, or None when it can. Its row stays, greyed, and
+/// Play starts the game without enhanced rendering, whatever its settings file says.
+pub fn not_ready(game: &str) -> Option<&'static str> {
+    (game == "rac3").then_some("it is not ready for Up Your Arsenal yet")
 }
 
 /// Where a version's probe bakes are kept: `<data>/probes/<version>`.
@@ -247,12 +253,17 @@ pub struct EnhancedView {
     pub bake: BakeStatus,
 }
 
-/// The entry for `game`/`version`, its values from the version's settings file in `data_home`.
-pub fn view(data_home: &Path, game: &str, version: &str, bake: BakeStatus) -> EnhancedView {
+/// The entry for `game`/`version`, its values from the version's settings file in `data_home`. A
+/// game it is not ready for gets it off, with why, no settings and no way to bake.
+pub fn view(data_home: &Path, game: &str, version: &str, mut bake: BakeStatus) -> EnhancedView {
+    let blocked = not_ready(game);
     let text = std::fs::read_to_string(settings_file(data_home, game, version)).unwrap_or_default();
-    let enabled = read_switch(&text, SWITCH).unwrap_or(false);
+    let enabled = blocked.is_none() && read_switch(&text, SWITCH).unwrap_or(false);
+    // Bakes made before stay counted, so that they can be deleted.
+    bake.available &= blocked.is_none();
     let settings = settings()
         .into_iter()
+        .filter(|_| blocked.is_none())
         .map(|spec| {
             let value = read_setting(&text, &spec);
             SettingView { spec, value, conflicts: Vec::new() }
@@ -271,7 +282,7 @@ pub fn view(data_home: &Path, game: &str, version: &str, bake: BakeStatus) -> En
             enabled,
             state: if enabled { "ready" } else { "off" }.into(),
             reason: String::new(),
-            blocked: String::new(),
+            blocked: blocked.unwrap_or_default().into(),
             settings,
             presets: Vec::new(),
             hooks: Vec::new(),
@@ -280,17 +291,98 @@ pub fn view(data_home: &Path, game: &str, version: &str, bake: BakeStatus) -> En
             kind: "built-in".into(),
             path: String::new(),
             missing: Vec::new(),
+            missing_games: Vec::new(),
             tool: None,
         },
         bake,
     }
 }
 
-/// Switches enhanced rendering on or off for the version.
+/// Switches enhanced rendering on or off for the version. On is refused where it is not ready.
 pub fn set_enabled(data_home: &Path, game: &str, version: &str, on: bool) -> Result<(), String> {
+    if let Some(why) = not_ready(game).filter(|_| on) {
+        return Err(format!("Enhanced graphics cannot be switched on: {why}"));
+    }
     let file = settings_file(data_home, game, version);
     let text = std::fs::read_to_string(&file).unwrap_or_default();
     write_settings(&file, &with_value(&text, SWITCH, if on { "1" } else { "0" }))
+}
+
+/// The game's Enhanced presets (port/game/common/settings.cpp kPresets), as settings file lines.
+/// Classic keeps the game's own light and needs no lighting bake; Balanced and Cinematic light
+/// with the bake (bounced light).
+const PRESETS: [(&str, [(&str, &str); 15]); 3] = [
+    (
+        "classic",
+        [
+            ("render_scale", "100"),
+            ("temporal_quality", "off"),
+            ("enhanced_shadows", "1"),
+            ("shadow_quality", "medium"),
+            ("shadow_filter", "soft"),
+            ("gtao_quality", "low"),
+            ("motion_blur", "0"),
+            ("texture_filter", "normal"),
+            ("effects_detail", "low"),
+            ("bounced_light", "0"),
+            ("reflection_probes", "0"),
+            ("agx_preview", "0"),
+            ("gtao", "1"),
+            ("modern_water", "0"),
+            ("early_lighting_quality", "normal"),
+        ],
+    ),
+    (
+        "balanced",
+        [
+            ("render_scale", "100"),
+            ("temporal_quality", "balanced"),
+            ("enhanced_shadows", "1"),
+            ("shadow_quality", "medium"),
+            ("shadow_filter", "soft"),
+            ("gtao_quality", "performance"),
+            ("motion_blur", "1"),
+            ("texture_filter", "edge-aware"),
+            ("effects_detail", "medium"),
+            ("bounced_light", "1"),
+            ("reflection_probes", "0"),
+            ("agx_preview", "1"),
+            ("gtao", "1"),
+            ("modern_water", "1"),
+            ("early_lighting_quality", "normal"),
+        ],
+    ),
+    (
+        "cinematic",
+        [
+            ("render_scale", "100"),
+            ("temporal_quality", "quality"),
+            ("enhanced_shadows", "1"),
+            ("shadow_quality", "high"),
+            ("shadow_filter", "soft"),
+            ("gtao_quality", "performance"),
+            ("motion_blur", "1"),
+            ("texture_filter", "edge-aware"),
+            ("effects_detail", "high"),
+            ("bounced_light", "1"),
+            ("reflection_probes", "1"),
+            ("agx_preview", "1"),
+            ("gtao", "1"),
+            ("modern_water", "1"),
+            ("early_lighting_quality", "normal"),
+        ],
+    ),
+];
+
+/// Writes the Enhanced preset `name` (classic, balanced or cinematic) into the version's settings.
+pub fn apply_preset(data_home: &Path, game: &str, version: &str, name: &str) -> Result<(), String> {
+    let (_, lines) = PRESETS.iter().find(|(n, _)| *n == name).ok_or_else(|| format!("{name} is not a preset"))?;
+    let file = settings_file(data_home, game, version);
+    let mut text = std::fs::read_to_string(&file).unwrap_or_default();
+    for (key, value) in lines {
+        text = with_value(&text, key, value);
+    }
+    write_settings(&file, &text)
 }
 
 /// Sets one of the entry's settings, checked as the port would read it.
@@ -315,18 +407,13 @@ pub fn set_setting(data_home: &Path, game: &str, version: &str, key: &str, value
     write_settings(&file, &text)
 }
 
-/// What Play adds: environment variables, then arguments.
-pub type PlayAdditions = (Vec<(String, String)>, Vec<String>);
-
-/// What Play adds when the version's settings switch enhanced rendering on: the Vulkan renderer
-/// and the probe bakes' folder. `settings` is the version's settings file's text.
-pub fn play_additions(settings: &str, data: &Path, version: &str) -> Option<PlayAdditions> {
+/// The arguments Play adds when the version's settings switch enhanced rendering on: the probe
+/// bakes' folder. `settings` is the version's settings file's text.
+pub fn play_args(settings: &str, data: &Path, version: &str) -> Option<Vec<String>> {
     if !read_switch(settings, SWITCH).unwrap_or(false) {
         return None;
     }
-    let env = vec![("OPENRAC_GL_API".to_string(), "vulkan".to_string())];
-    let args = vec!["--probes".to_string(), probes_dir(data, version).display().to_string()];
-    Some((env, args))
+    Some(vec!["--probes".to_string(), probes_dir(data, version).display().to_string()])
 }
 
 #[cfg(test)]
@@ -367,6 +454,26 @@ mod tests {
                 assert_ne!(read_value(&text, "shadow_quality"), Some("off".into()));
             }
         }
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn presets_write_the_games_values_and_keep_the_rest() {
+        let home = temp("presets");
+        let file = settings_file(&home, "rac1", "ntsc");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "msaa = 4\nbounced_light = 1\nshadow_quality = high\n").unwrap();
+        apply_preset(&home, "rac1", "ntsc", "classic").unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(read_value(&text, "msaa"), Some("4".into()));
+        assert_eq!(read_switch(&text, "bounced_light"), Some(false));
+        assert_eq!(read_value(&text, "shadow_quality"), Some("medium".into()));
+        assert_eq!(read_switch(&text, "gtao"), Some(true));
+        apply_preset(&home, "rac1", "ntsc", "balanced").unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(read_switch(&text, "bounced_light"), Some(true));
+        assert_eq!(read_value(&text, "temporal_quality"), Some("balanced".into()));
+        assert!(apply_preset(&home, "rac1", "ntsc", "low").is_err());
         let _ = std::fs::remove_dir_all(home);
     }
 
@@ -444,7 +551,7 @@ mod tests {
     fn the_versions_the_baker_reads_have_the_entry() {
         assert!(supported("rac1", "pal") && supported("rac1", "ntsc") && supported("rac2", "ntsc"));
         assert!(supported("rac2", "pal") && supported("rac2", "ntsc2") && supported("rac3", "pal"));
-        assert!(supported("rac3", "ntsc"));
+        assert!(supported("rac3", "ntsc") && supported("rac4", "pal") && supported("rac4", "ntsc"));
         assert!(!supported("rac1", "jp") && !supported("rac1", "pal1"));
         // Going Commando's settings file is its own: switching it on leaves Ratchet & Clank's alone.
         let home = temp("rac2-entry");
@@ -455,12 +562,34 @@ mod tests {
     }
 
     #[test]
-    fn play_takes_vulkan_and_the_bakes_only_when_on() {
+    fn a_game_it_is_not_ready_for_has_it_off_with_why() {
+        let home = temp("not-ready");
+        let made = || BakeStatus { available: true, levels: 3, ready: 2, ..BakeStatus::default() };
+        for version in ["pal", "ntsc"] {
+            // Switched on by an older launcher: it shows off all the same.
+            let file = settings_file(&home, "rac3", version);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "enhanced_rendering = 1\n").unwrap();
+            let v = view(&home, "rac3", version, made());
+            assert!(!v.entry.enabled && v.entry.settings.is_empty());
+            assert_eq!(v.entry.blocked, "it is not ready for Up Your Arsenal yet");
+            assert_eq!((v.bake.available, v.bake.ready), (false, 2));
+            assert!(set_enabled(&home, "rac3", version, true).is_err());
+            set_enabled(&home, "rac3", version, false).unwrap();
+        }
+        for game in ["rac1", "rac2", "rac4"] {
+            let v = view(&home, game, "pal", made());
+            assert!(v.entry.blocked.is_empty() && v.bake.available && !v.entry.settings.is_empty(), "{game}");
+        }
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn play_takes_the_bakes_only_when_on() {
         let data = Path::new("/data/rac1");
-        assert_eq!(play_additions("", data, "pal"), None);
-        assert_eq!(play_additions("enhanced_rendering = 0\n", data, "pal"), None);
-        let (env, args) = play_additions("enhanced_rendering = 1\n", data, "pal").unwrap();
-        assert_eq!(env, vec![("OPENRAC_GL_API".to_string(), "vulkan".to_string())]);
+        assert_eq!(play_args("", data, "pal"), None);
+        assert_eq!(play_args("enhanced_rendering = 0\n", data, "pal"), None);
+        let args = play_args("enhanced_rendering = 1\n", data, "pal").unwrap();
         // Joined, not spelled out: Windows joins with a backslash.
         let probes = data.join("probes").join("pal");
         assert_eq!(args, vec!["--probes".to_string(), probes.display().to_string()]);

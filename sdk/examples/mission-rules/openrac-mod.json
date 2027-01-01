@@ -1,0 +1,47 @@
+{
+  "format": 2,
+  "id": "mission-rules",
+  "name": "Mission rules",
+  "version": "1.0.0",
+  "author": "OpenRAC contributors",
+  "description": "An example for mod authors: Deadlocked's missions pay more bolts and Dread Points, weapons level up faster, and firing can cost no ammo.",
+  "license": "MIT",
+  "homepage": "https://github.com/OpenRAC/OpenRAC/tree/master/sdk/examples/mission-rules",
+  "type": "script",
+  "api": "1.1",
+  "scripts": ["main.luau"],
+  "games": { "rac4": ["ntsc"] },
+  "hooks": [
+    "rac4.mission.bolt_reward",
+    "rac4.mission.points_reward",
+    "rac4.weapon.add_experience",
+    "rac4.weapon.take_ammo"
+  ],
+  "settings": [
+    {
+      "key": "reward",
+      "name": "Mission rewards",
+      "type": "int",
+      "default": 2,
+      "min": 1,
+      "max": 10,
+      "description": "Missions pay this many times their bolts and Dread Points."
+    },
+    {
+      "key": "weapon_xp",
+      "name": "Weapon XP",
+      "type": "int",
+      "default": 2,
+      "min": 1,
+      "max": 10,
+      "description": "Weapons earn this many times their XP."
+    },
+    {
+      "key": "endless_ammo",
+      "name": "Endless ammo",
+      "type": "bool",
+      "default": false,
+      "description": "Firing uses no ammo."
+    }
+  ]
+}

@@ -12,121 +12,133 @@ addiu (300 on Aranos, 600 on Barlow). The executable's copy holds the placeholde
 paid five times every small drop with no cap. The port reads the loaded level's
 copy instead (port/game/rac2/host/bolt_limit.c). The PS2 build is unchanged.
 ---
- src/game/002AA800-g8.c                  | 9 +++++++++
- src/levels/shared/L00_00321878-g8.c     | 9 +++++++++
- src/pal/game/002AE6D8-g8.c              | 9 +++++++++
- src/pal/levels/shared/L00_00323918-g8.c | 9 +++++++++
- 4 files changed, 36 insertions(+)
+ src/game/moby/moby_spawn_bolt_pickups.c             |  9 +++++++++
+ .../particles/spawn/part_spawn_bolt_pickups.c       |  9 +++++++++
+ src/pal/game/moby/moby_spawn_bolt_pickups.c         |  9 +++++++++
+ .../particles/spawn/part_spawn_bolt_pickups.c       | 13 +++++++++++++
+ 4 files changed, 40 insertions(+)
 
-diff --git a/src/game/002AA800-g8.c b/src/game/002AA800-g8.c
-index 0167f91..d8c889b 100644
---- a/src/game/002AA800-g8.c
-+++ b/src/game/002AA800-g8.c
-@@ -29,6 +29,9 @@ extern void FastVecAdd(void *, void *, void *), FastVecSub(void *, void *, void
- extern int math_solve_quadratic(float *, float *, float, float, float);
- extern int SegmentCrossPolyline(int, void *, void *, void *);
- extern void *moby_spawn_bolt_pickup(void *, void *, void *, int, int, int);
+diff --git a/src/game/moby/moby_spawn_bolt_pickups.c b/src/game/moby/moby_spawn_bolt_pickups.c
+index 59b9824df..a24c4c4aa 100644
+--- a/src/game/moby/moby_spawn_bolt_pickups.c
++++ b/src/game/moby/moby_spawn_bolt_pickups.c
+@@ -17,6 +17,9 @@ extern LevelPath *g_paths[];
+ extern char g_str_bolt_pickup_message_a[], g_str_bolt_pickup_message_b[], g_str_bolt_pickup_message_c[], g_str_bolt_pickup_message_d[];
+ extern void STUB_printf(char *, ...);
+ extern double __extendsfdf2(float);
 +#ifdef OPENRAC_HOSTGEN
 +extern int openrac_rac2_bolt_pickup_limit(void);
 +#endif
  
  /* Spawns a burst of bolt pickups from an object, with the total amount split into coin sizes. */
- void moby_spawn_bolt_pickups(char *object, int low, int high, int flags, int surface, int maximum, float height)
-@@ -59,7 +62,13 @@ void moby_spawn_bolt_pickups(char *object, int low, int high, int flags, int sur
+ void moby_spawn_bolt_pickups(Moby *object, int low, int high, int flags, int surface, int maximum, float height)
+@@ -47,7 +50,13 @@ void moby_spawn_bolt_pickups(Moby *object, int low, int high, int flags, int sur
      if (value<500 && enabled && g_level_idle_frame_counts[g_current_map_index]) {
          int rate=g_level_bolt_scores[g_current_map_index]*3600/g_level_idle_frame_counts[g_current_map_index];
-         if (g_player_stats.x0A || g_player_stats.x0B) rate/=2;
+         if (g_player_stats.challenge_mode_count || g_player_stats.has_double_bolts) rate/=2;
 +#ifdef OPENRAC_HOSTGEN
-+        /* OpenRAC: the limit is what the loaded level's copy of this function forms (D_77FCB227 here
++        /* OpenRAC: the limit is what the loaded level's copy of this function forms (g_bolt_pickup_limit_marker here
 +           is a placeholder or level 0's): 300 on Aranos, 600 on Barlow. */
 +        #define limit openrac_rac2_bolt_pickup_limit()
 +#else
-         #define limit ((int)D_77FCB227)
+         #define limit ((int)g_bolt_pickup_limit_marker)
 +#endif
          if (rate<limit/2) {
              if (rate<=limit*3/10) {
                  STUB_printf(g_str_bolt_pickup_message_a);
-diff --git a/src/levels/shared/L00_00321878-g8.c b/src/levels/shared/L00_00321878-g8.c
-index 791780c..27af612 100644
---- a/src/levels/shared/L00_00321878-g8.c
-+++ b/src/levels/shared/L00_00321878-g8.c
-@@ -29,6 +29,9 @@ extern void FastVecAdd(void *, void *, void *), FastVecSub(void *, void *, void
- extern int math_solve_quadratic(float *, float *, float, float, float);
- extern int SegmentCrossPolyline(int, void *, void *, void *);
- extern void *moby_spawn_bolt_pickup(void *, void *, void *, int, int, int);
+diff --git a/src/levels/shared/particles/spawn/part_spawn_bolt_pickups.c b/src/levels/shared/particles/spawn/part_spawn_bolt_pickups.c
+index a56dbd1b6..54a519c5f 100644
+--- a/src/levels/shared/particles/spawn/part_spawn_bolt_pickups.c
++++ b/src/levels/shared/particles/spawn/part_spawn_bolt_pickups.c
+@@ -29,6 +29,9 @@ extern char g_overlay_str_bolt_rate_high[];
+ extern char g_overlay_str_bolt_count_negative[];
+ extern void STUB_printf(char *format, ...);
+ extern double __extendsfdf2(float value);
 +#ifdef OPENRAC_HOSTGEN
 +extern int openrac_rac2_bolt_pickup_limit(void);
 +#endif
  
- /* Spawns bolt pickups worth a random amount between low and high, split into the biggest coins that fit,
-    and scatters them around the object. The amount is scaled by how fast the player is earning. */
-@@ -60,7 +63,13 @@ void part_spawn_bolt_pickups(char *object, int low, int high, int flags, int sur
-     if (value<500 && enabled && g_level_idle_frame_counts[g_current_map_index]) {
-         int rate=g_level_bolt_scores[g_current_map_index]*3600/g_level_idle_frame_counts[g_current_map_index];
-         if (g_player_stats.x0A || g_player_stats.x0B) rate/=2;
+ /* Throws bolts worth a random amount from low to high out of a moby, in as few pickups as possible. The amount grows
+    when the player has earned too few bolts a minute in this level, and shrinks when it was too many. With a path (not
+@@ -81,7 +84,13 @@ void part_spawn_bolt_pickups(Moby *moby, int low, int high, int flags, int path,
+         if (g_player_stats.challenge_mode_count || g_player_stats.has_double_bolts) {
+             rate /= 2;
+         }
 +#ifdef OPENRAC_HOSTGEN
-+        /* OpenRAC: the limit is what the loaded level's copy of this function forms (ref_L00_00321878_01 here
++        /* OpenRAC: the limit is what the loaded level's copy of this function forms (g_overlay_bolt_target_rate here
 +           is a placeholder or level 0's): 300 on Aranos, 600 on Barlow. */
-+        #define limit openrac_rac2_bolt_pickup_limit()
++#define TARGET openrac_rac2_bolt_pickup_limit()
 +#else
-         #define limit ((int)ref_L00_00321878_01)
+ #define TARGET ((int)g_overlay_bolt_target_rate)
 +#endif
-         if (rate<limit/2) {
-             if (rate<=limit*3/10) {
-                 STUB_printf(ref_L00_00321878_04);
-diff --git a/src/pal/game/002AE6D8-g8.c b/src/pal/game/002AE6D8-g8.c
-index 7866cd6..69ee0eb 100644
---- a/src/pal/game/002AE6D8-g8.c
-+++ b/src/pal/game/002AE6D8-g8.c
-@@ -30,6 +30,9 @@ extern void FastVecAdd(void *, void *, void *), FastVecSub(void *, void *, void
- extern int math_solve_quadratic(float *, float *, float, float, float);
- extern int SegmentCrossPolyline(int, void *, void *, void *);
+         if (rate < TARGET / 2) {
+             if (rate <= TARGET * 3 / 10) {
+                 STUB_printf(g_overlay_str_bolt_rate_very_low);
+diff --git a/src/pal/game/moby/moby_spawn_bolt_pickups.c b/src/pal/game/moby/moby_spawn_bolt_pickups.c
+index 3d08213b9..a9486fe89 100644
+--- a/src/pal/game/moby/moby_spawn_bolt_pickups.c
++++ b/src/pal/game/moby/moby_spawn_bolt_pickups.c
+@@ -18,6 +18,9 @@ extern char g_str_bolt_pickup_message_a[], g_str_bolt_pickup_message_b[], g_str_
+ extern void STUB_printf(char *, ...);
+ extern double __extendsfdf2(float);
  extern void *moby_spawn_bolt_pickup_pal(void *, void *, void *, int, int, int);
 +#ifdef OPENRAC_HOSTGEN
 +extern int openrac_rac2_bolt_pickup_limit(void);
 +#endif
  
  /* Splits a bolt value into bolt pickups (1, 5, 20, 50, 100, 500, 1000) and throws them out of the object, scaling the value by how fast the level is played (PAL). */
- void moby_spawn_bolt_pickups_pal(char *object, int low, int high, int flags, int surface, int maximum, float height)
-@@ -60,7 +63,13 @@ void moby_spawn_bolt_pickups_pal(char *object, int low, int high, int flags, int
+ void moby_spawn_bolt_pickups_pal(Moby *object, int low, int high, int flags, int surface, int maximum, float height)
+@@ -48,7 +51,13 @@ void moby_spawn_bolt_pickups_pal(Moby *object, int low, int high, int flags, int
      if (value<500 && enabled && g_level_idle_frame_counts[g_current_map_index]) {
-         int rate=g_level_bolt_scores[g_current_map_index]*3000/g_level_idle_frame_counts[g_current_map_index];
-         if (g_player_stats.x0A || g_player_stats.x0B) rate/=2;
+         int rate=g_level_bolt_scores[g_current_map_index]*PAL_FRAMES(3600)/g_level_idle_frame_counts[g_current_map_index];
+         if (g_player_stats.challenge_mode_count || g_player_stats.has_double_bolts) rate/=2;
 +#ifdef OPENRAC_HOSTGEN
-+        /* OpenRAC: the limit is what the loaded level's copy of this function forms (D_77FCB227 here
++        /* OpenRAC: the limit is what the loaded level's copy of this function forms (g_bolt_pickup_limit_marker here
 +           is a placeholder or level 0's): 300 on Aranos, 600 on Barlow. */
 +        #define limit openrac_rac2_bolt_pickup_limit()
 +#else
-         #define limit ((int)D_77FCB227)
+         #define limit ((int)g_bolt_pickup_limit_marker)
 +#endif
          if (rate<limit/2) {
              if (rate<=limit*3/10) {
                  STUB_printf(g_str_bolt_pickup_message_a);
-diff --git a/src/pal/levels/shared/L00_00323918-g8.c b/src/pal/levels/shared/L00_00323918-g8.c
-index ae370eb..600a8e8 100644
---- a/src/pal/levels/shared/L00_00323918-g8.c
-+++ b/src/pal/levels/shared/L00_00323918-g8.c
-@@ -30,6 +30,9 @@ extern void FastVecAdd(void *, void *, void *), FastVecSub(void *, void *, void
- extern int math_solve_quadratic(float *, float *, float, float, float);
- extern int SegmentCrossPolyline(int, void *, void *, void *);
+diff --git a/src/pal/levels/shared/particles/spawn/part_spawn_bolt_pickups.c b/src/pal/levels/shared/particles/spawn/part_spawn_bolt_pickups.c
+index f0277bd34..e1b25644c 100644
+--- a/src/pal/levels/shared/particles/spawn/part_spawn_bolt_pickups.c
++++ b/src/pal/levels/shared/particles/spawn/part_spawn_bolt_pickups.c
+@@ -9,7 +9,13 @@
+ #define NO_DROP_INDEX 255
+ #define PER_FRAME PER_SEC(1) /* 1 / 60: the speeds are in units a second */
+ #define GRAVITY (-0.0015f)
++#ifdef OPENRAC_HOSTGEN
++/* OpenRAC: the limit is what the loaded level's copy of this function forms (g_overlay_bolt_target_rate here
++   is a placeholder or level 0's): 300 on Aranos, 600 on Barlow. */
++#define TARGET openrac_rac2_bolt_pickup_limit()
++#else
+ #define TARGET ((int)g_overlay_bolt_target_rate)
++#endif
+ 
+ extern int g_current_map_index __attribute__((sda));
+ extern unsigned char g_overlay_bolt_limit_flags[] __attribute__((section(".sdata")));
+@@ -22,6 +28,9 @@ extern char g_overlay_str_bolt_rate_very_low[], g_overlay_str_bolt_rate_low[], g
+ extern void STUB_printf(char *, ...);
+ extern double __extendsfdf2(float);
  extern void *moby_spawn_bolt_pickup_pal(void *, void *, void *, int, int, int);
 +#ifdef OPENRAC_HOSTGEN
 +extern int openrac_rac2_bolt_pickup_limit(void);
 +#endif
  
  /* Spawns bolt pickups worth a random amount between low and high, split into the largest bolt values (PAL). */
- void part_spawn_bolt_pickups_pal(char *object, int low, int high, int flags, int surface, int maximum, float height)
-@@ -60,7 +63,13 @@ void part_spawn_bolt_pickups_pal(char *object, int low, int high, int flags, int
-     if (value<500 && enabled && g_level_idle_frame_counts[g_current_map_index]) {
+ void part_spawn_bolt_pickups_pal(Moby *moby, int low, int high, int flags, int path, int max_count, float height)
+@@ -53,7 +62,11 @@ void part_spawn_bolt_pickups_pal(Moby *moby, int low, int high, int flags, int p
+     if (value<500 && is_scaled && g_level_idle_frame_counts[g_current_map_index]) {
          int rate=g_level_bolt_scores[g_current_map_index]*3000/g_level_idle_frame_counts[g_current_map_index];
-         if (g_player_stats.x0A || g_player_stats.x0B) rate/=2;
+         if (g_player_stats.challenge_mode_count || g_player_stats.has_double_bolts) rate/=2;
 +#ifdef OPENRAC_HOSTGEN
-+        /* OpenRAC: the limit is what the loaded level's copy of this function forms (ref_L00_00321878_01 here
-+           is a placeholder or level 0's): 300 on Aranos, 600 on Barlow. */
 +        #define limit openrac_rac2_bolt_pickup_limit()
 +#else
-         #define limit ((int)ref_L00_00321878_01)
+         #define limit ((int)g_overlay_bolt_target_rate)
 +#endif
          if (rate<limit/2) {
              if (rate<=limit*3/10) {
-                 STUB_printf(ref_L00_00321878_04);
+                 STUB_printf(g_overlay_str_bolt_rate_very_low);

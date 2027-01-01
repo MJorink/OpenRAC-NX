@@ -1,0 +1,84 @@
+# The port's own C for functions whose matching C is C around inline assembly the host does not run, or returns a
+# record its callers take by a pointer
+# (hostgen.json "overrides").
+# name	file (relative to this table)
+# Functions whose matching C is void but whose callers read what their last call, or their code, leaves in $v0
+# or $f0. Found by reading every call's code on the disc: a result used, or handed up to a caller that uses it.
+# The decompilation declares the string it copies (0x004C1D30, the lobby's server entry) as a function, which has no code there.
+func_00127AD0	core_127AD0.c
+func_00131850	core_131850.c
+func_L00_005E0FE0	overlay_5E0FE0.c
+get_place	overlay_52DF68_get_place.c
+func_L01_00501C98	overlay_501C98.c
+copy_settings	core_15F4A0_copy_settings.c
+func_L01_004BE540	overlay_4BE540.c
+func_L01_005017D8	overlay_5017D8.c
+func_00142380	s32 func_00142380(Mpeg *p, s32 b, s32 c) { return p->decoder->picture_structure != 3 ? ((s32 (*)(Mpeg *, s32, s32))func_00141EC8)(p, b, c) : ((s32 (*)(Mpeg *, s32, s32))func_00141D58)(p, b, c); }
+func_0015DD78	s32 func_0015DD78(void) { s32 r = func_0015DDF0(); return r != 0 ? r : func_0015E848(); }
+func_00408528	s32 func_00408528(s32 a0, s32 a1, s32 a2) { EntryPair *p; s32 r = func_003FE8B0(a0, &p, 8); if (r != 0) return r; p->a = a1; p->b = a2; return ((s32 (*)(s32, s32, EntryPair *))func_003FE6F0)(a0, (s32)D_003CCEE0, p); }
+func_0040DE18	s32 func_0040DE18(Asn1EncodeCtx *o, s32 a1) { s32 r; func_00403308(o->f4, 0, 0x18); r = func_00413758(o); if (r == 0) o->sink = a1; return r; }
+func_0040E5F8	game_40E5F8.c
+func_00431568	s32 func_00431568(void *arg0, u128 arg1, s32 arg2) { u8 *to = *(u8 **)((u8 *)arg0 + 0xAC); s32 r = ((s32 (*)(u128, s32, void *, s32))func_004312D0)(arg1, arg2, to, 6); *(u128 *)(to + 0x70) = arg1; return r; }
+func_01F00D68	net_1F00D68.c
+func_L00_00556F28	overlay_556F28.c
+func_L00_0058FCA0	f32 func_L00_0058FCA0(f32 a, f32 b) { f32 r = a / b; r = r < 1.0f ? r : 1.0f; r = r > -1.0f ? r : -1.0f; return ((f32 (*)(f32))func_L00_005BCE30)(r); }
+func_L00_00528568	s32 func_L00_00528568(void) { if (D_004A1A2C[0] < 0) D_004A1A2C[0] = func_L00_004F80B8(0, D_004AE7C8, 0, 0, 0); return D_004A1A2C[0]; }
+func_L00_005285D8	s32 func_L00_005285D8(Type1 *arg0) { return arg0->method->get_default_timeout(); }
+func_L00_0051ED40	s32 func_L00_0051ED40(CryptoMethodContext *arg0, s32 arg1) { return ((s32 (*)(CryptoMethodContext *, s32, s32, s32))arg0->method->generate_key)(arg0, 5, 0, arg1); }
+func_L00_0051EE00	s32 func_L00_0051EE00(CryptoMethodContext *arg0, s32 arg1, s32 arg2) { return ((s32 (*)(CryptoMethodContext *, s32, s32, s32))arg0->method->get_param)(arg0, 0x101, arg2, arg1); }
+func_L00_0051EE28	s32 func_L00_0051EE28(CryptoMethodContext *arg0, s32 a1, s32 a2, s32 a3) { return ((s32 (*)(CryptoMethodContext *, s32, s32, s32))arg0->method->get_param)(arg0, a1, a2, a3); }
+func_L00_00540960	s32 func_L00_00540960(s32 *arg0, s32 arg1, s32 arg2, s32 arg3, s32 arg4) { if (arg4 < 0) arg4 = arg0[1]; return arg4 != 0 ? ((s32 (*)(s32 *, s32, s32, s32))func_L00_0051A3D0)(arg0, arg1, arg2, arg3) : ((s32 (*)(s32 *, s32, s32, s32))func_L00_0051A450)(arg0, arg1, arg2, arg3); }
+func_L00_005415E0	s32 func_L00_005415E0(s32 *arg0, s32 *arg1, s32 arg2) { s32 r = func_L00_00520378(arg0, arg1[0], arg1[1], arg1[3], arg1[4], (arg1[5] & 2) != 0 || (arg2 & 2) != 0 ? 2 : 0); arg0[2] = arg1[2]; return r; }
+func_L01_00417050	overlay_417050.c
+func_004F6498	s32 func_004F6498(s32 *p, s32 n) { s32 at = (*p + 0x1FFF) & -0x2000; *p = at + n; return at; }
+func_L01_00677E70	s32 func_L01_00677E70(Hero *arg0) { s32 level = func_L01_00677CE0(); arg0->rating = level; return level; }
+func_L01_0064EF90	f32 func_L01_0064EF90(s32 most, f32 scale) { s32 was = D_0021DF64; f32 r; if (most < was) D_0021DF64 = most; r = ((f32 (*)(f32))func_L01_0064EEA8)(scale); D_0021DF64 = was; return r; }
+func_L01_0064F680	overlay_64F680.c
+func_L01_00594A10	f32 func_L01_00594A10(f32 from, f32 to, f32 part) { return ((f32 (*)(f32, f32))func_L00_005BCFE8)(from, func_L00_005BD030(to, from) * part); }
+# The number a text starts with, for the script reader: its matching C has atof's double in an s32.
+func_L00_0077CBA8	void func_L00_0077CBA8(void *r) { extern char D_L00_004C1D30[]; ((void (*)(void *, char *))func_0011A8A0)(r, D_L00_004C1D30); }
+func_004FDC78	u8 *func_004FDC78(u8 *text, f32 *number) { s32 c; *number = ((f32 (*)(f64))func_00131628)(((f64 (*)(u8 *))func_0011EB70)(text)); while (c = *text, (u32)(c - '0') < 10 || (u8)c == '.' || (u8)c == '-') text++; return text; }
+func_L00_005940A0	overlay_5940A0.c
+func_00477F80	quad func_00477F80(quad a, quad b, long c, float d) { return ((quad (*)(void *, quad, quad, float, float, int, int))func_004FE4E8)(D_00222010, a, b, d, 0.0f, c, 0); }
+func_L01_0059F420	s128 func_L01_0059F420(void *arg0, s32 toward) { return ((s128 (*)(s128, s32))func_0047ACC0)(*(s128 *)((u8 *)arg0 + 0x10), toward); }
+func_L01_0059F500	s128 func_L01_0059F500(void *arg0, s128 point, f32 distance) { return ((s128 (*)(s128, s128, f32))func_0047ADF0)(*(s128 *)((u8 *)arg0 + 0x10), point, distance); }
+# The decompilation declares the string it copies (0x004C1D30, the lobby's server entry) as a function, which has no code there.
+func_004797D8	game_4797D8.c
+# Called through a pointer; on the disc its $a2 and $a3 go on to 0x01EBECA0 as they came, which the matching C leaves out.
+func_L00_00619EA8	overlay_619EA8.c
+# Two loops of the online library that clear tables have a word overwritten on the disc by a branch behind them (the
+# decompilation writes it as .word): the first ends after one entry, the second would clear nothing, which does no harm.
+patched_step	static s32 patched_step(s32 i) { return 11; }
+patched_zero	static s32 patched_zero(void) { return 0; }
+func_L00_0071BA48	overlay_71BA48.c
+# The EMP's record (item 12, the co-op players' own) has no standing sequence: the short at +0x30 is -1. Let go of L2 with it in
+# hand and the matching C sets the hero's sequence -1, the word before the class's list: 0x10014020, which the console
+# reads as an empty register page for the one frame until the next state sets sequence 0. That is what it is here at once.
+func_00512650	game_512650.c
+# Rooms of more than ten players (mp/wide.json)
+func_00546A68	game_546A68.c
+func_00547380	game_547380.c
+func_0053C9F0	game_53C9F0.c
+func_0053FAC8	game_53FAC8.c
+func_005420D0	game_5420D0.c
+func_00543398	game_543398.c
+func_L41_00444890	overlay_444890.c
+func_L00_005F0F58	overlay_5F0F58.c
+func_L00_006EAA88	overlay_6EAA88.c
+func_004B5A60	game_4B5A60.c
+func_004B5B20	game_4B5B20.c
+func_004B5BE0	game_4B5BE0.c
+func_L00_00707A98	overlay_707A98.c
+func_L41_0040F438	overlay_40F438.c
+func_L41_0040F880	overlay_40F880.c
+func_L41_00410110	overlay_410110.c
+func_L41_004109B8	overlay_4109B8.c
+func_L01_004B04F8	overlay_4B04F8.c
+func_L41_003DF5B8	overlay_3DF5B8.c
+func_L41_003DEA10	overlay_3DEA10.c
+func_L41_003DF440	overlay_3DF440.c
+func_L41_003DF608	overlay_3DF608.c
+func_L41_003DF780	overlay_3DF780.c
+func_L41_003DF978	overlay_3DF978.c
+team_needed	overlay_3E2C68_team_needed.c
+func_L02_004CA368	overlay_4CA368.c

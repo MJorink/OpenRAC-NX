@@ -133,6 +133,10 @@ pub struct Action {
     /// expect of a step that is far from finished.
     #[serde(default)]
     pub warning: Option<String>,
+    /// Taken from the installed launcher's copy (installed_copy.rs): its program, or its step that
+    /// builds the part from the disc. Never in actions.json.
+    #[serde(skip)]
+    pub from_copy: bool,
 }
 
 /// What an action works on. A game has two builds, and the launcher keeps them apart.
@@ -179,6 +183,12 @@ pub enum State {
     #[default]
     Planned,
 }
+
+/// What the port draws with, when the player picked it (port/platform/window.h, GraphicsApi).
+const GRAPHICS_API_ENV: &str = "OPENRAC_GL_API";
+/// Android: the GPU driver package a game picked ("system" or a package id), for
+/// OpenracPlugin.kt's launchGame, which reads it instead of passing it on.
+pub const GPU_DRIVER_ENV: &str = "OPENRAC_LAUNCHER_GPU_DRIVER";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
@@ -323,9 +333,15 @@ pub struct Inputs {
 }
 
 /// The checkout's actions, and the level editor's when OpenRAC Editor is downloaded
-/// (editor_install.rs): it brings its own, beside each version's.
+/// (editor_install.rs): it brings its own, beside each version's. A checkout plays the games the
+/// installed launcher carries when it has not built them itself (installed_copy.rs).
 pub fn load(root: &Path) -> Result<ActionFile, String> {
     let mut file = load_own(root)?;
+    if !standalone(root) {
+        if let Some(copy) = crate::installed_copy::find() {
+            crate::installed_copy::apply(&mut file, root, &copy);
+        }
+    }
     if let Some(editor) = crate::editor_install::find() {
         for (key, list) in file.versions.iter_mut() {
             for action in editor.actions(key) {
@@ -338,12 +354,36 @@ pub fn load(root: &Path) -> Result<ActionFile, String> {
     Ok(file)
 }
 
-/// The checkout's actions.json alone.
+/// The checkout's actions.json alone, without what a version that is not ready would start.
 pub fn load_own(root: &Path) -> Result<ActionFile, String> {
+    let mut file = load_all(root)?;
+    for (key, list) in file.versions.iter_mut() {
+        if let Some(why) = crate::catalog::unready(root, key) {
+            hold_back(list, &why);
+        }
+    }
+    Ok(file)
+}
+
+/// actions.json as it is written, a game that is not ready included.
+fn load_all(root: &Path) -> Result<ActionFile, String> {
     let path = under(root, FILE);
     let text = std::fs::read_to_string(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     parse(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
+
+/// The steps that build, prepare or start a game's port: a version that is not ready has none of
+/// them ([`hold_back`]). Reading its levels, its exports and its packs work without it.
+const PORT_STEPS: &[&str] = &[
+    "disc-files",
+    "port-build",
+    "port-rebuild",
+    "port-part",
+    "probe-bake",
+    "interface-export",
+    "interface-run",
+    "play-edited",
+];
 
 pub fn parse(text: &str) -> Result<ActionFile, String> {
     let file: ActionFile = serde_json::from_str(text).map_err(|e| e.to_string())?;
@@ -353,7 +393,32 @@ pub fn parse(text: &str) -> Result<ActionFile, String> {
     Ok(file)
 }
 
+/// Holds back the port of a version, whose game.json says it is not ready (`unready`: `why`): its
+/// steps leave its `list` and its Play is planned, so no page, shortcut or saved request offers or
+/// starts it. The entries stay whole in actions.json: taking `unready` out of game.json is all it
+/// takes to offer it (tools/openrac_common/games.py ships it by the same line).
+fn hold_back(list: &mut Vec<Action>, why: &str) {
+    list.retain(|a| !PORT_STEPS.contains(&a.id.as_str()));
+    for play in list.iter_mut().filter(|a| a.kind == Kind::Play) {
+        play.state = State::Planned;
+        play.todo = Some(why.to_string());
+        play.warning = None;
+    }
+}
+
 impl ActionFile {
+    /// Holds back every game that is there to be found ([`crate::catalog::locked`]) and that the
+    /// player has not `unlocked` (Config::games_unlocked), as one that is not ready is: nothing says that
+    /// there is something to find.
+    pub fn lock(&mut self, root: &Path, unlocked: &[String], platform: Platform) {
+        for (key, list) in self.versions.iter_mut() {
+            let game = key.split('/').next().unwrap_or(key);
+            if !unlocked.iter().any(|g| g == game) && crate::catalog::locked(root, key, platform) {
+                hold_back(list, "The PC port is not ready yet.");
+            }
+        }
+    }
+
     pub fn find(&self, scope: &Scope, id: &str) -> Option<&Action> {
         let list = match scope {
             Scope::Repository => &self.repository,
@@ -441,10 +506,6 @@ fn placeholders(text: &str) -> Vec<String> {
     names
 }
 
-/// Why every rac3 action is blocked while the Up Your Arsenal switch (Settings, Developer) is off.
-/// The words after "needs" are what the UI shows ("Needs the Up Your Arsenal switch ...").
-pub const RAC3_GATE: &str = "needs the Up Your Arsenal switch in Settings, under Developer";
-
 impl Action {
     /// Whether the action can run in `ctx`, and if not, why.
     pub fn view(&self, ctx: &Context) -> ActionView {
@@ -499,10 +560,6 @@ impl Action {
             out.push("for developers only: turn on Developer tools in Settings".to_string());
             return out;
         }
-        if ctx.version.is_some_and(|v| v.game == "rac3") && !ctx.config.rac3_dev {
-            out.push(RAC3_GATE.to_string());
-            return out;
-        }
         if self.state == State::Planned {
             out.push("not connected to the launcher yet".to_string());
             return out;
@@ -516,34 +573,34 @@ impl Action {
             });
         }
         for need in &self.requires {
-            let missing =
-                match need {
-                    Requirement::Disc => (ctx.status.map(|s| s.disc.state) != Some(DiscState::Found))
-                        .then_some("your disc image (baserom/)"),
-                    Requirement::Inputs => (!ctx.status.is_some_and(|s| s.inputs_ready))
-                        .then_some("the inputs Place inputs puts in the game"),
-                    Requirement::Toolchains => (!ctx.toolchains).then_some("the compilers in toolchains/"),
-                    Requirement::Python => ctx.config.python.is_none().then_some("Python (Settings)"),
-                    Requirement::Editor => {
-                        match crate::editor_install::find() {
-                            None => out.push("needs OpenRAC Editor (Mods, Level editor: Download)".to_string()),
-                            Some(editor) => out.extend(editor.problem(ctx.root)),
-                        }
-                        None
+            let missing = match need {
+                Requirement::Disc => (ctx.status.map(|s| s.disc.state) != Some(DiscState::Found))
+                    .then_some("your disc image (choose it in Storage)"),
+                Requirement::Inputs => {
+                    (!ctx.status.is_some_and(|s| s.inputs_ready)).then_some("the inputs Place inputs puts in the game")
+                }
+                Requirement::Toolchains => (!ctx.toolchains).then_some("the compilers in toolchains/"),
+                Requirement::Python => ctx.config.python.is_none().then_some("Python (Settings)"),
+                Requirement::Editor => {
+                    match crate::editor_install::find() {
+                        None => out.push("needs OpenRAC Editor (Mods, Level editor: Download)".to_string()),
+                        Some(editor) => out.extend(editor.problem(ctx.root)),
                     }
-                    Requirement::Docker => {
-                        (ctx.config.docker.is_none() && crate::detect::which("docker").is_none()).then_some("Docker")
+                    None
+                }
+                Requirement::Docker => {
+                    (ctx.config.docker.is_none() && crate::detect::which("docker").is_none()).then_some("Docker")
+                }
+                Requirement::Artifact => {
+                    if !self.artifact_path(ctx).is_ok_and(|p| p.exists()) {
+                        // As written in actions.json, with its placeholders filled ({level}).
+                        let named = self.artifact.as_deref().unwrap_or("its artifact");
+                        let what = fill(named, ctx, None).unwrap_or_else(|_| named.to_string());
+                        out.push(format!("needs {what}, which an earlier step makes"));
                     }
-                    Requirement::Artifact => {
-                        if !self.artifact_path(ctx).is_ok_and(|p| p.exists()) {
-                            // As written in actions.json, with its placeholders filled ({level}).
-                            let named = self.artifact.as_deref().unwrap_or("its artifact");
-                            let what = fill(named, ctx, None).unwrap_or_else(|_| named.to_string());
-                            out.push(format!("needs {what}, which an earlier step makes"));
-                        }
-                        None
-                    }
-                };
+                    None
+                }
+            };
             if let Some(what) = missing {
                 out.push(format!("needs {what}"));
             }
@@ -637,7 +694,7 @@ impl Action {
                 crate::theme::ui_colors(&ctx.config.theme, game, ctx.config.game_colors),
             ));
         }
-        // Settings, "Save folder": the game keeps its memory card in the player's own folder
+        // The save folder (Saves, Move): the game keeps its memory card in the player's own folder
         // (`--cards`, port/game/common/program/options.cpp), the one the save manager reads too.
         // Only for the port's own program (it takes --data); Android keeps its files in one place.
         if self.kind == Kind::Play && !matches!(ctx.platform, Platform::Android) && args.iter().any(|a| a == "--data") {
@@ -666,36 +723,40 @@ impl Action {
         if self.kind == Kind::Play && ctx.config.detailed_game_log {
             env.push(("OPENRAC_LOG".to_string(), "verbose".to_string()));
         }
-        // Desktop renderer selection. On macOS the Vulkan option is shown as Metal and runs
-        // through the bundle's MoltenVK. Android keeps its own renderer selection.
-        if self.kind == Kind::Play && matches!(ctx.platform, Platform::Windows | Platform::Linux | Platform::Macos) {
-            let renderer = crate::config::renderer_for(&ctx.config.renderer);
-            if renderer != "opengl" {
-                env.push(("OPENRAC_GL_API".to_string(), renderer.to_string()));
+        // The renderer picked on the game's page; without one the game picks by itself.
+        if self.kind == Kind::Play {
+            let game = ctx.version.map(|v| v.game.as_str()).unwrap_or_default();
+            if let Some(api) = ctx.config.graphics_api(game, ctx.platform) {
+                env.push((GRAPHICS_API_ENV.to_string(), api.to_string()));
+            }
+        }
+        // The game's GPU driver: OpenracPlugin.kt reads it and sets the port's OPENRAC_GPU_DRIVER_*
+        // from the package.
+        if self.kind == Kind::Play && ctx.platform == Platform::Android {
+            let game = ctx.version.map(|v| v.game.as_str()).unwrap_or_default();
+            if let Some(driver) = ctx.config.game_gpu_drivers.get(game) {
+                env.push((GPU_DRIVER_ENV.to_string(), driver.clone()));
             }
         }
         // The Mods tab's Enhanced graphics (enhanced.rs): with `enhanced_rendering = 1` in the
-        // version's settings file the game draws with Vulkan, the one renderer that has it, and
-        // takes the probe bakes made from the player's levels. Off, nothing is added. On Android
-        // too: the game's activity is started with this environment (src-tauri/src/android.rs).
-        if self.kind == Kind::Play {
+        // version's settings file the game takes the probe bakes made from the player's levels. Off,
+        // nothing is added. On Android too. It needs Vulkan, so an OpenGL pick gives way to it.
+        // A game it is not ready for starts without it.
+        let game = ctx.version.map(|v| v.game.as_str()).unwrap_or_default();
+        if self.kind == Kind::Play && crate::enhanced::not_ready(game).is_some() {
+            env.push(("OPENRAC_ENHANCED".to_string(), "0".to_string()));
+        } else if self.kind == Kind::Play {
             if let (Some(v), Ok(data)) = (ctx.version, fill("{data}")) {
                 if crate::enhanced::supported(&v.game, &v.name) {
                     let file = crate::differences::settings_file(&crate::saves::data_home(), &v.game, &v.name);
                     let text = std::fs::read_to_string(file).unwrap_or_default();
-                    if let Some((more_env, more_args)) =
-                        crate::enhanced::play_additions(&text, Path::new(&data), &v.name)
-                    {
-                        for (key, value) in more_env {
-                            if key == "OPENRAC_GL_API" {
-                                // Enhanced graphics takes precedence over the renderer setting.
-                                env.retain(|(k, _)| *k != key);
-                                env.push((key, value));
-                            } else if !env.iter().any(|(k, _)| *k == key) {
-                                env.push((key, value));
-                            }
+                    if let Some(more) = crate::enhanced::play_args(&text, Path::new(&data), &v.name) {
+                        args.extend(more);
+                        env.retain(|(key, _)| key != GRAPHICS_API_ENV);
+                        // Some phones start on OpenGL ES otherwise (OpenracPlugin.kt).
+                        if ctx.platform == Platform::Android {
+                            env.push((GRAPHICS_API_ENV.to_string(), "vulkan".to_string()));
                         }
-                        args.extend(more_args);
                     }
                 }
             }
@@ -889,6 +950,91 @@ mod tests {
         }
     }
 
+    /// A game there to be found has no port until the player unlocks it, where it ships; elsewhere
+    /// there is nothing to find.
+    #[test]
+    fn a_locked_game_opens_once_it_is_unlocked() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("launcher")).unwrap();
+        std::fs::create_dir_all(tmp.path().join("games/rac5")).unwrap();
+        std::fs::copy(checkout().join(FILE), tmp.path().join(FILE)).unwrap();
+        let manifest = std::fs::read_to_string(checkout().join("games/rac5/game.json")).unwrap();
+        let mut manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+        manifest["locked"] = true.into();
+        for version in ["ntsc", "pal"] {
+            manifest["versions"][version]["ship"] = serde_json::json!(["windows", "linux"]);
+        }
+        std::fs::write(tmp.path().join("games/rac5/game.json"), manifest.to_string()).unwrap();
+        let play = |unlocked: &[String], platform: Platform, key: &str| {
+            let mut file = load_own(tmp.path()).unwrap();
+            file.lock(tmp.path(), unlocked, platform);
+            let scope = Scope::Version(key.into());
+            let build = file.find(&scope, "port-build").is_some();
+            (file.find(&scope, "play").unwrap().state != State::Planned, build)
+        };
+        for key in ["rac5/ntsc", "rac5/pal"] {
+            for platform in [Platform::Windows, Platform::Linux] {
+                assert_eq!(play(&[], platform, key), (false, false), "{key}");
+                assert_eq!(play(&["rac4".into()], platform, key), (false, false), "{key}");
+                assert_eq!(play(&["rac5".into()], platform, key), (true, true), "{key}");
+            }
+            assert_eq!(play(&[], Platform::Macos, key), (true, true), "{key}");
+        }
+        // Another game is not touched: its manifest does not say it.
+        assert_eq!(play(&[], Platform::Windows, "rac1/pal"), (true, true));
+    }
+
+    /// A game whose game.json says "unready" keeps its packs' steps and loses its port's; without
+    /// that line it has them all, on both discs. The line in one version's entry holds back that
+    /// disc alone.
+    #[test]
+    fn a_game_that_is_not_ready_offers_nothing_of_its_port() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("launcher")).unwrap();
+        std::fs::create_dir_all(tmp.path().join("games/rac4")).unwrap();
+        std::fs::copy(checkout().join(FILE), tmp.path().join(FILE)).unwrap();
+        let manifest = std::fs::read_to_string(checkout().join("games/rac4/game.json")).unwrap();
+        let mut manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+        manifest.as_object_mut().unwrap().remove("unready");
+        manifest["versions"]["pal"].as_object_mut().unwrap().remove("unready");
+        let pal_alone = {
+            let mut one = manifest.clone();
+            one["versions"]["pal"]["unready"] = "PAL is being checked.".into();
+            std::fs::write(tmp.path().join("games/rac4/game.json"), one.to_string()).unwrap();
+            load_own(tmp.path()).unwrap()
+        };
+        let mut load = |unready: Option<&str>| {
+            match unready {
+                Some(why) => manifest["unready"] = why.into(),
+                None => drop(manifest.as_object_mut().unwrap().remove("unready")),
+            }
+            std::fs::write(tmp.path().join("games/rac4/game.json"), manifest.to_string()).unwrap();
+            load_own(tmp.path()).unwrap()
+        };
+        let (held, ready) = (load(Some("It does not start yet.")), load(None));
+        for key in ["rac4/ntsc", "rac4/pal"] {
+            let scope = Scope::Version(key.into());
+            let play = held.find(&scope, "play").unwrap();
+            assert_eq!(play.state, State::Planned, "{key}");
+            assert_eq!(play.todo.as_deref(), Some("It does not start yet."), "{key}");
+            for id in ["disc-files", "port-build", "port-rebuild", "probe-bake", "play-edited"] {
+                assert!(held.find(&scope, id).is_none(), "{key} {id}");
+                assert!(ready.find(&scope, id).is_some(), "{key} {id}");
+            }
+            for id in ["port-levels", "assets-export", "overrides-add", "overrides-stack"] {
+                assert_ne!(held.find(&scope, id).unwrap().state, State::Planned, "{key} {id}");
+            }
+            assert_ne!(ready.find(&scope, "play").unwrap().state, State::Planned, "{key}");
+        }
+        let (ntsc, pal) = (Scope::Version("rac4/ntsc".into()), Scope::Version("rac4/pal".into()));
+        assert_ne!(pal_alone.find(&ntsc, "play").unwrap().state, State::Planned);
+        assert!(pal_alone.find(&ntsc, "port-build").is_some());
+        assert_eq!(pal_alone.find(&pal, "play").unwrap().todo.as_deref(), Some("PAL is being checked."));
+        assert!(pal_alone.find(&pal, "port-build").is_none());
+        // The other games are not touched.
+        assert_eq!(held.versions["rac3/pal"].len(), ready.versions["rac3/pal"].len());
+    }
+
     #[test]
     fn structured_options_stay_one_argument_and_require_opt_in() {
         let config = Config::default();
@@ -920,6 +1066,8 @@ mod tests {
         let catalog = crate::catalog::load(&root).unwrap();
         let file = load(&root).expect("launcher/actions.json parses");
         assert_eq!(file.problems(&catalog), Vec::<String>::new());
+        let file = load_all(&root).unwrap();
+        assert_eq!(file.problems(&catalog), Vec::<String>::new(), "a game that is not ready included");
         // Every version has an entry, even if all its actions are planned.
         for key in catalog.version_keys() {
             assert!(file.versions.contains_key(&key), "launcher/actions.json has no entry for {key}");
@@ -936,7 +1084,7 @@ mod tests {
     /// for a step the platform never offers (rac1 on Android waited for the disc's files).
     #[test]
     fn every_need_is_made_on_the_platforms_that_need_it() {
-        let file = load_own(&checkout()).unwrap();
+        let file = load_all(&checkout()).unwrap();
         let platforms = [Platform::Windows, Platform::Linux, Platform::Macos, Platform::Android];
         let mut missing = Vec::new();
         for (key, list) in &file.versions {
@@ -1082,10 +1230,10 @@ mod tests {
         assert!(view.runnable && !view.developer && view.warning.is_none());
     }
 
-    /// Up Your Arsenal's actions (rac3/pal and rac3/ntsc) are blocked, with a note, until the
-    /// Developer switch is on; the other games are not asked.
+    /// Up Your Arsenal's actions (rac3/pal and rac3/ntsc) run with the launcher's default settings,
+    /// as the other games' do: no switch stands before them.
     #[test]
-    fn rac3_actions_wait_for_the_switch() {
+    fn rac3_actions_need_no_switch() {
         let action: Action = serde_json::from_str(
             r#"{"id": "p", "label": "Play", "kind": "play", "state": "unverified", "program": "make"}"#,
         )
@@ -1094,19 +1242,18 @@ mod tests {
         let catalog = crate::catalog::load(&root).unwrap();
         let base = catalog.version("rac1/pal").unwrap();
         let status = crate::status::version_status(&root, base);
-        let off = Config::default();
-        let on = Config { rac3_dev: true, ..Config::default() };
-        for (key, game, blocked) in [
-            ("rac3/pal", "rac3", true),
-            ("rac3/ntsc", "rac3", true),
-            ("rac1/pal", "rac1", false),
-            ("rac2/pal", "rac2", false),
-            ("rac4/pal", "rac4", false),
+        let config = Config::default();
+        for (key, game) in [
+            ("rac3/pal", "rac3"),
+            ("rac3/ntsc", "rac3"),
+            ("rac1/pal", "rac1"),
+            ("rac2/pal", "rac2"),
+            ("rac4/pal", "rac4"),
         ] {
             let version = Version { key: key.into(), game: game.into(), ..base.clone() };
-            let ctx = |config| Context {
+            let ctx = Context {
                 root: &root,
-                config,
+                config: &config,
                 version: Some(&version),
                 status: Some(&status),
                 toolchains: false,
@@ -1115,13 +1262,10 @@ mod tests {
                 path: None,
                 option: None,
             };
-            let view = action.view(&ctx(&off));
-            assert_eq!(!view.runnable, blocked, "{key}");
-            if blocked {
-                assert_eq!(view.blockers, [RAC3_GATE], "{key}");
-                assert!(action.plan(&ctx(&off)).is_err(), "{key}");
-            }
-            assert!(action.view(&ctx(&on)).runnable, "{key} with the switch on");
+            let view = action.view(&ctx);
+            assert!(view.runnable, "{key}: {:?}", view.blockers);
+            assert!(view.blockers.is_empty(), "{key}");
+            assert!(action.plan(&ctx).is_ok(), "{key}");
         }
     }
 
@@ -1357,38 +1501,48 @@ mod tests {
         );
         // HDR is the game's own setting: the launcher never overrides it.
         assert!(!plan.env.iter().any(|(k, _)| k == "OPENRAC_HDR"), "{:?}", plan.env);
-        // Settings, "Renderer": Vulkan, the default, on the desktops; OpenGL sets nothing.
-        let opengl = Config { renderer: "opengl".into(), ..installed.clone() };
-        assert!(!play.plan(&ctx(&opengl)).unwrap().env.iter().any(|(k, _)| k == "OPENRAC_GL_API"));
-        let vulkan = installed.clone();
-        let plan = play.plan(&ctx(&vulkan)).unwrap();
-        assert!(plan.env.contains(&("OPENRAC_GL_API".to_string(), "vulkan".to_string())), "{:?}", plan.env);
-        // macOS as well: the game's bundle carries MoltenVK.
-        let on_mac = Context { platform: Platform::Macos, ..ctx(&vulkan) };
-        let plan = play.plan(&on_mac).unwrap();
-        assert!(plan.env.contains(&("OPENRAC_GL_API".to_string(), "vulkan".to_string())), "{:?}", plan.env);
-        // The legacy Metal value launches through Vulkan on macOS and other desktops.
-        let metal = Config { renderer: "metal".into(), ..installed.clone() };
-        for platform in [Platform::Macos, Platform::Windows, Platform::Linux] {
-            let plan = play.plan(&Context { platform, ..ctx(&metal) }).unwrap();
-            assert!(plan.env.contains(&("OPENRAC_GL_API".to_string(), "vulkan".to_string())), "{:?}", plan.env);
-        }
-        let on_android = Context { platform: Platform::Android, ..ctx(&metal) };
-        assert!(!play.plan(&on_android).unwrap().env.iter().any(|(k, _)| k == "OPENRAC_GL_API"));
-        // Android keeps its own renderer, unless Enhanced graphics is on: then Vulkan and the
-        // probe bakes, as on the desktops.
-        let on_android = Context { platform: Platform::Android, ..ctx(&vulkan) };
-        assert!(!play.plan(&on_android).unwrap().env.iter().any(|(k, _)| k == "OPENRAC_GL_API"));
+        // The renderer: nothing is said until the player picks one, and never on macOS.
+        let api = |plan: Plan| plan.env.into_iter().find(|(k, _)| k == GRAPHICS_API_ENV).map(|(_, v)| v);
+        assert_eq!(api(play.plan(&ctx(&installed)).unwrap()), None);
+        let mut opengl = installed.clone();
+        opengl.game_renderers.insert("rac1".into(), "opengl".into());
+        let on = |platform| api(play.plan(&Context { platform, ..ctx(&opengl) }).unwrap());
+        assert_eq!(on(Platform::Windows).as_deref(), Some("desktop"));
+        assert_eq!(on(Platform::Linux).as_deref(), Some("desktop"));
+        assert_eq!(on(Platform::Android).as_deref(), Some("es"));
+        assert_eq!(on(Platform::Macos), None);
+        let mut vulkan = installed.clone();
+        vulkan.game_renderers.insert("rac1".into(), "vulkan".into());
+        assert_eq!(api(play.plan(&ctx(&vulkan)).unwrap()).as_deref(), Some("vulkan"));
+        // Android: the game's GPU driver goes to the launcher's Kotlin side; desktops ignore it.
+        let mut own = installed.clone();
+        own.game_gpu_drivers.insert("rac1".into(), "turnip".into());
+        let plan = play.plan(&Context { platform: Platform::Android, ..ctx(&own) }).unwrap();
+        assert!(plan.env.contains(&(GPU_DRIVER_ENV.to_string(), "turnip".to_string())), "{:?}", plan.env);
+        assert!(!play.plan(&ctx(&own)).unwrap().env.iter().any(|(k, _)| k == GPU_DRIVER_ENV));
+        // Enhanced graphics on: the probe bakes, on Android as on the desktops.
         let file = crate::differences::settings_file(&crate::saves::data_home(), "rac1", "pal");
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, format!("{} = 1\n", crate::enhanced::SWITCH)).unwrap();
         let plan = play.plan(&Context { platform: Platform::Android, ..ctx(&installed) }).unwrap();
-        assert!(plan.env.contains(&("OPENRAC_GL_API".to_string(), "vulkan".to_string())), "{:?}", plan.env);
         let probes = crate::enhanced::probes_dir(&data, "pal").display().to_string();
         assert!(plan.args.ends_with(&["--probes".to_string(), probes]), "{:?}", plan.args);
-        let plan = play.plan(&Context { platform: Platform::Macos, ..ctx(&opengl) }).unwrap();
-        let apis: Vec<_> = plan.env.iter().filter(|(k, _)| k == "OPENRAC_GL_API").collect();
-        assert_eq!(apis, [&("OPENRAC_GL_API".to_string(), "vulkan".to_string())], "{:?}", plan.env);
+        assert!(!plan.env.iter().any(|(k, _)| k == "OPENRAC_ENHANCED"));
+        // A game it is not ready for starts without it.
+        let mut uya = version.clone();
+        uya.game = "rac3".into();
+        let file3 = crate::differences::settings_file(&crate::saves::data_home(), "rac3", "pal");
+        std::fs::create_dir_all(file3.parent().unwrap()).unwrap();
+        std::fs::write(&file3, format!("{} = 1\n", crate::enhanced::SWITCH)).unwrap();
+        for platform in [Platform::Linux, Platform::Android] {
+            let plan = play.plan(&Context { version: Some(&uya), platform, ..ctx(&installed) }).unwrap();
+            assert!(plan.env.contains(&("OPENRAC_ENHANCED".to_string(), "0".to_string())), "{:?}", plan.env);
+            assert!(!plan.args.iter().any(|a| a == "--probes"), "{:?}", plan.args);
+        }
+        std::fs::remove_file(&file3).unwrap();
+        // It needs Vulkan: an OpenGL pick gives way to it.
+        assert_eq!(on(Platform::Windows), None);
+        assert_eq!(on(Platform::Android).as_deref(), Some("vulkan"));
         std::fs::remove_file(&file).unwrap();
     }
 

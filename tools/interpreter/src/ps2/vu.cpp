@@ -152,6 +152,7 @@ std::vector<Vu::Use> Vu::uses() const {
 }
 
 u64 Vu::advance(u64 instructions) {
+    const fp::ConsoleAdder adder;
     // The unit computes with the console's rounding while it runs (documented).
     fp::want_toward_zero();
     u64 count = 0;
@@ -165,6 +166,7 @@ u64 Vu::advance(u64 instructions) {
 }
 
 u64 Vu::advance_to_sync(u64 limit) {
+    const fp::ConsoleAdder adder;
     fp::want_toward_zero();
     u64 count = 0;
     sync_point_ = false;

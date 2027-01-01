@@ -12,7 +12,7 @@ The details live in the guides this one links:
 |---|---|
 | [RAC1_PAL_TESTING.md](RAC1_PAL_TESTING.md) | Running the game by script: starting a level, teleporting Ratchet, pressing buttons, screenshots, memory watches, the routes to every menu |
 | [DEBUGGING.md](DEBUGGING.md) | The debug overlay and every `OPENRAC_*` switch |
-| [RAC1_PAL_BUGFIX_GUIDE.md](RAC1_PAL_BUGFIX_GUIDE.md) | Build, the pieces of a level's code, measuring a gameplay bug, backfilling C for a function |
+| [BACKFILL.md](BACKFILL.md) | Writing C for a function that has none, and the check that says it is right |
 | [RENDERER.md](RENDERER.md) | How the game builds a frame and what each renderer draws |
 | [../LAYOUT.md](../LAYOUT.md) | Where things go, and the direction for the port's per-version files |
 | [../../launcher/docs/RELEASING.md](../../launcher/docs/RELEASING.md) | Cutting a release |
@@ -136,8 +136,9 @@ answer:
 1. **The log's own words.** `X has no C in the port yet; it does nothing`
    (the function's C is missing; the count says how hot it is), `call to code
    address ..., which no function of the port has` (a pointer into code the
-   port has not bound), `two functions at ...; keeping the first` (two names
-   at one address, and the one kept may be the stub).
+   port has not bound), `two functions at ...; keeping the first` (verbose log:
+   two names at one address, and the one kept may be the stub; hostgen's
+   abicheck reports them when their code differs).
 2. **hostgen's report**, `port/build/release/games/<id>/gen/report.md`: stubs,
    functions without C, and *calls short of arguments, filled with 0*. On the
    console a register still held the caller's value; in C the callee gets 0.
@@ -164,14 +165,26 @@ answer:
 7. **The decompilations.** PAL's names are in rac1-decomp's
    `include/names.h`; Lombyte's in `games/rac1/ntsc-decomp/config`. A level function
    has a copy in every level: `config/overlays/functions.tsv` lists where.
-8. **The other version.** `port/tools/versionmap` pairs PAL and NTSC-U
+8. **The other version.** `port/trespasser/translator/match` pairs PAL and NTSC-U
    functions (`same`, `near`) and data; when one version works, watch the
    same thing in both and take the first frame where they differ.
 
 ### Kinds of cause met so far
 
-From the week of 2026-10-16, each found by the steps above. The bug-fix
-guide's own list covers gameplay code.
+Gameplay code:
+
+- **Wrong C that never ran before.** `func_0022DD68` copied a voice's position into its moby, not
+  the other way round. It showed once sounds started to play. Turning a path on often shows the
+  next bug in it: debug that, do not revert.
+- **A translation that is not what the C says.** Clang dropped `mode(TI)` from a cast, so a
+  16-byte copy moved 4. Read the generated C under `port/build/release/games/<id>/gen/` before
+  doubting the source.
+- **A result read from the wrong place**, or **two functions the catalogue folded into one**
+  (`port/game/rac1-pal/tables/split_places.tsv` splits them).
+- **Random numbers.** Sounds use the same generator as everything else, so a change in which
+  sounds play moves every later random event. Do not trust a check that depends on them.
+
+Drawing:
 
 | What the player saw | The cause | How it showed |
 |---|---|---|
@@ -196,10 +209,10 @@ Where a change goes matters as much as the change ([LAYOUT.md](../LAYOUT.md)):
 |---|---|
 | The game's own C doing something only a PC trips on (an argument passed in a register, a call through an address) | The C in `games/<game>/<version>/src`, keeping the PS2 build byte-identical. In a tree OpenRAC follows from another project (the NTSC decomp), make the change a patch in `games/<game>/<version>-patches/` with its reason ([SOURCES.md](../SOURCES.md#changing-a-patch)) and offer it upstream |
 | A function a decompilation has only as assembly | `port/game/<id>/hand/` (and `hand.tsv`), C carried from the other version where `versionmap` says `same` |
-| Something the console's hardware or libraries did | The engine: `port/runtime`, `port/renderer`, `port/viewer`, `port/game/common`, shared by every game and version; data-driven per game where they differ, never forked |
+| Something the console's hardware or libraries did | The engine: `port/runtime`, `port/polaris`, `port/viewer`, `port/game/common`, shared by every game and version; data-driven per game where they differ, never forked |
 | A routine the port must answer itself (drawing, a hook) | A `wrap` or `host` row in `port/game/<id>/libraries.tsv` with its host C in `port/game/<id>/host/` |
 | Two routines the catalogue folded into one | `port/game/<id>/split_places.tsv` |
-| What the level export writes | `extractor/` (the port's levels come from `extractor/extract.py port`). A change the port relies on bumps the export format: `extractor/port.py FORMAT`, `port/scene/level.h kManifestFormat`, the `levels-<format>.json` and `verified-<format>.json` stamps in `launcher/actions.json` and `tools/bundle_standalone.py`, and the test fixtures, in one commit. Players' levels are then read again once |
+| What the level export writes | `extractor/` (the port's levels come from `extractor/extract.py port`). A change the port relies on bumps the affected game's format in `extractor/port.py GAME_FORMATS`, the supported format in `port/polaris/features/scene/level.h`, the `levels-<format>.json` and applicable `verified-<format>.json` stamps in `launcher/actions.json` and `tools/bundle_standalone.py`, and the test fixtures, in one commit. Players' levels are then read again once |
 | What the launcher runs | `launcher/actions.json` (`tools/bundle_standalone.py` derives an installer's actions from it) |
 
 `port/game/<id>/` is meant to shrink: prefer the game's C when the fix is
@@ -236,9 +249,8 @@ commit.
   that shows it fixed. Regenerated output gets its own commit. Stage only
   your own files when others work in the same tree.
 - **Push and release only when asked.** Local commits are the default.
-  Releases follow [RELEASING.md](../../launcher/docs/RELEASING.md): the
-  version bumped in four files, a `launcher-vX.Y.Z` tag, the CI's draft
-  checked, then published with notes written for players.
+  Releases follow [RELEASING.md](../../launcher/docs/RELEASING.md): a dev
+  release, then Actions, `stable_release`, with the new version.
 - **Before a sync or merge from another project**, run the removal-request
   check ([CONTRIBUTING.md](../../CONTRIBUTING.md#ground-rules)) on what came in.
 

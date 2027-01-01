@@ -25,7 +25,6 @@ enum class Kind : std::uint8_t {
     Slider,  // a value adjusted along a bounded range
     Action,  // pressed: does something (opens a window, takes a screenshot, quits)
     Note,    // a line of text, nothing to press
-    Fixes,   // the program's game fixes (fixes.h): a switch each, as many as the disc has
     Panel,   // rows of its own, as many as it has now (the controller's buttons, a stick, a player)
 };
 
@@ -36,7 +35,8 @@ enum Where : std::uint8_t {
     kTouch = 2,
     kEverywhere = kDesktop | kTouch,
     // Also a row of the game's own Video pages (options_menu.h, page_rows), on the screens above.
-    // Keep these few: the game's pages show four to seven rows at a time, and the menu has the rest.
+    // Keep these few: the game's pages show four to seven rows at a time, and the menu has the
+    // rest.
     kGamePage = 4,
 };
 
@@ -47,6 +47,7 @@ enum class Tab : std::uint8_t {
     Enhanced,
     Game,
     Controls,
+    Multiplayer,
     Developer,
     Files,
     Program,
@@ -63,14 +64,15 @@ enum class Id : std::uint8_t {
     MenuSize,
     Picture,
     GameplayFov,
+    CameraDistance,
     Hud,
     RenderScale,
     Msaa,
     Anisotropy,
     DrawDistance,
     ActiveDistance,
+    LiveMapBackdrop,
     FrameRate,
-    FrameCap,
     VSync,
     FrameCounter,
     FrameCounterPlace,
@@ -88,9 +90,12 @@ enum class Id : std::uint8_t {
     // Enhanced
     EnhancedStatus,
     EnhancedGraphics,
-    EnhancedLow,
-    EnhancedMedium,
-    EnhancedHigh,
+    EnhancedClassic,
+    EnhancedBalanced,
+    EnhancedCinematic,
+    BouncedLight,
+    ReflectionProbes,
+    ModernWater,
     ShadowQuality,
     ShadowFilter,
     OcclusionQuality,
@@ -108,11 +113,26 @@ enum class Id : std::uint8_t {
     EnhancedAdvanced,
     EnhancedMaterials,
     // Game
+    PhotoMode,
+    Language,
     Volume,
+    VolumeEffects,
+    VolumeMusic,
+    VolumeSpeech,
+    SoundOutput,
+    SoundEffects,
+    SoundMore,
+    VolumeMovies,
+    VolumeMenu,
+    VolumeChat,
+    SoundFilter,
+    AudioDelay,
+    AudioDelayTest,
     MuteInBackground,
+    SoundEffectList,
     SkipCutscenes,
-    CutsceneWidescreen,
-    GameFixes,
+    ExpandedCutscenes,
+    PictureBars,
     // Controls
     ControlsFile,
     ControlsPlayer,
@@ -132,15 +152,21 @@ enum class Id : std::uint8_t {
     PlayersReset,
     PlayerOne,
     PlayerTwo,
+    PlayerThree,
+    PlayerFour,
     MenuOpen,
     KeyboardMouse,
     Shortcuts,
-    FreecamHelp,
+    ChatControls,
+    PhotoModeKeys,
     TouchActionButtons,
     TouchButtonSize,
     TouchCameraSpeed,
     TouchMoveControls,
     ControlsReset,
+    MatchRoom,
+    MultiplayerChat,
+    SplitScreen,
     // Developer
     DebugOverlay,
     MobyPicker,
@@ -158,17 +184,6 @@ enum class Id : std::uint8_t {
     RecordLength,
     RecordSweep,
     SlowCpu,
-    Freecam,
-    FreecamMode,
-    FreecamInspect,
-    FreecamSpeed,
-    FreecamReturn,
-    FreecamReturnTime,
-    FreecamFace,
-    FreecamFaceDistance,
-    FreecamFaceHeight,
-    FreecamReset,
-    FreecamExit,
     // Files
     FilePlaces,
     // Program
@@ -176,18 +191,19 @@ enum class Id : std::uint8_t {
     Count
 };
 
+// How many entries and tabs there are, for arrays indexed by them.
 constexpr int kIds = static_cast<int>(Id::Count);
 constexpr int kTabs = static_cast<int>(Tab::Count);
 
 // One entry of the menu.
 struct Entry {
-    Id id;
-    Tab tab;
+    Id id;                // its name
+    Tab tab;              // the tab it sits in
     const char* section;  // its heading in the tab; entries of one section stand together
-    Kind kind;
-    std::uint8_t where;  // Where's bits
-    const char* label;   // its name, as the player reads it (an entry may change it, items.cpp)
-    const char* help;    // what it does and when to use it: the menu window's side, a tooltip
+    Kind kind;            // what it is
+    std::uint8_t where;   // Where's bits
+    const char* label;    // its name, as the player reads it (an entry may change it, items.cpp)
+    const char* help;     // what it does and when to use it: the menu window's side, a tooltip
 };
 
 // Every entry, in the order the menus show them: by tab, then by section.

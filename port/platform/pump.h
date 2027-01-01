@@ -13,29 +13,32 @@
 // program hands over to the pump where it would read the system's events (poll_event), and
 // while the system holds the pump in its loop, SDL's live-resize timer (every 10 ms: an expose
 // event, seen by an event watch) hands back to the program for one more frame. Nothing runs at
-// the same time as anything else, so the program's SDL and OpenGL calls stay on the thread that
+// the same time as anything else, so the program's SDL and graphics calls stay on the thread that
 // made the window, as both want. Elsewhere there is no such loop, and run_pumped only calls the
 // program.
 #pragma once
 
+// NOLINTNEXTLINE(readability-identifier-naming): SDL's name (8.1)
 union SDL_Event;
 
 namespace openrac::platform {
 
 // Runs `program(argument)` to its end and returns its result. The video subsystem is up and the
 // calling thread is the one that made the window. A program that leaves through exit() does not
-// come back, as before.
+// come back.
 int run_pumped(int (*program)(void* argument), void* argument);
 
 // SDL_PollEvent for a program under run_pumped: the next event in SDL's queue, the system's
 // events read into it first when it is empty. False when there is none.
 bool poll_event(SDL_Event& event);
 
-// Read system events without taking any events out of SDL's queue.
+// Reads the system's events into SDL's queue without taking any out. Under run_pumped on Windows,
+// hands over to the pump to do it.
 void pump_events();
 
 #if defined(OPENRAC_IOS)
-// UIKit must receive a drained GPU before it finishes moving the scene to the background.
+// Sets `handler`, called once as the app goes to the background, to drain the GPU: UIKit must
+// receive a drained GPU before it finishes moving the scene to the background. Null removes it.
 void set_background_handler(void (*handler)());
 #endif
 

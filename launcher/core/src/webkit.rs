@@ -10,23 +10,35 @@
 //!   backing store, and it crashes on the first accelerated draw (a click).
 //!   Shared memory alone still crashes, on a desktop and on a laptop with AMD
 //!   and NVIDIA, so there the accelerated compositing mode is turned off too.
+//!   The open driver (nouveau) gets the same.
 //! - The accelerated compositing mode draws nothing at all on a Steam Deck:
 //!   the window opens empty, and the launcher has to be started with
 //!   `WEBKIT_DISABLE_COMPOSITING_MODE=1` for anything to show. A Deck is
 //!   told apart by its own file (`/etc/os-release` says `steamos`) and by
 //!   gamescope, which says so in the environment of the programs it runs.
 //!
+//! Since WebKitGTK 2.54 (2.53 while it was made) the page is still painted on
+//! the GPU with the compositing mode off, and parts of it flicker or go
+//! missing. From there on only turning the DMA-BUF renderer off paints on the
+//! CPU, and it no longer crashes: wherever the compositing mode goes off, the
+//! renderer does too. The .deb and .rpm use the system's WebKitGTK, so the
+//! version is asked when the launcher starts.
+//!
 //! On a system none of these name, the player's Safe rendering setting
-//! (`Config::safe_rendering`) turns the accelerated compositing mode off. The
+//! (`Config::safe_rendering`) turns the same things off. The
 //! launcher turns it on by itself after a start whose window crashed before
 //! it drew a click: a [`DrawCheck`] file stays behind.
 
 use std::path::{Path, PathBuf};
 
+/// The first WebKitGTK that paints on the GPU with its accelerated compositing mode off.
+const PAINTS_ON_GPU: (u32, u32) = (2, 53);
+
 /// The variables the webview gets, when the player has not set them. `safe`:
-/// the player's Safe rendering setting.
-pub fn webkit_env(safe: bool) -> Vec<(&'static str, &'static str)> {
-    env_for(wayland(), nvidia(), steamos(), under_gamescope(), safe)
+/// the player's Safe rendering setting. `version`: the WebKitGTK the launcher
+/// runs with (major, minor).
+pub fn webkit_env(safe: bool, version: (u32, u32)) -> Vec<(&'static str, &'static str)> {
+    env_for(wayland(), nvidia(), steamos(), under_gamescope(), safe, version)
 }
 
 /// The variables the webview gets, given what the system is.
@@ -36,6 +48,7 @@ fn env_for(
     steamos: bool,
     gamescope: bool,
     safe: bool,
+    version: (u32, u32),
 ) -> Vec<(&'static str, &'static str)> {
     let mut vars = Vec::new();
     if wayland && nvidia {
@@ -43,8 +56,16 @@ fn env_for(
     }
     if (wayland && nvidia) || steamos || gamescope || safe {
         vars.push(("WEBKIT_DISABLE_COMPOSITING_MODE", "1"));
+        if version >= PAINTS_ON_GPU {
+            vars.push(("WEBKIT_DISABLE_DMABUF_RENDERER", "1"));
+        }
     }
     vars
+}
+
+/// Handheld users may have no physical keyboard, even when they tapped a field.
+pub fn handheld() -> bool {
+    cfg!(target_os = "linux") && (steamos() || under_gamescope() || std::env::var_os("SteamDeck").is_some())
 }
 
 /// Whether the system is SteamOS: `/etc/os-release` says so.
@@ -68,8 +89,15 @@ fn wayland() -> bool {
     std::env::var_os("WAYLAND_DISPLAY").is_some()
 }
 
+/// Whether an NVIDIA card is in use, with NVIDIA's own driver or the open one (nouveau).
 fn nvidia() -> bool {
-    Path::new("/proc/driver/nvidia/version").exists()
+    Path::new("/proc/driver/nvidia/version").exists() || drives_a_card(Path::new("/sys/bus/pci/drivers/nouveau"))
+}
+
+/// Whether a PCI driver's folder in /sys names a card it drives (0000:01:00.0).
+fn drives_a_card(driver: &Path) -> bool {
+    std::fs::read_dir(driver)
+        .is_ok_and(|entries| entries.flatten().any(|entry| entry.file_name().to_string_lossy().contains(':')))
 }
 
 /// The per-user config folder the app keeps launcher.json in, found before the app exists: what
@@ -141,31 +169,65 @@ impl DrawCheck {
 mod tests {
     use super::*;
 
+    /// The AppImage's WebKitGTK, and Fedora 45's.
+    const OLD: (u32, u32) = (2, 50);
+    const NEW: (u32, u32) = (2, 54);
+
+    #[test]
+    fn a_webkitgtk_that_paints_on_the_gpu_loses_its_dma_buf_renderer_too() {
+        let off = ("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        for (wayland, nvidia, steamos, gamescope, safe) in [
+            (true, true, false, false, false),
+            (false, false, true, false, false),
+            (false, false, false, true, false),
+            (false, false, false, false, true),
+        ] {
+            assert!(env_for(wayland, nvidia, steamos, gamescope, safe, NEW).contains(&off));
+            assert!(!env_for(wayland, nvidia, steamos, gamescope, safe, OLD).contains(&off));
+        }
+        assert!(env_for(true, false, false, false, false, NEW).is_empty());
+    }
+
+    // A PCI address holds colons, which Windows allows in no file name.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_driver_counts_only_when_it_drives_a_card() {
+        let dir = std::env::temp_dir().join(format!("openrac-nouveau-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!drives_a_card(&dir));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("bind"), "").unwrap();
+        assert!(!drives_a_card(&dir));
+        std::fs::write(dir.join("0000:01:00.0"), "").unwrap();
+        assert!(drives_a_card(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn the_decks_webview_draws_without_the_accelerated_compositing_mode() {
-        let vars = env_for(true, false, true, false, false);
+        let vars = env_for(true, false, true, false, false, OLD);
         assert_eq!(vars, vec![("WEBKIT_DISABLE_COMPOSITING_MODE", "1")]);
-        let vars = env_for(false, false, false, true, false);
+        let vars = env_for(false, false, false, true, false, OLD);
         assert_eq!(vars, vec![("WEBKIT_DISABLE_COMPOSITING_MODE", "1")]);
     }
 
     #[test]
     fn an_ordinary_desktop_gets_nothing_turned_off() {
-        assert!(env_for(false, false, false, false, false).is_empty());
-        assert!(env_for(true, false, false, false, false).is_empty());
+        assert!(env_for(false, false, false, false, false, OLD).is_empty());
+        assert!(env_for(true, false, false, false, false, OLD).is_empty());
     }
 
     #[test]
     fn wayland_with_nvidia_uses_shared_memory_without_the_accelerated_compositing_mode() {
-        let vars = env_for(true, true, false, false, false);
+        let vars = env_for(true, true, false, false, false, OLD);
         assert_eq!(vars, vec![("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1"), ("WEBKIT_DISABLE_COMPOSITING_MODE", "1")]);
-        assert!(env_for(false, true, false, false, false).is_empty());
+        assert!(env_for(false, true, false, false, false, OLD).is_empty());
     }
 
     #[test]
     fn safe_rendering_turns_the_accelerated_compositing_mode_off_anywhere() {
-        assert_eq!(env_for(false, false, false, false, true), vec![("WEBKIT_DISABLE_COMPOSITING_MODE", "1")]);
-        let vars = env_for(true, true, false, false, true);
+        assert_eq!(env_for(false, false, false, false, true, OLD), vec![("WEBKIT_DISABLE_COMPOSITING_MODE", "1")]);
+        let vars = env_for(true, true, false, false, true, OLD);
         assert_eq!(vars, vec![("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1"), ("WEBKIT_DISABLE_COMPOSITING_MODE", "1")]);
     }
 

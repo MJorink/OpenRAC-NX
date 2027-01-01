@@ -10,19 +10,9 @@
 
 #include <array>
 
-#include "renderer/math.h"
+#include "polaris/core/math.h"
 
 namespace openrac::frontend {
-
-// A camera can survive loading even when the tick submits no world. Clearing
-// those frames to a level's vivid background exposes a coloured transition flash.
-constexpr std::array<float,4> world_clear_colour(
-    bool has_camera,bool draws_world,const std::array<float,3>& background
-) {
-    return has_camera && draws_world
-        ? std::array<float,4>{background[0],background[1],background[2],1}
-        : std::array<float,4>{0,0,0,1};
-}
 
 // The shape of the picture the game was made for: a 4:3 TV.
 constexpr float kTvAspect = 4.0f / 3.0f;
@@ -49,6 +39,54 @@ struct CameraPose {
 // keeps the game's framing whatever the window's shape. `aspect`: a wider picture (the player's
 // setting, settings.h), which shows more of the world to the sides.
 Box frame_box(int window_width, int window_height, float aspect = kTvAspect);
+
+// Going Commando and Up Your Arsenal squeeze 16:9 pictures into the 4:3 frame (seen in game
+// code: BuildAspectBlitStrips).
+constexpr float kMovieAspect = 16.0f / 9.0f;
+
+// A squeezed movie stretches back to 16:9 on a wider screen. A 4:3 movie stays 4:3.
+float movie_aspect(float aspect, bool anamorphic = true);
+
+// The largest box of shape `aspect` inside the player's picture `picture`, centred in it, in the
+// window's pixels.
+Box box_inside(const Box& picture, float aspect);
+
+// Ticks the scene crop takes to come in or go out (Going Commando's cutscenes in 16:9).
+constexpr int kSceneCropTicks = 15;
+
+// Ticks the scene crop waits for a camera cut before it starts to ease: a cutscene's first shot
+// often comes a few ticks after the game asks for its bars.
+constexpr int kSceneCropWaitTicks = 20;
+
+// Ticks after a scene in which the crop still goes out at once: the game clears its bar flag and
+// its mode word up to a tick apart.
+constexpr int kSceneEndTicks = 2;
+
+// The scene crop (Going Commando's cutscenes in 16:9): how far it is in, 0-1, and how many ticks
+// it has waited for a cut.
+struct SceneCrop {
+    float value = 0.0f;  // 0: the wide view; 1: the 4:3 view across the picture.
+    int waited = 0;      // Ticks waited for a cut since `value` last met its target.
+    int since_scene = kSceneEndTicks + 1;  // Ticks since a scene played; 0 while one does.
+    bool jumped = false;                   // This tick took it to its target at once.
+};
+
+// The scene crop one tick later. Where it is not at its target (1 when `wanted`, else 0): at a
+// camera cut (`cut`) it goes there at once, where nobody sees a jump; else it eases there in
+// kSceneCropTicks steps, going in only after kSceneCropWaitTicks ticks without a cut. As a scene
+// ends it goes out at once, cut or not, so play never starts zoomed in (`scene`: one plays this
+// tick).
+SceneCrop scene_crop_step(SceneCrop crop, bool wanted, bool cut, bool scene);
+
+// The part of the 4:3 view's rows a scene crop leaves at least: a 16:9 picture's.
+constexpr float kSceneCropRows = 0.75f;
+
+// The world view's zoom for a scene crop of `crop` (0-1) on a picture whose 4:3 part is
+// `picture_scale` of its width: 1 (the wide view) at 0, `picture_scale` (the 4:3 view's width
+// across the picture, its top and bottom cut) at 1, eased between; past 16:9 it stays at 16:9's
+// kSceneCropRows. Both tangents are multiplied by it. A picture no wider than 4:3 (`picture_scale`
+// 1 or more) keeps 1.
+float scene_crop_zoom(float crop, float picture_scale);
 
 // The size the frame is drawn at for a picture of box_width x box_height window pixels: the
 // player's render scale of it, held to what a texture can be on any card the port runs on.
@@ -88,15 +126,9 @@ renderer::Mat4 blend_matrix(
     const renderer::Vec3* pace = nullptr
 );
 
-// Flight's canopy and engine effects are captured at the current game tick,
-// without previous effect vertices to interpolate. Keep the ship's model,
-// joints and camera at that same tick so those parts cannot drift apart just
-// because an intermediate display blends only the native model. `world` is
-// world_to_draw's (Kept::world), not the uploaded level (Kept::level), which
-// holds the flight world as level 98.
-inline float world_pose_alpha(int world, float alpha) {
-    return world == -2 ? 1.0f : alpha;
-}
+// Whether a camera moving from `from` to `to` in a tick is a cut (another shot), as blend_pose
+// judges it: it moved more than 8 units off `pace`, or turned too far.
+bool camera_cut(const CameraPose& from, const CameraPose& to, const renderer::Vec3* pace = nullptr);
 
 // The camera part way from the last tick's to this one's (a cut is not blended): a camera that
 // moved more than 8 units (64 is that squared), or turned so far that its forward axes' cosine is
@@ -117,6 +149,12 @@ constexpr float kFarthestEye = 1.0e6f;
 // within about 2.5 degrees of parallel (a cosine of 0.999), so that look_along has a side axis.
 // The left axis is not read: the view is built from forward and up only.
 bool usable_camera(const CameraPose& pose);
+
+// Opens `cut`, the matrix a game cuts its strips with (by columns), `wider` times to the sides and
+// `taller` times up and down, as the draw callbacks' view tests are (common/lib/wide_view_lists.h).
+// The strip program drops a triangle wholly past the sides of the 4:3 view, a third of the matrix's
+// own, which a wider picture shows. A number that is not above 1 changes nothing.
+void open_strip_cut(std::array<float, 16>& cut, float wider, float taller);
 
 // Whether a view and a projection can draw a frame: every entry finite, the view's rotation a
 // rotation (its determinant near 1, not squashed flat or flipped), and the projection's two

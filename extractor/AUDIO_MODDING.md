@@ -148,8 +148,8 @@ A key is the first 16 hex digits of a SHA-256, in lower case:
   parameters.
 
 `export.json` gives each exported file's key. `audio.py` works them out from the
-disc and `port/audio/sound_replacements.cpp` from what the game loads;
-`extractor/test_audio.py` and `port/tests/audio/sound_replacements.cpp` hold the two to
+disc and `port/taunter/library/sound_replacements.cpp` from what the game loads;
+`extractor/test_audio.py` and `port/tests/taunter/sound_replacements.cpp` hold the two to
 the same answers.
 
 ## Share adjustments without recordings

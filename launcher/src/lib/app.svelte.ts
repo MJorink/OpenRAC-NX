@@ -18,6 +18,7 @@ import {
   type Library,
   onAndroid,
   onDiscCopy,
+  onGameMove,
   onJobEvents,
   pickFolder,
   pickIso,
@@ -31,13 +32,15 @@ import {
   watchFirstDraw,
 } from "./api";
 import { type BakeFailure, bakeFailure } from "./bakeFailure";
-import { shortName, withShownTitles } from "./labels";
+import { shortName, shortTitle, withShownTitles } from "./labels";
 import { stopSlides } from "./motion";
 import { hidePaths } from "./paths";
+import { askPlace } from "./places.svelte";
 import { backgroundStatus } from "./progress";
 import { type Job, Queue } from "./queue";
 import { lastLines, PLAY_ACTIONS, type StopNotice, unseenRecent } from "./reports";
 import { toolFailure } from "./toolErrors";
+import { clickCount, lockedGames, LOGO_PAUSE_MS } from "./unlock";
 import {
   checkForUpdate,
   offerUpdate,
@@ -70,7 +73,7 @@ interface AppState {
   page: Page;
   /** The version the game page shows (`rac1/pal`). */
   version: string | null;
-  /** What Develop shows: "checkout", "console", or a version's key (`rac1/pal`). */
+  /** What Develop shows: "checkout", or a version's key (`rac1/pal`). */
   develop: string;
   toasts: {
     id: number;
@@ -141,9 +144,48 @@ export const app = $state<AppState>({
   editorDownloading: false,
 });
 
-/** Android: whether the game still runs beside the launcher, read when the launcher comes back
- *  in front and after a start. */
-export async function readGame() {
+/** "openrac-rac1-pal" -> "rac1/pal"; null for no such name. */
+function versionOf(library: string | null | undefined): string | null {
+  const ran = library?.match(/^openrac-([a-z0-9]+)-([a-z0-9_]+)$/);
+
+  return ran?.[1] && ran[2] ? `${ran[1]}/${ran[2]}` : null;
+}
+
+/** Android: the game running beside the launcher ("rac1"); null when none runs, or which one it is
+ *  is not known (gameRunning says whether one does). */
+export function runningGame(): string | null {
+  return app.game?.running ? (versionOf(app.game.library)?.split("/")[0] ?? null) : null;
+}
+
+/** Android: another game than GAME runs, so GAME cannot start: one runs at a time. */
+export function otherGameRuns(game: string): boolean {
+  return onAndroid && !!app.game?.running && runningGame() !== game;
+}
+
+/** What to do about the game that keeps another from starting. */
+export function quitFirst(): string {
+  const id = runningGame();
+  const title = app.library?.games.find((g) => g.id === id)?.title;
+
+  return `Quit ${title ? shortTitle(title) : "the running game"} first.`;
+}
+
+/** The game's activity ended (its own process: no job ends with it): its log, any crash report and
+ *  its saves are new, so the lists read them again. */
+function gameEnded(version: string | null) {
+  app.reportsChanged++;
+  app.savesChanged++;
+  void countCrashes();
+  if (version) void checkPcsx2Pack(version);
+}
+
+/** The version started last, until its end is noticed: a game played and quit before the launcher
+ *  was back in front was never read as running. Not shown, so not reactive. */
+let startedVersion: string | null = null;
+
+/** Android: whether the game still runs beside the launcher, read when the launcher comes BACK
+ *  in front, after a start, and while both are on screen. */
+export async function readGame(back = false) {
   if (!onAndroid) return;
   const wasRunning = app.game?.running ?? false;
   const ranLibrary = app.game?.library ?? null;
@@ -154,16 +196,9 @@ export async function readGame() {
     app.game = null;
   }
 
-  // The game's activity ended since (its own process: no job ends with it): its log, any crash
-  // report and its saves are new, so the lists read them again.
-  if (wasRunning && !app.game?.running) {
-    app.reportsChanged++;
-    app.savesChanged++;
-    void countCrashes();
-    // "openrac-rac1-pal" -> "rac1/pal".
-    const ran = ranLibrary?.match(/^openrac-([a-z0-9]+)-([a-z0-9_]+)$/);
-
-    if (ran?.[1] && ran[2]) void checkPcsx2Pack(`${ran[1]}/${ran[2]}`);
+  if (!app.game?.running && (wasRunning || (back && startedVersion))) {
+    gameEnded(versionOf(ranLibrary) ?? startedVersion);
+    startedVersion = null;
   }
 }
 
@@ -178,8 +213,18 @@ async function readGameSoon() {
 
 /** Android: back to the running game, or end it. */
 export async function gameWindow(stop: boolean) {
-  await guard(api.gameWindow(stop));
-  if (stop) app.game = { running: false, library: null };
+  const done = await guard(api.gameWindow(stop).then(() => true));
+
+  if (!done) {
+    // It ended by itself meanwhile, say: the buttons show what is true now.
+    await readGame();
+  } else if (stop) {
+    const ran = versionOf(app.game?.library);
+
+    app.game = { running: false, library: null };
+    startedVersion = null;
+    gameEnded(ran);
+  }
 }
 
 /** Android: a game is about to start; its disc spins on the whole screen until the game's window
@@ -225,7 +270,7 @@ function keepAliveInBackground() {
 
   $effect.root(() => {
     $effect(() => {
-      const status = backgroundStatus(runningJob(), pendingJobs(), app.discCopy);
+      const status = backgroundStatus(runningJob(), queue.pendingSetUp(), app.discCopy);
 
       clearTimeout(stopping);
       if (status) send(status);
@@ -392,6 +437,9 @@ export async function guardShown<T>(work: Promise<T>): Promise<T | undefined> {
 let listening = false;
 /** The clock's timer, so that a second start leaves only one running. */
 let clockTimer: ReturnType<typeof setInterval> | undefined;
+let ticks = 0;
+/** How often, in seconds, a running game is looked at while the launcher shows. */
+const GAME_READ_TICKS = 3;
 
 export async function start() {
   app.startError = null;
@@ -407,7 +455,12 @@ export async function start() {
       listening = true;
       // The time, once a second: what a running job's elapsed time is counted against.
       if (clockTimer) clearInterval(clockTimer);
-      clockTimer = setInterval(() => (clock.now = Date.now()), 1000);
+      clockTimer = setInterval(() => {
+        clock.now = Date.now();
+        ticks++;
+        // Split screen: the game can end with the launcher in view all along.
+        if (ticks % GAME_READ_TICKS === 0 && app.game?.running && !document.hidden) void readGame();
+      }, 1000);
 
       if (onAndroid) {
         keepAliveInBackground();
@@ -417,7 +470,7 @@ export async function start() {
           if (document.visibilityState !== "visible") return;
           // Back from the game: its start is over, whatever the disc was doing.
           app.launching = null;
-          void readGame();
+          void readGame(true);
         });
       }
     }
@@ -456,7 +509,7 @@ export async function start() {
       .then((found) => {
         const up = app.update;
 
-        if (!found || !up || !app.config?.setupComplete || app.game?.running) return;
+        if (!found || !up || !app.config?.setupComplete || gameRunning()) return;
         if (offerUpdate(up.version, readPutOff(), Date.now())) app.showUpdateModal = true;
       })
       .catch(() => undefined);
@@ -721,8 +774,8 @@ export async function refresh() {
   let scan: { found: FoundDisc[]; choices: DiscChoice[] } = { found: [], choices: [] };
 
   try {
-    // A developer's disc switch also draws on the discs set up without a games folder.
-    if (app.config.discsDir || app.config.developer) scan = await api.scanDiscs();
+    // The region switch also draws on the discs set up without a games folder.
+    scan = await api.scanDiscs();
   } catch {
     // A folder that went away: the game pages ask for an image as before.
   }
@@ -733,9 +786,8 @@ export async function refresh() {
   }
 }
 
-/** Fetches every game's latest progress from bytematch.dev (the matched figures and the functional
- *  C beside them); the Rust side fetches and keeps a copy in the launcher's own folder, for
- *  offline use. */
+/** Fetches every game's latest progress from the OpenRAC site (openrac.dev/progress.json); the Rust
+ *  side fetches and keeps a copy in the launcher's own folder, for offline use. */
 async function syncProgressWeb() {
   if (!app.config?.root) return;
   const library = ++librarySeq;
@@ -825,20 +877,58 @@ export async function saveConfig(config: Config): Promise<boolean> {
   return true;
 }
 
+const lightClicks = clickCount();
+const logoClicks = clickCount(LOGO_PAUSE_MS);
+
+/** A click rang one of the Christmas lights; the fifth unlocks what is locked (unlock.ts). */
+export function lightRung() {
+  if (lightClicks(performance.now())) void unlockGames();
+}
+
+/** A click on the logo; five in a row unlock what is locked, as the lights do. */
+export function logoClicked() {
+  if (logoClicks(performance.now())) void unlockGames();
+}
+
+/** Unlocks every game that is still locked, for good, and says so. */
+async function unlockGames() {
+  const games = lockedGames(app.library);
+
+  if (!games.length || !app.config) return;
+  const gamesUnlocked = [...app.config.gamesUnlocked, ...games.map((g) => g.id)];
+
+  if (!(await saveConfig({ ...app.config, gamesUnlocked }))) return;
+  for (const { title } of games) toast(`You found it: ${title} is unlocked.`);
+}
+
 // ---- navigation ---------------------------------------------------------------------------
 
-/** Settings, Files: the one place every folder of the player's files opens from (FilesBlock.svelte);
- *  other pages point here rather than open a folder. */
-export function openFilesSettings() {
-  settingsView.tab = "files";
-  app.page = "settings";
+/** A page asks the game page for one of its tiles (GamePlayer.svelte takes it and clears it). */
+export const gamePage = $state<{ tile: "storage" | null }>({ tile: null });
+
+/** Storage, on the game's page: the one place every folder of the player's files opens from
+ *  (StorageBlock.svelte); other pages point here rather than open a folder. */
+export function openStorage() {
+  gamePage.tile = "storage";
+  if (app.version) openVersion(app.version);
+  else app.page = "library";
 }
 
 /** Settings' tabs (Settings.svelte), the same on desktop and Android. */
-export type SettingsTab = "general" | "games" | "controls" | "files" | "updates" | "advanced";
+export type SettingsTab = "general" | "controls" | "updates" | "advanced";
 
 /** The Settings tab open; kept while the player visits other pages. */
 export const settingsView = $state<{ tab: SettingsTab }>({ tab: "general" });
+
+/** The Games tab (the logo and the tab). On a desktop it opens the game shown last straight away,
+ *  and a press while a game's page is open changes nothing (no page drawn again). */
+export function openGames() {
+  if (!onAndroid && app.page === "game") return;
+  const known = app.library?.games.some((g) => g.versions.some((v) => v.key === app.version));
+
+  if (!onAndroid && app.version && known) openVersion(app.version);
+  else app.page = "library";
+}
 
 export function openVersion(key: string) {
   app.version = key;
@@ -879,7 +969,7 @@ function keepLastVersion(delay: number) {
   else keepTimer = setTimeout(write, delay);
 }
 
-/** Opens Develop on TARGET: "checkout", "console" or a version's key; by default the version
+/** Opens Develop on TARGET: "checkout" or a version's key; by default the version
  *  the game page shows, else the checkout. */
 export function openDevelop(target?: string) {
   app.develop = target ?? app.version ?? "checkout";
@@ -907,6 +997,22 @@ export function gameRunning(): boolean {
   if (onAndroid) return !!app.game?.running;
 
   return jobs.list.some((j) => PLAY_ACTIONS.includes(j.actionId) && j.state === "running");
+}
+
+/** Nothing is removed while a game runs: it may be reading the files. Says so; true when it runs. */
+export function removalBlocked(): boolean {
+  if (!gameRunning()) return false;
+  toast(
+    "Close the game first. Nothing can be removed while it runs.",
+    "info",
+    undefined,
+    undefined,
+    {
+      key: "removal-blocked",
+    },
+  );
+
+  return true;
 }
 
 export function updateDiscordPresence(page: Page = app.page, version: string | null = app.version) {
@@ -1090,8 +1196,8 @@ export async function run(scope: Scope, action: ActionView, given?: number | Run
 
   if (inputs !== undefined) starters[job.key] = () => api.runAction(scope, action.id, inputs);
   jobs.selected = job.key;
-  toast(queue.running() ? `Queued: ${action.label}` : `Started: ${action.label}`);
   pump();
+  toast(job.state === "queued" ? `Queued: ${action.label}` : `Started: ${action.label}`);
 }
 
 /** Who waits for a job to end (a chain's next step), by the job's key. Not shown, so not reactive. */
@@ -1163,21 +1269,69 @@ async function chainSteps(
  * player picks the image, the extractor copies its files out and checks them
  * against the build OpenRAC knows. Resolves to whether it worked.
  */
-export async function installGame(game: string, title: string, found?: string): Promise<boolean> {
+export async function installGame(
+  game: string,
+  title: string,
+  found?: string,
+  place?: string,
+): Promise<boolean> {
   const scope: Scope = { kind: "repository" };
 
   // A second click while the disc is being picked, copied or set up does nothing.
   if (alreadyAsked(scope, `install:${game}`)) return false;
 
-  return asked(requestKey(scope, `install:${game}`), () => installFromDisc(game, title, found));
+  return asked(requestKey(scope, `install:${game}`), () =>
+    installFromDisc(game, title, found, place),
+  );
 }
 
-async function installFromDisc(game: string, title: string, found?: string): Promise<boolean> {
-  // An image the games folder holds needs no picking.
+/**
+ * Where a set-up of GAME goes: PLACE when already chosen, else the player is asked ("Install to",
+ * places.svelte.ts). A game already set up, or put somewhere, stays where it is. The game is put
+ * there before its set-up. Resolves to the place, or null when the player cancelled.
+ */
+async function placeFor(game: string, title: string, place?: string): Promise<string | null> {
+  const install = app.library?.games.find((g) => g.id === game)?.install;
+  const kept = install?.extracted ? (install.place.place ?? app.config?.installDir) : null;
+
+  if (kept) return kept;
+  const chosen =
+    place ??
+    (await guard(
+      askPlace(
+        `Install ${shortTitle(title)} to`,
+        "Install",
+        app.config?.installPlace ?? null,
+        undefined,
+        game,
+      ),
+    ));
+
+  if (!chosen) return null;
+  const saved = await guard(api.putGame(game, chosen));
+
+  if (!saved) return null;
+  app.config = saved;
+
+  return chosen;
+}
+
+async function installFromDisc(
+  game: string,
+  title: string,
+  found?: string,
+  given?: string,
+): Promise<boolean> {
+  const place = await placeFor(game, title, given);
+
+  if (!place) return false;
+  // An image the games folder holds needs no picking. Android copies a picked one onto the SD card
+  // when the game goes there.
+  const card = place !== app.config?.installDir ? place : undefined;
   const picked =
     found ??
     (await copyingDisc((progress) =>
-      guard(pickIso(`Select your legitimately obtained disc image of ${title}`, progress)),
+      guard(pickIso(`Select your legitimately obtained disc image of ${title}`, progress, card)),
     ));
 
   if (!picked) return false;
@@ -1255,7 +1409,7 @@ export async function copyingDisc<T>(
 }
 
 /** Removes what setting GAME up made, after the player confirmed. */
-/** Developers only: plays VERSION's disc of its game from now on (the switch on the game's page). */
+/** Plays VERSION's disc of its game from now on (the region chip on the game's page). */
 export async function chooseDisc(version: string) {
   const saved = await guard(api.chooseDisc(version));
 
@@ -1265,8 +1419,106 @@ export async function chooseDisc(version: string) {
   }
 }
 
+/** Sets up another region of `game` from an image the player picks (the region chip, Storage),
+ *  then plays it. The region set up before is kept aside (core disc_choice.rs). */
+export async function addRegion(game: string, title: string) {
+  if (!(await installGame(game, title))) return;
+  await refresh();
+  const now = app.library?.games.find((g) => g.id === game)?.install?.extracted?.version;
+
+  if (now) await chooseDisc(now);
+}
+
+/** Keeps every game's saves in `folder` from now on (null: the default again). The saves come
+ *  along: they are copied, never replacing one already there. */
+export async function moveSaves(folder: string | null): Promise<boolean> {
+  if (!app.config) return false;
+  const ok = await saveConfig({ ...app.config, saveDir: folder });
+
+  if (ok) {
+    app.savesChanged++;
+    toast(
+      folder ? `Saves are now kept in ${folder}.` : "Saves are back in the default folder.",
+      "info",
+    );
+  }
+
+  return ok;
+}
+
+/** The player points at where a disc image of `game` is now (Storage). True when it was taken. */
+export async function findDiscImage(game: string, title: string): Promise<boolean> {
+  const picked = await copyingDisc((progress) =>
+    guard(pickIso(`Select your disc image of ${title}`, progress)),
+  );
+
+  if (!picked) return false;
+  const saved = await guard(api.setDiscImage(game, picked));
+
+  if (!saved) return false;
+  app.config = saved;
+  await refresh();
+
+  return true;
+}
+
+/** What `game` draws with, or null to let it pick by itself (RendererChip). */
+export async function chooseRenderer(
+  game: string,
+  renderer: Config["gameRenderers"][string] | null,
+) {
+  const saved = await guard(api.chooseRenderer(game, renderer));
+
+  if (saved) app.config = saved;
+
+  return !!saved;
+}
+
+/** Android: the GPU driver `game` loads, a package id or "system" (RendererChip). */
+export async function chooseGpuDriver(game: string, driver: string | null) {
+  const saved = await guard(api.chooseGpuDriver(game, driver));
+
+  if (saved) app.config = saved;
+
+  return !!saved;
+}
+
 export async function uninstallGame(game: string) {
+  if (removalBlocked()) return;
   await guard(api.uninstallGame(game));
+  await refresh();
+}
+
+/** Moves a set-up game to another drive or SD card, after the player picks one; the progress shows
+ *  in toasts at each quarter. */
+export async function moveGame(game: string, title: string) {
+  const install = app.library?.games.find((g) => g.id === game)?.install;
+  const now = install?.place.place ?? app.config?.installDir ?? undefined;
+  const to = await guard(askPlace(`Move ${shortTitle(title)} to`, "Move", null, now, game));
+
+  if (!to) return;
+  let shown = -1;
+  const off = await onGameMove(({ copied, total }) => {
+    const quarter = total > 0 ? Math.floor((copied / total) * 4) : 0;
+
+    if (quarter === shown || quarter >= 4) return;
+    shown = quarter;
+    toast(`Moving ${title}: ${quarter * 25}%`);
+  });
+
+  toast(`Moving ${title}…`);
+
+  try {
+    if ((await guard(api.moveGame(game, to))) !== undefined) toast(`${title} moved.`);
+  } finally {
+    off();
+    await refresh();
+  }
+}
+
+/** Takes a game off a drive or SD card that is gone, so it can be set up again elsewhere. */
+export async function forgetPlace(game: string) {
+  await guard(api.forgetGamePlace(game));
   await refresh();
 }
 
@@ -1295,11 +1547,12 @@ async function firstRun(config: Config): Promise<Config> {
   return saved ?? config;
 }
 
-/** Starts the next queued job, if nothing is running. */
+/** Starts every queued job that can run now (queue.ts, next). */
 function pump() {
-  const job = queue.next();
+  for (let job = queue.next(); job; job = queue.next()) begin(job);
+}
 
-  if (!job) return;
+function begin(job: Job) {
   job.state = "running";
   const start = starters[job.key] ?? (() => api.runAction(job.scope, job.actionId));
 
@@ -1311,7 +1564,12 @@ function pump() {
       if (started.detached) {
         queue.launched(job, started.command);
         settle(job.key, true);
-        if (PLAY_ACTIONS.includes(job.actionId)) void readGameSoon();
+
+        if (PLAY_ACTIONS.includes(job.actionId)) {
+          if (job.scope.kind === "version") startedVersion = job.scope.key;
+          void readGameSoon();
+        }
+
         updateDiscordPresence();
         pump();
 
@@ -1328,6 +1586,8 @@ function pump() {
     },
     (e: unknown) => {
       queue.refused(job, errorText(e));
+      // No game comes: its disc stops spinning.
+      if (PLAY_ACTIONS.includes(job.actionId)) app.launching = null;
       toast(errorText(e), "error");
       settle(job.key, false);
       updateDiscordPresence();

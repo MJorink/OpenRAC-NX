@@ -3,7 +3,7 @@
 
 /*
  * Ratchet & Clank (PAL): two of the game's small number routines that only its sound
- * code reaches (src/game/sound.c: where a sound is panned to, and whether a wall is
+ * code reaches (src/game/audio/sound.c: where a sound is panned to, and whether a wall is
  * between it and the listener), still assembly in the decompilation. Not a PS2 match.
  *
  * Unlike game_fastfunc.c's, these were not written from the routines' instructions:
@@ -42,7 +42,7 @@ int func_001FAF80(float *out, float *a, float longest) {
     float y = a[1];
     float z = a[2];
     unsigned w = ((unsigned *)a)[3];
-    float length = openrac_sqrt(x * x + y * y + z * z);
+    float length = openrac_sqrt(x * x + y * y + 1.0f * (z * z));
     float scale;
 
     if (length == 0.0f || length < longest) {

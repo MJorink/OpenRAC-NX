@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Builds dkgl's shader pack (renderer/dkgl/dkgl.h) from programs a Vulkan build dumped with
+# Builds dkgl's shader pack (polaris/backends/dkgl/dkgl.h) from programs a Vulkan build dumped with
 # OPENRAC_DUMP_SHADERS: for each <key>.prog with its .vert/.frag sources, the SPIR-V the Vulkan
 # backend compiled goes through SPIRV-Cross (GLSL 460) and uam (deko3d's compiler) into
 # <pack key>.vert.dksh / .frag.dksh, beside a copy of the .prog (its reflection). The pack key is
@@ -57,16 +57,14 @@ def lighter_vertex(vert, frag):
     return drop_unused_builtins(skip_weightless_joints(drop_unread_outputs(vert, frag)))
 
 def drop_unused_builtins(vert):
-    """`vert` (SPIRV-Cross's GLSL) without the point size, which nothing here draws points with, and without the
-    clip distances where it skins nothing: only the mobys' draws turn those on (scene/level_renderer.cpp)."""
-    vert = re.sub(r"^ +gl_PointSize = 1\.0;\n", "", vert, flags=re.M)
-    if "palette_texture" not in vert and "picture_scale" in vert:
-        vert = vert.replace("out float gl_ClipDistance[2];\n", "")
-        vert = re.sub(r"^ +gl_ClipDistance\[[01]\] = \w+;\n", "", vert, flags=re.M)
-    return vert
+    """`vert` (SPIRV-Cross's GLSL) without the point size, which nothing here draws points with. The clip distances
+    stay: the OpenGL backend turns on the planes that a program's source writes (polaris/backends/opengl/draws.cpp)."""
+    return re.sub(r"^ +gl_PointSize = 1\.0;\n", "", vert, flags=re.M)
 
+# With --twins only: dkgl draws with them when glVertexKind names one, and the renderer no longer does (Polaris, launcher
+# v1.3.0). Kept for the speedups to be brought back.
 # The lighter twins of a mesh program (<key>.static.*.dksh, <key>.moby.*.dksh): the same picture from fewer
-# inputs, outputs and registers, for the draws scene/level_renderer.cpp names (gl::glVertexKind) because every
+# inputs, outputs and registers, for the draws the scene code names (gl::glVertexKind) because every
 # vertex of theirs has the values written here as constants. A program without them is drawn as it is.
 #   static: neither skinned nor lit as a moby, and lit already or not to be lit (lighting 0).
 #   moby:   every instance lit as a moby (|moby_light.w| > 0.5), none a lit tie nor of the 2D layer (w > 1.5),
@@ -237,6 +235,7 @@ def main():
     ap.add_argument("--spirv-cross", default="spirv-cross")
     ap.add_argument("--uam", default="uam")
     ap.add_argument("--work", default=None)
+    ap.add_argument("--twins", action="store_true", help="also make the lighter stages")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     work = a.work or os.path.join(a.out, "..", "dk_pack_work")
@@ -274,7 +273,7 @@ def main():
                 vert_text = lighter_vertex(glsl["vert"], glsl["frag"])
                 open(os.path.join(work, f"{key:016x}.vert.glsl"), "w").write(vert_text)
                 stages = [("vert", ""), ("frag", "")]
-                for twin, texts in twins(vert_text, glsl["frag"]).items():
+                for twin, texts in (twins(vert_text, glsl["frag"]) if a.twins else {}).items():
                     for stage, text in zip(("vert", "frag"), texts):
                         if text is None:
                             continue

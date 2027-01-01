@@ -37,6 +37,7 @@ from openrac_common import background, files as file_ops  # noqa: E402
 from disc import LEVEL_COUNT, Disc
 from formats import FormatError
 import errors
+import pictures
 import progress_line
 from spaceships import add_spaceships
 from level import load_flight, load_level, load_title, load_wad_flight, load_wad_loading
@@ -248,11 +249,11 @@ def export_port_wad_level(iso: Path, number: int, out: Path, lod: int) -> dict:
         return PortLevelWriter(out, level, source.normals() or program_normal_table(level.program)).write(lod)
 
 
-def export_port_wad_loading(iso: Path, out: Path, lod: int) -> dict:
-    """Up Your Arsenal's loading screen (the ship's scene) as level 97 (level.load_wad_loading)."""
+def export_port_wad_loading(iso: Path, scene: int, out: Path, lod: int) -> dict:
+    """One of a later game's loading screens as a level up to 97 (level.load_wad_loading)."""
     disc, source = open_later(iso)
     with disc:
-        return PortLevelWriter(out, load_wad_loading(source), source.normals()).write(lod)
+        return PortLevelWriter(out, load_wad_loading(source, scene), source.normals()).write(lod)
 
 
 def export_port_wad_flight(iso: Path, number: int, out: Path, lod: int) -> dict:
@@ -292,8 +293,11 @@ def levels_stamp_name(game: str = "rac1") -> str:
 
 
 def port(iso: Path, survey: dict, levels: list[int], lod: int, jobs: int, out: Path, game: str = "rac1") -> None:
-    """OUT/level_NN/ per level (port.py), written in parallel. A later game's levels
-    have no title world to add; Going Commando's flights are its own."""
+    """OUT/level_NN/ per level (port.py), plus the game's front-end and loading assets."""
+    # Deadlocked's front end uses the ordinary level_00 layout. Keep it in
+    # filtered exports just as Up Your Arsenal keeps its separate loading scene.
+    if game == "rac4" and 0 not in levels:
+        levels = [0, *levels]
     out.mkdir(parents=True, exist_ok=True)
     with worker_pool(min(jobs, len(levels))) as pool:
         if game == "rac1":
@@ -305,8 +309,9 @@ def port(iso: Path, survey: dict, levels: list[int], lod: int, jobs: int, out: P
             if game == "rac2":
                 running += [pool.submit(export_port_wad_flight, iso, i, out, lod)
                             for i in range(wads.RAC2_NTSC.flight_count)]
-            elif game == "rac3":
-                running.append(pool.submit(export_port_wad_loading, iso, out, lod))
+            elif game in ("rac3", "rac4"):
+                scenes = next(v.loading_scenes for v in wads.VERSIONS if v.game == game)
+                running += [pool.submit(export_port_wad_loading, iso, scene, out, lod) for scene in range(scenes)]
         progress_line.say("read", 0, len(running))
         try:
             for count, done in enumerate(as_completed(running), 1):
@@ -366,6 +371,13 @@ def later_main(args, parser, disc: Disc, version: wads.Version) -> None:
         json.dump(survey, sys.stdout, indent=2)
         print()
         return
+    if args.command == "pictures":
+        if version.game != "rac4":
+            parser.error("pictures are read from Deadlocked's discs only")
+        found = {}
+        dest = publish(args.out, lambda out: found.update(pictures.export(source, out)), args.anywhere)
+        print(f"{sum(found.values())} pictures: {dest}")
+        return
     wanted = sorted(set(args.level or numbers))
     unknown = [n for n in wanted if n not in numbers]
     if unknown:
@@ -405,7 +417,7 @@ def main() -> None:
     native.add_argument("iso", type=Path)
     native.add_argument("out", type=Path)
     native.add_argument("--level", type=int, action="append",
-                        help="a level to export (repeatable; default: all)")
+                        help="a level to export (repeatable; default: all). Deadlocked always includes level 0")
     native.add_argument("--jobs", type=int, default=default_jobs(),
                         help="levels to export at once (default: all but a few CPU threads, or OPENRAC_EXTRACT_JOBS)")
     native.add_argument("--terrain-lod", type=int, choices=(0, 2), default=0,
@@ -415,6 +427,10 @@ def main() -> None:
                              "one is complete")
     native.add_argument("--anywhere", action="store_true",
                         help="OUT may be outside this repository (the installed launcher's data folder)")
+    images = commands.add_parser("pictures", help="Deadlocked's menu pictures, maps, loading screens, HUD and fonts")
+    images.add_argument("iso", type=Path)
+    images.add_argument("out", type=Path)
+    images.add_argument("--anywhere", action="store_true", help="OUT may be outside this repository")
     dump = commands.add_parser("raw")
     dump.add_argument("iso", type=Path)
     dump.add_argument("out", type=Path)
@@ -429,6 +445,8 @@ def main() -> None:
             if later is not None:
                 later_main(args, parser, disc, later)
                 return
+            if args.command == "pictures":
+                parser.error("pictures are read from Deadlocked's discs only")
             # Ratchet & Clank: its 19 levels, numbered 0 to 18.
             if getattr(args, "level", None) and any(n not in range(LEVEL_COUNT) for n in args.level):
                 raise FormatError(f"Ratchet & Clank's levels are 0 to {LEVEL_COUNT - 1}", code="no-such-level")

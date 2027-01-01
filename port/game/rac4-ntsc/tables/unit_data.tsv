@@ -1,0 +1,22 @@
+# Globals the decompilation defines under a name of the file's own, and where the disc has them
+# (hostgen.json "unit_data"): read in the instructions of the function that uses them.
+# unit (as rac4_view.py has it)	name	symbol
+src/core/00133250.c	halF	D_001939A8
+src/core/00133250.c	ln2HI	D_001939C0
+src/core/00133250.c	ln2LO	D_001939C8
+src/core/00133960.c	bp	D_00193A38
+src/core/00133960.c	dp_h	D_00193A40
+src/core/00133960.c	dp_l	D_00193A48
+src/core/001341F0.c	two_over_pi	D_00193AC0
+src/core/001341F0.c	npio2_hw	D_00193DD8
+src/core/001353B8.c	TWO52	D_00193EE0
+src/libm/kf_rem_pio2.c	init_jk	D_00193E80
+src/libm/kf_rem_pio2.c	PIo2	D_00193E90
+src/levels/shared/L00_005CB880.c	D_gp_v	D_L00_0021DA30
+src/levels/00_multiplayer_menu/L00_00728050.c	D_gp_a	D_L00_00220A21
+src/levels/00_multiplayer_menu/L00_00752858.c	D_gp_a	D_L00_002213D4
+src/levels/00_multiplayer_menu/L00_0077D528.c	D_gp_f	D_L00_002203DC
+src/levels/00_multiplayer_menu/L00_00765628.c	s_a	D_L00_002217A8
+src/levels/00_multiplayer_menu/L00_00765628.c	s_b	D_L00_00221798
+src/levels/shared/L01_004907C8.c	D_gp_obj	D_L01_00221BE8
+src/levels/shared/L41_00445648.c	D_gp_obj	D_L41_00221960

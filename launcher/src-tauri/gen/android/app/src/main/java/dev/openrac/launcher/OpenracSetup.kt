@@ -3,12 +3,15 @@
 
 package dev.openrac.launcher
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.system.Os
 import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
+import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipInputStream
@@ -62,6 +65,7 @@ object OpenracSetup {
     carried = carriesCopy(context)
     discs(context).mkdirs()
     environment(context).forEach { (name, value) -> Os.setenv(name, value, true) }
+    lastExit(context)?.let { Os.setenv("OPENRAC_LAST_EXIT", it, true) }
     val stamp = stamp(context)
     if (!carried || isUnpacked(context, stamp)) {
       finish(context)
@@ -77,6 +81,32 @@ object OpenracSetup {
       }
       finish(app)
     }, "openrac-unpack").start()
+  }
+
+  /** Why Android says the launcher's last process ended, for its log. Null before Android 11. */
+  private fun lastExit(context: Context): String? {
+    if (Build.VERSION.SDK_INT < 30) return null
+    return try {
+      // The game's process and the page's are listed too.
+      val exit = (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
+        .getHistoricalProcessExitReasons(context.packageName, 0, 0)
+        .firstOrNull { it.processName == context.packageName } ?: return null
+      val reason = when (exit.reason) {
+        ApplicationExitInfo.REASON_EXIT_SELF -> "it ended itself"
+        ApplicationExitInfo.REASON_SIGNALED -> "a signal"
+        ApplicationExitInfo.REASON_LOW_MEMORY -> "low memory"
+        ApplicationExitInfo.REASON_CRASH -> "a crash in Java"
+        ApplicationExitInfo.REASON_CRASH_NATIVE -> "a native crash"
+        ApplicationExitInfo.REASON_ANR -> "it did not respond"
+        ApplicationExitInfo.REASON_USER_REQUESTED -> "the user or the system's settings"
+        else -> "reason ${exit.reason}"
+      }
+      "${Instant.ofEpochMilli(exit.timestamp)}, $reason, status ${exit.status}, " +
+        "importance ${exit.importance}, ${exit.description ?: "no description"}"
+    } catch (e: Exception) {
+      Log.w(TAG, "cannot read why the launcher ended: $e")
+      null
+    }
   }
 
   private fun finish(context: Context) {

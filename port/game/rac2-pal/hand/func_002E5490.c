@@ -14,7 +14,7 @@ extern int openrac_emitter_falloff(void *self, float d, float x, float y) __asm_
  * result that agrees with its callers' declarations (002E5AD0.c, 002E10B8-voices.c). */
 int func_002E5490(char *self, char *p)
 {
-    float v = F391de845_FUN_00282E48(p, F391de845_D_001B5340);
+    float v = func_00283708(p, D_001B5340);
     float *q = *(float **)(self + 8);
 
     return openrac_emitter_falloff(q, v, q[0], q[1]);

@@ -1,5 +1,6 @@
-"""audio.py: the keys the port works out too (port/tests/audio/sound_replacements.cpp has the same bank
-and the same answers), the sounds as files and back, and a pack's sound through overrides.py on either disc."""
+"""audio.py: the keys the port works out too (port/tests/taunter/sound_replacements.cpp has the same
+bank and the same answers), the sounds as files and back, and a pack's sound through overrides.py on
+either disc."""
 
 from array import array
 from datetime import datetime

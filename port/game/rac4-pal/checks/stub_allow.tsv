@@ -1,0 +1,22 @@
+# rac4-ntsc's rows in PAL's names, and release/release.json's. Written by port/trespasser/translator/match/release_rac4.py; do not edit.
+# name	reason
+D_00152E58	never called, only its address is handed on, and the function table answers that: code at 0x00152E58
+D_003D7540	never called, only its address is handed on, and the function table answers that: code at 0x003D7540
+D_0046F418	never called, only its address is handed on, and the function table answers that: code at 0x0046F418
+D_004F8128	never called, only its address is handed on, and the function table answers that: code at 0x004F8128
+D_004F8B80	never called, only its address is handed on, and the function table answers that: code at 0x004F8B80
+D_004F8B98	never called, only its address is handed on, and the function table answers that: code at 0x004F8B98
+D_004FB258	never called, only its address is handed on, and the function table answers that: code at 0x004FB258
+D_004FC3E8	never called, only its address is handed on, and the function table answers that: code at 0x004FC3E8
+D_00501590	never called, only its address is handed on, and the function table answers that: code at 0x00501590
+D_004FFFC0	never called, only its address is handed on, and the function table answers that: code at 0x004FFFC0
+D_005065C0	never called, only its address is handed on, and the function table answers that: code at 0x005065C0
+D_00508888	never called, only its address is handed on, and the function table answers that: code at 0x00508888
+D_005334F0	never called, only its address is handed on, and the function table answers that: code at 0x005334F0
+D_00544378	never called, only its address is handed on, and the function table answers that: code at 0x00544378
+D_00544E40	never called, only its address is handed on, and the function table answers that: code at 0x00544E40
+D_005D4310	never called, only its address is handed on, and the function table answers that: code at 0x005D4310
+D_005D8B30	never called, only its address is handed on, and the function table answers that: code at 0x005D8B30
+D_006B4478	never called, only its address is handed on, and the function table answers that: code at 0x006B4478
+D_L41_003BD380	never called, only its address is handed on, and the function table answers that: code at 0x003BD380
+func_0021DB1C	no code on the disc: the memory there is empty when func_0012FEA8 would call it

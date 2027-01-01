@@ -79,8 +79,11 @@
  * screen's pixels. The rest of the world is the port's own: it draws every terrain part, tie, shrub
  * and live moby from the extracted level, whatever the game culled.
  */
+#include "openrac/frame.h"
 #include "rac1.h"
 
+/* The camera block and the view block the tests read (the file comment), before the shared
+ * helpers that use them. */
 #define WIDE_CAMERA OPENRAC_DATA(RAC1_ADDR(0x00187040u))
 #define WIDE_VIEW OPENRAC_DATA(RAC1_ADDR(0x0018CE00u))
 #include "../../common/lib/wide_view_lists.h"
@@ -93,27 +96,35 @@ static int g_effects;
 static float g_effect_wider = 1.0f;
 static float g_effect_taller = 1.0f;
 
+/* Each fix's setting, looked up once by wide_wider_for; the game's thread only. */
 static const unsigned char* g_fix_liquids;
 static const unsigned char* g_fix_orbs;
 static const unsigned char* g_fix_traffic;
 static const unsigned char* g_fix_fires;
 static const unsigned char* g_fix_barriers;
 
+/* Runs one callback list with the liquid grid's fix applied to the view. */
 static void run_list(void (*run)(void)) {
     float taller;
     const float wider = wide_wider_for(&g_fix_liquids, "fix_wide_liquids", &taller);
+
     wide_run_list(run, wider, taller);
 }
 
 /*
- * Each list's run, as the game's loop: funcs[i](args[i]) while i is below the count (read again each
- * time). A callback whose argument is a moby (0x100-aligned) has its quads numbered from it
+ * Each list's run, as the game's loop: funcs[i](args[i]) while i is below the count (read again
+ * each time). A callback whose argument is a moby (0x100-aligned) has its quads numbered from it
  * (effect_quad.c), so a frame between ticks blends them from the last tick's, as it moves the
  * moby's body. Without ids a moby's glows (Clank's antenna, the Gadgebots' eyes) stayed at the new
  * tick's place while the body was drawn part way to it, ahead of it above 60 frames a second.
  */
 extern uint32_t rac1_effect_quad_id;
 
+/* The argument of the callback that runs, a moby for most; its quads are that moby's
+ * (effect_quad.c). */
+extern uint32_t rac1_effect_quad_owner;
+
+/* Each list's count, function table and argument table. */
 static const gaddr k_lists[4][3] = {
     {RAC1_ADDR(0x0015F564u), RAC1_ADDR(0x0018DC40u), RAC1_ADDR(0x0018DD40u)}, /* func_001F4A00 */
     {RAC1_ADDR(0x0015F568u), RAC1_ADDR(0x0018DE40u), RAC1_ADDR(0x0018DF40u)}, /* func_001F4BB8 */
@@ -121,25 +132,91 @@ static const gaddr k_lists[4][3] = {
     {RAC1_ADDR(0x0015F570u), RAC1_ADDR(0x0018E240u), RAC1_ADDR(0x0018E340u)}, /* func_001F4AF0 */
 };
 
+/* A Thruster-Pack flame's moby (its class at +0xA6). Its draw callback (func_L00_002B4918) places it
+ * on the pack's engine, with the axes it lays the flame's quads and ribbon out along. */
+#define THRUSTER_FLAME_CLASS 167
+#define MOBY_CLASS 0xA6u
+#define MOBY_STATE 0x20u
+
+/* The hero's moby. Clank's antenna light is drawn by a callback of it (seen in game: a red glow
+ * above the model's lamp). */
+#define HERO_MOBY (RAC1_ADDR(0x0013F450u) + 0x2080u)
+
+/* The moby the running callback's quads and strips follow between ticks (openrac_game_quad's
+ * attachment); 0 for none. */
+extern uint32_t rac1_effect_quad_attachment;
+
+/* Returns `arg`, a callback's argument, when it is a live flame's moby, or 0. */
+static gaddr flame_moby(gaddr arg) {
+    /* An argument need not be a moby in memory. */
+    if (arg == 0 || (arg & 0x3Fu) != 0 || arg > 0x01FFFF00u) {
+        return 0;
+    }
+
+    return GREF(uint16_t, arg + MOBY_CLASS) == THRUSTER_FLAME_CLASS
+                   && GREF(uint8_t, arg + MOBY_STATE) < 0x80u
+               ? arg
+               : 0;
+}
+
+/* The strips sent next move with moby `moby`, 0 for none. The list they are in is shown one tick
+ * after the mobys drawn with it, so without this the flame's ribbon hung a tick's travel behind the
+ * pack. */
+static void strips_follow(gaddr moby) {
+    openrac_frame_anchor_at(OPENRAC_DATA(RAC1_ADDR(0x00161000u))); /* g_render_packet_cursor */
+    openrac_frame_effect_parent(moby);
+}
+
+/* The list run_callbacks runs now; the game's thread only. */
 static int g_list;
 
+/* Runs the callbacks of list g_list, each with its quads numbered from its moby. */
 static void run_callbacks(void) {
     const gaddr count = OPENRAC_DATA(k_lists[g_list][0]);
     const gaddr funcs = OPENRAC_DATA(k_lists[g_list][1]);
     const gaddr args = OPENRAC_DATA(k_lists[g_list][2]);
+
+    /* The count is read again each time, since a callback may add to the list. */
     for (int i = 0; i < GREF(int, count); i++) {
         const gaddr fn = GREF(gaddr, funcs + 4u * (gaddr)i);
         const gaddr arg = GREF(gaddr, args + 4u * (gaddr)i);
-        rac1_effect_quad_id = arg != 0 && (arg & 0xFF) == 0 ? arg + 1 : 0;
-        if (fn != 0) {
-            openrac_guest_call_a0(fn, arg);
+
+        /* The hero's glows get ids wherever his moby lies: it is 0x40-aligned only. */
+        const int counted = arg != 0 && ((arg & 0xFF) == 0 || arg == GREF(gaddr, HERO_MOBY));
+
+        rac1_effect_quad_id = counted ? arg + 1 : 0;
+        rac1_effect_quad_owner = arg;
+
+        /* An empty slot calls nothing. */
+        if (fn == 0) {
+            continue;
+        }
+
+        const gaddr flame = flame_moby(arg);
+
+        rac1_effect_quad_attachment = flame;
+
+        /* The flame's strips too, and only those. */
+        if (flame != 0) {
+            strips_follow(flame);
+        }
+
+        openrac_guest_call_a0(fn, arg);
+
+        if (flame != 0) {
+            strips_follow(0);
         }
     }
+
     rac1_effect_quad_id = 0;
+    rac1_effect_quad_owner = 0;
+    rac1_effect_quad_attachment = 0;
 }
 
+/* Runs list `list` (0 to 3) with the view opened, keeping the list of any run around it. */
 static void run_numbered(int list) {
     const int outer = g_list;
+
     g_list = list;
     run_list(run_callbacks);
     g_list = outer;
@@ -168,13 +245,19 @@ void func_001F4AF0(void) {
 /* The liquid grid's cull: a flag per block into the scratchpad (0: not drawn). */
 void func_L02_00250720(gaddr grid) {
     float taller = g_taller;
+
     const float wider =
         g_lists > 0 ? g_wider : wide_wider_for(&g_fix_liquids, "fix_wide_liquids", &taller);
+
+    /* At 4:3, or inside a list's run whose open view is still in place, the game's cull runs as
+     * it is. */
     if (!(wider > 1.0f) || (g_lists > 0 && wide_still_open(&g_list_matrix))) {
         func_L02_00250720__game(grid);
         return;
     }
+
     wide_opened o;
+
     wide_open_matrix(&o, wider, taller);
     func_L02_00250720__game(grid);
     wide_close_view(&o);
@@ -192,20 +275,25 @@ int func_L00_00200290(gaddr sphere, float far) {
  * mods (rac1.moby.nanotech_ball.update): the hook sits under this, as func_L00_002D9EA0__hooked
  * (hostgen's hooks.c: the mod's replacement, or the game's C), so the fix holds for a mod's too. */
 void func_L00_002D9EA0(gaddr moby) {
+    /* The outermost of these updates sets how much wider the test is. */
     if (g_effects++ == 0) {
         g_effect_wider = wide_wider_for(&g_fix_orbs, "fix_wide_nanotech_orbs", &g_effect_taller);
     }
+
     func_L00_002D9EA0__hooked(moby);
     g_effects--;
 }
 
 /* Kerwan's air traffic's update: a group of ships parks while its sphere test finds none of them in
- * view; it is run against the picture's sides. A hook point for mods too (rac1.moby.train_car.update),
- * under this as func_L03_0029ED60__hooked, so the fix holds for a mod's update as well. */
+ * view; it is run against the picture's sides. A hook point for mods too
+ * (rac1.moby.train_car.update), under this as func_L03_0029ED60__hooked, so the fix holds for a
+ * mod's update as well. */
 void func_L03_0029ED60(gaddr moby) {
+    /* The outermost of these updates sets how much wider the test is. */
     if (g_effects++ == 0) {
         g_effect_wider = wide_wider_for(&g_fix_traffic, "fix_wide_air_traffic", &g_effect_taller);
     }
+
     func_L03_0029ED60__hooked(moby);
     g_effects--;
 }
@@ -215,9 +303,11 @@ void func_L03_0029ED60(gaddr moby) {
  * (rac1.moby.particle_field.update), under this as func_L00_002D83D8__hooked, so the fix holds for
  * a mod's update as well. */
 void func_L00_002D83D8(gaddr moby) {
+    /* The outermost of these updates sets how much wider the test is. */
     if (g_effects++ == 0) {
         g_effect_wider = wide_wider_for(&g_fix_fires, "fix_wide_fires", &g_effect_taller);
     }
+
     func_L00_002D83D8__hooked(moby);
     g_effects--;
 }
@@ -225,10 +315,13 @@ void func_L00_002D83D8(gaddr moby) {
 /* A water grid's update: it shows its tiles only while its sphere test finds it in view; it is run
  * against the picture's sides. Each is a hook point for mods too, under this as <name>__hooked, so
  * the fix holds for a mod's update as well. */
+/* Runs a water grid's `update` with its sphere test opened to the picture's sides. */
 static void water_grid_update(void (*update)(gaddr), gaddr moby) {
+    /* The outermost of these updates sets how much wider the test is. */
     if (g_effects++ == 0) {
         g_effect_wider = wide_wider_for(&g_fix_liquids, "fix_wide_liquids", &g_effect_taller);
     }
+
     update(moby);
     g_effects--;
 }
@@ -263,9 +356,11 @@ void func_L13_0030B340(gaddr moby) {
  * (rac1.moby.sound_prop.update), under this as func_L10_002DB688__hooked, so the fix holds for a
  * mod's update as well. */
 void func_L10_002DB688(gaddr moby) {
+    /* The outermost of these updates sets how much wider the test is. */
     if (g_effects++ == 0) {
         g_effect_wider = wide_wider_for(&g_fix_barriers, "fix_wide_barriers", &g_effect_taller);
     }
+
     func_L10_002DB688__hooked(moby);
     g_effects--;
 }

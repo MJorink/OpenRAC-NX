@@ -3,11 +3,12 @@
 #
 # The programs that open a window, and their libraries:
 #
-#   openrac_platform   SDL3: window and OpenGL 4.1 context, pads, audio, clock
-#   openrac_renderer   the GPU renderer (OpenGL, loaded through the context;
+#   openrac_platform   SDL3: window, pads, clock
+#   openrac_taunter_output  the sound's playback device: miniaudio, SDL3 on iOS (taunter/output/device.h)
+#   openrac_renderer   the GPU renderer (through polaris/gpu;
 #                      no SDL): per-subsystem renderers, the direct renderer,
 #                      the texture pool
-#   openrac-viewer     the native level viewer (docs/port/ROADMAP.md, P3)
+#   openrac-viewer     the native level viewer
 #
 # Included from port/CMakeLists.txt when OPENRAC_PORT_WINDOW is on.
 
@@ -59,8 +60,10 @@ endfunction()
 
 # ---- platform ----
 if(SWITCH)
-  add_library(openrac_platform STATIC platform/switch/graphics.cpp platform/switch/audio.cpp
-    platform/switch/overlay_stats.cpp platform/switch/clocks.cpp
+  add_library(openrac_platform STATIC platform/switch/graphics.cpp
+    platform/switch/overlay_stats.cpp platform/switch/clocks.cpp platform/switch/pad.cpp
+    platform/active_device.cpp platform/launcher_session.cpp platform/menu_chord.cpp
+    platform/modifier_keys.cpp platform/rumble.cpp platform/show_folder.cpp
     platform/clock.cpp platform/gpu_driver.cpp platform/pad.cpp
     platform/performance_hint.cpp platform/touch_pad.cpp
     # Upstream's input settings, plain logic over the SDL3 names (platform/switch/sdl3/SDL3/SDL.h).
@@ -69,7 +72,6 @@ if(SWITCH)
 else()
 add_library(openrac_platform STATIC
   platform/active_device.cpp
-  platform/audio.cpp
   platform/bindings.cpp
   platform/clock.cpp
   platform/controls_file.cpp
@@ -77,7 +79,9 @@ add_library(openrac_platform STATIC
   platform/gyro.cpp
   platform/input.cpp
   platform/key_layout.cpp
+  platform/launcher_session.cpp
   platform/menu_chord.cpp
+  platform/modifier_keys.cpp
   platform/pad.cpp
   platform/players.cpp
   platform/performance_hint.cpp
@@ -87,6 +91,7 @@ add_library(openrac_platform STATIC
   platform/show_folder.cpp
   platform/touch_actions.cpp
   platform/touch_pad.cpp
+  platform/opengl_context.cpp
   platform/window.cpp
 )
 endif()
@@ -95,10 +100,54 @@ target_link_libraries(openrac_platform PUBLIC openrac_common openrac_sdl3)
 # keybind setting and the settings file all share.
 target_include_directories(openrac_platform PRIVATE "${PROJECT_SOURCE_DIR}/../sdk/include")
 openrac_warnings(openrac_platform)
+# The sound output (cmake/Taunter.cmake has the rest of Taunter).
+# iOS plays through SDL: miniaudio needs an Objective-C build there.
+if(SWITCH)
+  add_library(openrac_taunter_output STATIC platform/switch/audio_device.cpp)
+  target_link_libraries(openrac_taunter_output PUBLIC openrac_common openrac_sdl3 openrac_taunter)
+elseif(OPENRAC_IOS)
+  add_library(openrac_taunter_output STATIC taunter/output/device_sdl.cpp)
+  target_link_libraries(openrac_taunter_output PUBLIC openrac_common openrac_sdl3 openrac_taunter)
+else()
+  include(Miniaudio)
+  add_library(openrac_taunter_output STATIC)
+  target_link_libraries(openrac_taunter_output PUBLIC openrac_common openrac_taunter)
+  target_sources(openrac_taunter_output PRIVATE
+    taunter/output/device_miniaudio.cpp
+    taunter/output/latency_android.cpp
+    taunter/output/latency_apple.cpp
+    taunter/output/latency_linux.cpp
+    taunter/output/latency_windows.cpp
+  )
+  target_link_libraries(openrac_taunter_output PRIVATE openrac_miniaudio ${CMAKE_DL_LIBS})
+endif()
+openrac_warnings(openrac_taunter_output)
+# How a real device serves the output, for whoever has one to look at.
+add_executable(openrac_taunter_device_probe EXCLUDE_FROM_ALL tests/taunter/device_probe.cpp)
+target_link_libraries(openrac_taunter_device_probe PRIVATE openrac_taunter_output)
+openrac_warnings(openrac_taunter_device_probe)
+# From the game's call to the device: Windows alone can record what a device is given.
+if(WIN32)
+  add_executable(openrac_taunter_call_to_sound EXCLUDE_FROM_ALL tests/taunter/call_to_sound.cpp)
+  target_link_libraries(openrac_taunter_call_to_sound PRIVATE
+    openrac_taunter_output openrac_audio_bench_sounds openrac_platform openrac_miniaudio)
+  openrac_warnings(openrac_taunter_call_to_sound)
+endif()
 # What the player bound each pad button to (platform/bindings.h).
 openrac_add_test(bindings SOURCES tests/bindings_test.cpp INCLUDES . LIBS openrac_platform)
+# Drive the real Multiplayer groups with a recording menu and no graphics device.
+openrac_add_test(menu_multiplayer
+  SOURCES tests/menu_multiplayer_test.cpp game/common/debug/menu_multiplayer.cpp
+  INCLUDES . game/common game/common/include runtime/include ../sdk/include
+  LIBS openrac_imgui)
+target_compile_definitions(menu_multiplayer_test PRIVATE OPENRAC_VOICE=1)
+
 # A shortcut's keys as the controls file writes them (platform/shortcut_keys.h).
 openrac_add_test(shortcut_keys SOURCES tests/shortcut_keys_test.cpp INCLUDES . LIBS openrac_platform)
+# Modifiers SDL still holds after the system took their key-up (platform/modifier_keys.h).
+openrac_add_test(modifier_keys SOURCES tests/modifier_keys_test.cpp INCLUDES . LIBS openrac_platform)
+# The session a play the launcher started reads and writes (platform/launcher_session.h).
+openrac_add_test(launcher_session SOURCES tests/launcher_session_test.cpp INCLUDES . LIBS openrac_platform)
 # What the desktop is given to open a folder (platform/show_folder.h).
 openrac_add_test(show_folder SOURCES tests/show_folder_test.cpp INCLUDES . LIBS openrac_platform)
 # The controls files and the store that layers them (platform/controls_file.h,
@@ -107,10 +156,52 @@ openrac_add_test(controls SOURCES tests/controls_test.cpp game/common/controls_s
                           INCLUDES . game/common LIBS openrac_platform)
 # Which gamepad plays on which port (platform/input.h).
 openrac_add_test(input_ports SOURCES tests/input_ports_test.cpp INCLUDES . LIBS openrac_platform)
+# Two players sharing the screen, each with their own controller or keyboard (platform/input.h).
+openrac_add_test(input_two_players INCLUDES . LIBS openrac_platform)
+# Where Size Matters' meshes were in the last picture (game/rac5-ntsc/host/mesh_motion.h).
+openrac_add_test(rac5_mesh_motion
+  SOURCES tests/rac5_mesh_motion_test.cpp game/rac5-ntsc/host/mesh_motion.cpp
+  INCLUDES . game/rac5-ntsc)
+# The same for its particles, which have no name, and for their batches in the world's strips
+# (game/rac5-ntsc/host/particle_motion.h, particle_batches.h).
+openrac_add_test(rac5_particle_motion
+  SOURCES tests/rac5_particle_motion_test.cpp game/rac5-ntsc/host/particle_motion.cpp
+  INCLUDES .)
+openrac_add_test(rac5_particle_batches
+  SOURCES tests/rac5_particle_batches_test.cpp game/rac5-ntsc/host/particle_batches.cpp
+          game/rac5-ntsc/host/particle_motion.cpp game/rac5-ntsc/host/strips.cpp
+  INCLUDES . game/rac5-ntsc/host game/common/include runtime/include)
+# And for the shadow that is projected on its ground (game/rac5-ntsc/host/shadow_motion.h).
+openrac_add_test(rac5_shadow_motion
+  SOURCES tests/rac5_shadow_motion_test.cpp game/rac5-ntsc/host/shadow_motion.cpp
+  INCLUDES . game/rac5-ntsc/host)
+# Size Matters' camera cut to another shot, or moved (game/rac5-ntsc/host/shot.h).
+openrac_add_test(rac5_shot SOURCES tests/rac5_shot_test.cpp game/rac5-ntsc/host/shot.cpp
+                 INCLUDES .)
+# What Size Matters' meshes look like, kept while it is the same (game/rac5-ntsc/host/repeats.h).
+openrac_add_test(rac5_repeats SOURCES tests/rac5_repeats_test.cpp INCLUDES .)
 # The game's motor commands as a gamepad plays them (platform/rumble.h).
 openrac_add_test(rumble SOURCES tests/rumble_test.cpp INCLUDES . LIBS openrac_platform)
+# Size Matters' pad library with SDL's virtual gamepads behind it (game/rac5-ntsc/host/pad.c).
+openrac_add_test(rac5_pad
+  SOURCES tests/rac5_pad_test.cpp game/rac5-ntsc/host/pad.c game/common/lib/pad.c
+  INCLUDES . runtime/include game/common/include LIBS openrac_platform openrac_runtime)
 # Start+Select opens the menu, which the game never sees (platform/menu_chord.h).
 openrac_add_test(menu_chord SOURCES tests/menu_chord_test.cpp INCLUDES . LIBS openrac_platform)
+# Size Matters' cameras under the mouse, its menus under the pointer and its options between two runs.
+openrac_add_c_test(rac5_input
+  SOURCES tests/rac5_input_test.c game/rac5-ntsc/host/camera_look.c
+          game/rac5-ntsc/host/camera_distance.c
+          game/rac5-ntsc/host/menu_mouse.c game/rac5-ntsc/host/menu_grids.c
+          game/rac5-ntsc/host/options.c
+  INCLUDES tests/rac5_input . runtime/include game/common/include game/rac5-ntsc/host
+  NO_STRICT_ALIASING MATH)
+# The page of languages of its PAL disc, by the mouse and between two runs.
+openrac_add_c_test(rac5_language_page
+  SOURCES tests/rac5_language_page_test.c game/rac5-ntsc/host/menu_grids.c
+          game/rac5-ntsc/host/options.c
+  INCLUDES tests/rac5_input . runtime/include game/common/include game/rac5-pal/host
+  NO_STRICT_ALIASING MATH)
 # Which device the player uses now, the gamepad or the keyboard and mouse (platform/active_device.h).
 openrac_add_test(active_device INCLUDES . LIBS openrac_platform)
 # Gyro aiming: the sensor's turn into the camera's (platform/gyro.h).
@@ -141,129 +232,204 @@ if(ANDROID)
     target_compile_definitions(openrac_platform PRIVATE OPENRAC_ADRENOTOOLS=1)
   endif()
 endif()
-# The Vulkan renderer: renderer/gl/gl.h carried out with Vulkan (renderer/vulkan/vkgl.h), which the
-# window opens for OPENRAC_GL_API=vulkan.
-if(OPENRAC_VULKAN)
-  add_library(openrac_renderer_vulkan STATIC
-    renderer/vulkan/graph/graph_presentation.cpp
-    renderer/vulkan/diagnostics/frame_capture.cpp
-    renderer/vulkan/diagnostics/gpu_breadcrumbs.cpp
-    renderer/vulkan/graph/surface_batch.cpp renderer/vulkan/graph/surface_batch_import.cpp
-    renderer/vulkan/graph/surface_copy.cpp renderer/vulkan/graph/attachment_copy.cpp
-    renderer/vulkan/graph/prepared_raster.cpp
-    renderer/vulkan/graph/temporal_graph.cpp
-    renderer/vulkan/graph/temporal_compute.cpp
-    renderer/vulkan/passes/native_compute.cpp
-    renderer/vulkan/passes/depth_combine.cpp
-    renderer/vulkan/graph/graph_states.cpp
-    renderer/vulkan/graph/graph_execution.cpp
-    renderer/vulkan/graph/graph_imports.cpp
-    renderer/vulkan/graph/graph_pipeline.cpp
-    renderer/vulkan/graph/graph_immediate_work.cpp
-    renderer/vulkan/graph/graph_image_work.cpp
-    renderer/vulkan/graph/colour_graph.cpp
-    renderer/vulkan/graph/colour_snapshot.cpp
-    renderer/vulkan/graph/graph_shader_inputs.cpp
-    renderer/vulkan/graph/graph_transfers.cpp
-    renderer/vulkan/passes/colour_transform.cpp
-    renderer/vulkan/presentation/hdr_output.cpp
-    renderer/vulkan/pipelines/native_shader_compiler.cpp
-    renderer/vulkan/cache/pipeline_cache_file.cpp
-    renderer/vulkan/pipelines/shader_compiler.cpp
-    renderer/vulkan/vkgl.cpp
-    renderer/vulkan/commands/vkgl_commands.cpp
-    renderer/vulkan/context/vkgl_device.cpp
-    renderer/vulkan/draw/vkgl_draw.cpp
-    renderer/vulkan/context/vkgl_gl.cpp
-    renderer/vulkan/pipelines/gl_program.cpp renderer/vulkan/cache/test_program_cache.cpp
-    renderer/vulkan/pipelines/vkgl_pipelines.cpp
-    renderer/vulkan/presentation/vkgl_present.cpp
-    renderer/vulkan/resources/vkgl_resources.cpp
-    renderer/vulkan/resources/vma.cpp
+# The interface the renderers draw through (polaris/gpu/README.md). It knows no graphics API: a
+# backend links it and registers itself.
+add_library(openrac_gpu STATIC
+  polaris/gpu/immediate.cpp
+  polaris/gpu/program.cpp
+  polaris/gpu/resources.cpp
+  polaris/gpu/stats.cpp
+)
+target_link_libraries(openrac_gpu PUBLIC openrac_common)
+openrac_warnings(openrac_gpu)
+# The interface carried out with OpenGL or OpenGL ES, for devices without Vulkan 1.1
+# (polaris/backends/opengl/README.md). Apple's systems always have MoltenVK.
+if(NOT APPLE)
+  add_library(openrac_renderer_opengl STATIC
+    polaris/backends/opengl/calls.cpp
+    polaris/backends/opengl/dialect.cpp
+    polaris/backends/opengl/drawn_before.cpp
+    polaris/backends/opengl/draws.cpp
+    polaris/backends/opengl/executables.cpp
+    polaris/backends/opengl/gpu_timer.cpp
+    polaris/backends/opengl/sample_counter.cpp
+    polaris/backends/opengl/opengl.cpp
+    polaris/backends/opengl/program_cache.cpp
+    polaris/backends/opengl/programs.cpp
+    polaris/backends/opengl/rehearsal.cpp
+    polaris/backends/opengl/resources.cpp
   )
-  if(OPENRAC_TRACY)
-    target_sources(openrac_renderer_vulkan PRIVATE renderer/vulkan/diagnostics/tracy.cpp)
-  endif()
-  target_link_libraries(openrac_renderer_vulkan
-    PUBLIC openrac_common openrac_sdl3 openrac_vulkan)
-  # HDR output's encode pass (renderer/vulkan/presentation/hdr_output.cpp).
-  openrac_embed_shaders(openrac_renderer_vulkan vkgl openrac::vkgl
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan/shaders/hdr_encode.comp"
-  )
-  # The pipeline cache file is named after the code that makes the pipelines, so a build whose
-  # pipelines changed starts a fresh cache: MoltenVK has handed a newer build pipelines an older
-  # build saved (the tests' pictures came out black), although the cache's header matched.
-  set(openrac_renderer_vulkan_pipeline_sources
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan/vkgl.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan/commands/vkgl_commands.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan/context/vkgl_device.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan/draw/vkgl_draw.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan/context/vkgl_gl.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan/pipelines/gl_program.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan/pipelines/gl_program.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan/vkgl_internal.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan/pipelines/vkgl_pipelines.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan/presentation/vkgl_present.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan/resources/vkgl_resources.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan/pipelines/shader_compiler.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan/pipelines/native_shader_compiler.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan/pipelines/shader_compiler_internal.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan/draw/gpu_draw.inc"
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan/draw/multisample_blit.inc"
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/vulkan/draw/gpu_materials.inc")
-  # And every file holding a shader's text, wherever it is (a C++ file's own GLSL too): two builds
-  # whose shaders differ must not read each other's cache, which MoltenVK has taken for the same
-  # pipelines (another build's menus came out as blank white boxes).
-  file(GLOB_RECURSE openrac_renderer_shader_candidates
-    LIST_DIRECTORIES false RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/*.vert" "${CMAKE_CURRENT_SOURCE_DIR}/*.frag"
-    "${CMAKE_CURRENT_SOURCE_DIR}/*.comp" "${CMAKE_CURRENT_SOURCE_DIR}/*.glsl"
-    "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/*.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/*.inc")
-  # Test-only shader fixtures do not change the runtime pipeline cache, including enhanced/tests.
-  list(FILTER openrac_renderer_shader_candidates EXCLUDE REGEX "(^|/)(build|tests)/")
-  list(SORT openrac_renderer_shader_candidates)
-  foreach(candidate IN LISTS openrac_renderer_shader_candidates)
-    set(candidate "${CMAKE_CURRENT_SOURCE_DIR}/${candidate}")
-    if(candidate IN_LIST openrac_renderer_vulkan_pipeline_sources)
-      continue()
-    endif()
-    file(STRINGS "${candidate}" shader_version REGEX "#version [0-9]" LIMIT_COUNT 1)
-    if(shader_version)
-      list(APPEND openrac_renderer_vulkan_pipeline_sources "${candidate}")
-    endif()
-  endforeach()
-  set(openrac_renderer_vulkan_pipeline_text "")
-  foreach(source IN LISTS openrac_renderer_vulkan_pipeline_sources)
-    file(SHA256 "${source}" source_hash)
-    string(APPEND openrac_renderer_vulkan_pipeline_text "${source_hash}")
-  endforeach()
-  string(SHA256 openrac_renderer_vulkan_pipeline_key "${openrac_renderer_vulkan_pipeline_text}")
-  string(SUBSTRING "${openrac_renderer_vulkan_pipeline_key}" 0 12
-    openrac_renderer_vulkan_pipeline_key)
-  set_property(DIRECTORY APPEND PROPERTY
-    CMAKE_CONFIGURE_DEPENDS ${openrac_renderer_vulkan_pipeline_dependencies})
-  target_compile_definitions(openrac_renderer_vulkan
-    PRIVATE OPENRAC_VK_PIPELINE_KEY="${openrac_renderer_vulkan_pipeline_key}")
-  if(OPENRAC_GPU_MARKERS)
-    target_compile_definitions(openrac_renderer_vulkan PRIVATE OPENRAC_GPU_MARKERS=1)
-  endif()
-  openrac_warnings(openrac_renderer_vulkan)
-  # Vulkan's structures are written {VK_STRUCTURE_TYPE_...}, the rest zero.
-  if(NOT MSVC OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    target_compile_options(openrac_renderer_vulkan PRIVATE -Wno-missing-field-initializers)
-  endif()
-  # The allocator's own source is not ours to keep warning-free.
-  set_source_files_properties(renderer/vulkan/resources/vma.cpp PROPERTIES COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>")
-  target_link_libraries(openrac_platform PRIVATE openrac_renderer_vulkan)
-  target_compile_definitions(openrac_platform PRIVATE OPENRAC_VULKAN=1)
-  if(SWITCH)
-    option(OPENRAC_SWITCH_VULKAN_FALLBACK "Allow OpenGL fallback in the experimental Vulkan build" OFF)
-    target_compile_definitions(openrac_platform PRIVATE
-      OPENRAC_SWITCH_VULKAN_FALLBACK=$<BOOL:${OPENRAC_SWITCH_VULKAN_FALLBACK}>)
-  endif()
+  target_link_libraries(openrac_renderer_opengl PUBLIC openrac_gpu)
+  openrac_warnings(openrac_renderer_opengl)
+  openrac_add_test(opengl_backend INCLUDES . LIBS openrac_renderer_opengl openrac_renderer openrac_sdl3)
+  openrac_add_test_run(opengl_backend_es opengl_backend es)
+  set_tests_properties(opengl_backend opengl_backend_es PROPERTIES
+    LABELS gpu SKIP_RETURN_CODE 77 TIMEOUT 60)
 endif()
-# Switch deko3d builds (the default): the GL calls on deko3d (renderer/dkgl/dkgl.h), with no fallback.
+if(SWITCH)
+  # The Switch has no Vulkan: the few functions of vk.h the scene and the frontend call, answering
+  # "not here" (polaris/backends/dkgl/no_vulkan.cpp).
+  add_library(openrac_renderer_vulkan STATIC polaris/backends/dkgl/no_vulkan.cpp)
+  target_link_libraries(openrac_renderer_vulkan PUBLIC openrac_common openrac_gpu openrac_sdl3 openrac_vulkan)
+  openrac_warnings(openrac_renderer_vulkan)
+else()
+# The Vulkan backend of polaris/gpu (polaris/backends/vulkan/vk.h).
+add_library(openrac_renderer_vulkan STATIC
+  polaris/backends/vulkan/graph/graph_presentation.cpp
+  polaris/backends/vulkan/diagnostics/frame_capture.cpp
+  polaris/backends/vulkan/diagnostics/gpu_breadcrumbs.cpp
+  polaris/backends/vulkan/graph/surface_batch.cpp polaris/backends/vulkan/graph/surface_batch_import.cpp
+  polaris/backends/vulkan/graph/surface_copy.cpp polaris/backends/vulkan/graph/attachment_copy.cpp
+  polaris/backends/vulkan/graph/prepared_raster.cpp
+  polaris/backends/vulkan/graph/temporal_graph.cpp
+  polaris/backends/vulkan/graph/temporal_compute.cpp
+  polaris/backends/vulkan/passes/native_compute.cpp
+  polaris/backends/vulkan/passes/depth_combine.cpp
+  polaris/backends/vulkan/graph/graph_states.cpp
+  polaris/backends/vulkan/graph/graph_execution.cpp
+  polaris/backends/vulkan/graph/graph_imports.cpp
+  polaris/backends/vulkan/graph/graph_pipeline.cpp
+  polaris/backends/vulkan/graph/graph_immediate_work.cpp
+  polaris/backends/vulkan/graph/graph_image_work.cpp
+  polaris/backends/vulkan/graph/colour_graph.cpp
+  polaris/backends/vulkan/graph/colour_snapshot.cpp
+  polaris/backends/vulkan/graph/graph_shader_inputs.cpp
+  polaris/backends/vulkan/graph/graph_transfers.cpp
+  polaris/backends/vulkan/passes/colour_transform.cpp
+  polaris/backends/vulkan/presentation/hdr_output.cpp
+  polaris/backends/vulkan/pipelines/native_shader_compiler.cpp
+  polaris/backends/vulkan/cache/pipeline_cache_file.cpp
+  polaris/backends/vulkan/pipelines/shader_compiler.cpp
+  polaris/backends/vulkan/vk.cpp
+  polaris/backends/vulkan/commands/render_passes.cpp
+  polaris/backends/vulkan/commands/vk_commands.cpp
+  polaris/backends/vulkan/commands/vk_upload_ring.cpp
+  polaris/backends/vulkan/commands/vk_submit.cpp
+  polaris/backends/vulkan/context/driver_quirks.cpp
+  polaris/backends/vulkan/context/vk_device.cpp polaris/backends/vulkan/context/vk_instance.cpp
+  polaris/backends/vulkan/context/vk_pipeline_cache.cpp
+  polaris/backends/vulkan/context/vk_frames.cpp
+  polaris/backends/vulkan/draw/vk_draw.cpp
+  polaris/backends/vulkan/draw/gpu_draws.cpp
+  polaris/backends/vulkan/draw/gpu_immediate.cpp
+  polaris/backends/vulkan/draw/gpu_native.cpp
+  polaris/backends/vulkan/draw/gpu_resources.cpp
+  polaris/backends/vulkan/resources/objects.cpp
+  polaris/backends/vulkan/pipelines/programs.cpp polaris/backends/vulkan/cache/test_program_cache.cpp
+  polaris/backends/vulkan/pipelines/vk_pipelines.cpp
+  polaris/backends/vulkan/pipelines/vk_pipeline_tables.cpp
+  polaris/backends/vulkan/pipelines/vk_pipeline_prewarm.cpp
+  polaris/backends/vulkan/pipelines/vk_descriptors.cpp
+  polaris/backends/vulkan/pipelines/vk_compute.cpp
+  polaris/backends/vulkan/presentation/vk_present.cpp
+  polaris/backends/vulkan/resources/vk_resources.cpp
+  polaris/backends/vulkan/resources/vma.cpp
+)
+if(OPENRAC_TRACY)
+  target_sources(openrac_renderer_vulkan PRIVATE polaris/backends/vulkan/diagnostics/tracy.cpp)
+endif()
+target_link_libraries(openrac_renderer_vulkan
+  PUBLIC openrac_common openrac_gpu openrac_sdl3 openrac_vulkan)
+# OpenGL's calls for the tests alone (tests/gl_calls); cmake/Tests.cmake links it.
+add_library(openrac_gl_calls STATIC EXCLUDE_FROM_ALL
+  tests/gl_calls/buffers.cpp
+  tests/gl_calls/framebuffers.cpp
+  tests/gl_calls/numbers.cpp
+  tests/gl_calls/programs.cpp
+  tests/gl_calls/state.cpp
+  tests/gl_calls/textures.cpp
+)
+target_link_libraries(openrac_gl_calls PUBLIC openrac_renderer_vulkan)
+openrac_warnings(openrac_gl_calls)
+# HDR output's encode pass (polaris/backends/vulkan/presentation/hdr_output.cpp).
+openrac_embed_shaders(openrac_renderer_vulkan vk openrac::vk
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/shaders/hdr_encode.comp"
+)
+# The pipeline cache file is named after the code that makes the pipelines, so a build whose
+# pipelines changed starts a fresh cache: MoltenVK has handed a newer build pipelines an older
+# build saved (the tests' pictures came out black), although the cache's header matched.
+set(openrac_renderer_vulkan_pipeline_sources
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/vk.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/commands/render_passes.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/commands/vk_commands.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/commands/vk_submit.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/commands/vk_upload_ring.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/context/driver_quirks.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/context/vk_device.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/context/vk_frames.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/context/vk_instance.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/context/vk_pipeline_cache.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/draw/vk_draw.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/resources/objects.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/pipelines/programs.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/pipelines/programs.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/vk_internal.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/vk_objects.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/vk_pipeline_keys.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/pipelines/vk_pipelines.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/pipelines/vk_compute.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/pipelines/vk_descriptors.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/pipelines/vk_pipeline_prewarm.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/pipelines/vk_pipeline_tables.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/pipelines/vk_pipelines_internal.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/presentation/vk_present.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/resources/vk_resources.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/pipelines/shader_compiler.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/pipelines/native_shader_compiler.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/pipelines/shader_compiler_internal.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/draw/gpu_draw.inc"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/draw/multisample_blit.inc"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/draw/gpu_materials.inc")
+# And every file holding a shader's text, wherever it is (a C++ file's own GLSL too): two builds
+# whose shaders differ must not read each other's cache, which MoltenVK has taken for the same
+# pipelines (another build's menus came out as blank white boxes).
+file(GLOB_RECURSE openrac_renderer_shader_candidates
+  LIST_DIRECTORIES false RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/*.vert" "${CMAKE_CURRENT_SOURCE_DIR}/*.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/*.comp" "${CMAKE_CURRENT_SOURCE_DIR}/*.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/*.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/*.inc")
+# Test-only shader fixtures do not change the runtime pipeline cache, including polaris/enhanced/tests.
+list(FILTER openrac_renderer_shader_candidates EXCLUDE REGEX "(^|/)(build|tests)/")
+list(SORT openrac_renderer_shader_candidates)
+foreach(candidate IN LISTS openrac_renderer_shader_candidates)
+  set(candidate "${CMAKE_CURRENT_SOURCE_DIR}/${candidate}")
+  if(candidate IN_LIST openrac_renderer_vulkan_pipeline_sources)
+    continue()
+  endif()
+  file(STRINGS "${candidate}" shader_version REGEX "#version [0-9]" LIMIT_COUNT 1)
+  if(shader_version)
+    list(APPEND openrac_renderer_vulkan_pipeline_sources "${candidate}")
+  endif()
+endforeach()
+set(openrac_renderer_vulkan_pipeline_text "")
+foreach(source IN LISTS openrac_renderer_vulkan_pipeline_sources)
+  file(SHA256 "${source}" source_hash)
+  string(APPEND openrac_renderer_vulkan_pipeline_text "${source_hash}")
+endforeach()
+string(SHA256 openrac_renderer_vulkan_pipeline_key "${openrac_renderer_vulkan_pipeline_text}")
+string(SUBSTRING "${openrac_renderer_vulkan_pipeline_key}" 0 12
+  openrac_renderer_vulkan_pipeline_key)
+set_property(DIRECTORY APPEND PROPERTY
+  CMAKE_CONFIGURE_DEPENDS ${openrac_renderer_vulkan_pipeline_sources})
+target_compile_definitions(openrac_renderer_vulkan
+  PRIVATE OPENRAC_VK_PIPELINE_KEY="${openrac_renderer_vulkan_pipeline_key}")
+if(OPENRAC_GPU_MARKERS)
+  target_compile_definitions(openrac_renderer_vulkan PRIVATE OPENRAC_GPU_MARKERS=1)
+endif()
+openrac_warnings(openrac_renderer_vulkan)
+# Vulkan's structures are written {VK_STRUCTURE_TYPE_...}, the rest zero.
+if(NOT MSVC OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  target_compile_options(openrac_renderer_vulkan PRIVATE -Wno-missing-field-initializers)
+endif()
+# The allocator's own source is not ours to keep warning-free.
+set_source_files_properties(polaris/backends/vulkan/resources/vma.cpp PROPERTIES COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>")
+endif()
+target_link_libraries(openrac_platform PRIVATE openrac_renderer_vulkan)
+if(TARGET openrac_renderer_opengl)
+  target_link_libraries(openrac_platform PRIVATE openrac_renderer_opengl)
+endif()
+# The Switch: the OpenGL backend's calls on deko3d (polaris/backends/dkgl/dkgl.h).
 if(SWITCH AND OPENRAC_SWITCH_DEKO3D)
   # deko3d's debug library checks every command and reports through dkgl's callback
   # (dkgl-driver.log), at a cost in speed: for debugging, off in the default build.
@@ -276,7 +442,8 @@ if(SWITCH AND OPENRAC_SWITCH_DEKO3D)
     set(OPENRAC_DKGL_DEKO3D_LIBRARY "${OPENRAC_DKGL_DEKO3D_RELEASE_LIBRARY}")
   endif()
   find_path(OPENRAC_DKGL_DEKO3D_INCLUDE deko3d.h REQUIRED)
-  add_library(openrac_renderer_dkgl STATIC renderer/dkgl/dkgl_core.cpp renderer/dkgl/dkgl_gl.cpp)
+  add_library(openrac_renderer_dkgl STATIC
+    polaris/backends/dkgl/dkgl_core.cpp polaris/backends/dkgl/dkgl_gl.cpp)
   target_include_directories(openrac_renderer_dkgl PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
     PRIVATE "${OPENRAC_DKGL_DEKO3D_INCLUDE}")
   target_link_libraries(openrac_renderer_dkgl PUBLIC openrac_common "${OPENRAC_DKGL_DEKO3D_LIBRARY}")
@@ -299,148 +466,138 @@ endif()
 
 # ---- renderer ----
 add_library(openrac_renderer STATIC
-  renderer/debug/debug_lines.cpp
-  renderer/debug/debug_geometry.cpp
-  renderer/direct/direct.cpp
-  renderer/effects/effect_state.cpp
-  renderer/effects/effects.cpp
-  renderer/effects/effects_colour.cpp renderer/effects/effects_draw.cpp
-  renderer/gl/framebuffer.cpp
-  enhanced/renderer/agx.cpp
-  enhanced/renderer/bloom.cpp
-  enhanced/renderer/gtao.cpp
-  enhanced/renderer/compute_graph.cpp
-  enhanced/renderer/gtao_depth.cpp
-  enhanced/renderer/gtao_passes.cpp
-  enhanced/renderer/gtao_graph.cpp
-  renderer/gl/gl.cpp
-  renderer/gl/gl_stats.cpp
-  renderer/effects/haze.cpp
-  renderer/effects/strip_clip.cpp
-  renderer/effects/screen_effect.cpp
-  renderer/renderer.cpp
-  renderer/frame/colour_graph.cpp
-  renderer/frame/frame_record.cpp
-  renderer/frame/colour_transfer.cpp
-  renderer/frame/raster_pass.cpp
-  renderer/frame/window_quads.cpp
-  renderer/frame/colour_snapshot.cpp
-  renderer/frame/surface_prepass.cpp
-  renderer/frame/surface_chain.cpp
-  renderer/frame/world_colour.cpp
-  renderer/effects/shadow_volume.cpp
-  renderer/effects/shadows.cpp
-  renderer/gl/program_cache.cpp
-  renderer/gl/gl_warmup.cpp
-  renderer/gl/shader.cpp
-  renderer/gl/shader_variants.cpp
-  renderer/frame/subsystems.cpp
-  renderer/textures/texture.cpp
-  renderer/textures/texture_pack.cpp
-  renderer/textures/pcsx2_pack.cpp
-  renderer/textures/pcsx2_dds.cpp
-  renderer/textures/glyph_field.cpp
-  renderer/textures/glyph_pages.cpp
-  renderer/textures/texture_pool.cpp
-  renderer/textures/interface_run.cpp
+  polaris/core/debug/debug_lines.cpp
+  polaris/core/debug/debug_geometry.cpp
+  polaris/features/direct/direct.cpp
+  polaris/features/direct/frame_snapshot.cpp
+  polaris/features/direct/hud_parts.cpp
+  polaris/features/direct/ui_painter.cpp
+  polaris/features/effects/effect_state.cpp
+  polaris/features/effects/effects.cpp
+  polaris/features/effects/effects_weather.cpp
+  polaris/features/effects/effects_colour.cpp polaris/features/effects/effects_draw.cpp
+  polaris/features/effects/effects_glow.cpp
+  polaris/core/framebuffer.cpp
+  polaris/enhanced/renderer/agx.cpp
+  polaris/enhanced/renderer/bloom.cpp
+  polaris/enhanced/renderer/gtao.cpp
+  polaris/enhanced/renderer/compute_graph.cpp
+  polaris/enhanced/renderer/gtao_depth.cpp
+  polaris/enhanced/renderer/gtao_passes.cpp
+  polaris/enhanced/renderer/gtao_graph.cpp
+  polaris/core/settings/enhanced_rendering.cpp
+  polaris/gpu/draw.cpp
+  polaris/features/effects/haze.cpp
+  polaris/features/effects/photo_dof.cpp
+  polaris/features/effects/strip_clip.cpp
+  polaris/features/effects/screen_effect.cpp
+  polaris/features/effects/sky_meter.cpp
+  polaris/features/effects/sky_reads.cpp
+  polaris/core/renderer.cpp
+  polaris/core/frame/colour_graph.cpp
+  polaris/core/frame/frame_record.cpp
+  polaris/core/frame/colour_transfer.cpp
+  polaris/core/frame/raster_pass.cpp
+  polaris/core/frame/colour_snapshot.cpp
+  polaris/core/frame/surface_prepass.cpp
+  polaris/core/frame/surface_chain.cpp
+  polaris/core/frame/world_colour.cpp
+  polaris/features/effects/shadow_volume.cpp
+  polaris/features/effects/shadows.cpp
+  polaris/core/shader.cpp
+  polaris/assets/textures/texture.cpp
+  polaris/assets/textures/masked_pictures.cpp
+  polaris/assets/textures/texture_pack.cpp polaris/assets/textures/texture_dump.cpp polaris/assets/textures/texture_watch.cpp
+  polaris/assets/textures/pcsx2_pack.cpp polaris/assets/textures/pcsx2_names.cpp polaris/assets/textures/pcsx2_regions.cpp
+  polaris/assets/textures/pcsx2_dds.cpp
+  polaris/assets/textures/texture_pool.cpp polaris/assets/textures/texture_uploads.cpp
+  polaris/assets/textures/texture_gpu.cpp polaris/assets/textures/texture_fields.cpp
+  polaris/assets/textures/interface_run.cpp
 )
 
-# A texture pack's KTX2 and SVG pictures (renderer/textures/pack_pictures.h): their own library, so
+# A texture pack's KTX2 and SVG pictures (polaris/assets/textures/pack_pictures.h): their own library, so
 # that the renderer links neither decoder and the test needs no window.
-add_library(openrac_pack_pictures STATIC renderer/textures/pack_pictures.cpp)
+add_library(openrac_pack_pictures STATIC polaris/assets/textures/pack_pictures.cpp)
 target_include_directories(openrac_pack_pictures PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(openrac_pack_pictures PUBLIC openrac_common PRIVATE openrac_basisu openrac_thorvg)
 openrac_warnings(openrac_pack_pictures)
 openrac_embed_shaders(openrac_renderer renderer openrac::renderer
-  "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/debug_lines.vert"
-  "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/debug_lines.frag"
-  "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/shading_normal.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/surface_normal.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/upscaled_texture_colours.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/agx.frag"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/bloom_downsample.frag"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/bloom_upsample.frag"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/bloom_composite.frag"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/gtao.vert"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/gtao_common.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/gtao_evaluate.comp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/gtao_depth.comp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/gtao_composite.frag"
-  "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/direct.vert"
-  "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/direct.frag"
-  "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/effect.vert"
-  "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/effect_depth.frag"
-  "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/effect_quad.frag"
-  "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/shadow.vert"
-  "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/shadow_composite.vert"
-  "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/shadow.frag"
-  "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/haze.vert"
-  "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/haze.frag"
-  "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/screen_effect.vert"
-  "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/screen_effect.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/debug_lines.vert"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/debug_lines.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/shading_normal.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/surface_normal.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/upscaled_texture_colours.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/agx.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/bloom_downsample.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/bloom_upsample.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/bloom_composite.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/gtao.vert"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/gtao_common.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/gtao_evaluate.comp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/gtao_depth.comp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/gtao_composite.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/direct.vert"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/direct.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/effect.vert"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/effect_depth.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/shadow.vert"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/shadow_composite.vert"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/shadow.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/haze.vert"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/haze.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/effect_glow.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/screen_effect.vert"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/screen_effect.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/atmosphere.frag"
 )
-# Its loops are written for vectors (a page's field is made in the frame that first shows it).
-if(NOT MSVC)
-  set_source_files_properties(renderer/textures/glyph_field.cpp PROPERTIES
-                              COMPILE_OPTIONS "-O3;-fno-trapping-math")
-endif()
-target_link_libraries(openrac_renderer PUBLIC openrac_common openrac_sharp_cells
+target_link_libraries(openrac_renderer PUBLIC openrac_common openrac_gpu openrac_sharp_cells
                       PRIVATE openrac_renderer_graph)
 target_include_directories(openrac_renderer SYSTEM PRIVATE "${openrac_xxhash_SOURCE_DIR}")
-if(OPENRAC_VULKAN)
-  target_link_libraries(openrac_renderer PRIVATE openrac_renderer_vulkan)
-  target_compile_definitions(openrac_renderer PRIVATE OPENRAC_VULKAN=1)
-endif()
+target_link_libraries(openrac_renderer PRIVATE openrac_renderer_vulkan)
 openrac_warnings(openrac_renderer)
 
-# ---- renderer/ui (renderer/README.md, "ui/") ----
-# What the program draws over the game's picture with the renderer's GL: Dear ImGui's draw lists on
-# a window whose GL is the Vulkan renderer's, the on-screen pad, the frame-rate counter, the debug
+# ---- polaris/features/ui (polaris/README.md, "ui/") ----
+# What the program draws over the game's picture with polaris/gpu: Dear ImGui's draw lists, the
+# on-screen pad, the frame-rate counter, the debug
 # menu's picture and the logo they show. Its own library, so that the renderer itself needs neither
 # ImGui nor the platform's touch pad.
 add_library(openrac_renderer_ui STATIC
-  renderer/ui/backdrop_blur.cpp
-  renderer/ui/canvas.cpp
-  renderer/ui/fps_counter.cpp
-  renderer/ui/imgui_gl.cpp
-  renderer/ui/logo.cpp
-  renderer/ui/menu_icons.cpp
-  renderer/ui/overlay_draw.cpp
-  renderer/ui/overlay_list.cpp
-  renderer/ui/picture_blit.cpp
-  renderer/ui/touch_icons.cpp
-  renderer/ui/touch_overlay.cpp
+  polaris/features/ui/backdrop_blur.cpp
+  polaris/features/ui/canvas.cpp
+  polaris/features/ui/fps_counter.cpp
+  polaris/features/ui/imgui_draw.cpp
+  polaris/features/ui/logo.cpp
+  polaris/features/ui/menu_icons.cpp
+  polaris/features/ui/overlay_draw.cpp
+  polaris/features/ui/overlay_list.cpp
+  polaris/features/ui/photo_look.cpp
+  polaris/features/ui/photo_prints.cpp
+  polaris/features/ui/picture_bars.cpp
+  polaris/features/ui/picture_blit.cpp
+  polaris/features/ui/touch_icons.cpp
+  polaris/features/ui/touch_overlay.cpp
 )
 target_link_libraries(openrac_renderer_ui PUBLIC openrac_renderer openrac_platform
   openrac_overlay_images PRIVATE openrac_imgui openrac_nanosvg)
 openrac_warnings(openrac_renderer_ui)
 
 # Optional upscaled texture colours: the normal renderer only owns the provider interface.
-add_library(openrac_enhanced_textures STATIC enhanced/renderer/texture_upscale.cpp)
+add_library(openrac_enhanced_textures STATIC polaris/enhanced/renderer/texture_upscale.cpp)
 openrac_embed_shaders(openrac_enhanced_textures enhanced_texture openrac::enhanced
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/texture_upscale.comp")
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/texture_upscale.comp")
 target_link_libraries(openrac_enhanced_textures PUBLIC openrac_renderer)
-if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
-  target_compile_definitions(openrac_enhanced_textures PRIVATE OPENRAC_VULKAN=1)
+if(OPENRAC_ENHANCED_RENDERING)
   target_link_libraries(openrac_enhanced_textures PRIVATE openrac_renderer_vulkan)
 endif()
 openrac_warnings(openrac_enhanced_textures)
 
 
-# ---- the world's renderers: renderer/world, shaders in renderer/shaders/world ----
-file(GLOB world_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/renderer/world/*.cpp")
-if(world_sources)
-  add_library(openrac_renderer_world STATIC ${world_sources})
-  file(GLOB world_shaders CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/world/*.vert"
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/world/*.frag"
-    "${CMAKE_CURRENT_SOURCE_DIR}/renderer/shaders/world/*.glsl")
-  list(SORT world_shaders)
-  openrac_embed_shaders(openrac_renderer_world world openrac::renderer::world ${world_shaders})
-  target_link_libraries(openrac_renderer_world PUBLIC openrac_renderer openrac_assets_core)
-  openrac_warnings(openrac_renderer_world)
-  openrac_add_module_tests(world openrac_renderer_world openrac_platform)
-endif()
+# ---- polaris/features/world: the fog, the GS state and the record buffers the level scene draws with ----
+add_library(openrac_renderer_world STATIC
+  polaris/features/world/fog.cpp polaris/features/world/gpu.cpp)
+target_link_libraries(openrac_renderer_world PUBLIC openrac_renderer)
+openrac_warnings(openrac_renderer_world)
+openrac_add_module_tests(world openrac_renderer_world openrac_platform)
 
 # ---- cgltf and stb ----
 # Compiled once, as C, without the port's warnings: the scene reads its GLB meshes and PNG textures
@@ -453,7 +610,7 @@ else()
   target_compile_options(openrac_viewer_third_party PRIVATE -w)
 endif()
 
-# ---- the scene (scene/README.md) ----
+# ---- the scene (polaris/features/scene/README.md) ----
 # A level from the editor's export, the live mobys' poses and shadows read from game memory, and the
 # frames written to PNG: CPU work only, so the probe tools link it without a graphics context.
 # Material authoring is CPU-only and shared by scene loading, bake preparation and the inspector.
@@ -472,45 +629,51 @@ target_compile_options(openrac_materials PRIVATE
 openrac_add_test(material_catalog SOURCES tests/material_catalog_test.cpp LIBS openrac_materials)
 
 add_library(openrac_scene STATIC
-  scene/hero_shadow.cpp
-  scene/level.cpp
-  scene/chrome_geometry.cpp
-  scene/mesh_winding.cpp
-  scene/vertex_join.cpp
-  scene/packed_vertex.cpp
-  scene/tie_relight.cpp
-  scene/occlusion_depth.cpp
-  scene/material_overrides.cpp
-  scene/material_resolve.cpp
-  scene/legacy_materials.cpp
-  scene/object_picker.cpp
-  scene/object_preview_mesh.cpp
-  scene/disc_cache.cpp
-  scene/disc_import.cpp
-  scene/disc_import_rac2.cpp
-  scene/iso_setup.cpp
-  scene/moby_pose.cpp
-  scene/prop_rig.cpp
-  scene/moby_skin.cpp
-  scene/moby_shadow.cpp
-  scene/screenshot.cpp
-  scene/sun_shadow.cpp
-  scene/fly_camera.cpp
-  scene/camera_glide.cpp
-  scene/camera_walls.cpp
-  scene/camera_walls_load.cpp
-  scene/shadow_draws.cpp
-  scene/shadow_scroll.cpp
+  polaris/features/scene/hero_shadow.cpp
+  polaris/features/scene/level.cpp polaris/features/scene/level_pictures.cpp
+  polaris/features/scene/level_model.cpp polaris/features/scene/level_parts.cpp
+  polaris/features/scene/level_placements.cpp
+  polaris/features/scene/chrome_geometry.cpp
+  polaris/features/scene/mesh_winding.cpp
+  polaris/features/scene/tie_relight.cpp
+  polaris/features/scene/material_overrides.cpp
+  polaris/features/scene/material_resolve.cpp
+  polaris/features/scene/legacy_materials.cpp
+  polaris/features/scene/object_picker.cpp
+  polaris/features/scene/object_preview_mesh.cpp
+  polaris/features/scene/moby_pose.cpp
+  polaris/features/scene/prop_rig.cpp
+  polaris/features/scene/moby_skin.cpp
+  polaris/features/scene/moby_lods.cpp
+  polaris/features/scene/moby_shadow.cpp
+  polaris/features/scene/screenshot.cpp
+  polaris/features/scene/sun_shadow.cpp
+  polaris/features/scene/fly_camera.cpp
+  polaris/features/scene/camera_glide.cpp
+  polaris/features/scene/camera_walls.cpp
+  polaris/features/scene/camera_walls_load.cpp
+  polaris/features/scene/shadow_draws.cpp
+  polaris/features/scene/shadow_scroll.cpp
+  polaris/features/scene/texture_identities.cpp
+  polaris/features/scene/level_read_ahead.cpp
+  # The Switch's setup from the disc on the console (platform/switch/README.md).
+  polaris/features/scene/disc_cache.cpp
+  polaris/features/scene/disc_import.cpp
+  polaris/features/scene/disc_import_rac2.cpp
+  polaris/features/scene/iso_setup.cpp
 )
 target_include_directories(openrac_scene PRIVATE runtime/include)
+# The texture identity cache keys pictures by XXH3; only the portable header is needed.
+target_include_directories(openrac_scene SYSTEM PRIVATE "${openrac_xxhash_SOURCE_DIR}")
 target_link_libraries(openrac_scene PUBLIC openrac_materials openrac_renderer openrac_viewer_third_party
   openrac_assets_geometry openrac_assets_world openrac_extract)
 openrac_warnings(openrac_scene)
 openrac_add_test(material_bindings SOURCES tests/material_bindings_test.cpp LIBS openrac_scene)
+openrac_add_test(texture_identities LIBS openrac_scene)
+openrac_add_test(level_read_ahead LIBS openrac_scene)
 openrac_add_test(prop_rig LIBS openrac_scene)
+openrac_add_test(visual_model LIBS openrac_scene INCLUDES "${PROJECT_SOURCE_DIR}/../sdk/include")
 openrac_add_test(moby_skin LIBS openrac_scene)
-openrac_add_test(vertex_join LIBS openrac_scene)
-openrac_add_test(packed_vertex LIBS openrac_scene)
 openrac_add_test(disc_cache SOURCES tests/disc_cache_test.cpp LIBS openrac_scene)
 if(NOT SWITCH)
   # Optional integration tools; the caller supplies their own ISO and PC export.
@@ -523,278 +686,266 @@ endif()
 # Scene conversion/fingerprinting is shared by activation checks and the
 # offline tool. It contains no Embree calls and is available in normal builds.
 add_library(openrac_probe_scene STATIC
-  enhanced/tools/baker/sources/level_scene.cpp
-  enhanced/tools/baker/sources/probe_grid.cpp
-  enhanced/tools/baker/sources/probe_fingerprint.cpp
-  enhanced/tools/baker/sources/scene_geometry.cpp
-  enhanced/tools/baker/sources/activation.cpp
-  enhanced/tools/baker/sources/liquids.cpp
+  polaris/enhanced/tools/baker/sources/level_scene.cpp
+  polaris/enhanced/tools/baker/sources/probe_grid.cpp
+  polaris/enhanced/tools/baker/sources/probe_fingerprint.cpp
+  polaris/enhanced/tools/baker/sources/scene_geometry.cpp
+  polaris/enhanced/tools/baker/sources/activation.cpp
+  polaris/enhanced/tools/baker/sources/liquids.cpp
 )
 target_link_libraries(openrac_probe_scene PUBLIC openrac_lighting openrac_scene openrac_assets_disc)
 openrac_warnings(openrac_probe_scene)
-openrac_add_test(material_transport SOURCES enhanced/tests/material_transport_test.cpp LIBS openrac_probe_scene)
+openrac_add_test(material_transport SOURCES polaris/enhanced/tests/material_transport_test.cpp LIBS openrac_probe_scene)
 
 # The level renderer: the scene's GPU half, with the scene's embedded shaders (scene_shaders.h). It
-# calls the lighting a program registers through scene/level_lighting.h, so it links nothing of
-# enhanced/; the scene module's two libraries are its CPU half (openrac_scene, which the probe tools
+# calls the lighting a program registers through polaris/features/scene/level_lighting.h, so it links nothing of
+# polaris/enhanced/; the scene module's two libraries are its CPU half (openrac_scene, which the probe tools
 # link without a graphics context) and this.
 add_library(openrac_scene_renderer STATIC
-  scene/culling_debug.cpp
-  scene/level_renderer.cpp
-  scene/level_transparency.cpp
-  scene/object_preview.cpp
-  scene/depth_prepass.cpp
-  scene/level_instances.cpp
-  scene/level_shadows.cpp
-  scene/shadow_atlas_renderer.cpp
-  scene/shadow_graph.cpp
-  scene/shadow_cache_renderer.cpp
-  scene/shadow_casters.cpp
-  scene/sky_renderer.cpp
-  scene/level_lighting_pass.cpp
-  scene/shadow_scroll_renderer.cpp
-  scene/motion.cpp
+  polaris/features/scene/culling_debug.cpp polaris/features/scene/layer_renderer.cpp
+  polaris/features/scene/level_renderer.cpp polaris/features/scene/level_upload.cpp
+  polaris/features/scene/level_release.cpp polaris/features/scene/level_colour_inputs.cpp
+  polaris/features/scene/level_layer_cull.cpp polaris/features/scene/level_layer_draw.cpp
+  polaris/features/scene/glow_marks.cpp
+  polaris/features/scene/level_group_draw.cpp
+  polaris/features/scene/level_transparency.cpp
+  polaris/features/scene/object_preview.cpp
+  polaris/features/scene/depth_prepass.cpp
+  polaris/features/scene/level_instances.cpp polaris/features/scene/level_scenery.cpp polaris/features/scene/level_palette.cpp
+  polaris/features/scene/model_lods.cpp
+  polaris/features/scene/terrain_lods.cpp
+  polaris/features/scene/level_shadows.cpp
+  polaris/features/scene/near_shadow_cache.cpp
+  polaris/features/scene/shadow_atlas_renderer.cpp
+  polaris/features/scene/shadow_graph.cpp
+  polaris/features/scene/shadow_cache_renderer.cpp
+  polaris/features/scene/shadow_casters.cpp
+  polaris/features/scene/sky_renderer.cpp
+  polaris/features/scene/level_lighting_pass.cpp
+  polaris/features/scene/shadow_scroll_renderer.cpp
+  polaris/features/scene/motion.cpp
 )
-if(SWITCH AND OPENRAC_SWITCH_DEKO3D)
-  target_sources(openrac_scene_renderer PRIVATE scene/dkgl_selftest.cpp)
-  target_compile_definitions(openrac_scene_renderer PRIVATE OPENRAC_DKGL_SELFTEST=1)
-endif()
 openrac_embed_shaders(openrac_scene_renderer scene openrac::scene
-  "${CMAKE_CURRENT_SOURCE_DIR}/scene/shaders/object_preview.vert"
-  "${CMAKE_CURRENT_SOURCE_DIR}/scene/shaders/object_preview.frag"
-  "${CMAKE_CURRENT_SOURCE_DIR}/scene/shaders/glass_composite.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/mesh.vert"
-  "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/mesh.frag"
-  "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/mesh_depth.vert"
-  "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/mesh_depth.frag"
-  "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/hero_shadow.frag"
-  "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/shadow_depth.vert"
-  "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/sky.vert"
-  "${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/sky.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/features/scene/shaders/object_preview.vert"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/features/scene/shaders/object_preview.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/features/scene/shaders/glass_composite.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/mesh.vert"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/mesh.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/mesh_depth.vert"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/mesh_depth.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/glow_marks.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/terrain_morph.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/hero_shadow.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/shadow_depth.vert"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/sky.vert"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/sky.frag"
 )
 target_link_libraries(openrac_scene_renderer PUBLIC openrac_scene openrac_renderer openrac_renderer_world)
-if(OPENRAC_VULKAN)
-  target_link_libraries(openrac_scene_renderer PRIVATE openrac_renderer_vulkan)
-  target_compile_definitions(openrac_scene_renderer PRIVATE OPENRAC_VULKAN=1)
-endif()
+target_link_libraries(openrac_scene_renderer PRIVATE openrac_renderer_vulkan)
 openrac_warnings(openrac_scene_renderer)
 
-# The enhanced renderer's lighting of a level (enhanced/viewer/): the probe lighting, the probe
+# The enhanced renderer's lighting of a level (polaris/enhanced/viewer/): the probe lighting, the probe
 # selection and the early lighting, registered with the scene's lighting hook (scene_lighting.h),
 # with their embedded shaders (enhanced_viewer_shaders.h). Above the scene: it links the scene
 # renderer, never the other way round.
 add_library(openrac_enhanced_viewer STATIC
-  enhanced/viewer/area_light_overlay.cpp
-  enhanced/viewer/medial_axis_overlay.cpp
-  enhanced/viewer/probe_volume_overlay.cpp
-  enhanced/renderer/atmosphere.cpp
-  enhanced/renderer/water.cpp
-  enhanced/renderer/water_float.cpp
-  enhanced/renderer/water_asset.cpp
-  enhanced/renderer/water_resources.cpp
-  enhanced/renderer/water_simulation.cpp
-  enhanced/renderer/water_dispatch.cpp
-  enhanced/renderer/water_graph.cpp
-  enhanced/renderer/water_simulation_graph.cpp
-  enhanced/renderer/wetness.cpp
-    enhanced/renderer/material_runtime.cpp
-    enhanced/renderer/material_response.cpp
-    enhanced/renderer/foliage.cpp
-  enhanced/renderer/fur.cpp
-  enhanced/renderer/fur_profile.cpp
-  enhanced/renderer/fur_map.cpp
-  enhanced/renderer/fur_detail.cpp
-  enhanced/renderer/water_mesh.cpp
-  enhanced/renderer/water_mesh_gpu.cpp
-  enhanced/viewer/early_lighting.cpp
-  enhanced/viewer/probe_lighting.cpp
-  enhanced/viewer/environment_lighting.cpp
-  enhanced/viewer/environment_overlay.cpp
-  enhanced/viewer/environment_selection.cpp
-  enhanced/renderer/reflection_material.cpp
-  enhanced/viewer/probe_selection.cpp
-  enhanced/viewer/probe_selection_graph.cpp
-  enhanced/viewer/probe_sphere_culling.cpp
-  enhanced/viewer/probe_sphere_instances.cpp
-  enhanced/renderer/local_lights.cpp
-  enhanced/viewer/scene_lighting.cpp
+  polaris/enhanced/viewer/area_light_overlay.cpp
+  polaris/enhanced/viewer/medial_axis_overlay.cpp
+  polaris/enhanced/viewer/probe_volume_overlay.cpp
+  polaris/enhanced/renderer/atmosphere.cpp
+  polaris/enhanced/renderer/programs_ahead.cpp
+  polaris/enhanced/renderer/water.cpp
+  polaris/enhanced/renderer/water_float.cpp
+  polaris/enhanced/renderer/water_asset.cpp
+  polaris/enhanced/renderer/water_resources.cpp
+  polaris/enhanced/renderer/water_simulation.cpp
+  polaris/enhanced/renderer/water_dispatch.cpp
+  polaris/enhanced/renderer/water_graph.cpp
+  polaris/enhanced/renderer/water_simulation_graph.cpp
+  polaris/enhanced/renderer/wetness.cpp
+    polaris/enhanced/renderer/material_runtime.cpp
+    polaris/enhanced/renderer/material_response.cpp
+    polaris/enhanced/renderer/foliage.cpp
+  polaris/enhanced/renderer/fur.cpp
+  polaris/enhanced/renderer/fur_profile.cpp
+  polaris/enhanced/renderer/fur_map.cpp
+  polaris/enhanced/renderer/fur_detail.cpp
+  polaris/enhanced/renderer/water_mesh.cpp
+  polaris/enhanced/renderer/water_mesh_gpu.cpp
+  polaris/enhanced/viewer/early_lighting.cpp
+  polaris/enhanced/viewer/probe_lighting.cpp
+  polaris/enhanced/viewer/probe_lighting_atlas.cpp
+  polaris/enhanced/viewer/probe_lighting_load.cpp
+  polaris/enhanced/viewer/environment_lighting.cpp
+  polaris/enhanced/viewer/environment_overlay.cpp
+  polaris/enhanced/viewer/environment_selection.cpp
+  polaris/enhanced/renderer/reflection_material.cpp
+  polaris/enhanced/viewer/probe_sphere_culling.cpp
+  polaris/enhanced/viewer/probe_sphere_instances.cpp
+  polaris/enhanced/renderer/local_lights.cpp
+  polaris/enhanced/viewer/scene_lighting.cpp
 )
 if(OPENRAC_LIGHT_AUTHORING)
   target_sources(openrac_enhanced_viewer PRIVATE
-    enhanced/lighting/object_lights.cpp
-    enhanced/lighting/object_lights_io.cpp
-    enhanced/lighting/object_lights_runtime.cpp
-    enhanced/viewer/object_preview_lighting.cpp
+    polaris/enhanced/lighting/object_lights.cpp
+    polaris/enhanced/lighting/object_lights_io.cpp
+    polaris/enhanced/lighting/object_lights_runtime.cpp
+    polaris/enhanced/viewer/object_preview_lighting.cpp
   )
 endif()
 openrac_embed_shaders(openrac_enhanced_viewer enhanced_viewer openrac::lighting
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/environment_preview.vert"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/environment_preview.frag"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/environment_selection.comp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/thin_glass.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/scene/shaders/glass_composite.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water.comp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/wetness.comp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/foliage.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/fur.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/fur_vertex.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/fur_shell.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/fur_detail.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/fur_lighting.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/fur_environment.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water_lighting.comp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/shading_brdf.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/local_lights.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/local_lights.comp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water_transmission.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/environment.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/atmosphere_transport.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/atmosphere_sample.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/atmosphere_lighting.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/atmosphere.comp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/atmosphere_sky.frag"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water_vertex.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water_displacement.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water_float.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water_float.comp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water_uv.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water_mesh.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water_uv.comp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water_swell.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/ocean_fft.comp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water_window.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/renderer/shaders/water_window.comp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/early_lighting.comp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/cloud_shadows.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/probe_selection.comp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/early_lighting.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/lighting/probes.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/probe_spheres.vert"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/probe_spheres.comp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/viewer/shaders/probe_spheres.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/viewer/shaders/environment_preview.vert"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/viewer/shaders/environment_preview.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/viewer/shaders/environment_selection.comp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/viewer/shaders/thin_glass.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/features/scene/shaders/glass_composite.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/water.comp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/wetness.comp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/foliage.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/fur.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/fur_vertex.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/fur_shell.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/fur_detail.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/fur_lighting.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/fur_environment.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/water_lighting.comp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/shading_brdf.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/local_lights.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/local_lights.comp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/water.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/water_transmission.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/environment.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/atmosphere_transport.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/atmosphere_sample.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/atmosphere_lighting.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/atmosphere.comp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/atmosphere_sky.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/water_vertex.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/water_displacement.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/water_float.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/water_float.comp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/water_uv.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/water_mesh.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/water_uv.comp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/water_swell.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/ocean_fft.comp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/water_window.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/renderer/shaders/water_window.comp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/viewer/shaders/early_lighting.comp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/viewer/shaders/early_upscale.comp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/viewer/shaders/cloud_shadows.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/viewer/shaders/early_lighting.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/lighting/probes.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/viewer/shaders/probe_spheres.vert"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/viewer/shaders/probe_spheres.comp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/viewer/shaders/probe_spheres.frag"
 )
 target_link_libraries(openrac_enhanced_viewer PUBLIC openrac_scene_renderer openrac_probe_scene)
 # Authored UV regions contain no retail texture pixels; the maps are generated at level load.
 # One profile a game: Ratchet & Clank's and Going Commando's bodies.
-set(fur_profile "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/lighting/profiles/rac1/fur.json")
-set(fur_profile_rac2 "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/lighting/profiles/rac2/fur.json")
+set(fur_profile "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/lighting/profiles/rac1/fur.json")
+set(fur_profile_rac2 "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/lighting/profiles/rac2/fur.json")
 file(READ "${fur_profile}" fur_profile_text)
 file(READ "${fur_profile_rac2}" fur_profile_rac2_text)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${fur_profile}" "${fur_profile_rac2}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/fur_profile_data.h"
   CONTENT "#pragma once\nnamespace openrac::enhanced { inline constexpr char kRac1FurProfile[] = R\"json(${fur_profile_text})json\"; inline constexpr char kRac2FurProfile[] = R\"json(${fur_profile_rac2_text})json\"; }\n" @ONLY)
-if(OPENRAC_VULKAN)
-  target_link_libraries(openrac_enhanced_viewer PRIVATE openrac_renderer_vulkan)
-  target_compile_definitions(openrac_enhanced_viewer PRIVATE OPENRAC_VULKAN=1)
-endif()
+target_link_libraries(openrac_enhanced_viewer PRIVATE openrac_renderer_vulkan)
 openrac_warnings(openrac_enhanced_viewer)
 
-if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
+if(OPENRAC_ENHANCED_RENDERING)
   if(OPENRAC_LIGHT_AUTHORING)
-    openrac_add_test(object_lights SOURCES enhanced/tests/object_lights_test.cpp
+    openrac_add_test(object_lights SOURCES polaris/enhanced/tests/object_lights_test.cpp
       LIBS openrac_enhanced_viewer)
     set_tests_properties(object_lights PROPERTIES ENVIRONMENT "OPENRAC_DEVELOPER=0")
   endif()
-  openrac_add_test(object_preview SOURCES enhanced/tests/object_preview_test.cpp
+  openrac_add_test(object_preview SOURCES polaris/enhanced/tests/object_preview_test.cpp
     LIBS openrac_enhanced_viewer openrac_platform openrac_renderer_vulkan)
   # Exercise the optional lighting provider even when production authoring is compiled out.
   if(NOT OPENRAC_LIGHT_AUTHORING)
-    target_sources(object_preview_test PRIVATE enhanced/viewer/object_preview_lighting.cpp)
+    target_sources(object_preview_test PRIVATE polaris/enhanced/viewer/object_preview_lighting.cpp)
     target_include_directories(object_preview_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
   endif()
-  add_test(NAME object_preview_classic_vulkan COMMAND object_preview_test)
+  openrac_add_test_run(object_preview_classic_vulkan object_preview)
   set_tests_properties(object_preview_classic_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=0;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  add_test(NAME object_preview_opengl COMMAND object_preview_test)
-  set_tests_properties(object_preview_opengl PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=0;OPENRAC_GL_API=desktop")
-  add_test(NAME object_preview_es COMMAND object_preview_test)
-  set_tests_properties(object_preview_es PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=0;OPENRAC_GL_API=es")
+    "OPENRAC_ENHANCED=0;OPENRAC_VULKAN_VALIDATION=1")
   set_tests_properties(object_preview PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
   if(WIN32)
-    set_property(TEST object_preview object_preview_classic_vulkan object_preview_opengl object_preview_es APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
+    set_property(TEST object_preview object_preview_classic_vulkan APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
   endif()
-  openrac_add_test(local_lights SOURCES enhanced/tests/local_lights_test.cpp
+  openrac_add_test(programs_ahead SOURCES polaris/enhanced/tests/programs_ahead_test.cpp
+    LIBS openrac_enhanced_viewer openrac_platform openrac_renderer_vulkan)
+  set_tests_properties(programs_ahead PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+    "OPENRAC_VULKAN_VALIDATION=1")
+  openrac_add_test(local_lights SOURCES polaris/enhanced/tests/local_lights_test.cpp
     LIBS openrac_enhanced_viewer openrac_platform openrac_renderer_vulkan)
   target_include_directories(local_lights_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
   set_tests_properties(local_lights PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
   if(WIN32)
     set_property(TEST local_lights APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
   endif()
 endif()
-  openrac_add_test(material_runtime SOURCES enhanced/tests/material_runtime_test.cpp LIBS openrac_enhanced_viewer)
-  openrac_add_test(foliage SOURCES enhanced/tests/foliage_test.cpp LIBS openrac_enhanced_viewer)
-if(OPENRAC_VULKAN)
-  openrac_add_test(foliage_gpu SOURCES enhanced/tests/foliage_gpu_test.cpp
-    INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
-    LIBS openrac_enhanced_viewer openrac_platform openrac_renderer_vulkan)
-  target_compile_definitions(foliage_gpu_test PRIVATE OPENRAC_VULKAN=1)
-  set_tests_properties(foliage_gpu PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  if(WIN32)
-    set_property(TEST foliage_gpu APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
-  endif()
+  openrac_add_test(material_runtime SOURCES polaris/enhanced/tests/material_runtime_test.cpp LIBS openrac_enhanced_viewer)
+  openrac_add_test(foliage SOURCES polaris/enhanced/tests/foliage_test.cpp LIBS openrac_enhanced_viewer)
+openrac_add_test(foliage_gpu SOURCES polaris/enhanced/tests/foliage_gpu_test.cpp
+  INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
+  LIBS openrac_enhanced_viewer openrac_platform openrac_renderer_vulkan)
+set_tests_properties(foliage_gpu PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
+if(WIN32)
+  set_property(TEST foliage_gpu APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
 endif()
-openrac_add_test(fur SOURCES enhanced/tests/fur_test.cpp
+openrac_add_test(fur SOURCES polaris/enhanced/tests/fur_test.cpp
   INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_enhanced_viewer openrac_platform)
-openrac_add_test(fur_detail SOURCES enhanced/tests/fur_detail_test.cpp
+openrac_add_test(fur_detail SOURCES polaris/enhanced/tests/fur_detail_test.cpp
   INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_enhanced_viewer openrac_platform)
-if(OPENRAC_VULKAN)
-  add_test(NAME fur_detail_gpu COMMAND fur_detail_test --gpu)
-  openrac_add_test(fur_shell SOURCES enhanced/tests/fur_shell_test.cpp
-    INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
-    LIBS openrac_enhanced_viewer openrac_platform openrac_renderer_vulkan)
-  target_compile_definitions(fur_shell_test PRIVATE OPENRAC_VULKAN=1)
-  set_tests_properties(fur_shell PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  openrac_add_test(fur_lighting SOURCES enhanced/tests/fur_lighting_test.cpp
-    INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_enhanced_viewer openrac_platform openrac_renderer_vulkan)
-  target_compile_definitions(fur_lighting_test PRIVATE OPENRAC_VULKAN=1)
-  set_tests_properties(fur_lighting PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  target_compile_definitions(fur_detail_test PRIVATE OPENRAC_VULKAN=1)
-  target_link_libraries(fur_detail_test PRIVATE openrac_renderer_vulkan)
-  set_tests_properties(fur_detail_gpu PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  add_test(NAME fur_gpu COMMAND fur_test --gpu)
-  set_tests_properties(fur_gpu PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  if(WIN32)
-    set_property(TEST fur_shell APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
-    set_property(TEST fur_detail_gpu APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
-    set_property(TEST fur_lighting APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
-    set_property(TEST fur_gpu APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
-  endif()
+openrac_add_test_run(fur_detail_gpu fur_detail --gpu)
+openrac_add_test(fur_shell SOURCES polaris/enhanced/tests/fur_shell_test.cpp
+  INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
+  LIBS openrac_enhanced_viewer openrac_platform openrac_renderer_vulkan)
+set_tests_properties(fur_shell PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
+openrac_add_test(fur_lighting SOURCES polaris/enhanced/tests/fur_lighting_test.cpp
+  INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_enhanced_viewer openrac_platform openrac_renderer_vulkan)
+set_tests_properties(fur_lighting PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
+target_link_libraries(fur_detail_test PRIVATE openrac_renderer_vulkan)
+set_tests_properties(fur_detail_gpu PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
+openrac_add_test_run(fur_gpu fur --gpu)
+set_tests_properties(fur_gpu PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
+if(WIN32)
+  set_property(TEST fur_shell APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
+  set_property(TEST fur_detail_gpu APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
+  set_property(TEST fur_lighting APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
+  set_property(TEST fur_gpu APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
 endif()
 
-openrac_add_test(area_light_overlay SOURCES enhanced/tests/area_light_overlay_test.cpp
+openrac_add_test(area_light_overlay SOURCES polaris/enhanced/tests/area_light_overlay_test.cpp
                 LIBS openrac_enhanced_viewer openrac_platform)
-if(OPENRAC_VULKAN)
-  openrac_add_test(environment_selection SOURCES enhanced/tests/environment_selection_test.cpp
-                  LIBS openrac_enhanced_viewer openrac_platform)
-  target_include_directories(environment_selection_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-  set_tests_properties(environment_selection PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  if(WIN32)
-    set_property(TEST environment_selection APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
-  endif()
-  openrac_add_test(probe_sphere_culling SOURCES enhanced/tests/probe_sphere_culling_test.cpp
-                  LIBS openrac_enhanced_viewer openrac_platform openrac_renderer_vulkan)
-  set_tests_properties(probe_sphere_culling PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  if(WIN32)
-    set_property(TEST probe_sphere_culling APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
-  endif()
-  add_test(NAME area_light_overlay_vulkan COMMAND area_light_overlay_test --gpu)
-  set_tests_properties(area_light_overlay_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  if(WIN32)
-    set_property(TEST area_light_overlay_vulkan APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
-  endif()
+openrac_add_test(environment_selection SOURCES polaris/enhanced/tests/environment_selection_test.cpp
+                LIBS openrac_enhanced_viewer openrac_platform)
+target_include_directories(environment_selection_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set_tests_properties(environment_selection PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
+if(WIN32)
+  set_property(TEST environment_selection APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
+endif()
+openrac_add_test(probe_sphere_culling SOURCES polaris/enhanced/tests/probe_sphere_culling_test.cpp
+                LIBS openrac_enhanced_viewer openrac_platform openrac_renderer_vulkan)
+set_tests_properties(probe_sphere_culling PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
+if(WIN32)
+  set_property(TEST probe_sphere_culling APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
+endif()
+openrac_add_test_run(area_light_overlay_vulkan area_light_overlay --gpu)
+set_tests_properties(area_light_overlay_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
+if(WIN32)
+  set_property(TEST area_light_overlay_vulkan APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
 endif()
 
 # ---- the level viewer ----
@@ -803,19 +954,41 @@ add_library(openrac_viewer_lib INTERFACE)
 target_link_libraries(openrac_viewer_lib INTERFACE openrac_scene_renderer openrac_enhanced_viewer
   openrac_enhanced_textures)
 
-# MobyProc's distance test and fade (game/common/moby_proc.h), which both games' profiles share,
-# and the reader of each game's draw distance exceptions (game/common/draw_distance_list.h).
-add_library(openrac_game_moby_proc STATIC game/common/moby_proc.cpp game/common/draw_distance_list.cpp)
+# MobyProc's distance test and fade (game/common/moby_proc.h) and the wind in trees and bushes
+# (game/common/scenery_sway.h), which the games' profiles share, the reader of each game's draw
+# distance exceptions (game/common/draw_distance_list.h), the point lights on the mobys
+# (game/common/moby_point_light.h) and the colours of the ties (game/common/tie_colours.h).
+add_library(openrac_game_moby_proc STATIC
+  game/common/moby_proc.cpp game/common/draw_distance_list.cpp game/common/scenery_sway.cpp
+  game/common/sound_slots.cpp game/common/level_walls.cpp game/common/level_grid.cpp
+  game/common/sound_world.cpp game/common/moby_point_light.cpp
+  game/common/tie_colours.cpp)
+target_include_directories(openrac_game_moby_proc PRIVATE runtime/include)
 target_link_libraries(openrac_game_moby_proc PUBLIC openrac_scene_renderer)
 openrac_warnings(openrac_game_moby_proc)
-# Each game's draw_distance.tsv, as text in draw_distance_lists.h.
+# Each game's draw_distance.tsv, Going Commando's draw_distance_ties.tsv and draw_distance_waiting.tsv,
+# and its and Deadlocked's draw_distance_places.tsv, as text in draw_distance_lists.h.
 set(draw_distance_rac1 "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/draw_distance.tsv")
 set(draw_distance_rac2 "${CMAKE_CURRENT_SOURCE_DIR}/game/rac2/draw_distance.tsv")
+set(draw_distance_rac2_ties "${CMAKE_CURRENT_SOURCE_DIR}/game/rac2/draw_distance_ties.tsv")
+set(draw_distance_rac2_places "${CMAKE_CURRENT_SOURCE_DIR}/game/rac2/draw_distance_places.tsv")
+set(draw_distance_rac2_waiting "${CMAKE_CURRENT_SOURCE_DIR}/game/rac2/draw_distance_waiting.tsv")
+set(draw_distance_rac4_places "${CMAKE_CURRENT_SOURCE_DIR}/game/rac4-ntsc/draw_distance_places.tsv")
+file(READ "${draw_distance_rac2_places}" draw_distance_rac2_places_text)
+file(READ "${draw_distance_rac4_places}" draw_distance_rac4_places_text)
 file(READ "${draw_distance_rac1}" draw_distance_rac1_text)
 file(READ "${draw_distance_rac2}" draw_distance_rac2_text)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${draw_distance_rac1}" "${draw_distance_rac2}")
+file(READ "${draw_distance_rac2_ties}" draw_distance_rac2_ties_text)
+file(READ "${draw_distance_rac2_waiting}" draw_distance_rac2_waiting_text)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${draw_distance_rac1}" "${draw_distance_rac2}" "${draw_distance_rac2_ties}" "${draw_distance_rac2_places}" "${draw_distance_rac2_waiting}" "${draw_distance_rac4_places}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/draw_distance_lists.h"
-  CONTENT "#pragma once\nnamespace openrac::host { inline constexpr char kRac1DrawDistanceList[] = R\"tsv(${draw_distance_rac1_text})tsv\"; inline constexpr char kRac2DrawDistanceList[] = R\"tsv(${draw_distance_rac2_text})tsv\"; }\n" @ONLY)
+  CONTENT "#pragma once\nnamespace openrac::host { inline constexpr char kRac1DrawDistanceList[] = R\"tsv(${draw_distance_rac1_text})tsv\"; inline constexpr char kRac2DrawDistanceList[] = R\"tsv(${draw_distance_rac2_text})tsv\"; inline constexpr char kRac2DrawDistanceTies[] = R\"tsv(${draw_distance_rac2_ties_text})tsv\"; inline constexpr char kRac2DrawDistancePlaces[] = R\"tsv(${draw_distance_rac2_places_text})tsv\"; inline constexpr char kRac2DrawDistanceWaiting[] = R\"tsv(${draw_distance_rac2_waiting_text})tsv\"; inline constexpr char kRac4DrawDistancePlaces[] = R\"tsv(${draw_distance_rac4_places_text})tsv\"; }\n" @ONLY)
+# What the effects on the sound are told of the world (game/common/sound_world.h).
+openrac_add_test(sound_world SOURCES tests/sound_world_test.cpp LIBS openrac_game_moby_proc)
+# Size Matters' profile: where it has its sounds and the level around them.
+openrac_add_test(rac5_profile SOURCES tests/rac5_profile_test.cpp game/rac5-ntsc/profile.cpp
+                 INCLUDES . runtime/include game/common/include game/rac5-ntsc game/rac5-ntsc/host
+                 LIBS openrac_game_moby_proc)
 openrac_add_test(draw_distance_list INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
   LIBS openrac_game_moby_proc)
 
@@ -833,7 +1006,10 @@ target_include_directories(openrac_game_rac1_profile PRIVATE runtime/include
 target_link_libraries(openrac_game_rac1_profile PUBLIC openrac_scene_renderer openrac_game_moby_proc)
 openrac_warnings(openrac_game_rac1_profile)
 openrac_add_test(camera_target LIBS openrac_game_rac1_profile)
+openrac_add_test(rac1_diagnostics LIBS openrac_game_rac1_profile)
+openrac_add_test(rac1_game_state LIBS openrac_game_rac1_profile)
 openrac_add_test(moby_fade LIBS openrac_game_rac1_profile openrac_ps2float)
+openrac_add_test(moby_point_light LIBS openrac_game_moby_proc)
 openrac_add_test(shrub_proc LIBS openrac_game_rac1_profile openrac_ps2float)
 openrac_add_test(water_interactions LIBS openrac_game_rac1_profile)
 # Ratchet & Clank's built-in keyboard and mouse (game/rac1/keyboard_mouse): its logic alone, with
@@ -850,6 +1026,27 @@ openrac_add_test(keyboard_mouse_rac2
                          game/common/key_prompts.cpp platform/gyro.cpp
                  INCLUDES . ../sdk/include game/common/include runtime/include
                  LIBS openrac_sharp_cells)
+# Up Your Arsenal's keyboard and mouse (game/rac3/keyboard_mouse), loaded as a built-in mod.
+openrac_add_test(keyboard_mouse_rac3
+                 SOURCES tests/keyboard_mouse_rac3_test.cpp game/rac3/keyboard_mouse/keyboard_mouse.cpp
+                         game/common/key_prompts.cpp platform/gyro.cpp
+                 INCLUDES . ../sdk/include game/common/include runtime/include
+                 LIBS openrac_sharp_cells)
+# Deadlocked's keyboard and mouse (game/rac4/keyboard_mouse), loaded as a built-in mod.
+openrac_add_test(keyboard_mouse_rac4
+                 SOURCES tests/keyboard_mouse_rac4_test.cpp game/rac4/keyboard_mouse/keyboard_mouse.cpp
+                         game/common/key_prompts.cpp platform/gyro.cpp
+                 INCLUDES . ../sdk/include game/common/include runtime/include
+                 LIBS openrac_sharp_cells)
+# Size Matters' keyboard and mouse (game/rac5/keyboard_mouse), loaded as a built-in mod.
+openrac_add_test(keyboard_mouse_rac5
+                 SOURCES tests/keyboard_mouse_rac5_test.cpp game/rac5/keyboard_mouse/keyboard_mouse.cpp
+                         game/common/key_prompts.cpp platform/gyro.cpp
+                 INCLUDES . ../sdk/include game/common/include runtime/include
+                 LIBS openrac_sharp_cells)
+# Up Your Arsenal's key icons (game/rac3/keyboard_mouse/key_icons.hpp) on made-up fonts.
+openrac_add_test(key_icons_rac3 SOURCES tests/key_icons_rac3_test.cpp game/common/key_prompts.cpp
+                                INCLUDES . ../sdk/include LIBS openrac_sharp_cells)
 # The keys painted over the game's button icons (game/common/key_prompts.h) and their labels.
 openrac_add_test(key_prompts SOURCES tests/key_prompts_test.cpp game/common/key_prompts.cpp
                              INCLUDES . ../sdk/include LIBS openrac_sharp_cells)
@@ -866,127 +1063,134 @@ openrac_add_test(rac2_moby_view LIBS openrac_game_rac2_profile)
 # library for its test and for openrac-rac3-ntsc, which finds it as the game's
 # (openrac_game_rac3_profile, cmake/Games.cmake): it holds both discs' tables, picked by the id.
 add_library(openrac_game_rac3_pal_profile STATIC game/rac3-pal/profile.cpp)
-target_include_directories(openrac_game_rac3_pal_profile PRIVATE runtime/include
+target_include_directories(openrac_game_rac3_pal_profile PRIVATE runtime/include game/common/include
   "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(openrac_game_rac3_pal_profile PUBLIC openrac_scene_renderer openrac_game_moby_proc)
 openrac_warnings(openrac_game_rac3_pal_profile)
 openrac_add_test(rac3_profile LIBS openrac_game_rac3_pal_profile)
+openrac_add_test(rac3_profile_state LIBS openrac_game_rac3_pal_profile)
 add_library(openrac_game_rac3_profile ALIAS openrac_game_rac3_pal_profile)
+
+# Deadlocked's profile (game/rac4-ntsc/profile.cpp), which openrac-rac4-ntsc compiles itself, as a
+# library for its test.
+add_library(openrac_game_rac4_ntsc_profile STATIC game/rac4-ntsc/profile.cpp)
+target_include_directories(openrac_game_rac4_ntsc_profile PRIVATE runtime/include
+  "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_libraries(openrac_game_rac4_ntsc_profile PUBLIC openrac_scene_renderer openrac_game_moby_proc)
+openrac_warnings(openrac_game_rac4_ntsc_profile)
+openrac_add_test(rac4_profile INCLUDES runtime/include LIBS openrac_game_rac4_ntsc_profile)
+openrac_add_test(moby_built_joints LIBS openrac_scene)
 
 # Tests are registered through openrac_add_test (cmake/Tests.cmake), which makes the program
 # <subject>_test and the ctest test <subject>; a program that runs under more names gets them with
-# add_test on its target. The enhanced renderer's programs below stay written out: their tests are
-# named after the renderer they run on (hero_shadow_cpu, gtao_vulkan) and none is named <subject>,
-# or the program has no test at all without Vulkan, which the helper cannot express.
-add_executable(probe_gpu_test enhanced/tests/probe_gpu_test.cpp
-  enhanced/tests/probe_receiver_normals.cpp)
-add_executable(early_lighting_test enhanced/tests/early_lighting_test.cpp)
-openrac_add_test(surface_normals SOURCES enhanced/tests/surface_normals_test.cpp
+# openrac_add_test_run. The enhanced renderer's programs below are built with NO_TEST: their tests
+# are named after the renderer they run on (hero_shadow_cpu, gtao_vulkan) and none is named
+# <subject>, or the program has no test at all without Vulkan.
+openrac_add_test(probe_gpu SOURCES polaris/enhanced/tests/probe_gpu_test.cpp
+  polaris/enhanced/tests/probe_receiver_normals.cpp polaris/enhanced/tests/material_surface_gpu.cpp
+  INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_viewer_lib openrac_platform NO_TEST)
+openrac_add_test(early_lighting SOURCES polaris/enhanced/tests/early_lighting_test.cpp
+  INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_viewer_lib openrac_platform NO_TEST)
+openrac_add_test(surface_normals SOURCES polaris/enhanced/tests/surface_normals_test.cpp
   LIBS openrac_viewer_lib openrac_platform)
-if(OPENRAC_VULKAN)
-  target_compile_definitions(surface_normals_test PRIVATE OPENRAC_VULKAN=1)
-endif()
 set_tests_properties(surface_normals PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-  "OPENRAC_GL_API=vulkan;OPENRAC_ENHANCED=1")
-target_link_libraries(early_lighting_test PRIVATE openrac_viewer_lib openrac_platform)
-target_include_directories(early_lighting_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-openrac_warnings(early_lighting_test)
-if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
-  target_compile_definitions(early_lighting_test PRIVATE OPENRAC_VULKAN=1)
-  add_test(NAME early_lighting_vulkan COMMAND early_lighting_test)
-  openrac_add_test(surface_chain SOURCES enhanced/tests/surface_chain_test.cpp
+  "OPENRAC_ENHANCED=1")
+if(OPENRAC_ENHANCED_RENDERING)
+  set_property(TEST surface_normals APPEND PROPERTY ENVIRONMENT "OPENRAC_VULKAN_VALIDATION=1")
+endif()
+if(OPENRAC_ENHANCED_RENDERING)
+  openrac_add_test_run(early_lighting_vulkan early_lighting)
+  openrac_add_test_run(early_lighting_upscale_vulkan early_lighting)
+  set_tests_properties(early_lighting_upscale_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_EARLY_UPSCALE=1")
+  openrac_add_test(surface_chain SOURCES polaris/enhanced/tests/surface_chain_test.cpp
     LIBS openrac_viewer_lib openrac_platform openrac_renderer_vulkan)
   set_tests_properties(surface_chain PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  openrac_add_test(sky_chain SOURCES enhanced/tests/sky_chain_test.cpp
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
+  openrac_add_test(sky_chain SOURCES polaris/enhanced/tests/sky_chain_test.cpp
     LIBS openrac_viewer_lib openrac_platform openrac_renderer_vulkan)
   set_tests_properties(sky_chain PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  add_test(NAME sky_chain_separate COMMAND sky_chain_test)
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
+  openrac_add_test_run(sky_chain_separate sky_chain)
   set_tests_properties(sky_chain_separate PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_SHADOW_ATLAS_OFF=1")
-  add_test(NAME sky_chain_scroll COMMAND sky_chain_test)
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_SHADOW_ATLAS_OFF=1")
+  openrac_add_test_run(sky_chain_scroll sky_chain)
   set_tests_properties(sky_chain_scroll PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_SCROLLING_SHADOWS=1")
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_SCROLLING_SHADOWS=1")
   openrac_add_test(shadow_graph LIBS openrac_scene_renderer openrac_platform openrac_renderer_vulkan)
   set_tests_properties(shadow_graph PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
   openrac_add_test(temporal_graph LIBS openrac_renderer openrac_platform openrac_renderer_vulkan)
   set_tests_properties(temporal_graph PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  add_test(NAME frame_capture_environment COMMAND temporal_graph_test --capture-environment)
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
+  openrac_add_test_run(frame_capture_environment temporal_graph --capture-environment)
   set_tests_properties(frame_capture_environment PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_RENDER_GRAPH_DUMP=1")
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_RENDER_GRAPH_DUMP=1")
   openrac_add_test(colour_graph LIBS openrac_renderer openrac_platform)
   set_tests_properties(colour_graph PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
   openrac_add_test(graph_compute LIBS openrac_renderer openrac_platform)
   set_tests_properties(graph_compute PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
   openrac_add_test(graph_immediate_work LIBS openrac_renderer openrac_platform openrac_renderer_vulkan)
   set_tests_properties(graph_immediate_work PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
   openrac_add_test(graph_attachment LIBS openrac_renderer openrac_platform openrac_renderer_vulkan)
   set_tests_properties(graph_attachment PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
   set_tests_properties(early_lighting_vulkan PROPERTIES SKIP_RETURN_CODE 77
-    ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+    ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
 endif()
-target_sources(probe_gpu_test PRIVATE enhanced/tests/material_surface_gpu.cpp)
-target_link_libraries(probe_gpu_test PRIVATE openrac_viewer_lib openrac_platform)
-target_include_directories(probe_gpu_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-openrac_warnings(probe_gpu_test)
-if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
-  add_test(NAME probe_gpu_vulkan COMMAND probe_gpu_test)
-  add_test(NAME probe_sphere_overlay_vulkan COMMAND probe_gpu_test --sphere-overlays)
-  add_test(NAME probe_glass_cutout_vulkan COMMAND probe_gpu_test --glass-cutouts)
-  add_test(NAME probe_chrome_original_vulkan COMMAND probe_gpu_test --chrome-original)
-  target_compile_definitions(probe_gpu_test PRIVATE OPENRAC_VULKAN=1)
-  set_tests_properties(probe_gpu_vulkan probe_sphere_overlay_vulkan probe_glass_cutout_vulkan probe_chrome_original_vulkan PROPERTIES SKIP_RETURN_CODE 77
-    ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+if(OPENRAC_ENHANCED_RENDERING)
+  openrac_add_test_run(probe_gpu_vulkan probe_gpu)
+  openrac_add_test_run(probe_bricks_vulkan probe_gpu --brick-reference)
+  openrac_add_test_run(probe_sphere_overlay_vulkan probe_gpu --sphere-overlays)
+  openrac_add_test_run(probe_glass_cutout_vulkan probe_gpu --glass-cutouts)
+  openrac_add_test_run(probe_chrome_original_vulkan probe_gpu --chrome-original)
+  set_tests_properties(probe_gpu_vulkan probe_bricks_vulkan probe_sphere_overlay_vulkan probe_glass_cutout_vulkan probe_chrome_original_vulkan PROPERTIES SKIP_RETURN_CODE 77
+    ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
 endif()
 
-openrac_add_test(probe_scene SOURCES enhanced/tests/probe_scene_test.cpp
-                enhanced/tools/baker/output/report.cpp LIBS openrac_probe_scene)
+openrac_add_test(probe_scene SOURCES polaris/enhanced/tests/probe_scene_test.cpp
+                polaris/enhanced/tools/baker/output/report.cpp LIBS openrac_probe_scene)
 
 openrac_add_test(object_picker SOURCES tests/object_picker_test.cpp LIBS openrac_scene)
 openrac_add_test(shadow_draws LIBS openrac_scene)
 openrac_add_test(tie_relight LIBS openrac_scene)
-openrac_add_test(occlusion_depth LIBS openrac_scene)
 openrac_add_test(shadow_scroll LIBS openrac_scene)
 if(TARGET openrac_renderer_vulkan)
   openrac_add_test(depth_combine LIBS openrac_renderer openrac_platform openrac_renderer_vulkan)
   set_tests_properties(depth_combine PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+    "OPENRAC_VULKAN_VALIDATION=1")
 endif()
 
-add_executable(hero_shadow_test tests/hero_shadow_test.cpp)
-target_link_libraries(hero_shadow_test PRIVATE openrac_viewer_lib openrac_platform)
-openrac_warnings(hero_shadow_test)
-add_test(NAME hero_shadow_cpu COMMAND hero_shadow_test)
+openrac_add_test(hero_shadow LIBS openrac_viewer_lib openrac_platform NO_TEST)
+openrac_add_test_run(hero_shadow_cpu hero_shadow)
 openrac_add_test(moby_shadow LIBS openrac_scene)
 openrac_add_test(moby_key_gap LIBS openrac_scene)
+openrac_add_test(moby_packed_frame LIBS openrac_scene)
 openrac_add_test(moby_port_memory LIBS openrac_scene)
+# polaris/features/scene/ pinned for its refactor (loader files, walls, winding, shadows, preview, screenshots).
+openrac_add_test(scene_pin LIBS openrac_scene)
+target_include_directories(scene_pin_test SYSTEM PRIVATE "${openrac_xxhash_SOURCE_DIR}")
 openrac_add_test(hero_attachments SOURCES tests/hero_attachments_test.cpp
   game/rac1/host/hero_attachments.c INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}")
 openrac_add_test(hero_shadow_rig INCLUDES . game/common/include runtime/include)
-if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
-  add_test(NAME hero_shadow_vulkan COMMAND hero_shadow_test --gpu)
+if(OPENRAC_ENHANCED_RENDERING)
+  openrac_add_test_run(hero_shadow_vulkan hero_shadow --gpu)
   set_tests_properties(hero_shadow_vulkan PROPERTIES SKIP_RETURN_CODE 77
-    ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+    ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
 endif()
-add_executable(sun_shadow_test tests/sun_shadow_test.cpp)
-target_link_libraries(sun_shadow_test PRIVATE openrac_viewer_lib openrac_platform)
-target_include_directories(sun_shadow_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-openrac_warnings(sun_shadow_test)
-add_test(NAME sun_shadow_cpu COMMAND sun_shadow_test)
-if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
-  add_test(NAME sun_shadow_vulkan COMMAND sun_shadow_test --gpu)
-  add_test(NAME sun_shadow_filter_reference_vulkan COMMAND sun_shadow_test --gpu-reference)
+openrac_add_test(sun_shadow INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
+  LIBS openrac_viewer_lib openrac_platform NO_TEST)
+openrac_add_test_run(sun_shadow_cpu sun_shadow)
+if(OPENRAC_ENHANCED_RENDERING)
+  openrac_add_test_run(sun_shadow_vulkan sun_shadow --gpu)
+  openrac_add_test_run(sun_shadow_filter_reference_vulkan sun_shadow --gpu-reference)
   set_tests_properties(sun_shadow_filter_reference_vulkan PROPERTIES SKIP_RETURN_CODE 77
-    ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_SHADOW_FILTER_REFERENCE=1")
+    ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_SHADOW_FILTER_REFERENCE=1")
   set_tests_properties(sun_shadow_vulkan PROPERTIES SKIP_RETURN_CODE 77
-    ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+    ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
 endif()
 include(EnhancedBaker)
 
@@ -1000,454 +1204,502 @@ if(APPLE AND NOT OPENRAC_IOS)
 endif()
 
 # ---- tests ----
-# Tests that need an OpenGL context create one through SDL's offscreen
-# driver (EGL; Mesa's llvmpipe on a machine without a GPU) and exit with 77,
-# reported as skipped, when none can be made.
+# Tests that draw open a hidden window on Vulkan (Mesa's lavapipe on a machine without a GPU) and
+# exit with 77, reported as skipped, when none can be made.
 openrac_add_test(platform LIBS openrac_platform)
-set_tests_properties(platform PROPERTIES ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")
 
-openrac_add_test(touch_pad LIBS openrac_platform)
+openrac_add_test(touch_pad LIBS openrac_platform
+  DEFINITIONS "OPENRAC_TOUCH_DIR=\"${PROJECT_SOURCE_DIR}/game/common/touch\"")
 
 openrac_add_test(camera_debug SOURCES tests/camera_debug_test.cpp
-                 game/common/frontend/debug_camera.cpp scene/fly_camera.cpp scene/camera_glide.cpp
-                 scene/camera_walls.cpp
-                 renderer/debug/debug_geometry.cpp scene/sun_shadow.cpp INCLUDES .)
+                 game/common/frontend/debug_camera.cpp polaris/features/scene/fly_camera.cpp polaris/features/scene/camera_glide.cpp
+                 polaris/features/scene/camera_walls.cpp
+                 polaris/core/debug/debug_geometry.cpp polaris/features/scene/sun_shadow.cpp INCLUDES .)
 
 # The frontend's pure helpers (game/common/frontend/), built from their own sources: the game
 # programs compile them through cmake/Games.cmake's glob.
 openrac_add_test(frontend_geometry SOURCES tests/frontend_geometry_test.cpp
                  game/common/frontend/geometry.cpp INCLUDES .)
+# Photo mode's sizes, shapes and file types (frontend/photo_output.cpp), pure arithmetic.
+openrac_add_test(frontend_photo_output SOURCES tests/frontend_photo_output_test.cpp
+                 game/common/frontend/photo_output.cpp INCLUDES .)
+# Photo mode's held arrow repeats (frontend/held_repeat.h), pure arithmetic.
+openrac_add_test(held_repeat SOURCES tests/held_repeat_test.cpp INCLUDES .)
+# Which held keys of an OPENRAC_KEYS script a pause takes (debug/script_pause.h), pure logic.
+openrac_add_test(script_pause SOURCES tests/script_pause_test.cpp INCLUDES .)
+# Photo mode's Panorama projection (polaris/features/ui/photo_projection.h), pure arithmetic.
+openrac_add_test(photo_projection INCLUDES .)
+# Photo mode's look on a real context: light above white in an HDR frame, the cut in SDR.
+openrac_add_test(photo_look LIBS openrac_renderer_ui openrac_platform)
+set_tests_properties(photo_look PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
+# The strips that follow a free camera (frontend/camera_strips.cpp).
+openrac_add_test(camera_strips SOURCES tests/camera_strips_test.cpp
+                 game/common/frontend/camera_strips.cpp game/common/frontend/photo_hide.cpp
+                 INCLUDES . runtime/include game/common/include LIBS openrac_renderer)
+
+# The effects that go with photo mode's hidden mobys (frontend/photo_hide.cpp).
+openrac_add_test(frontend_photo_hide SOURCES tests/frontend_photo_hide_test.cpp
+                 game/common/frontend/photo_hide.cpp INCLUDES . LIBS openrac_renderer)
+# What the hero wears and holds in photo mode's poses (frontend/photo_items.cpp), pure arithmetic.
+openrac_add_test(frontend_photo_items SOURCES tests/frontend_photo_items_test.cpp
+                 game/common/frontend/photo_items.cpp INCLUDES .)
 # The menu's tab rows (debug/tab_strip.cpp), pure arithmetic.
 openrac_add_test(tab_strip SOURCES tests/tab_strip_test.cpp game/common/debug/tab_strip.cpp
                  INCLUDES .)
+# Material Studio's presets (debug/material_presets.h): the keys each kind of finish writes.
+openrac_add_test(material_presets INCLUDES . LIBS openrac_common)
+# The review queue's camera save (debug/review_queue.cpp): the file it writes and what it refuses.
+openrac_add_test(review_queue SOURCES tests/review_queue_test.cpp game/common/debug/review_queue.cpp
+                 INCLUDES . game/common game/common/include runtime/include
+                 LIBS openrac_common)
   openrac_add_test(effect_attachment SOURCES tests/effect_attachment_test.cpp
                    game/common/frontend/effect_attachment.cpp game/common/frontend/geometry.cpp
                    INCLUDES . runtime/include)
+# Weather keeps the motion and draw order of individual world quads.
+openrac_add_test(weather SOURCES tests/weather_test.cpp game/common/frontend/weather.cpp
+                 game/common/frontend/effect_attachment.cpp game/common/frontend/geometry.cpp
+                 game/common/frontend/photo_hide.cpp INCLUDES . game/common/include runtime/include)
 openrac_add_test(scenery_capture SOURCES tests/scenery_capture_test.cpp
-                 game/common/frontend/scenery_capture.cpp INCLUDES . runtime/include)
+                 game/common/frontend/scenery_capture.cpp game/common/draw_distance_list.cpp INCLUDES . runtime/include)
 openrac_add_test(ui_images SOURCES tests/ui_images_test.cpp
-                 game/common/frontend/ui_images.cpp game/common/frontend/game_image_sources.cpp INCLUDES . game/common/include runtime/include)
+                 game/common/frontend/ui_images.cpp game/common/frontend/game_image_sources.cpp INCLUDES . game/common/include runtime/include
+                 LIBS openrac_renderer)
+# A mod's sound files (frontend/mod_media.cpp): the WAV forms it decodes and the files it refuses.
+openrac_add_test(mod_media SOURCES tests/mod_media_test.cpp game/common/frontend/mod_media.cpp
+                 INCLUDES . game/common/include runtime/include LIBS openrac_viewer_third_party)
+# The display list stream (frontend/list_stream.cpp): the image and tick records it writes.
+openrac_add_test(list_stream SOURCES tests/list_stream_test.cpp
+                 game/common/frontend/list_stream.cpp INCLUDES . LIBS openrac_common)
+# A picture's display lists (frontend/display_list.cpp): each kept as it was sent.
+openrac_add_test(display_list SOURCES tests/display_list_test.cpp
+                 game/common/frontend/display_list.cpp game/common/frontend/draw_coverage.cpp
+                 INCLUDES . game/common game/common/include runtime/include ../sdk/include
+                 LIBS openrac_renderer openrac_sdl3)
+# The draw coverage counts (frontend/draw_coverage.cpp): the JSON file they are written to.
+openrac_add_test(draw_coverage SOURCES tests/draw_coverage_test.cpp
+                 game/common/frontend/draw_coverage.cpp INCLUDES . LIBS openrac_common)
+# The effects recording (frontend/effects_dump.cpp): the frames it takes and what a snapshot holds.
+openrac_add_test(effects_dump SOURCES tests/effects_dump_test.cpp
+                 game/common/frontend/effects_dump.cpp INCLUDES . LIBS openrac_renderer)
+# The effect strips between two of the game's pictures (frontend/picture_motion.h).
+openrac_add_test(picture_motion SOURCES tests/picture_motion_test.cpp
+                 game/common/frontend/picture_motion.cpp
+                 INCLUDES . LIBS openrac_renderer)
 openrac_add_test(frontend_pacing SOURCES tests/frontend_pacing_test.cpp
                  game/common/frontend/pacing.cpp INCLUDES .)
+openrac_add_test(split_motion SOURCES tests/split_motion_test.cpp
+                 game/common/frontend/split_motion.cpp game/common/frontend/geometry.cpp
+                 polaris/core/frame/frame_record.cpp INCLUDES .)
 openrac_add_test(frame_limiter SOURCES tests/frame_limiter_test.cpp
                  game/common/frontend/pacing.cpp INCLUDES .)
 openrac_add_test(frontend_latch_fade SOURCES tests/frontend_latch_fade_test.cpp
                  game/common/frontend/latch_fade.cpp INCLUDES .)
 # The mouse's rate the frames between ticks carry its motion on by (platform/mouse_rate.h).
 openrac_add_test(mouse_rate INCLUDES .)
+# The wheel's values as the menus' notches, a Mac touchpad's scaled down (platform/wheel_steps.h).
+openrac_add_test(wheel_steps INCLUDES .)
 
-openrac_add_test(logo SOURCES tests/logo_test.cpp renderer/ui/logo.cpp INCLUDES .)
+openrac_add_test(logo SOURCES tests/logo_test.cpp polaris/features/ui/logo.cpp INCLUDES .)
 # The debug overlay's scale on large and dense displays (game/common/debug/ui_scale.h).
 openrac_add_test(ui_scale INCLUDES .)
 openrac_add_test(touch_overlay LIBS openrac_renderer_ui openrac_platform)
-set_tests_properties(touch_overlay PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(touch_overlay PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
 
-openrac_add_test(imgui_gl LIBS openrac_renderer_ui openrac_platform openrac_imgui)
-set_tests_properties(imgui_gl PROPERTIES SKIP_RETURN_CODE 77)
+openrac_add_test(imgui_draw LIBS openrac_renderer_ui openrac_platform openrac_imgui)
+set_tests_properties(imgui_draw PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
 openrac_add_test(overlay_draw LIBS openrac_renderer_ui openrac_platform)
-set_tests_properties(overlay_draw PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(overlay_draw PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
+# Draws, blends and constants through the renderer's own interface (polaris/gpu/draw.h).
+openrac_add_test(gpu_draw LIBS openrac_renderer openrac_platform)
+set_tests_properties(gpu_draw PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
+# How much sky shows around the sun, counted on a real context.
+openrac_add_test(sky_meter LIBS openrac_renderer openrac_platform)
+set_tests_properties(sky_meter PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
+# Photo mode's depth blur on a real context, its first frames included.
+openrac_add_test(photo_dof LIBS openrac_renderer openrac_platform)
+set_tests_properties(photo_dof PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
 
 openrac_add_test(renderer_texture LIBS openrac_renderer)
+# The test works out PCSX2's texture names with XXH3 itself, apart from the code it checks.
+target_include_directories(renderer_texture_test SYSTEM PRIVATE "${openrac_xxhash_SOURCE_DIR}")
 openrac_add_test(interface_run LIBS openrac_renderer)
 # Texture packs' KTX2 and SVG pictures, from small files made for the test (tests/data/pack_pictures).
 openrac_add_test(pack_pictures LIBS openrac_pack_pictures
   DEFINITIONS "PACK_PICTURES_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/pack_pictures\""
               "PACK_PICTURES_FONT=\"${CMAKE_CURRENT_SOURCE_DIR}/game/common/fonts/Inter-Regular.ttf\"")
+# The launcher play's logo intro: its fade, and the repository's logo over black (game/common/intro.h).
+openrac_add_test(intro SOURCES tests/intro_test.cpp game/common/intro.cpp INCLUDES . LIBS openrac_pack_pictures
+  DEFINITIONS "INTRO_LOGO=\"${CMAKE_CURRENT_SOURCE_DIR}/../docs/assets/openrac-logo-dark.svg\"")
 # And kept on the GPU in blocks (TexturePool::set_blocks): BC7, else ASTC 4x4 (BC7 hidden), else
 # RGBA8 (all hidden, S3TC too).
 openrac_add_test(texture_blocks_gl LIBS openrac_renderer openrac_platform openrac_pack_pictures
   DEFINITIONS "PACK_PICTURES_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/pack_pictures\"")
-add_test(NAME texture_blocks_gl_astc COMMAND texture_blocks_gl_test)
-add_test(NAME texture_blocks_gl_rgba8 COMMAND texture_blocks_gl_test none)
-set_tests_properties(texture_blocks_gl PROPERTIES SKIP_RETURN_CODE 77)
+openrac_add_test_run(texture_blocks_gl_astc texture_blocks_gl)
+openrac_add_test_run(texture_blocks_gl_rgba8 texture_blocks_gl none)
+set_tests_properties(texture_blocks_gl PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
 set_tests_properties(texture_blocks_gl_astc PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-  "OPENRAC_GL_HIDE_EXTENSIONS=GL_ARB_texture_compression_bptc,GL_EXT_texture_compression_bptc")
+  "OPENRAC_VULKAN_VALIDATION=1;OPENRAC_HIDE_FORMATS=bc")
 set_tests_properties(texture_blocks_gl_rgba8 PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-  "OPENRAC_GL_HIDE_EXTENSIONS=GL_ARB_texture_compression_bptc,GL_EXT_texture_compression_bptc,GL_KHR_texture_compression_astc_ldr,GL_EXT_texture_compression_s3tc")
-# The view math of a mod's views (renderer/math.h): header only.
+  "OPENRAC_VULKAN_VALIDATION=1;OPENRAC_HIDE_FORMATS=bc,astc")
+# The view math of a mod's views (polaris/core/math.h): header only.
 openrac_add_test(renderer_math INCLUDES .)
 
-openrac_add_test(renderer_gif LIBS openrac_renderer)
+openrac_add_test(ui_painter LIBS openrac_renderer)
+# Deadlocked's HUD laid out in every shape of window: each group keeps together, in its place.
+openrac_add_test(rac4_hud_layout
+  SOURCES tests/rac4_hud_layout_test.cpp game/rac4-ntsc/host/hud.c ui/ui.cpp
+  INCLUDES . runtime/include game/common/include LIBS openrac_renderer)
+openrac_add_test(effect_rules LIBS openrac_renderer)
+# The 2D painter's draws pinned; "env" pins what OPENRAC_SHOW_MISSING changes.
+openrac_add_test(ui_painter_pin LIBS openrac_renderer)
+openrac_add_test_run(ui_painter_pin_env ui_painter_pin env)
+set_tests_properties(ui_painter_pin_env PROPERTIES ENVIRONMENT
+  "OPENRAC_SHOW_MISSING=1")
+# The renderer's textures pinned for their refactor; PCSX2's names worked out with XXH3 here too.
+openrac_add_test(renderer_textures_pin LIBS openrac_renderer openrac_pack_pictures
+  DEFINITIONS "PACK_PICTURES_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/pack_pictures\"")
+target_include_directories(renderer_textures_pin_test SYSTEM PRIVATE "${openrac_xxhash_SOURCE_DIR}")
 # The frame recorder's commands, anchors and kept recordings (docs/port/FRAME_RECORDER.md).
 openrac_add_test(frame_record LIBS openrac_renderer)
 openrac_add_test(frame_anchor INCLUDES game/common/include runtime/include)
 openrac_add_test(rac1_screen_cover SOURCES tests/rac1_screen_cover_test.cpp
-                 game/rac1/host/screen_cover.c renderer/frame/frame_record.cpp
+                 game/rac1/host/screen_cover.c polaris/core/frame/frame_record.cpp
                  INCLUDES . game/common/include runtime/include)
 openrac_add_test(frame_list_owner SOURCES tests/frame_list_owner_test.cpp
-                 game/rac1/host/frame_list_owner.c renderer/frame/frame_record.cpp
+                 game/rac1/host/frame_list_owner.c polaris/core/frame/frame_record.cpp
                  INCLUDES . tests/frame_list_owner game/rac1-pal/host game/common/include runtime/include)
+openrac_add_test(rac3_frame_list_owner SOURCES tests/rac3_frame_list_owner_test.cpp
+                 polaris/core/frame/frame_record.cpp
+                 INCLUDES . game/rac3-pal/host game/common/include runtime/include)
 openrac_add_test(rac1_letterbox SOURCES tests/rac1_letterbox_test.cpp
-                 game/rac1/host/letterbox.c game/rac1/host/screen_cover.c
-                 renderer/frame/frame_record.cpp
+                 game/rac1/host/letterbox.c
+                 game/common/lib/strip_state.c game/common/lib/ui_state.c game/common/lib/ui_textures.c
                  INCLUDES . tests/rac1_letterbox game/rac1-pal/host game/common/include runtime/include)
 
-# The rac1 strip program's cut, done on the CPU (renderer/effects/strip_clip.h).
-openrac_add_test(strip_clip SOURCES tests/strip_clip_test.cpp renderer/effects/strip_clip.cpp
-  INCLUDES .)
-# Screen pass scheduling with fake GL resources, without a GPU context.
-openrac_add_test(screen_effect SOURCES tests/screen_effect_test.cpp renderer/effects/screen_effect.cpp
+# The rac1 strip program's cut, done on the CPU (polaris/features/effects/strip_clip.h).
+openrac_add_test(strip_clip SOURCES tests/strip_clip_test.cpp polaris/features/effects/strip_clip.cpp
+  game/common/frontend/geometry.cpp INCLUDES .)
+# Screen pass scheduling with fake GPU resources.
+openrac_add_test(screen_effect SOURCES tests/screen_effect_test.cpp polaris/features/effects/screen_effect.cpp
   INCLUDES . "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_common)
+# The game's depth reads around the sun, matched with what the frames measured.
+openrac_add_test(sky_reads SOURCES tests/sky_reads_test.cpp polaris/features/effects/sky_reads.cpp
+                 INCLUDES . LIBS openrac_common)
 openrac_add_test(game_image_sources SOURCES tests/game_image_sources_test.cpp
                  game/common/frontend/game_image_sources.cpp INCLUDES . game/common/include runtime/include)
 # A world quad's native material (openrac/material.h): checked and captured on the game's thread
-# with its image, then the renderer's state for it (renderer/effects/effect_state.h).
+# with its image, then the renderer's state for it (polaris/features/effects/effect_state.h).
 openrac_add_test(native_material SOURCES tests/native_material_test.cpp
                  game/common/frontend/effect_material.cpp game/common/frontend/ui_images.cpp
                  game/common/frontend/game_image_sources.cpp
                  INCLUDES . game/common/include runtime/include LIBS openrac_renderer)
-# Up Your Arsenal's draw state capture (game/rac3-pal/host/effect_state.h): the registers its C
-# sets, the alpha-fail masks' material, the frontend's capture of it and the renderer's plan.
+# The draw callbacks' quads and the settings they share with the strips, as the renderer reads them.
+openrac_add_test(world_quad SOURCES tests/world_quad_test.cpp
+                 game/common/lib/world_quad.c game/common/lib/strip_state.c game/common/lib/ui_state.c
+                 game/common/frontend/effect_material.cpp
+                 INCLUDES . game/common/include runtime/include LIBS openrac_renderer)
+# The blend of Up Your Arsenal's flat boxes, from the settings its C gives.
 openrac_add_test(rac3_effect_state SOURCES tests/rac3_effect_state_test.cpp
-                 game/rac3-pal/host/effect_state.c game/common/frontend/effect_material.cpp
-                 game/common/frontend/ui_images.cpp game/common/frontend/game_image_sources.cpp
+                 game/rac3-pal/host/effect_state.c game/common/lib/strip_state.c game/common/lib/ui_state.c
                  INCLUDES . game/common/include runtime/include LIBS openrac_renderer)
 
 openrac_add_test(renderer_direct LIBS openrac_renderer openrac_platform)
-set_tests_properties(renderer_direct PROPERTIES SKIP_RETURN_CODE 77)
-# Native effect quads on a real GPU context: the same pixels as their GS-word twins, and
-# blends weighed by the target's alpha (renderer/effects/effect_state.h).
+set_tests_properties(renderer_direct PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
+# Effect quads on a real GPU: an image of the game's and one the window keeps draw the same pixels,
+# blends are weighed by the target's alpha (polaris/features/effects/effect_state.h), and a bright
+# particle hides the later ones behind it.
 openrac_add_test(native_material_gpu LIBS openrac_renderer openrac_platform)
-set_tests_properties(native_material_gpu PROPERTIES SKIP_RETURN_CODE 77)
-
-openrac_add_test(program_cache LIBS openrac_renderer openrac_platform)
-set_tests_properties(program_cache PROPERTIES SKIP_RETURN_CODE 77)
-openrac_add_test(gl_warmup LIBS openrac_renderer openrac_platform)
-set_tests_properties(gl_warmup PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "OPENRAC_GL_API=desktop")
-
-# Precise world depth (renderer/gl/precise_depth.h): walls 1 cm apart, parted at every distance.
-openrac_add_test(precise_depth LIBS openrac_renderer openrac_platform)
-set_tests_properties(precise_depth PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu)
-if(OPENRAC_VULKAN)
-  add_test(NAME precise_depth_vulkan COMMAND precise_depth_test)
-  set_tests_properties(precise_depth_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu ENVIRONMENT
-    "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+set_tests_properties(native_material_gpu PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
+# Up Your Arsenal's layered water: a mask strip and its light against the chip's blend, on Vulkan and
+# on the devices without Vulkan 1.1.
+openrac_add_test(layered_strips_gpu LIBS openrac_renderer openrac_platform)
+set_tests_properties(layered_strips_gpu PROPERTIES LABELS gpu SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
+# The strips of a game that hands its world over in commands: their fog and their alpha test.
+openrac_add_test(strip_options_gpu LIBS openrac_renderer openrac_platform)
+set_tests_properties(strip_options_gpu PROPERTIES LABELS gpu SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
+# And with the shaders of the package alone, as a program without a shader compiler has them.
+if(OPENRAC_SHADER_PACKAGE)
+  openrac_add_test_run(strip_options_gpu_packaged strip_options_gpu)
+  set_tests_properties(strip_options_gpu_packaged PROPERTIES LABELS gpu SKIP_RETURN_CODE 77 ENVIRONMENT
+    "OPENRAC_SHADER_PACKAGE_STRICT=1;OPENRAC_VULKAN_PIPELINE_CACHE=0")
 endif()
+if(NOT APPLE)
+  # SDL's offscreen driver needs EGL, which Windows does not have.
+  set(gl_video "")
+  if(WIN32)
+    set(gl_video ";SDL_VIDEO_DRIVER=windows")
+  endif()
+  foreach(name IN ITEMS layered_strips_gpu strip_options_gpu)
+    foreach(api IN ITEMS desktop es)
+      openrac_add_test_run(${name}_${api} ${name})
+      set_tests_properties(${name}_${api} PROPERTIES LABELS gpu SKIP_RETURN_CODE 77
+        ENVIRONMENT "OPENRAC_GL_API=${api}${gl_video}")
+    endforeach()
+  endforeach()
+endif()
+# The sky's sprites drawn only by the sky's effect part (between the sky's shells).
+openrac_add_test(sky_sprite_part_gpu LIBS openrac_renderer openrac_platform)
+set_tests_properties(sky_sprite_part_gpu PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
+
+# The rest of the renderer pinned for its refactor; its first part needs no GPU.
+openrac_add_test(renderer_rest_pin LIBS openrac_renderer_world openrac_renderer_ui
+  openrac_renderer_graph openrac_platform)
+set_tests_properties(renderer_rest_pin PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
+
+# Precise world depth (polaris/core/precise_depth.h): walls 1 cm apart, parted at every distance.
+openrac_add_test(precise_depth LIBS openrac_renderer openrac_platform)
+set_tests_properties(precise_depth PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
 
 openrac_add_test(texture_filter SOURCES tests/texture_filter_test.cpp tests/texture_filter_reference.cpp
                  INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
                  LIBS openrac_viewer_lib openrac_platform)
-set_tests_properties(texture_filter PROPERTIES SKIP_RETURN_CODE 77)
-if(OPENRAC_VULKAN)
-  add_test(NAME texture_filter_off_vulkan COMMAND texture_filter_test)
-  set_tests_properties(texture_filter_off_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_GL_API=vulkan;OPENRAC_ENHANCED=0;OPENRAC_VULKAN_VALIDATION=1")
-  if(OPENRAC_ENHANCED_RENDERING)
-    add_test(NAME texture_filter_on_vulkan COMMAND texture_filter_test)
-    set_tests_properties(texture_filter_on_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-      "OPENRAC_GL_API=vulkan;OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
-  endif()
+set_tests_properties(texture_filter PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_ENHANCED=0;OPENRAC_VULKAN_VALIDATION=1")
+if(OPENRAC_ENHANCED_RENDERING)
+  openrac_add_test_run(texture_filter_enhanced texture_filter)
+  set_tests_properties(texture_filter_enhanced PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
 endif()
+
+openrac_add_test(area_filter INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
+                 LIBS openrac_viewer_lib openrac_platform)
+set_tests_properties(area_filter PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
 
 # The embedded sources' headers (openrac_embed_shaders) are private to their libraries.
 openrac_add_test(renderer_shader INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
                  LIBS openrac_viewer_lib openrac_platform)
-set_tests_properties(renderer_shader PROPERTIES SKIP_RETURN_CODE 77)
-if(OPENRAC_VULKAN)
-  target_compile_definitions(renderer_shader_test PRIVATE OPENRAC_VULKAN=1)
-  target_link_libraries(renderer_shader_test PRIVATE openrac_renderer_vulkan openrac_shader_backend)
-endif()
+set_tests_properties(renderer_shader PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
+target_link_libraries(renderer_shader_test PRIVATE openrac_renderer_vulkan openrac_shader_backend)
 # A mod's moby material packed beside the shine distance, read back as mesh.vert reads it.
 openrac_add_test(moby_material_pack LIBS openrac_scene)
 # A mod's platinum as mesh.frag draws it: a gold-lit grey coin and a gold glow come out cool white.
 openrac_add_test(moby_platinum_shader INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
                  LIBS openrac_viewer_lib openrac_platform)
-set_tests_properties(moby_platinum_shader PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu)
-if(OPENRAC_VULKAN)
-  add_test(NAME moby_platinum_shader_vulkan COMMAND moby_platinum_shader_test)
-  set_tests_properties(moby_platinum_shader_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu
-    ENVIRONMENT "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-endif()
+set_tests_properties(moby_platinum_shader PROPERTIES SKIP_RETURN_CODE 77
+  ENVIRONMENT "OPENRAC_VULKAN_VALIDATION=1")
 # A mod's obsidian as mesh.frag draws it: a gold-lit grey coin comes out near black with a glow
 # in the mod's colour, and its gold glow packet in that colour.
 openrac_add_test(moby_obsidian_shader INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
                  LIBS openrac_viewer_lib openrac_platform)
-set_tests_properties(moby_obsidian_shader PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu)
-if(OPENRAC_VULKAN)
-  add_test(NAME moby_obsidian_shader_vulkan COMMAND moby_obsidian_shader_test)
-  set_tests_properties(moby_obsidian_shader_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu
-    ENVIRONMENT "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-endif()
+set_tests_properties(moby_obsidian_shader PROPERTIES SKIP_RETURN_CODE 77
+  ENVIRONMENT "OPENRAC_VULKAN_VALIDATION=1")
 # A mod's energy as mesh.frag draws it: a gold-lit grey surface keeps its gold with a little of the
 # mod's colour, and its gold glow packet comes out in that colour, brightened.
 openrac_add_test(moby_energy_shader INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
                  LIBS openrac_viewer_lib openrac_platform)
-set_tests_properties(moby_energy_shader PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu)
-if(OPENRAC_VULKAN)
-  add_test(NAME moby_energy_shader_vulkan COMMAND moby_energy_shader_test)
-  set_tests_properties(moby_energy_shader_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS gpu
-    ENVIRONMENT "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-endif()
-# Written out: its test passes the program an argument, which openrac_add_test has no option for.
+set_tests_properties(moby_energy_shader PROPERTIES SKIP_RETURN_CODE 77
+  ENVIRONMENT "OPENRAC_VULKAN_VALIDATION=1")
 openrac_add_test(preview_animation LIBS openrac_scene)
-add_executable(viewer_test tests/viewer_test.cpp)
-if(OPENRAC_VULKAN)
-  target_compile_definitions(viewer_test PRIVATE OPENRAC_VULKAN=1)
-  target_compile_definitions(sun_shadow_test PRIVATE OPENRAC_VULKAN=1)
+# Its test passes the program the level it writes, so its runs come from openrac_add_test_run.
+openrac_add_test(viewer LIBS openrac_viewer_lib openrac_game_rac1_profile openrac_platform NO_TEST)
+openrac_add_test_run(viewer viewer "${CMAKE_CURRENT_BINARY_DIR}/viewer_test_level")
+set_tests_properties(viewer PROPERTIES SKIP_RETURN_CODE 77 FIXTURES_SETUP viewer_level ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
+# The program itself, on the level the viewer test writes: the command lines it takes, its exit
+# statuses and a headless screenshot, pinned for the viewer's refactor.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_FOUND)
+  add_test(NAME viewer_cli COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_viewer_cli.py" "$<TARGET_FILE:openrac-viewer>"
+    "${CMAKE_CURRENT_BINARY_DIR}/viewer_test_level")
+  set_tests_properties(viewer_cli PROPERTIES SKIP_RETURN_CODE 77 FIXTURES_REQUIRED viewer_level
+    LABELS gpu)
 endif()
-target_link_libraries(viewer_test PRIVATE openrac_viewer_lib openrac_game_rac1_profile openrac_platform)
-openrac_warnings(viewer_test)
-add_test(NAME viewer COMMAND viewer_test "${CMAKE_CURRENT_BINARY_DIR}/viewer_test_level")
-set_tests_properties(viewer PROPERTIES SKIP_RETURN_CODE 77)
 
-# The tests that draw, again on an OpenGL ES 3.2 context (OPENRAC_GL_API=es: what Android draws
-# with, docs/port/ANDROID.md), through the system driver's ES support (Mesa's in CI): the loader's
-# stand-ins and every shader's GLSL ES form are checked without a phone.
-add_test(NAME renderer_direct_es COMMAND renderer_direct_test)
-add_test(NAME renderer_shader_es COMMAND renderer_shader_test)
-add_test(NAME touch_overlay_es COMMAND touch_overlay_test)
-add_test(NAME imgui_gl_es COMMAND imgui_gl_test)
-add_test(NAME overlay_draw_es COMMAND overlay_draw_test)
-add_test(NAME texture_blocks_gl_es COMMAND texture_blocks_gl_test)
-add_test(NAME viewer_es COMMAND viewer_test "${CMAKE_CURRENT_BINARY_DIR}/viewer_test_level_es")
-set(openrac_es_tests renderer_direct_es renderer_shader_es touch_overlay_es imgui_gl_es overlay_draw_es
-    texture_blocks_gl_es viewer_es)
-if(TARGET world_gl_smoke_test)
-  add_test(NAME world_gl_smoke_es COMMAND world_gl_smoke_test)
-  list(APPEND openrac_es_tests world_gl_smoke_es)
-endif()
-set_tests_properties(${openrac_es_tests} PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "OPENRAC_GL_API=es")
-# And as on a driver without the two extensions the shaders use where they can (Mali's lack clip
-# distances, some lack noperspective): the fallbacks of renderer/gl/shader.h's es_source.
-add_test(NAME renderer_shader_es_bare COMMAND renderer_shader_test)
-set(openrac_es_bare_tests renderer_shader_es_bare)
-if(TARGET world_gl_smoke_test)
-  add_test(NAME world_gl_smoke_es_bare COMMAND world_gl_smoke_test)
-  list(APPEND openrac_es_bare_tests world_gl_smoke_es_bare)
-endif()
-set_tests_properties(${openrac_es_bare_tests} PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-  "OPENRAC_GL_API=es;OPENRAC_GL_HIDE_EXTENSIONS=GL_NV_shader_noperspective_interpolation,GL_EXT_clip_cull_distance")
-# And on the Vulkan renderer (renderer/vulkan/vkgl.h), with the validation layer where it is
-# installed: every GL call the renderers make, carried out on Vulkan (Mesa's lavapipe in CI). Where
-# Vulkan cannot open, the window falls back to OpenGL and these repeat the tests above.
-if(OPENRAC_VULKAN)
-  openrac_add_test(vulkan_failure LIBS openrac_renderer openrac_renderer_vulkan)
-  set_tests_properties(vulkan_failure PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30 ENVIRONMENT
-    "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  openrac_add_test(vulkan_uniform LIBS openrac_renderer openrac_platform openrac_renderer_vulkan)
-  # The pipeline cache's file, saved by writers in parallel; no GPU needed.
-  find_package(Threads REQUIRED)
-  openrac_add_test(pipeline_cache_file LIBS openrac_renderer_vulkan Threads::Threads)
-  add_test(NAME vulkan_uniform_reference COMMAND vulkan_uniform_test)
-  set_tests_properties(vulkan_uniform PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  set_tests_properties(vulkan_uniform_reference PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_VK_UNIFORM_REUSE_OFF=1")
-  add_test(NAME renderer_direct_vulkan COMMAND renderer_direct_test)
-  add_test(NAME renderer_shader_vulkan COMMAND renderer_shader_test)
-  add_test(NAME touch_overlay_vulkan COMMAND touch_overlay_test)
-  add_test(NAME imgui_gl_vulkan COMMAND imgui_gl_test)
-  add_test(NAME overlay_draw_vulkan COMMAND overlay_draw_test)
-  add_test(NAME texture_blocks_gl_vulkan COMMAND texture_blocks_gl_test)
-  add_test(NAME viewer_vulkan COMMAND viewer_test "${CMAKE_CURRENT_BINARY_DIR}/viewer_test_level_vulkan")
-  set(openrac_vulkan_tests renderer_direct_vulkan renderer_shader_vulkan touch_overlay_vulkan imgui_gl_vulkan
-      overlay_draw_vulkan texture_blocks_gl_vulkan viewer_vulkan)
-  if(TARGET world_gl_smoke_test)
-    add_test(NAME world_gl_smoke_vulkan COMMAND world_gl_smoke_test)
-    list(APPEND openrac_vulkan_tests world_gl_smoke_vulkan)
-  endif()
-  set_tests_properties(${openrac_vulkan_tests} PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  # ASTC 4x4 on Vulkan too, with BC7 hidden.
-  add_test(NAME texture_blocks_gl_vulkan_astc COMMAND texture_blocks_gl_test)
-  set_tests_properties(texture_blocks_gl_vulkan_astc PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1;OPENRAC_GL_HIDE_EXTENSIONS=GL_ARB_texture_compression_bptc")
-endif()
+# The Vulkan renderer itself (polaris/backends/vulkan/vk.h).
+openrac_add_test(vulkan_failure LIBS openrac_renderer openrac_renderer_vulkan)
+set_tests_properties(vulkan_failure PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
+openrac_add_test(vulkan_uniform LIBS openrac_renderer openrac_platform openrac_renderer_vulkan)
+# The Vulkan renderer pinned for its refactor; its first part needs no GPU.
+openrac_add_test(renderer_vulkan_pin LIBS openrac_renderer openrac_platform openrac_renderer_vulkan)
+set_tests_properties(renderer_vulkan_pin PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
+# The pipeline cache's file, saved by writers in parallel; no GPU needed.
+find_package(Threads REQUIRED)
+openrac_add_test(driver_quirks LIBS openrac_renderer_vulkan)
+openrac_add_test(pipeline_cache_file LIBS openrac_renderer_vulkan Threads::Threads)
+openrac_add_test_run(vulkan_uniform_reference vulkan_uniform)
+set_tests_properties(vulkan_uniform PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
+set_tests_properties(vulkan_uniform_reference PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1;OPENRAC_VK_UNIFORM_REUSE_OFF=1")
 # Spatial GTAO: plane invariance, contact occlusion, deterministic frames and MSAA depth resolve.
-add_executable(gtao_test enhanced/tests/gtao_test.cpp)
-target_link_libraries(gtao_test PRIVATE openrac_viewer_lib openrac_platform)
-openrac_warnings(gtao_test)
-if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
-  add_test(NAME gtao_vulkan COMMAND gtao_test)
-  openrac_add_test(gtao_depth SOURCES enhanced/tests/gtao_depth_test.cpp
+openrac_add_test(gtao SOURCES polaris/enhanced/tests/gtao_test.cpp
+  LIBS openrac_viewer_lib openrac_platform NO_TEST)
+if(OPENRAC_ENHANCED_RENDERING)
+  openrac_add_test_run(gtao_vulkan gtao)
+  openrac_add_test(gtao_depth SOURCES polaris/enhanced/tests/gtao_depth_test.cpp
     LIBS openrac_renderer openrac_platform)
   set_tests_properties(gtao_depth PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  target_compile_definitions(gtao_test PRIVATE OPENRAC_VULKAN=1)
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
   set_tests_properties(gtao_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
 endif()
 
 # Preserve the original horizon shader as a pixel-exact optimization reference.
-add_executable(gtao_horizon_test enhanced/tests/gtao_horizon_test.cpp)
-target_link_libraries(gtao_horizon_test PRIVATE openrac_renderer openrac_platform)
-target_include_directories(gtao_horizon_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+openrac_add_test(gtao_horizon SOURCES polaris/enhanced/tests/gtao_horizon_test.cpp
+  INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_renderer openrac_platform NO_TEST)
 openrac_embed_shaders(gtao_horizon_test gtao_reference openrac::test::gtao_reference
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/tests/shaders/gtao_normals_reference.glsl"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/tests/shaders/gtao_horizons_reference.frag"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/tests/shaders/gtao_horizons_candidates.comp")
-openrac_warnings(gtao_horizon_test)
-add_test(NAME gtao_horizon_cpu COMMAND gtao_horizon_test --cpu)
-if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
-  add_test(NAME gtao_horizon_vulkan COMMAND gtao_horizon_test)
-  target_compile_definitions(gtao_horizon_test PRIVATE OPENRAC_VULKAN=1)
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/tests/shaders/gtao_normals_reference.glsl"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/tests/shaders/gtao_horizons_reference.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/tests/shaders/gtao_horizons_candidates.comp")
+openrac_add_test_run(gtao_horizon_cpu gtao_horizon --cpu)
+if(OPENRAC_ENHANCED_RENDERING)
+  openrac_add_test_run(gtao_horizon_vulkan gtao_horizon)
   # This long arithmetic matrix amortises LLVM optimisation and benefits from faster shaders.
   set_tests_properties(gtao_horizon_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1;GALLIVM_PERF=")
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1;GALLIVM_PERF=")
 endif()
 
-# The feature boundary: OpenGL never has it; Vulkan has it only when it is switched on at start
-# (the `enhanced_rendering` setting, here OPENRAC_ENHANCED). Switched off, a build with it must
+# The feature boundary: it is there only when it is switched on at start (the
+# `enhanced_rendering` setting, here OPENRAC_ENHANCED). Switched off, a build with it must
 # create nothing of it, so the game draws as a build without it.
-add_executable(enhanced_rendering_test enhanced/tests/enhanced_rendering_test.cpp)
-target_link_libraries(enhanced_rendering_test PRIVATE openrac_viewer_lib openrac_platform)
-target_include_directories(enhanced_rendering_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-openrac_warnings(enhanced_rendering_test)
-add_test(NAME enhanced_rendering_compat COMMAND enhanced_rendering_test --expect-off)
-set_tests_properties(enhanced_rendering_compat PROPERTIES SKIP_RETURN_CODE 77
-  ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=desktop")
-if(OPENRAC_VULKAN)
-  add_test(NAME enhanced_rendering_off_vulkan COMMAND enhanced_rendering_test --expect-off)
-  target_compile_definitions(enhanced_rendering_test PRIVATE OPENRAC_VULKAN=1)
-  target_link_libraries(enhanced_rendering_test PRIVATE openrac_renderer_vulkan)
-  set_tests_properties(enhanced_rendering_off_vulkan PROPERTIES SKIP_RETURN_CODE 77
-    ENVIRONMENT "OPENRAC_ENHANCED=0;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-  add_test(NAME enhanced_rendering_vulkan COMMAND enhanced_rendering_test --expect-build)
-  set_tests_properties(enhanced_rendering_vulkan PROPERTIES SKIP_RETURN_CODE 77
-    ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-endif()
+openrac_add_test(enhanced_rendering SOURCES polaris/enhanced/tests/enhanced_rendering_test.cpp
+  INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_viewer_lib openrac_platform NO_TEST)
+openrac_add_test_run(enhanced_rendering_off_vulkan enhanced_rendering --expect-off)
+target_link_libraries(enhanced_rendering_test PRIVATE openrac_renderer_vulkan)
+set_tests_properties(enhanced_rendering_off_vulkan PROPERTIES SKIP_RETURN_CODE 77
+  ENVIRONMENT "OPENRAC_ENHANCED=0;OPENRAC_VULKAN_VALIDATION=1")
+openrac_add_test_run(enhanced_rendering_vulkan enhanced_rendering --expect-build)
+set_tests_properties(enhanced_rendering_vulkan PROPERTIES SKIP_RETURN_CODE 77
+  ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
 
-openrac_add_test(bake_liquids SOURCES enhanced/tests/bake_liquids_test.cpp LIBS openrac_probe_scene)
+openrac_add_test(bake_liquids SOURCES polaris/enhanced/tests/bake_liquids_test.cpp LIBS openrac_probe_scene)
 set_property(TEST bake_liquids APPEND PROPERTY LABELS baker)
+openrac_add_test(baker_tool_pin SOURCES polaris/enhanced/tests/tools/baker_pin.cpp LIBS openrac_probe_scene)
+set_property(TEST baker_tool_pin APPEND PROPERTY LABELS baker)
 
 include(Fsr3)
 
-if(OPENRAC_TRACY AND OPENRAC_VULKAN)
+if(OPENRAC_TRACY)
   openrac_add_test(tracy_vulkan SOURCES tests/tracy_vulkan_test.cpp
     LIBS openrac_renderer openrac_platform openrac_renderer_vulkan)
   set_tests_properties(tracy_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+    "OPENRAC_VULKAN_VALIDATION=1")
   if(WIN32)
     set_property(TEST tracy_vulkan APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
   endif()
 endif()
 
-openrac_add_test(gameplay_rim SOURCES enhanced/tests/gameplay_rim_test.cpp
+openrac_add_test(gameplay_rim SOURCES polaris/enhanced/tests/gameplay_rim_test.cpp
   LIBS openrac_enhanced_viewer openrac_platform)
 set_tests_properties(gameplay_rim PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-  "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+  "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
 if(WIN32)
   set_property(TEST gameplay_rim APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
 endif()
 
-openrac_add_test(water_mesh SOURCES enhanced/tests/water_mesh_test.cpp LIBS openrac_enhanced_viewer)
+openrac_add_test(water_mesh SOURCES polaris/enhanced/tests/water_mesh_test.cpp LIBS openrac_enhanced_viewer)
+openrac_add_test(enhanced_renderer_pin SOURCES polaris/enhanced/tests/renderer_pin_test.cpp
+  LIBS openrac_enhanced_viewer)
 
 if(OPENRAC_PROBE_BAKER)
-  openrac_add_test(probe_depth_gpu SOURCES enhanced/tests/probe_depth_gpu_test.cpp
+  openrac_add_test(probe_depth_gpu SOURCES polaris/enhanced/tests/probe_depth_gpu_test.cpp
     INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
     LIBS openrac_probe_bake openrac_enhanced_viewer openrac_platform)
   set_tests_properties(probe_depth_gpu PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
   if(WIN32)
     set_property(TEST probe_depth_gpu APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
   endif()
-  openrac_add_test(probe_compression_gpu SOURCES enhanced/tests/probe_compression_gpu_test.cpp
+  openrac_add_test(probe_compression_gpu SOURCES polaris/enhanced/tests/probe_compression_gpu_test.cpp
     LIBS openrac_probe_bake openrac_enhanced_viewer openrac_platform)
   set_tests_properties(probe_compression_gpu PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
   if(WIN32)
     set_property(TEST probe_compression_gpu APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
   endif()
 endif()
 
 foreach(water_test IN ITEMS water_gpu water_runtime water_mesh_gpu wetness_gpu effect_material)
-  openrac_add_test(${water_test} SOURCES enhanced/tests/${water_test}_test.cpp
+  openrac_add_test(${water_test} SOURCES polaris/enhanced/tests/${water_test}_test.cpp
     INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_enhanced_viewer openrac_platform)
   set_tests_properties(${water_test} PROPERTIES SKIP_RETURN_CODE 77
-    ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+    ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
   if(WIN32)
     set_property(TEST ${water_test} APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
   endif()
-  if(OPENRAC_VULKAN)
-    target_compile_definitions(${water_test}_test PRIVATE OPENRAC_VULKAN=1)
-    target_link_libraries(${water_test}_test PRIVATE openrac_renderer_vulkan)
-  endif()
+  target_link_libraries(${water_test}_test PRIVATE openrac_renderer_vulkan)
 endforeach()
-add_test(NAME effect_material_ocean COMMAND effect_material_test --ocean-only)
-add_test(NAME effect_material_ocean_spectrum COMMAND effect_material_test --ocean-spectrum)
+openrac_add_test_run(effect_material_ocean effect_material --ocean-only)
+openrac_add_test_run(effect_material_ocean_spectrum effect_material --ocean-spectrum)
 set_tests_properties(effect_material_ocean effect_material_ocean_spectrum PROPERTIES SKIP_RETURN_CODE 77
-  ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+  ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
 if(WIN32)
   set_property(TEST effect_material_ocean effect_material_ocean_spectrum APPEND PROPERTY
     ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
 endif()
 target_sources(water_gpu_test PRIVATE
-  enhanced/tests/water_optics_gpu.cpp
-  enhanced/tests/water_foam_gpu.cpp
-  enhanced/tests/water_transmission_gpu.cpp
-  enhanced/tests/environment_gpu.cpp
-  enhanced/tests/water_sampling_gpu.cpp
-  enhanced/tests/water_window_gpu.cpp)
+  polaris/enhanced/tests/water_optics_gpu.cpp
+  polaris/enhanced/tests/water_foam_gpu.cpp
+  polaris/enhanced/tests/water_transmission_gpu.cpp
+  polaris/enhanced/tests/environment_gpu.cpp
+  polaris/enhanced/tests/water_sampling_gpu.cpp
+  polaris/enhanced/tests/water_window_gpu.cpp)
 add_test(NAME water_bake COMMAND "${Python3_EXECUTABLE}"
-  "${CMAKE_CURRENT_SOURCE_DIR}/enhanced/tools/water/test_bake_water.py")
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/enhanced/tools/water/test_bake_water.py")
 set_property(TEST water_bake APPEND PROPERTY LABELS baker)
 
-add_executable(water_host_test enhanced/tests/water_host_test.c game/rac1-ntsc/host/water.c
-  game/rac1/host/water.c game/rac1/host/water_surfaces.c)
-target_include_directories(water_host_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" enhanced/tests/water_host_stubs
-  game/rac1-ntsc/host game/common/include runtime/include)
-openrac_warnings(water_host_test)
-add_test(NAME water_host COMMAND water_host_test)
+openrac_add_c_test(water_host SOURCES polaris/enhanced/tests/water_host_test.c game/rac1/host/novalis_water.c
+  game/rac1/host/water.c game/rac1/host/water_surfaces.c
+  INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}" polaris/enhanced/tests/water_host_stubs game/rac1-ntsc/host
+  game/common/include runtime/include)
 
 # Optional AgX SDR prototype: reference colours and compatibility bypass.
-openrac_add_test(agx SOURCES enhanced/tests/agx_test.cpp LIBS openrac_renderer openrac_platform)
-set_tests_properties(agx PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "OPENRAC_GL_API=desktop;OPENRAC_ENHANCED=1")
-if(OPENRAC_VULKAN)
-  target_compile_definitions(agx_test PRIVATE OPENRAC_VULKAN=1)
-  target_link_libraries(agx_test PRIVATE openrac_renderer_vulkan)
-  add_test(NAME agx_vulkan COMMAND agx_test --expect-on)
-  set_tests_properties(agx_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_GL_API=vulkan;OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
-endif()
+openrac_add_test(agx SOURCES polaris/enhanced/tests/agx_test.cpp LIBS openrac_renderer openrac_platform)
+set_tests_properties(agx PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_ENHANCED=0;OPENRAC_VULKAN_VALIDATION=1")
+target_link_libraries(agx_test PRIVATE openrac_renderer_vulkan)
+openrac_add_test_run(agx_vulkan agx --expect-on)
+set_tests_properties(agx_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
 
 # Standard multi-resolution Gaussian bloom: compatibility bypass plus Vulkan spread test.
-openrac_add_test(bloom SOURCES enhanced/tests/bloom_test.cpp LIBS openrac_renderer openrac_platform)
+openrac_add_test(bloom SOURCES polaris/enhanced/tests/bloom_test.cpp
+  LIBS openrac_renderer openrac_renderer_world openrac_platform)
 set_tests_properties(bloom PROPERTIES SKIP_RETURN_CODE 77
-  ENVIRONMENT "OPENRAC_GL_API=desktop;OPENRAC_ENHANCED=1")
-if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
-  target_compile_definitions(bloom_test PRIVATE OPENRAC_VULKAN=1)
+  ENVIRONMENT "OPENRAC_ENHANCED=0;OPENRAC_VULKAN_VALIDATION=1")
+if(OPENRAC_ENHANCED_RENDERING)
   target_link_libraries(bloom_test PRIVATE openrac_renderer_vulkan)
-  add_test(NAME bloom_vulkan COMMAND bloom_test --expect-on)
+  openrac_add_test_run(bloom_vulkan bloom --expect-on)
   set_tests_properties(bloom_vulkan PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
-    "OPENRAC_GL_API=vulkan;OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
+    "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
 endif()
 
 # Unified camera-medium transport, plus explicit compatibility fallback.
-openrac_add_test(atmosphere SOURCES enhanced/tests/atmosphere_test.cpp
+openrac_add_test(atmosphere SOURCES polaris/enhanced/tests/atmosphere_test.cpp
   LIBS openrac_enhanced_viewer openrac_platform)
 target_include_directories(atmosphere_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-if(OPENRAC_VULKAN)
-  target_compile_definitions(atmosphere_test PRIVATE OPENRAC_VULKAN=1)
-endif()
 set_tests_properties(atmosphere PROPERTIES SKIP_RETURN_CODE 77
-  ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
-add_test(NAME atmosphere_off COMMAND atmosphere_test)
+  ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
+openrac_add_test_run(atmosphere_off atmosphere)
 set_tests_properties(atmosphere_off PROPERTIES SKIP_RETURN_CODE 77
-  ENVIRONMENT "OPENRAC_ENHANCED=0;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+  ENVIRONMENT "OPENRAC_ENHANCED=0;OPENRAC_VULKAN_VALIDATION=1")
 
-if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)
-  openrac_add_test(atmosphere_precision SOURCES enhanced/tests/atmosphere_precision_test.cpp
+if(OPENRAC_ENHANCED_RENDERING)
+  openrac_add_test(atmosphere_precision SOURCES polaris/enhanced/tests/atmosphere_precision_test.cpp
     LIBS openrac_enhanced_viewer openrac_platform openrac_renderer_vulkan)
   target_include_directories(atmosphere_precision_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-  target_compile_definitions(atmosphere_precision_test PRIVATE OPENRAC_VULKAN=1)
   set_tests_properties(atmosphere_precision PROPERTIES SKIP_RETURN_CODE 77
-    ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_GL_API=vulkan;OPENRAC_VULKAN_VALIDATION=1")
+    ENVIRONMENT "OPENRAC_ENHANCED=1;OPENRAC_VULKAN_VALIDATION=1")
 endif()
-
-# Native GL feature variants preserve logical uniforms across independent linked programs.
-openrac_add_test(gl_shader_variants LIBS openrac_renderer_world openrac_renderer openrac_platform)
-set_tests_properties(gl_shader_variants PROPERTIES SKIP_RETURN_CODE 77 LABELS "gpu"
-                    RESOURCE_LOCK "openrac_gpu")
-add_test(NAME gl_shader_variants_es COMMAND gl_shader_variants_test)
-set_tests_properties(gl_shader_variants_es PROPERTIES SKIP_RETURN_CODE 77 LABELS "gpu"
-                    RESOURCE_LOCK "openrac_gpu" ENVIRONMENT "OPENRAC_GL_API=es")
 
 include(ShaderSources)
-if(SWITCH AND OPENRAC_SWITCH_VULKAN)
-  add_executable(openrac-switch-vulkan-probe platform/switch/vulkan_probe.cpp)
-  target_link_libraries(openrac-switch-vulkan-probe PRIVATE openrac_platform openrac_renderer)
-  set(probe_nacp "${CMAKE_CURRENT_BINARY_DIR}/openrac-switch-vulkan-probe.nacp")
-  nx_generate_nacp(OUTPUT "${probe_nacp}" NAME "OpenRAC Vulkan hardware test"
-    AUTHOR "OpenRAC contributors" VERSION "${OPENRAC_NX_VERSION}")
-  nx_create_nro(openrac-switch-vulkan-probe NACP "${probe_nacp}")
-endif()

@@ -21,8 +21,8 @@
 #include "platform/switch/launcher_ui.h"
 #include "platform/switch/overlay_stats.h"
 #include "platform/switch/paths.h"
-#include "scene/disc_cache.h"
-#include "scene/disc_import.h"
+#include "polaris/features/scene/disc_cache.h"
+#include "polaris/features/scene/disc_import.h"
 #include "settings.h"
 
 namespace {
@@ -510,7 +510,7 @@ std::vector<Item> page_items(Page page, PadState& pad) {
     switch (page) {
         case Page::Display:
             list({Row::Aspect, Row::Hud, Row::Resolution, Row::HandheldResolution, Row::DockedResolution, Row::Msaa,
-                  Row::TextureFilter, Row::Anisotropy, Row::DrawDistance, Row::VSync, Row::FrameRate, Row::FrameCap, Row::SteadyFrames,
+                  Row::TextureFilter, Row::Anisotropy, Row::DrawDistance, Row::VSync, Row::FrameRate, Row::FrameCap,
                   Row::FrameCounter});
             break;
         case Page::Audio: list({Row::MasterVolume, Row::MusicVolume, Row::SoundVolume, Row::Playback}); break;

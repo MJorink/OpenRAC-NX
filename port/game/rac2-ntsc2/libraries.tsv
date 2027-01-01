@@ -1,4 +1,4 @@
-# This release's copy of port/game/rac2-ntsc/libraries.tsv, written by port/tools/hostgen/release_carry.py:
+# This release's copy of port/game/rac2-ntsc/libraries.tsv, written by port/trespasser/translator/match/release_carry.py:
 # the same rows by this release's names (release_carry.json says how each was paired); do not edit.
 # The primary's notes follow.
 # The libraries Ratchet & Clank: Going Commando (NTSC-U) calls, by entry point, and what the port
@@ -12,6 +12,7 @@
 #
 # symbol	library	name	port	notes	signature (optional)
 func_L08_004201E0	vehicle	MiningVehicleUpdate	wrap	Optional GH reverse correction scoped to this vehicle's thrust calculation; original when disabled (host/gh_fixes.c).
+func_L02_003FB1B0	arena	UpdateArenaController	wrap	Maktar's arena controller: with fix_arena_boss_release on, a lost attempt lets go of the round's boss as the Gauntlet's loss does, so the next attempt shows no old boss bar and the camera does not turn to it (host/arena_boss.c)	void (gaddr)
 func_002838D0	math	MiningThrustScale	wrap	Keep other vector scales unchanged; the mining update's second thrust scale uses the acceleration magnitude with the fix on.
 func_00283670	math	VectorSum	wrap	Four lanes at a time, the same bits (host/vector_math.c); the game's C near the top of the floats' range.
 func_002836E0	math	VectorScaled	wrap	Four lanes at a time, the same bits (host/vector_math.c); the game's C near the top of the floats' range.
@@ -145,6 +146,15 @@ func_0011F5E0	kernel	DIntr	host	same instructions as rac1-pal's
 func_0011F628	kernel	EIntr	host	same instructions as rac1-pal's
 func_0011FC48	libgcc	__main	host	the host runs no global constructors for the game: it has none
 func_001234F0	libgcc	__extendsfdf2	host	same instructions as rac1-pal's
+func_00122A40	libgcc	__adddf3	host	libgcc's soft-float double (dp-bit), done in host doubles: the game's own copy compiled from C gave 0 for products and differences (19 x 0.75 was 0), so the Ship Help strip's icons were drawn with alpha 0
+func_00122A98	libgcc	__subdf3	host	libgcc's soft-float double (dp-bit), done in host doubles: the game's own copy compiled from C gave 0 for products and differences (19 x 0.75 was 0), so the Ship Help strip's icons were drawn with alpha 0
+func_00122B00	libgcc	__muldf3	host	libgcc's soft-float double (dp-bit), done in host doubles: the game's own copy compiled from C gave 0 for products and differences (19 x 0.75 was 0), so the Ship Help strip's icons were drawn with alpha 0
+func_00122DA8	libgcc	__divdf3	host	libgcc's soft-float double (dp-bit), done in host doubles: the game's own copy compiled from C gave 0 for products and differences (19 x 0.75 was 0), so the Ship Help strip's icons were drawn with alpha 0
+func_00123028	libgcc	__cmpdf2	host	libgcc's soft-float double (dp-bit), done in host doubles: the game's own copy compiled from C gave 0 for products and differences (19 x 0.75 was 0), so the Ship Help strip's icons were drawn with alpha 0
+func_00123078	libgcc	__floatsidf	host	libgcc's soft-float double (dp-bit), done in host doubles: the game's own copy compiled from C gave 0 for products and differences (19 x 0.75 was 0), so the Ship Help strip's icons were drawn with alpha 0
+func_00123130	libgcc	__fixdfsi	host	libgcc's soft-float double (dp-bit), done in host doubles: the game's own copy compiled from C gave 0 for products and differences (19 x 0.75 was 0), so the Ship Help strip's icons were drawn with alpha 0
+func_001231C8	libgcc	__fixunsdfsi	host	libgcc's soft-float double (dp-bit), done in host doubles: the game's own copy compiled from C gave 0 for products and differences (19 x 0.75 was 0), so the Ship Help strip's icons were drawn with alpha 0
+func_00123298	libgcc	__truncdfsf2	host	libgcc's soft-float double (dp-bit), done in host doubles: the game's own copy compiled from C gave 0 for products and differences (19 x 0.75 was 0), so the Ship Help strip's icons were drawn with alpha 0
 func_00124B88	cdvd	sceCdSync	host	same instructions as rac1-pal's
 func_00125588	cdvd	sceCdGetError	host	same instructions as rac1-pal's and rac4's
 func_00125620	cdvd	sceCdBreak	host	same instructions as rac1-pal's and rac4's
@@ -188,16 +198,16 @@ func_002B9518	pad	poll_pad_device_state	host	the profiles and the report a poll 
 # polynomial on VU0 is the console's, and the same on every host.
 func_00131A98	scf	sceScfGetLocalTimefromRTC	host	same instructions as rac1-pal's and rac4's
 func_00132028	989snd	snd_Pump	host	symbol_addrs.txt snd_Pump: the callbacks of the requests answered, the disc read's end (the common snd_FlushSoundCommands), then the requests taken sent (lib/snd.c)
-func_00132A10	989snd	snd_PlaySoundVolPanPMPB_CB	host	the decompilation's snd_send_cmd11_six_values_callback: a sound played, its handle told to the callback at the next pump (lib/snd.c)
-func_00132BC0	989snd	snd_SetSoundParams_CB	host	the decompilation's snd_send_cmd21_callback: a sound's volume, pan and pitch set, its handle (0 once ended) told to the callback at the next pump (lib/snd.c)
-func_00132978	989snd	rac2SndMixerMode	host	the decompilation's snd_send_cmd_0d: the IOP mixer's mode, which the native mixer has no equivalent of; taken as a request with nothing to do (host/sound.c)	void (int, int)
-func_00133710	989snd	rac2SndSetReverbEx	host	the decompilation's snd_send_cmd50_five_values: snd_SetReverbEx(core, type, depth, delay, feedback) (func_002E5898), the native reverb's effect, taken when the request is sent (host/sound.c)	void (int, int, int, int, int)
-func_001328C0	989snd	rac2SndEffectSettings	host	the decompilation's snd_send_cmd96_with_settings: a block of the IOP mixer's settings, likewise (host/sound.c)	void (int, void *)
-func_001329B0	989snd	rac2SndVoiceRange	host	the decompilation's snd_send_cmd78: the IOP's voice ranges, likewise (host/sound.c)	void (int, int, int)
+func_00132A10	989snd	snd_PlaySoundVolPanPMPB_CB	host	the decompilation's snd_play_sound_vol_pan_pmpb: a sound played, its handle told to the callback at the next pump (lib/snd.c)
+func_00132BC0	989snd	snd_SetSoundParams_CB	host	the decompilation's snd_set_sound_params_cb: a sound's volume, pan and pitch set, its handle (0 once ended) told to the callback at the next pump (lib/snd.c)
+func_00132978	989snd	rac2SndMixerMode	host	the decompilation's snd_set_mixer_mode: the IOP mixer's mode, which the native mixer has no equivalent of; taken as a request with nothing to do (host/sound.c)	void (int, int)
+func_00133710	989snd	rac2SndSetReverbEx	host	the decompilation's snd_set_reverb_ex: snd_SetReverbEx(core, type, depth, delay, feedback) (func_002E5898), the native reverb's effect, taken when the request is sent (host/sound.c)	void (int, int, int, int, int)
+func_001328C0	989snd	rac2SndEffectSettings	host	the decompilation's snd_send_cmd96_with_settings: one of the library's duckers, by which the messages turn music and effects down (host/sound.c)	void (int, void *)
+func_001329B0	989snd	rac2SndVoiceRange	host	the decompilation's snd_SetGroupVoiceRange: the IOP's voice ranges, likewise (host/sound.c)	void (int, int, int)
 func_001337F0	989snd	rac2SndMovie4A	host	the decompilation's snd_send_cmd4a: a synchronous request of the movie's sound, which the movie player plays itself; nothing to do once the callbacks out have run (host/sound.c)	int (void)
 func_00133820	989snd	rac2SndMovie4B	host	the decompilation's snd_send_cmd4b: likewise (host/sound.c)	int (void)
-func_00133850	989snd	rac2SndMovie3B	host	the decompilation's snd_send_cmd3b: likewise (host/sound.c)	int (int, int, int, int, int, int)
-func_001338C8	989snd	rac2SndMovie3C	host	the decompilation's snd_send_cmd3c: likewise (host/sound.c)	void (void)
+func_00133850	989snd	rac2SndMovie3B	host	the decompilation's snd_init_movie_sound: likewise (host/sound.c)	int (int, int, int, int, int, int)
+func_001338C8	989snd	rac2SndMovie3C	host	the decompilation's snd_close_movie_sound: likewise (host/sound.c)	void (void)
 func_00131DE8	989snd	rac2SndStartSoundSystem	host	snd_StartSoundSystem: the two sound servers' binds left out, its first request's wait kept (host/sound.c)	int (int)
 func_00133250	989snd	snd_InitVAGStreamingEx	host	same opening as rac4's
 func_001334B8	989snd	snd_StreamSafeCdRead	host	same opening as rac4's: sector, count, destination
@@ -206,9 +216,11 @@ func_00133640	989snd	snd_StreamSafeCdBreak	host	symbol_addrs.txt CdStopRead; que
 func_00133688	989snd	snd_StreamSafeCdGetError	host	symbol_addrs.txt CdGetLoadStatus; the stream's error, else sceCdGetError (0x00125588)
 func_001336D0	989snd	snd_StreamSafeCdCallback	host	same opening as rac4's; installs the callback or forwards to sceCdCallback (0x001245D0); catalogue place 0x001336C0
 func_0027BEB8	graphics	StartFrameList	wrap	the frame's first packets: a picture written straight to the frame buffer is drawn after them (host/picture.c)
-func_00276208	collision	CollLine	wrap	CollLine (hand-written): its gather of the cells a line crosses bounded to the scratchpad's 16 KB (host/coll_line.c)	int (int, int, int, int, int)
+func_00276208	collision	CollLine	wrap	CollLine (hand-written): its gather of the cells a line crosses bounded to the scratchpad's 16 KB (host/coll_line.c); under the camera's water probe a hit on a solid moby is no water (host/camera_water.c)	int (int, int, int, int, int)
+func_00271E98	camera	cam_update_grounded	wrap	whether the camera's eye is under water: with fix_camera_water on, a solid moby whose triangles read as water does not count (host/camera_water.c)	void (void)
 func_002ED9C8	graphics	ShipGlassDraw	wrap	the ship's cockpit glass, drawn as world quads: gives them ids so that a frame between ticks moves them with the hull (host/ship_glass.c)
 func_L15_0043A2D8	graphics	GornMistDraw	wrap	Gorn's mist, four grey world quads 0.5 units in front of the camera: gives them ids so that a frame between ticks moves them with the camera (host/gorn_mist.c)
+func_00277F58	collision	CollProcessHit	wrap	a blast, told to the effects on the sound (host/blast_sound.c); gameplay unchanged
 func_00131CB8	boot	ParseBin	wrap	copies a level's program in: from then on, level code addresses mean that level's (host/level.c)
 func_0029E308	game	WadDecompress	host	the WAD decompressor (hand-written assembly): its result, the bytes written, is what the level loader sizes the moby area from	int (int, int)
 # The sound library's wrappers each send one command, the same number as in Ratchet & Clank's.
@@ -243,8 +255,12 @@ func_0027FCB0	draw	FontPrintScaled	wrap	func_0027F2A8 at a scale, with float pos
 func_00337128	draw	GuiSpriteElementDraw	wrap	a GUI sprite element (the menus' frames, icons and highlights): its box is recorded for the mouse (host/ui2d.c)
 func_0027E698	draw	DrawGlyphQuad	wrap	the 2D layer's textured quad: drawn natively (host/ui2d.c)
 func_0027E820	draw	DrawTexturedQuad2d	wrap	the 2D layer's quad with float corners: a glyph drawn natively (host/ui2d.c)
+func_L00_003A1E28	hud	VisibombStatic	wrap	The Visibomb's signal-loss tiles cover the whole picture (host/hud.c)	void (gaddr)
+func_L17_003A5BF8	hud	VisibombStaticSmolg	wrap	Smolg's own copy of the Visibomb's signal-loss tiles: they cover the whole picture (host/hud.c)	void (gaddr)
 func_0034F240	hud	DrawHudWidgets	wrap	the HUD's widgets (weapon, ammunition, health, bolts): with "HUD: Edges" two markers have the window draw them out at the sides of a wider picture (host/hud.c)
 func_0034BA50	hud	DrawHudPanel	wrap	the top middle panel: with "HUD: Edges" it stays in the middle (host/hud.c)
+func_003017F8	hud	SpriteDraw2	wrap	a sprite scaled on each axis: a ship level's panel in the top middle stays there with "HUD: Edges" (host/hud.c)	void (gaddr, int, float, float, float, float, float)
+func_00339F98	hud	MessageBoxDraw	wrap	the HUD's message box: with "HUD: Edges" it is not stretched with a ship level's HUD (host/hud.c)	void (gaddr)
 func_L05_0041F478	hud	ShipHud5	wrap	the ship level's own HUD, a callback of func_0029B758: with "HUD: Edges" two markers have the window draw it out at the sides of a wider picture (host/hud.c)	int (void)
 func_L10_00422CA8	hud	ShipHud10	wrap	the ship level's own HUD, a callback of func_0029B758: with "HUD: Edges" two markers have the window draw it out at the sides of a wider picture (host/hud.c)	int (void)
 func_L15_0042F6D0	hud	ShipHud15	wrap	the ship level's own HUD, a callback of func_0029B758: with "HUD: Edges" two markers have the window draw it out at the sides of a wider picture (host/hud.c)	int (void)
@@ -262,6 +278,7 @@ func_0028F0D0	hud	HudSprite	wrap	a HUD texture as a sprite: drawn natively (host
 func_0028F540	hud	HudBarSprite	wrap	a HUD texture as a sprite, a texel a pixel: drawn natively (host/ui2d.c)
 func_0028F700	hud	HudSpriteFine	wrap	a HUD texture as a sprite, in 16ths of a pixel: drawn natively (host/ui2d.c)
 func_0028F8E0	hud	HudSpriteColour	wrap	func_0028EE98 in a colour: drawn natively (host/ui2d.c)
+func_00296498	draw	compose_bitmap_from_mask	wrap	the map's picture of the gray map and the yellow one: both are handed to the window first, so a texture pack dumps and replaces those two, not each explored map (host/map_picture.c)
 func_00296810	draw	DrawMapOverlay	wrap	the map: with the Mapper, v2.00's crystal and moonstone markers are drawn after it (host/map_markers.c)
 func_0028FAE0	hud	HudTextureSprite	wrap	a sprite of a given texture: drawn natively (host/ui2d.c)
 func_0028FC78	hud	HudRotatedSprite	wrap	a rotated sprite: drawn natively (host/ui2d.c)
@@ -278,6 +295,7 @@ func_0027EFA0	draw	DrawRingSegment	wrap	a ring's segment, a colour a corner and 
 func_0027E4D0	draw	DrawFlatBox	wrap	a box of flat colour (the pages' frames): drawn natively (host/ui2d.c)
 func_003144C8	moby	NanotechBallUpdate	wrap	the nanotech cluster's update: its sphere test runs against the picture's sides (host/wide_view.c)
 func_L04_003C4F80	moby	ParticleEmitter760	wrap	the fire emitter of Barlow and Grelbin (class 760): its sphere test runs against the picture's sides with fix_wide_moby_effects (host/wide_view.c)
+func_L04_003A33D0	moby	RippleUpdatePools	wrap	the rippling pools' update: its sphere test runs against the picture's sides with fix_wide_liquids (host/wide_view.c)
 func_002A7AA8	moby	SetDeathBits	wrap	a moby's death recorded: for an enemy's copy (host/enemy_copies.c) the marks it leaves on its original's save id are put back
 func_L00_003012A0	level	LoadLevelData	wrap	the level's gameplay file read for the mods' enemy copies as the game has laid the level out from it (host/enemy_copies.c)
 func_L00_003ACE00	weapon	ProjectileSpawnTargeted	wrap	the Minirocket Tube's homing rocket made (class 1498): the hero's noted for the mods, and made again for them (host/weapon_shots.c)
@@ -291,11 +309,12 @@ func_L00_00399C40	weapon	DecoyCreateProjectile	wrap	the Decoy Glove's decoy made
 func_L00_00389078	weapon	MiniturretSpawnShot	wrap	the Miniturret Glove's turret made (class 4966): the hero's noted for the mods, and made again for them (host/weapon_shots.c)
 func_L00_0032E290	moby	UpdateLiveMobys	wrap	the moby loop, as the game's, with the mods' gate around each update, their statuses (frozen, slowed) and the moby that runs now for the weapons' looks (host/weapon_shots.c)
 func_0029FE08	moby	CreateMoby	wrap	a moby made: one a weapon's shot or gun makes in its update takes the weapon's look (host/weapon_shots.c)
-func_002B9F50	effect	PartAlloc	wrap	a particle made: one a weapon's shot or gun makes in its update takes the weapon's look (host/weapon_shots.c)
+func_002B9F50	effect	PartAlloc	wrap	a particle made: noted, so the frames between ticks move it from its own last place (host/particle_ids.c); one a weapon's shot or gun makes in its update takes the weapon's look (host/weapon_shots.c)
 func_002B03E8	target	SelectBestTargetInCone	wrap	the game's target pick (SelectBestTargetInCone): for the weapons a mod asked (weapon_ignore_culling) it takes the enemies in sight not drawn last frame too, and opens the drones' camera cone (host/weapon_culling.c)
 func_L00_003C51D8	weapon	TeslaBarrierUpdate	wrap	the Shield Charger's and Tesla Barrier's update (classes 2652, 4498): for a mod that asked (weapon_ignore_culling, item 45) its shield and arcs take the enemies in the hero's sight not drawn last frame too (host/weapon_culling.c)
 func_L00_00393960	weapon	TeslaClawUpdate	wrap	the Tesla Claw's update (class 177): for a mod that asked (weapon_ignore_culling, item 18) it keeps a held target in the hero's sight that was not drawn last frame (host/weapon_culling.c)
 func_L00_004264A8	camera	FollowCameraReadStick	wrap	the follow camera's stick read: notes the camera, for the picture's late camera latch (host/camera_latch.c)
+func_L00_00311A80	draw	offset_moby_class_point_pairs	wrap	a class's texture scroll (offset_moby_class_point_pairs, the same code as Ratchet & Clank's: Tabora's waterfall and a few others): the game's code, with the class's first ST pair noted before and after, so the picture scrolls the class's model as the game scrolls its data (host/class_scroll.c)	void (unsigned int, int, int)
 func_L00_00427BF8	camera	AlignedCameraUpdate	wrap	the first-person camera's turn by the stick: then the mouse's own turn (host/camera_latch.c)
 func_002E5720	sound	ResetSoundState	wrap	the sound's reset, which gives the mixer the Sound page's values: the remembered ones go in first (host/options.c)
 func_0027F0A8	draw	DrawShadedBox	wrap	a box shaded from left to right, untextured: drawn natively (host/ui2d.c)
@@ -321,7 +340,7 @@ func_L00_002D42D0	moby	Weapon_TakeAmmo	hook	Takes rounds of a weapon's ammo (ite
 func_002A7AA8	moby	Moby_RecordDeath	hook	A moby's death recorded: its experience, the bestiary and its bolt drop (the moby's s16 at +0xB4); crates call it too. A hook point for mods, under the port's own wrap (SetDeathBits): the mod's replacement or the game's C runs where the wrap calls the game's.
 func_L00_00304660	level	Level_Load	hook	Loads a level (new, or resumed after a death); it calls the gameplay file's loader. A hook point for mods; the game's C with none.
 func_L00_002B42C0	player	Hero_ApproachSpeed	hook	Eases the hero's speed (+0x1B4) toward his target speed (+0x1B0) each tick; rac1's approach_speed. A hook point for mods; the game's C with none.
-func_L00_002A6DD0	player	Hero_Update	hook	The hero's whole update each tick in levels 0, 2, 5, 6, 10, 14, 15, 22-26 and 30 (hero_l00_update_frame_2). Hook point rac2.player.update (one point for all copies); the game's C with none.
+func_L00_002A6DD0	player	Hero_Update	hook	The hero's whole update each tick in levels 0, 2, 5, 6, 10, 14, 15, 22-26 and 30 (hero_update_frame_2_l00). Hook point rac2.player.update (one point for all copies); the game's C with none.
 func_L01_002A8D48	player	Hero_Update	hook	The hero's whole update each tick in levels 1, 4, 7, 8, 9 and 19 (game_update_frame). Hook point rac2.player.update (one point for all copies); the game's C with none.
 func_L03_002AD640	player	Hero_Update	hook	The hero's whole update each tick in levels 3, 11, 12, 13, 16, 17, 18 and 20 (level_update_frame). Hook point rac2.player.update (one point for all copies); the game's C with none.
 func_L00_002D61D0	player	Hero_NanotechSteps	hook	Adds the nanotech levels' steps of health to *total; the recount of the most health each tick adds the boosts after it (the HUD's experience bar calls it too, ignoring total). A hook point for mods; the game's C with none.
@@ -407,11 +426,22 @@ func_00120748	libgcc	rac2SjpopnthrowTail	host	a fragment of __sjpopnthrow, enter
 func_00120FA4	libgcc	rac2ThrowLanding	host	a fragment of __throw (00120F00-unwind.c), entered only from its assembly (host/handasm_libgcc_unwind.c)	void (void)
 func_0012118C	libgcc	rac2RethrowLanding	host	a fragment of __rethrow (001210E0-unwind.c), entered only from its assembly (host/handasm_libgcc_unwind.c)	void (void)
 func_00130004	mpeg	rac2DecodeFrameTail	host	a fragment of func_0012FEC0 (its epilogue), entered only from its assembly (host/handasm_libgcc_unwind.c)	void (void)
+func_003294F0	weapons	ThermanatorBallHit	wrap	the Thermanator's ball hits something: the sparks it then throws get the usual gravity, which the game never sets (host/ball_sparks.c)	int (gaddr, gaddr)
+func_002FD068	render	VU1_initChain	wrap	the game starts its display list over: what was recorded for the one it throws away goes with it (host/render.c)	void (void)
 func_L00_00404C18	moby	sheep_spawn_from_object	wrap	the Sheepinator: a moby it already turned is not turned again, which deleted Joba arena fighters (host/sheep_once.c)
 func_L00_00409CF0	moby	dark_sheep_spawn_from_object	wrap	the Sheepinator: a moby it already turned is not turned again, which deleted Joba arena fighters (host/sheep_once.c)
-func_002821C0	gfx	DrawEffectStrip	wrap	part_draw_glint_effect: a level's water and sea sheets as native strip records, with the state the draw callback set (host/strips.c); the game's packet when that state is not proven.
-func_002FD3F0	gfx	AddGSRegister	wrap	VU1_addGSregister: its TEX0, TEX1, CLAMP, ALPHA and TEST sets kept as native values for the strips (host/strips.c).
-func_00280CE0	gfx	QueueVuState	wrap	font_queue_vu_state: the view's fog line kept for the strips (host/strips.c).
+func_L08_003F82B0	moby	tabora_progress_update	wrap	the Tabora controller: before the stage's wrench upgrade, a hero who arrives below the desert is not sent to its spawn point over the mines, where he fell without end (host/tabora_arrival.c)
+func_002821C0	gfx	DrawEffectStrip	wrap	part_draw_glint_effect: a strip of the levels' water, sea sheets, glints and beams, recorded with the state it is drawn in (host/strips.c).
+func_L04_00330B84	gfx	RippleEmitSubBlock	wrap	ripple_emit_sub_block: a tile of a rippling pool, recorded (host/strips.c).	void(int entry,int first)
+func_L04_003A35E8	gfx	RippleDrawPools	wrap	the rippling pools' draw: sends each pool's settings between its tiles, followed for the strips (host/strips.c).	void(gaddr pools,int count)
+func_002FD3F0	gfx	AddGSRegister	wrap	VU1_addGSregister: the settings kept for the 2D layer and the strips (host/strips.c).
+func_00285970	gfx	PutDrawBufferSmall	wrap	the small buffer's draw environment: its own C runs, and the settings it sent are kept for the 2D layer's quads (host/draw_settings.c)	void (void)
+func_002FD2A0	gfx	VU1_addDataRef	wrap	a table of the game's own sent through the list: its own C runs, and the settings it sent are kept for the 2D layer's quads (host/draw_settings.c)	void (unsigned int, unsigned int)
+func_002FD4B0	gfx	gfx_set_scissor_clamped	wrap	the columns and lines drawn: its own C runs, and the settings it sent are kept for the 2D layer's quads (host/draw_settings.c)	void (int, int, int, int)
+func_002FD5D8	gfx	gfx_append_vu1_preset_a	wrap	a table of draw settings: its own C runs, and the settings it sent are kept for the 2D layer's quads (host/draw_settings.c)	void (void)
+func_002FD638	gfx	gfx_append_vu1_preset_b	wrap	a table of draw settings: its own C runs, and the settings it sent are kept for the 2D layer's quads (host/draw_settings.c)	void (void)
+func_002FD698	gfx	gfx_append_vu1_preset_c	wrap	a table of draw settings: its own C runs, and the settings it sent are kept for the 2D layer's quads (host/draw_settings.c)	void (void)
+func_00280CE0	gfx	QueueVuState	wrap	font_queue_vu_state: the strip program's view, kept for the strips (host/strips.c).
 func_002B1C20	collectibles	PlatinumBolts_CountTotal	hook	Counts the platinum bolts recorded in the save. A replacement can return received currency independently of physical pickups.
 func_L00_002D6258	hero	Hero_UpdateCollectionProgress	hook	Recounts nanotech and weapon collection progress from inventory; mods can separate pickup flags from received ownership.
 func_0029BB90	save	Save_Serialize	hook	Serializes live game state to the save packet at output. Inventory substitutions made by a mod must be restored before calling the original.
@@ -427,14 +457,50 @@ func_L13_0041E1E8	moby	Moby_BoldanCutscene_Update	hook	Updates the Boldan cutsce
 func_L13_00407D60	moby	Moby_BoldanClock_Update	hook	Updates Boldan's clock tower: sets its hands from the console's clock and, once a second of its time, shows the Nanotech Upgrade (the moby at its pvars +0x28, class 0x11C4) on an even hour of the twelve-hour dial and hides it on an odd one.
 func_L18_00441160	moby	Moby_HypnomaticPart_Update	hook	Updates the Hypnomatic part pickup on Damosel.
 func_003342A8	moby	Moby_ItemRewardTrigger_Update	hook	Updates a reward trigger (item_reward_trigger_update): the scene of a story or reward spot on any level. It waits for the hero in its region, plays its scenes, then puts its planet on the ship's map (Planet_Unlock) and marks its moby group done. At its first update it deletes itself, unplayed, when its planet is on the map already (the byte at 0x1A7BC8 + planet, NTSC-U v1.01) or its group is done, so a replacement can show it another state of the map around the original.
+func_L04_0040B710	race	Race_Win	hook	Counts a hoverbike race won (race_increment_course_win_count; Barlow's and Joba's race controllers share it): adds one to course's win count, the byte g_game_flag_table[0x4D + course] on Barlow (level 4) or [0x57 + course] on Joba (level 11), courses 0 to 4. The controller calls it as the hero crosses the line first, then pays the course's prize for that count (its third at most) and saves.
+func_L02_003FE240	arena	Arena_MaktarWin	hook	Counts a Megacorp Games challenge won on Maktar Nebula (scene_start_count_views): moby is the arena controller, challenge its number (0 to 13). The first win of challenge 0 plays its scene (the Electrolyzer's); any other win pays its prize (Arena_Prize) and plays a cheer. Then it adds one to the challenge's win count, the byte of g_game_flag_table that arena_get_challenge_save_index gives (0x31 to 0x3B and 0x91 to 0x93), and saves.
+func_L11_00444008	arena	Arena_JobaWin	hook	Counts a challenge won in Joba's arena (arena_start_challenge_result_scene): moby is the arena controller, challenge its number. The first win of challenge 0 or 1 plays its scene (the Gravity Boots', the Infiltrator's); any other win pays its prize (Arena_Prize). Challenge 10's win also sets a once-only flag and plays a jingle. Then it adds one to the challenge's win count, the byte of g_game_flag_table that arena_get_challenge_flag_index gives (61 to 72, and 75), and saves.
+func_L08_003D55E8	moby	Moby_CrystalPickup_Update	hook	Updates a crystal (class 2458, raritanium_pickup_update): Tabora's crystals and Grelbin's moon crystals, one function in both levels. It waits for the hero's harvester, is pulled in and drains; as it runs out it adds one to the crystal count (the word after the bolts, 0x1A79FC on NTSC-U v1.01, which Slim Cognito's ship upgrades spend: ShipVendor_Buy) and marks itself taken (its nibble of g_moby_kill_counts, by its id at +0xB2, for the level), then deletes itself. A taken crystal deletes itself as it loads.
+func_L00_00375270	vendor	ModVendor_Buy	hook	Slim Cognito's weapon-mod purchase dialog, once a frame while it is up (UpdateItemPurchaseConfirmation: shop_dispatch_purchase_confirm's mode 1; every level's copy). answer: the address of its i32 answer. Its state is g_vendorUi +0x84 and its row the one under the cursor (+0x80), whose kind (0 to 2), weapon (an item id) and price in platinum bolts are the words at +0x140, +0x144 and +0x148 of g_vendorUi plus 16 a row. 1 opens it, 2 waits for Cross or Triangle, 3 sets the answer: 1 when the platinum bolts pay the price and the weapon has not that mod. At 4 with answer 1 it buys: takes the price, sets the mod's bit (1 << kind * 2) and then its next bit in the weapon's mod byte (the byte at 0x1A7A80 + weapon, NTSC-U v1.01) and rebuilds the list.
+func_L00_00375670	vendor	ShipVendor_Buy	hook	Slim Cognito's ship-upgrade purchase dialog, once a frame while it is up (UpdatePurchaseConfirmationDialog: shop_dispatch_purchase_confirm's mode 2; every level's copy). answer: the address of its i32 answer; the second word is not read. Its state is g_vendorUi +0x84 and its row the one under the cursor (+0x80). 1 opens it, 2 waits for Cross (answer 1) or Triangle (answer 0), then 3 buys with answer 1 and enough crystals (the word after the bolts, which Moby_CrystalPickup_Update counts): takes the row's price, marks its upgrade owned (word 6 of its row, one of 15, of the table the list is built from) and rebuilds the list.
 func_002A7930	combat	Moby_CountKill	hook	Records a kill or event and grants its rewards. A replacement can adjust reward state around the original call.
 func_002D02A0	menu	Menu_Extras	hook	Processes the extras menu and returns its menu result.
 func_002859E0	graphics	gfx_build_screen_sprite_packet	wrap	the off-screen panel a pause-menu panel drawn through the panel path (page panels without flag bit 1) or a cutscene's object preview renders into (neither reached in the Ship Shack, the pause pages, or flight: see docs/port/FRAME_RECORDER.md 3.3): its own C runs, and the recorder is told a panel opens at the list cursor the packets begin at (host/render_panel.c, docs/port/FRAME_RECORDER.md section 3.3)	void (int, int, int, int)
 func_00285858	graphics	gfx_append_draw_list_header	wrap	puts the screen back after an off-screen panel (the pause panels, the object preview): the recorder is told the panel closes at the list cursor here (host/render_panel.c)	void (void)
+func_0027A138	graphics	gfx_project_world_point_to_screen	wrap	a world point put on the screen by the game's own camera (the target ring, the lens flare, marks over the world): moved from the screen's middle as much as the player's Field of View zooms the drawn world, so a mark stays on what it marks (host/screen_project.c)	void (gaddr, gaddr)
+func_002725F0	graphics	DrawLensFlare	wrap	the sun's lens flare discs: unclipped (openrac_frame_unclipped), so the ghosts past the 4:3 middle keep their place and go out to a wider picture's sides instead of being cut at the 4:3 edge (host/hud.c)	void (void)
+func_L00_003842F8	graphics	DrawLevelLensFlare	wrap	the sun's lens flare of Aranos, Siberius and the Aranos prison, a level's own routine: unclipped as DrawLensFlare is (host/hud.c)	void (gaddr)
+func_L04_004244C8	graphics	DrawBarlowLensFlare	wrap	the sun's lens flare of Barlow, a level's own routine: unclipped as DrawLensFlare is (host/hud.c)	void (gaddr)
+func_L08_003F8F78	graphics	DrawTaboraLensFlare	wrap	the sun's lens flare of Tabora, a level's own routine: unclipped as DrawLensFlare is (host/hud.c)	void (gaddr)
+func_L02_00401A20	graphics	MaktarArenaWipe	wrap	the door that opens Maktar's arena: with fix_wide_arena_glow on, the glow along its edge covers the whole picture, as its black and white do (host/hud.c)	void (gaddr)
+func_L11_00447550	graphics	JobaArenaWipe	wrap	the door that opens Joba's arena: with fix_wide_arena_glow on, the glow along its edge covers the whole picture, as its black and white do (host/hud.c)	void (gaddr)
 func_0027D9B0	graphics	FadeToBlack	wrap	the fade to black between modes (after a cutscene, a movie, a load): its own C runs, then the list it leaves (no draws, sent on the next frame) gets a black fill, as the console's screen stays black for that frame while the port draws the world itself (rac2/host/screen_fade.c)	void (int)
-func_0027E440	graphics	gfx_set_clear_color_packet	wrap	the screen-wide fade and tint RenderFrame draws last (the clear colour, the black fade, the white flash): its own C runs, and when the list ends in the tail's ALPHA 0x44 write, the colour write and the DMA call, they are taken back and recorded as a whole-picture source-over fill (rac2/host/screen_fade.c, docs/port/SCREEN_EFFECTS.md section 5.2); every other caller and the game's own with no window or OPENRAC_UI_REPLAY	void (int, int, int, int)
+func_0027E440	graphics	gfx_set_clear_color_packet	wrap	the screen-wide fade and tint RenderFrame draws last (the clear colour, the black fade, the white flash): its own C runs, and when the list ends in the tail's ALPHA 0x44 write, the colour write and the DMA call, they are recorded as a whole-picture source-over fill (rac2/host/screen_fade.c, docs/port/SCREEN_EFFECTS.md section 5.2); every other caller and the game's own with no window	void (int, int, int, int)
 func_0027CCC0	graphics	DoGifPaging	wrap	remembers where the list ended after the frame's last paging, which the fade's proof reads (rac2/host/screen_fade.c)	void (void)
-func_0027DF80	graphics	DrawLetterboxBars	wrap	the cutscenes' letterbox bars: its own C runs, and the bars' packet, after RenderFrame's TEST 0x33001 (colour only, depth ALWAYS), is taken back and recorded as two opaque black fills (rac2/host/letterbox.c, docs/port/SCREEN_EFFECTS.md section 5.2); the game's own with no window or OPENRAC_UI_REPLAY	void (void)
-func_0027B0A0	graphics	UpdateViewContext	wrap	the view's tangents: with Cutscenes in 16:9 (cutscene_widescreen) and a wide picture, a cutscene's view is framed as the game's own 16:9 mode frames it (host/cutscene_wide.c)
+func_0027CBA0	graphics	SetupGifPaging	wrap	the paging of textures starts again: its own C runs, and those the game named before go to the 2D layer first (host/draw_settings.c)	void (int)
+func_002858F0	graphics	gfx_append_draw_list_buffer_tag	wrap	the clear of the draw buffer to the background colour: recorded as a clear of the whole target, only the packet's registers sent (rac2/host/screen_fade.c); the game's own with no window.
+func_00285C88	graphics	gfx_queue_first_strip_packet	wrap	the copy of the large buffer into the small one the display reads, at the end of a level's frame: the window shows the picture it drew, so only what the packet sets is taken (rac2/host/screen_fade.c)	void (void)
+func_00285CE8	graphics	gfx_queue_second_strip_packet	wrap	the same copy on the loading, splash and transition screens: the window shows the picture it drew, so only what the packet sets is taken (rac2/host/screen_fade.c)	void (void)
+func_0027DF80	graphics	DrawLetterboxBars	wrap	the cutscenes' letterbox bars: its own C runs, and the bars are recorded from its packet as two opaque 2D quads (rac2/host/letterbox.c, docs/port/SCREEN_EFFECTS.md section 5.2)	void (void)
+func_00290320	graphics	gfx_draw_screen_line	wrap	a line of the menus: recorded as a 2D quad one pixel wide (host/ui_rects.c)	void (int, int, int, int, int, int)
+func_002904B0	graphics	AppendScreenRectPacket	wrap	a flat box of the menus: recorded as a 2D quad (host/ui_rects.c)	void (int, int, int, int, unsigned long long, int)
+func_00290640	graphics	gfx_draw_screen_rect_with_depth	wrap	the same box at a depth of its own: recorded as a 2D quad (host/ui_rects.c)	void (int, int, int, int, long long, int, int)
+func_00285EF8	graphics	DrawFramebufferRect	wrap	a box of plain colour, the ammo panels': recorded as a 2D quad (host/ui_rects.c)	void (int, int, int, int, int, int, unsigned int)
+func_00282E68	graphics	DrawGlowSprites	wrap	the glows of the world: recorded as 2D quads (host/ui_rects.c)	void (void)
+func_003018A0	graphics	DrawNativeQuads	wrap	a small shaded model, the menus' arrows and the races' markers: recorded as 2D quads (host/ui_rects.c)	void (gaddr, float, float, int, float, gaddr)
+func_L05_003012F8	graphics	AppendSubpixelTexturedScreenQuad	wrap	a textured quad placed in fractions of a pixel, the ship levels' HUD: recorded as a 2D quad (host/ui_rects.c)	void (float, float, float, float, int, int, int, int, unsigned long long, unsigned long long)
+func_L05_00446D48	graphics	gfx_draw_rotated_screen_sprite	wrap	a turned sprite of the ship levels' HUD: recorded as a 2D quad (host/ui_rects.c)	void (float, float, float, float, float, int, int, long long, int, int, int, int, int)
+func_00285D48	graphics	DrawCenteredCaptureBackground	wrap	clears the depth of the cutscene object's panel: recorded as a depth clear (host/render_panel.c)	void (int, int)
+func_L00_0037CB30	graphics	gfx_append_draw_list_packet_a	wrap	a table of settings: the 2D layer keeps them (host/draw_settings.c)	void (void)
+func_L00_0037CB90	graphics	gfx_append_draw_list_packet_b	wrap	a table of settings: the 2D layer keeps them (host/draw_settings.c)	void (void)
+func_L00_0037CBF0	graphics	gfx_append_draw_list_packet_c	wrap	a table of settings: the 2D layer keeps them (host/draw_settings.c)	void (void)
+func_L00_002F1638	graphics	gfx_append_gs_packet_tag_a	wrap	the levels' own copy of the frame's copy: the 2D layer keeps its settings (host/draw_settings.c)	void (void)
+func_L00_002F1698	graphics	gfx_append_gs_packet_tag_b	wrap	the levels' own copy of the frame's other copy: the 2D layer keeps its settings (host/draw_settings.c)	void (void)
+func_L08_0038AFB8	graphics	gfx_append_vectors_to_packet	wrap	settings given as words, the ships' gauges': the 2D layer keeps them (host/draw_settings.c)	void (int, ...)
+func_0028C7F0	hud	Hud_QuickSelect_Init	hook	sets up the paused quick select's panel (menu_init_panel_layout): its eight slots from the player's quick select (weapon_menu_init_slots), its size and its fades; the executable's and every level's copy are one hook point. A hook point for mods (docs/port/MODS.md); the game's C with none	void (unsigned int)
+func_0028C840	hud	Hud_QuickSelect_Update	hook	the paused quick select each tick (weapon_wheel_update_select): the stick or the d-pad picks a slot, the weapon's class is loaded into the cache, and letting go of Triangle equips it; the executable's and every level's copy are one hook point. A hook point for mods (docs/port/MODS.md); the game's C with none	void (unsigned int)
+func_0028D110	hud	Hud_QuickSelect_Draw	hook	draws the paused quick select (weapon_wheel_draw): the slots' icons, the chosen weapon's name and ammo; returns the panel's width; the executable's and every level's copy are one hook point. A hook point for mods (docs/port/MODS.md); the game's C with none	int (unsigned int)
+func_002A76F8	game	Crate_PickAmmoDrop	hook	a broken crate's choice of ammunition among the owned items that hold it; writes the item and returns how many pickups drop. A hook point for mods.	int (int crate, int *item)
 # This release's own rows (release.json "extra").
 func_L00_00376D40	vendor	Vendor_DrawList	hook	The levels' copy of the vendor's list draw (func_002FAB0C): v2.00 names it apart, and the level's vendor screen calls it. One hook point with func_002FAB0C.
+func_0027A278	draw	BuildViewMatrices	wrap	the view matrices from the camera's eye and rows: a mod's camera (openrac_api.camera_set) written over the game's first (rac2/host/camera_override.c)	void (void)

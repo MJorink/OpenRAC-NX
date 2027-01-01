@@ -19,11 +19,11 @@ extern "C" {
  * for a native-only recording. `whole_target` extends horizontal placement past the 4:3 picture.
  * The caller owns the native target, blend/test policy and clip; no residual state is inferred. */
 typedef struct rac1_cover_view {
-    int width;
-    int height;
-    const int* clip;
-    uint32_t anchor;
-    int whole_target;
+    int width;        /* the view's width in game pixels */
+    int height;       /* its height in game pixels */
+    const int* clip;  /* the clip box, or NULL */
+    uint32_t anchor;  /* the list cursor reached, 0 native only */
+    int whole_target; /* 1 to place past the 4:3 picture */
 } rac1_cover_view;
 
 /* Packs byte-valued game colour channels without clamping alpha at 0x80 (the game's full alpha).
@@ -37,8 +37,9 @@ int rac1_cover_fill(const rac1_cover_view* view, const int* rect, uint32_t rgba,
 
 /* As rac1_cover_fill, with a depth of its own (openrac_frame_fill_depth): `depth` of a
  * `depth_bits`-bit buffer, compared by `depth_test` (OPENRAC_DEPTH_*), and the `writes`
- * (OPENRAC_WRITE_*) where it passes. Returns 1 when the window drew it or the intersection is empty;
- * 0 requires the caller's original path (invalid view or blend, no window, value out of range). */
+ * (OPENRAC_WRITE_*) where it passes. Returns 1 when the window drew it or the intersection is
+ * empty; 0 requires the caller's original path (invalid view or blend, no window, value out of
+ * range). */
 int rac1_cover_fill_depth(
     const rac1_cover_view* view,
     const int* rect,
@@ -48,17 +49,6 @@ int rac1_cover_fill_depth(
     int depth_bits,
     int depth_test,
     unsigned writes
-);
-
-/* Emits opaque black letterbox bars for an already updated retail height in 0..24 game pixels.
- * Returns 0 for an invalid view/height; does not update the game's enable flag, height or clock. */
-int rac1_cover_letterbox(const rac1_cover_view* view, int height);
-
-/* The same bars at `depth` of a `depth_bits`-bit buffer, compared by `depth_test` and written with
- * every colour channel, as the retail bar's own packet draws them. Returns 1 when both were drawn,
- * 0 when the caller must keep its packet (invalid view or height, no window). */
-int rac1_cover_letterbox_depth(
-    const rac1_cover_view* view, int height, uint32_t depth, int depth_bits, int depth_test
 );
 
 /* Clears only depth of an explicitly owned whole target, leaving colour and alpha untouched.

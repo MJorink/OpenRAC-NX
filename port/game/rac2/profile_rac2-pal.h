@@ -1,9 +1,9 @@
-// Written by port/tools/hostgen/release_carry.py from profile.cpp's kNtsc and this release's maps. Do not edit.
+// Written by port/trespasser/translator/match/release_carry.py from profile.cpp's kNtsc and this release's maps. Do not edit.
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // PAL (SCES-51607): port/game/rac2/profile.cpp's table (Release) for this disc, v1.01's addresses as this
-// release has them. Written by port/tools/hostgen/release_carry.py; do not edit.
+// release has them. Written by port/trespasser/translator/match/release_carry.py; do not edit.
 
 namespace openrac::game::rac2 {
 namespace {
@@ -49,8 +49,11 @@ constexpr Release kPal{
     0x00152C98,  // versionmap: between
     0x00152CB0,  // versionmap: between
     {0x001B21BCu, 0x001B20A0u, 0x001B21B4u, 0x001B2098u},  // versionmap: exact
+    {0x00216280u, 0x00212650u, 0x001B1598u},  // versionmap: exact
     0x001B1B90u,  // versionmap: exact
     0x00189EA0u,  // the release's build
+    {0x001A9094u, 0x001A909Cu},  // the release's names, both battles
+    {0x001B1994u, 0x001B1998u},  // the release's MobyProc
 };
 
 }  // namespace

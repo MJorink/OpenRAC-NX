@@ -13,6 +13,7 @@ from enhanced import profiles
 class ProfileTests(unittest.TestCase):
     def test_going_commandos_discs_share_v101s_profiles(self):
         self.assertEqual([profiles.profile_name("rac2", v) for v in ("ntsc", "pal", "ntsc2")], ["rac2-ntsc"] * 3)
+        self.assertEqual([profiles.profile_name("rac4", v) for v in ("ntsc", "pal")], ["rac4-ntsc"] * 2)
         self.assertEqual(profiles.profile_name("rac1", "pal"), "rac1-pal")
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)

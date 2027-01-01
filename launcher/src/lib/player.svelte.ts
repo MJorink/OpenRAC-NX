@@ -10,23 +10,29 @@ import {
   cancel,
   copyingDisc,
   failedKey,
+  findDiscImage,
   forgetWarning,
   gameWindow,
   guard,
   installGame,
   jobs,
+  otherGameRuns,
+  quitFirst,
+  readGame,
   refresh,
   run,
   runChain,
+  runningGame,
   saveConfig,
   showLaunch,
   toast,
 } from "./app.svelte";
 import { choiceFor, pickVersion } from "./discChoice";
 import { onIOS } from "./ios";
+import { beforePlay } from "./modAutoUpdate.svelte";
+import { askPlace } from "./places.svelte";
 import { phaseLabel } from "./progress";
 import type { Job } from "./queue";
-import { RAC3_GATE, RAC3_NOTE } from "./rac3Gate";
 import { PLAY_ACTIONS } from "./reports";
 
 export type PlayerKind =
@@ -36,11 +42,13 @@ export type PlayerKind =
   | "other-disc" // the player's disc is another version of this game
   | "playing"
   | "return" // Android: the game runs beside the launcher, in a window of its own
+  | "waiting" // Android: ready to start, but another game runs, and only one can
   | "building"
   | "play"
   | "build"
   | "levels" // built, but the levels the game draws are not read from the disc yet
   | "rebuild" // not built, and Rebuild can make it again (rebuildSteps)
+  | "find-disc" // a step that reads the disc image is next, and the image is gone
   | "blocked"; // a port exists but something it needs is missing
 
 export interface PlayerState {
@@ -73,8 +81,11 @@ function jobOf(v: VersionView, ids: string[]): Job | null {
 }
 
 /** The launcher is running V's game, which writes its memory card too. The game with
- *  the player's mods counts too: it is the same program, writing the same card. */
+ *  the player's mods counts too: it is the same program, writing the same card. On Android no job
+ *  stays for it: the game beside the launcher counts, also one whose name is not known. */
 export function isPlaying(v: VersionView): boolean {
+  if (onAndroid && app.game?.running) return !otherGameRuns(v.game) || !runningGame();
+
   return jobOf(v, PLAY_ACTIONS) !== null;
 }
 
@@ -82,7 +93,7 @@ const action = (v: VersionView, id: string): ActionView | null =>
   v.actions.find((a) => a.id === id && a.thisPlatform) ?? null;
 
 /** The image of GAME to set it up from: the one in the player's games folder, if it holds one;
- *  a developer's chosen disc when the launcher knows more than one, from the games folder or the
+ *  the chosen disc when the launcher knows more than one, from the games folder or the
  *  image it was set up from before. */
 export function foundDisc(game: string): { path: string; inFolder: boolean } | null {
   const choice = choiceFor(app.discChoices, game);
@@ -102,8 +113,13 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
  * then the levels), stopping when it is ready to play. IMAGE: from the games folder; without one
  * the player picks the image.
  */
-export async function setUp(game: string, title: string, image?: string): Promise<boolean> {
-  if (!(await installGame(game, title, image))) return false;
+export async function setUp(
+  game: string,
+  title: string,
+  image?: string,
+  place?: string,
+): Promise<boolean> {
+  if (!(await installGame(game, title, image, place))) return false;
   await refresh();
   const g = app.library?.games.find((x) => x.id === game);
   const v = g ? playerVersion(g) : null;
@@ -119,12 +135,25 @@ export async function setUp(game: string, title: string, image?: string): Promis
  * games the folder holds (0: none found), or null when no folder was chosen.
  */
 export async function chooseGamesFolder(): Promise<number | null> {
+  // Where the games go: asked once, before the picker on Android (the disc is copied there).
+  let place: string | undefined;
+
   if (onAndroid) {
+    const chosen = await guard(
+      askPlace("Install to", "Continue", app.config?.installPlace ?? null),
+    );
+
+    if (!chosen || !app.config) return null;
+    place = chosen;
+    const card = chosen !== app.config.installDir ? chosen : undefined;
+
+    // The SD card's discs are looked through as well once it is the place (lib.rs scan).
+    await saveConfig({ ...app.config, installPlace: card ?? null });
     // Android's picker gives files, not folders: the player picks a disc image, which is copied
     // into the app's own games folder (the Rust side's default there); its games are set up below.
     if (
       !(await copyingDisc((progress) =>
-        guard(pickIso("Select your legitimately obtained disc image", progress)),
+        guard(pickIso("Select your legitimately obtained disc image", progress, card)),
       ))
     )
       return null;
@@ -150,8 +179,12 @@ export async function chooseGamesFolder(): Promise<number | null> {
     const play = version ? action(version, "play") : null;
 
     if (game && !game.install?.extracted && play && play.state !== "planned") {
-      // The game's disc a developer chose, when the folder holds two (for a player, this one).
-      await setUp(disc.game, disc.title, foundDisc(disc.game)?.path ?? disc.path);
+      place ??=
+        (await guard(askPlace("Install to", "Continue", app.config.installPlace ?? null))) ??
+        undefined;
+      if (!place) return found.length;
+      // The game's disc the player chose, when two are known.
+      await setUp(disc.game, disc.title, foundDisc(disc.game)?.path ?? disc.path, place);
     }
   }
 
@@ -159,8 +192,8 @@ export async function chooseGamesFolder(): Promise<number | null> {
 }
 
 /** The version a player means by "this game": the one their set-up disc is, else the first one
- *  whose disc image was found, else the first one that can be played. With developer tools on
- *  and two of its discs found, the one chosen on the game's page (discChoice.ts). */
+ *  whose disc image was found, else the first one that can be played. With two of its
+ *  discs known, the one chosen on the game's page (discChoice.ts). */
 export function playerVersion(game: GameView): VersionView | null {
   return pickVersion(game.versions, {
     chosen: choiceFor(app.discChoices, game.id)?.chosen,
@@ -208,11 +241,8 @@ export function rebuildSteps(v: VersionView): ActionView[] | null {
   if (missingProgram(v)) return null;
   const levels = action(v, "port-levels");
   const check = action(v, "port-levels-check");
-  const part = action(v, "port-part");
 
-  return levels?.runnable
-    ? [...(part?.runnable ? [part] : []), levels, ...(check ? [check] : [])]
-    : null;
+  return levels?.runnable ? [levels, ...(check ? [check] : [])] : null;
 }
 
 /**
@@ -237,14 +267,38 @@ export function updateStep(
   return usable(full) ? { action: full, incremental: false, cleanBecause } : null;
 }
 
+/** The update a built game waits for (updateStep, with the player's setting); null when it is up to
+ *  date or cannot be built here. */
+export function waitingUpdate(v: VersionView): ReturnType<typeof updateStep> {
+  return v.portOutdated ? updateStep(v, app.config?.incrementalBuilds ?? false) : null;
+}
+
 export function playerState(game: GameView, v: VersionView): PlayerState {
+  const state = ownState(game, v);
+  const starts = state.kind === "play" || state.kind === "build" || state.kind === "levels";
+
+  // Another game runs: the button keeps its words, greyed out.
+  if (starts && otherGameRuns(v.game)) {
+    return {
+      ...state,
+      kind: "waiting",
+      hint: quitFirst(),
+      primary: false,
+      disabled: true,
+      status: "Another game is open",
+      tone: "info",
+    };
+  }
+
+  return state;
+}
+
+/** The game's state by itself, whatever other game runs. */
+function ownState(game: GameView, v: VersionView): PlayerState {
   const play = action(v, "play");
   const build = action(v, "port-build");
   const levels = action(v, "port-levels");
   const check = action(v, "port-levels-check");
-  /** Android: the game's code still in assembly, translated from the disc and compiled on the
-   *  device (tools/asm_part.py), as a desktop's Build the game does with the whole game. */
-  const part = action(v, "port-part");
   /** The disc's files the game reads (tools/extractor.py writes them and their sector map): a
    *  set-up made before the game read them has only the image. */
   const files = action(v, "disc-files");
@@ -269,6 +323,36 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
       hint: phaseLabel(installing),
       job: installing,
       status: "Setting up…",
+      tone: "warn",
+    };
+  }
+
+  // Before all that could keep it from starting (its SD card out, another region picked): it runs.
+  if (onAndroid && runningGame() === v.game) {
+    return {
+      ...base,
+      kind: "return",
+      label: "Resume",
+      icon: "play",
+      hint: "It waits where you left it while the launcher is open.",
+      primary: true,
+      status: "Paused",
+      tone: "info",
+    };
+  }
+
+  // The drive or SD card the game was put on is not there: not "set it up again".
+  if (game.install?.place.missing) {
+    const [what, name] = onAndroid ? ["an SD card", "SD card"] : ["a drive", "drive"];
+
+    return {
+      ...base,
+      kind: "blocked",
+      label: onAndroid ? "SD card not found" : "Drive not found",
+      icon: "disc",
+      hint: `${game.title} is on ${what} that is not connected. Put it back, or choose "Forget the missing ${name}" in the menu to set it up again.`,
+      disabled: true,
+      status: onAndroid ? "SD card not found" : "Drive not found",
       tone: "warn",
     };
   }
@@ -349,23 +433,6 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
     };
   }
 
-  if (
-    onAndroid &&
-    app.game?.running &&
-    (!app.game.library || app.game.library.startsWith(`openrac-${v.game}`))
-  ) {
-    return {
-      ...base,
-      kind: "return",
-      label: "Return to game",
-      icon: "play",
-      hint: "The game is running. It waits where you left it while the launcher is open.",
-      primary: true,
-      status: "Running",
-      tone: "ok",
-    };
-  }
-
   const playing = jobOf(v, PLAY_ACTIONS);
 
   if (playing) {
@@ -385,7 +452,6 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
     "disc-files",
     "port-build",
     "port-rebuild",
-    "port-part",
     "port-levels",
     "port-levels-check",
   ]);
@@ -399,8 +465,7 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
       hint: phaseLabel(building),
       job: building,
       status:
-        building.actionId === "port-part" ||
-        (building.actionId.startsWith("port-") && building.actionId.endsWith("build"))
+        building.actionId.startsWith("port-") && building.actionId.endsWith("build")
           ? "Building…"
           : "Getting ready…",
       tone: "warn",
@@ -408,7 +473,7 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
   }
 
   if (play.runnable) {
-    // Play never builds: an outdated game is recommended a rebuild, in a notice on its page.
+    // Play alone never builds: an outdated game is recommended a rebuild, in a notice on its page.
     return {
       ...base,
       kind: "play",
@@ -421,6 +486,25 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
     };
   }
 
+  // An update and more to get ready: one press does both, the update first. The notice waits for a
+  // game that is ready to play, and a press that only got the levels started the old build past it.
+  if (
+    play.done &&
+    waitingUpdate(v) &&
+    ((files?.runnable && !files.done) || levelsNeeded(levels, check))
+  ) {
+    return {
+      ...base,
+      kind: "levels",
+      label: "Update and play",
+      icon: "build",
+      hint: "Builds the game again with the update, gets its files and levels ready from your disc, then starts it. A few minutes. Your saves are kept.",
+      primary: true,
+      status: "Update ready",
+      tone: "warn",
+    };
+  }
+
   if (files?.runnable && !files.done) {
     return {
       ...base,
@@ -430,19 +514,6 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
       hint: "Writes your disc's data out as the files the game reads, then gets the rest ready and starts it. A few minutes and about as much space as the disc, once.",
       primary: true,
       status: "Needs the disc's files",
-      tone: "warn",
-    };
-  }
-
-  if (part?.runnable && !part.done) {
-    return {
-      ...base,
-      kind: "build",
-      label: "Build and play",
-      icon: "build",
-      hint: "Makes the game's code that is still in assembly from your disc and compiles it on this device (nothing is downloaded), reads its levels, then starts it. A few minutes, the first time only.",
-      primary: true,
-      status: "Needs building",
       tone: "warn",
     };
   }
@@ -479,6 +550,24 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
     };
   }
 
+  // The game is set up, and what is next reads the disc image, which is not where it was.
+  const discGone = [files, levels].some(
+    (a) => a && !a.done && !a.runnable && a.blockers.some((b) => b.includes("disc image")),
+  );
+
+  if (discGone && game.install?.extracted) {
+    return {
+      ...base,
+      kind: "find-disc",
+      label: "Find disc image",
+      icon: "disc",
+      hint: "The next step reads your disc image, and it is not where it was. Choose where it is now.",
+      primary: true,
+      status: "Disc image not found",
+      tone: "warn",
+    };
+  }
+
   if (!isBuilt(game, v) && rebuildSteps(v)) {
     return {
       ...base,
@@ -492,28 +581,16 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
     };
   }
 
+  // Not "update the launcher": a newer one may not have it either, and players reported that as a bug.
   if (missingProgram(v)) {
     return {
       ...base,
       kind: "blocked",
-      label: "Play",
+      label: "Not ready",
       icon: "play",
-      hint: "This launcher has no program for this game and cannot build it. Update the launcher (Settings): a newer one builds it from your disc.",
+      hint: "This game is not ready on this device yet. This is on purpose, not a bug, so there is no need to report it.",
       disabled: true,
-      status: "Needs a newer launcher",
-      tone: "warn",
-    };
-  }
-
-  if (play.blockers.includes(RAC3_GATE)) {
-    return {
-      ...base,
-      kind: "blocked",
-      label: "Play",
-      icon: "play",
-      hint: RAC3_NOTE,
-      disabled: true,
-      status: "In development",
+      status: "Not ready",
       tone: "warn",
     };
   }
@@ -562,14 +639,17 @@ async function addVisibility(v: VersionView): Promise<void> {
 
 /**
  * Everything playing still needs, in order: the game built for this computer if it is not built
- * yet, then the levels read and checked (prepareLevels). A game already built is not built again
- * here: only Rebuild now, in the update notice, or Rebuild the game, in the menu, does that. True
- * when the game can be played.
+ * yet, then the levels read and checked (prepareLevels). A game already built is built again here
+ * only when an update waits and Play needs more anyway: the levels are for the new build, and are
+ * checked by it. Else Rebuild now, in the update notice, or Rebuild the game, in the menu, does
+ * that. True when the game can be played.
  */
 export async function prepare(v: VersionView): Promise<boolean> {
   const scope = { kind: "version" as const, key: v.key };
   // The disc's files first: the game reads them, never the image (a set-up made before has none).
   const files = action(v, "disc-files");
+  // Read before anything runs: unpacking the files alone can make Play ready, on the old build.
+  const update = action(v, "play")?.runnable ? null : waitingUpdate(v);
 
   if (files?.runnable && !files.done) {
     if (!(await runChain(scope, [files]))) return false;
@@ -581,12 +661,9 @@ export async function prepare(v: VersionView): Promise<boolean> {
   if (build?.runnable && !action(v, "play")?.done) {
     if (!(await runChain(scope, [build]))) return false;
     await refresh();
-  }
-
-  const part = action(freshVersion(v), "port-part");
-
-  if (part?.runnable && !part.done) {
-    if (!(await runChain(scope, [part]))) return false;
+  } else if (update) {
+    // A failed update starts nothing: the old build cannot be trusted with the new levels.
+    if (!(await runChain(scope, [update.action]))) return false;
     await refresh();
   }
 
@@ -673,6 +750,7 @@ async function prepareLevels(v: VersionView): Promise<boolean> {
 // eslint-disable-next-line svelte/prefer-svelte-reactivity
 const acting = new Set<string>();
 
+/** Does what the state's button says. */
 export async function playerAct(v: VersionView, state: PlayerState): Promise<void> {
   if (state.job) {
     await cancel(state.job);
@@ -720,6 +798,12 @@ async function act(v: VersionView, state: PlayerState): Promise<void> {
     return;
   }
 
+  if (state.kind === "find-disc") {
+    await findDiscImage(v.game, v.title);
+
+    return;
+  }
+
   if (state.kind === "rebuild") {
     await rebuild(v);
 
@@ -754,10 +838,17 @@ async function play(v: VersionView): Promise<void> {
 
   if (!start?.runnable) return;
 
+  // Getting ready took minutes, and another game was started meanwhile.
+  await readGame();
+
+  if (otherGameRuns(v.game)) {
+    toast(quitFirst());
+
+    return;
+  }
+
   // Mods load: they are brought up to date first (lib/modAutoUpdate), never holding Play long.
   if (app.config?.playWithMods) {
-    const { beforePlay } = await import("./modAutoUpdate.svelte");
-
     await beforePlay(v.key);
   }
 

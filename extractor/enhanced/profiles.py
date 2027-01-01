@@ -8,13 +8,14 @@ import shutil
 from .emission import apply_materials, level_material_defaults
 
 
-WATER_PROFILE_ROOT = Path(__file__).resolve().parents[2] / "port/enhanced/water/profiles"
-PROFILE_ROOT = Path(__file__).resolve().parents[2] / "port/enhanced/lighting/profiles"
+WATER_PROFILE_ROOT = Path(__file__).resolve().parents[2] / "port/polaris/enhanced/water/profiles"
+PROFILE_ROOT = Path(__file__).resolve().parents[2] / "port/polaris/enhanced/lighting/profiles"
 # Releases that share another release's reviewed profiles: Going Commando's PAL and v2.00 discs.
 # Their levels are v1.01's with few changes (of the 23,224 files of an export, PAL changes 89 and
 # v2.00 1,040, most in level 3's renumbered moby textures), every level's gameplay light bank is
 # v1.01's, and the profiles name only a light set, a strategy and textures by their SHA-256.
-SHARED_PROFILES = {("rac2", "pal"): "ntsc", ("rac2", "ntsc2"): "ntsc"}
+# Deadlocked's PAL disc: the art files (light sets, ties, shrubs) of its 47 levels are NTSC-U's.
+SHARED_PROFILES = {("rac2", "pal"): "ntsc", ("rac2", "ntsc2"): "ntsc", ("rac4", "pal"): "ntsc"}
 
 
 def profile_name(game: str, version: str) -> str:
@@ -37,7 +38,7 @@ def write_bake_profile(level, directory: Path) -> None:
         # Unconfigured levels use the baker and runtime's built-in defaults.
         if source.is_file():
             shutil.copyfile(source, directory / source.name)
-            if filename in ("lighting-environments.json", "structure-hints.json"):
+            if filename in ("directional-lighting.json", "lighting-environments.json", "structure-hints.json"):
                 digest = hashlib.sha256((directory / filename).read_bytes()).hexdigest()
                 (directory / f".{source.stem}.sha256").write_text(digest, encoding="ascii")
             if filename == "probe-bake.json":

@@ -1,0 +1,222 @@
+# Places of the translated C that hold ten players, or reach a table by a player's slot, and are right in a room of 24.
+# port/trespasser/translator/checks/player_rows.py finds them and fails on one that has no row here, or a row whose place is gone. Read the
+# function before a row is added: what a player past the tenth does there goes through mp/wide.json and mp/wide_c.tsv instead.
+# function	kind	what	reason
+func_00122AF8	count	3	a digit of a number in a text
+func_00123E28	count	3	a digit of a number in a text
+func_0015A170	count	1	how far the connection is, 9 and 10 of its steps
+func_0015A8B0	count	3	how far the connection is, 9 and 10 of its steps
+func_0015AA58	count	4	how far the connection is, 9 and 10 of its steps
+func_0015ADA8__game	count	1	how far the connection is, 9 and 10 of its steps
+func_0015C2D8__game	count	1	the game's own rows of a join; the port's wrap has those past ten
+func_0015F4A0	count	2	the settings of a match by one console, with nobody on the network
+func_00160788	count	1	the names in a message of ten, which the port's settings replace
+func_001619C0	count	1	the voice channels, which the port replaces
+func_00161BA0	count	1	the voice channels, which the port replaces
+func_001623A8	count	1	the voice channels, which the port replaces
+func_00162840	count	1	the voice channels, which the port replaces
+func_00162840	slot	1	the voice channels, which the port replaces
+func_00162868	count	1	the voice channels, which the port replaces
+func_0040B130	count	1	the digits of a number
+func_00415F40	count	2	a weapon's level
+func_0041A7A8	count	1	mobys near a shot
+func_0041EDA0	count	1	a weapon's level
+func_00427670	count	1	frames, the kind of a step or of a weapon
+func_0042BD60	count	1	frames, the kind of a step or of a weapon
+func_00436C60	count	1	particles of an effect
+func_00439B00	row	0020B9C0	the talk of two players in the campaign
+func_0043A068	row	00229C80	the cameras, one for each player of this console; by the slot only in the campaign
+func_0043A3D8	row	00229C80	the cameras, one for each player of this console; by the slot only in the campaign
+func_0043A3D8	row	0022B210	the cameras, one for each player of this console; by the slot only in the campaign
+func_0043A3D8	row	00233F10	the cameras, one for each player of this console; by the slot only in the campaign
+func_0043A518	row	0022B4D0	the cameras, one for each player of this console; by the slot only in the campaign
+func_0043A9D0	member	unk_60	a member the slot does not index
+func_0043CB90	row	00229C80	the cameras, one for each player of this console; by the slot only in the campaign
+func_0043CB90	member	yaw_history	five points of a camera's way
+func_0043D780	row	00229C80	the cameras, one for each player of this console; by the slot only in the campaign
+func_0043D780	row	00233A10	the cameras, one for each player of this console; by the slot only in the campaign
+func_00446880	count	1	the words of a line of text
+func_00455E78	count	3	the language, and letters
+func_00456918	count	1	the language, and letters
+func_004729D8__game	count	3	what a destroyed object pays, in the campaign
+func_00473650__game	count	1	what a destroyed object pays, in the campaign
+func_0047EB60	count	1	nobody's colour in a model's flags (TINT)
+func_0048C5C0	count	3	steps of a sort
+func_00492B90	count	1	the players' list where a splash is, in the campaign
+func_00498D18	count	1	the score rows the game has; HUD_RESET marks the others
+func_004A68D8	count	1	entries of a menu
+func_004A9568__game	count	1	entries of a menu
+func_004A9990__game	count	1	entries of a menu
+func_004B0970	count	1	entries of a menu
+func_004C1640	count	2	the weapons and mods of a menu; the scan of the players in it is the campaign's
+func_004C2610	count	2	the weapons and mods of a menu; the scan of the players in it is the campaign's
+func_004C29A0	count	1	the weapons and mods of a menu; the scan of the players in it is the campaign's
+func_004C2BE0	count	1	the weapons and mods of a menu; the scan of the players in it is the campaign's
+func_004C33D0	count	1	the weapons and mods of a menu; the scan of the players in it is the campaign's
+func_004C34D8	count	1	the weapons and mods of a menu; the scan of the players in it is the campaign's
+func_004C4208	count	1	the weapons and mods of a menu; the scan of the players in it is the campaign's
+func_004C4698	count	1	the weapons and mods of a menu; the scan of the players in it is the campaign's
+func_004C4828	count	2	the weapons and mods of a menu; the scan of the players in it is the campaign's
+func_004D1708	count	1	entries of a menu
+func_004E0858	count	1	the kind of a load
+func_004E5638	row	00171FC8	a loop of four or six that reuses the variable of the players' loop
+func_004E5638	row	002211D0	a loop of four or six that reuses the variable of the players' loop
+func_004E5638	row	002211E0	a loop of four or six that reuses the variable of the players' loop
+func_004E6048__game	count	4	the nine weapons
+func_004E9D60	count	1	steps of a shot's way
+func_004EB388	count	1	the level of a weapon, shown in the menu before an upgrade
+func_004EF078	count	4	the state of the sound
+func_004FBFD0	count	1	the nine weapons
+func_004FCE78	count	1	the weapons and mods of a menu; the scan of the players in it is the campaign's
+func_004FDB48	count	1	a digit in a text
+func_004FDC78	count	1	a digit in a text
+func_005029D0	count	1	a digit in a text
+func_00510BE8	row	00339500	the players of this console
+func_00512F70	count	1	nine joints of a hero's model
+func_00516140	count	1	frames, the kind of a step or of a weapon
+func_005162C8	row	00339500	the players of this console
+func_00516C30	count	2	ten is nobody's node: nodes are in modes with teams
+func_005185D0__game	count	1	the state a hero is in, and frames
+func_00519958	count	1	ten is nobody's node: nodes are in modes with teams
+func_005208E0	count	1	particles of an effect
+func_00522868	member	mounted_items	by the weapon's place on the hero, not by a slot
+func_00526520	count	1	an empty loop of the disc
+func_0052CBA8	count	4	frames, the kind of a step or of a weapon
+func_005301F8	count	10	frames, the kind of a step or of a weapon
+func_00534D70__game	count	12	frames, the kind of a step or of a weapon
+func_00534D70__game	member	gadgets	a member the slot does not index
+func_0053B578	count	3	frames, the kind of a step or of a weapon
+func_0053CC58	row	00345CC0	another list, whose loop reuses the variable of the players' loop
+func_0053E160__game	count	3	the phase of a vehicle, and frames
+func_0053E160__game	row	0023EC00	another list, whose loop reuses the variable of the players' loop
+func_00540B40	count	1	the nine weapons
+func_00541B68	row	00339500	the players of this console
+func_00542168	row	00354C98	another list, whose loop reuses the variable of the players' loop
+func_005433E0	count	4	the nine weapons
+func_00543FB0	count	1	the nine weapons
+func_00544548	count	1	the nine weapons
+func_00546C48	count	1	ten is nobody's node: nodes are in modes with teams
+func_00546C48	row	00355080	another list, whose loop reuses the variable of the players' loop
+func_00547BB0	row	003DDE48	a weapon's number, handed on from a variable that was a slot
+func_00547C10	count	1	the ten weapons that take a mod, the mods a weapon holds
+func_00547C10	row	003DDE48	a weapon's number, handed on from a variable that was a slot
+func_00547E30__game	row	003DDAD8	a weapon's number, handed on from a variable that was a slot
+func_005480A8__game	row	003DE168	a weapon's number, handed on from a variable that was a slot
+func_00548D28	row	003DF150	a weapon's number, handed on from a variable that was a slot
+func_00548D68	row	003DE2A8	a weapon's number, handed on from a variable that was a slot
+func_0054A0C0	count	1	the ten weapons that take a mod, the mods a weapon holds
+func_0054A190	count	1	the ten weapons that take a mod, the mods a weapon holds
+func_0054A290__game	count	1	the ten weapons that take a mod, the mods a weapon holds
+func_0054A4A0	count	1	the ten weapons that take a mod, the mods a weapon holds
+func_0054A580	count	1	the ten weapons that take a mod, the mods a weapon holds
+func_0054A788	count	1	ten mods a weapon can hold
+func_0054A788	member	alpha_mods	ten mods a weapon can hold
+func_0054A8B0	count	1	the ten entries of the triggers in a player's own weapon record (OWN_SLOT)
+func_01EB6B80	count	1	ten tries for a free key
+func_01EEB1B0	count	1	the line end in a text
+func_01EF3318	count	1	nine names of the network library's settings
+func_01F04C40	count	1	two lists of an object of the network library
+func_L00_00594458	count	3	the kind of a load
+func_L00_00598200	count	1	particles of an effect
+func_L00_00599710	count	1	the kind of a moby
+func_L00_005F0F58	count	1	ticks of a request
+func_L00_0067C578	row	003324E0	another list, whose loop reuses the variable of the players' loop
+func_L00_0067C578	row	003338E0	another list, whose loop reuses the variable of the players' loop
+func_L00_0067C578	row	003353C8	another list, whose loop reuses the variable of the players' loop
+func_L00_0067C578	row	003359D8	another list, whose loop reuses the variable of the players' loop
+func_L00_006A9338	count	1	the nine weapons
+func_L00_006A96C0	row	002448C0	the 256 mobys that can be aimed at: a hero has the entry of his slot before the others look for a free one
+func_L00_006B1190__game	row	003469B8	the menu's page, which the port replaces
+func_L00_006CEE20	row	0022CA80	the cameras, one for each player of this console; by the slot only in the campaign
+func_L00_006CFC28	row	004CEEF0	one pose of the camera
+func_L00_006EAF38	row	00171D38	the save's options by the player's number on this console
+func_L00_006F4418	count	3	the phase of a vehicle, and frames
+func_L00_006F5E28	row	0035D0E8	another list, whose loop reuses the variable of the players' loop
+func_L00_006F7E18__game	count	1	the nine weapons
+func_L00_006F8E98	count	1	the lines of a list of texts
+func_L00_006FF400	count	1	the slot is one of the ten entries here (OWN_SLOT)
+func_L00_006FF428	count	1	the slot is one of the ten entries here (OWN_SLOT)
+func_L01_003D7900	count	2	frames, and kills in a row
+func_L01_003E85C8	row	00247800	the players of this console
+func_L01_003E85C8	row	00368F60	the players of this console
+func_L01_00400100	count	1	pieces of broken crates about at one time
+func_L01_00408260	count	1	a weapon's level
+func_L01_004129A0	count	1	particles of an effect
+func_L01_00413EA0	row	00220FC0	the scope of each player of this console
+func_L01_00413EA0	row	00220FD0	the scope of each player of this console
+func_L01_00413EA0	row	00220FF0	the scope of each player of this console
+func_L01_00413EA0	row	00222880	the scope of each player of this console
+func_L01_00413EA0	row	00222890	the scope of each player of this console
+func_L01_00413EA0	row	002228A0	the scope of each player of this console
+func_L01_0041D370	count	1	frames, and kills in a row
+func_L01_00425200	member	tint	a member the slot does not index
+func_L01_0044B6C8	count	1	points of a beam
+func_L01_00460138	count	1	particles of an effect
+func_L01_00460530	count	2	particles of an effect
+func_L01_00476D38	count	1	parts of a rope or a trail
+func_L01_004778C8	count	1	parts of a rope or a trail
+func_L01_00477DB0	count	2	parts of a rope or a trail
+func_L01_0047FC20	count	1	ten is nobody's node: nodes are in modes with teams
+func_L01_0047FC20	row	00230280	the cameras, one for each player of this console; by the slot only in the campaign
+func_L01_004B04F8	count	22	hand C: rows past ten are in more copies of the object's variables
+func_L01_004CC2E0	count	12	ten is nobody's node: nodes are in modes with teams
+func_L01_004CC2E0	row	00368F60	the players of this console
+func_L01_004CE518	count	4	ten is nobody's node: nodes are in modes with teams
+func_L01_004CE518/game_is_turret	count	1	ten is nobody's node: nodes are in modes with teams
+func_L01_004CEE80	count	2	ten is nobody's node: nodes are in modes with teams
+func_L01_004CEFF0	count	2	ten is nobody's node: nodes are in modes with teams
+func_L01_004CF868	count	2	ten is nobody's node: nodes are in modes with teams
+func_L01_004D0BF8	count	1	ten is nobody's: these objects are in modes with teams
+func_L01_004D5A30	count	1	the phase of a vehicle, and frames
+func_L01_004D7688	count	1	ten is nobody's vehicle pad: a pad has a team only in modes with teams
+func_L01_004DA0E0	count	2	ten is nobody's vehicle pad: a pad has a team only in modes with teams
+func_L01_004DABD0	count	7	ten is nobody's vehicle pad: a pad has a team only in modes with teams
+func_L01_004E6638	count	3	the phase of a vehicle, and frames
+func_L01_004F5B18	count	2	particles of an effect
+func_L01_004FFCC8	count	1	the state of a moby
+func_L01_00520938	row	00230280	the cameras, one for each player of this console; by the slot only in the campaign
+func_L01_005209A0	row	00230280	the cameras, one for each player of this console; by the slot only in the campaign
+func_L01_00520A18	row	00230280	the cameras, one for each player of this console; by the slot only in the campaign
+func_L01_00520A98	row	00230280	the cameras, one for each player of this console; by the slot only in the campaign
+func_L01_00522F20/game_seat_heroes	member	f14C	a scene of the campaign
+func_L01_00552758	count	1	particles of an effect
+func_L01_00590358	count	6	the weapon slot and the kinds of items (wide_c.tsv)
+func_L01_00590358	slot	6	the weapon slot and the kinds of items (wide_c.tsv)
+func_L01_0059E658	count	1	an empty loop of the disc
+func_L01_005A2230	member	distances	by the place in the object's own list of eight targets
+func_L01_005A2570	member	candidates	eight entries, whose loop reuses the variable of the players' loop
+func_L01_005A2570	member	scores	eight entries, whose loop reuses the variable of the players' loop
+func_L01_00635CA8	count	1	steps of a shot's way
+func_L02_004C3FA8	count	1	the phase of a vehicle, and frames
+func_L04_0049A540	count	2	the phase of a vehicle, and frames
+func_L04_0049DE28	count	2	the phase of a vehicle, and frames
+func_L41_003D6530	count	1	the phase of a vehicle, and frames
+func_L41_003DA6D0	count	1	ten is nobody's: these objects are in modes with teams
+func_L41_003DEA10	count	1	hand C: rows past ten are in more copies of the object's variables
+func_L41_003DF5B8	count	1	hand C: rows past ten are in more copies of the object's variables
+func_L41_003DF608	count	5	hand C: rows past ten are in more copies of the object's variables
+func_L41_003DF978	count	4	hand C: rows past ten are in more copies of the object's variables
+func_L41_003DF978/game_set_team	count	1	ten is nobody's: these objects are in modes with teams
+func_L41_003E2C68	count	1	ten is nobody's: these objects are in modes with teams
+func_L41_003E2C68/game_team_needed	count	1	ten is nobody's: these objects are in modes with teams
+func_L41_00410110	count	1	ten is no team: a node's upgrade is a team's
+func_L41_004109B8	member	a	by team, of two; the votes by player are in hand C
+func_L41_004109B8	member	b	by team, of two; the votes by player are in hand C
+func_L41_004109B8	member	c	by team, of two; the votes by player are in hand C
+func_L41_00415280	count	1	parts of a rope or a trail
+func_L41_00415C00	count	3	parts of a rope or a trail
+func_L41_00417BB8	count	3	ten is nobody's: these objects are in modes with teams
+func_L41_00418CE8	count	3	ten is nobody's: these objects are in modes with teams
+func_L41_00418CE8	row	00347AA0	the players of this console
+func_L41_00440B38	count	1	ten is nobody's: these objects are in modes with teams
+func_L41_00440E00	count	1	ten is nobody's: these objects are in modes with teams
+func_L41_00441530	count	1	ten is nobody's: these objects are in modes with teams
+func_L41_00444890	row	00347AA0	the players of this console
+func_L41_00615F00	count	1	the kinds of a message
+func_L41_0061E808	count	1	the nine weapons
+func_L41_0061E808	member	f38	eight entries, whose loop reuses the variable of the players' loop
+func_L41_0061E808	member	f58	eight entries, whose loop reuses the variable of the players' loop
+func_L41_0061E808	member	f80	eight entries, whose loop reuses the variable of the players' loop
+func_L41_0061E808	member	fA0	eight entries, whose loop reuses the variable of the players' loop
+func_L41_0061E808	member	fE0	eight entries, whose loop reuses the variable of the players' loop
+func_L41_0061E808	row	0036D600	another list, whose loop reuses the variable of the players' loop

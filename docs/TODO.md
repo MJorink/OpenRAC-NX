@@ -7,6 +7,8 @@ and remove the section when it lands.
 
 Known bugs that are guarded but not properly fixed are in
 [port/KNOWN_ISSUES.md](port/KNOWN_ISSUES.md).
+What comes next for Size Matters, up to a renderer of its own, is in
+[its port's README](../port/game/rac5-ntsc/README.md#what-is-next).
 
 ## 1. The rest of the bigger moby pool for Ratchet & Clank (port)
 
@@ -83,33 +85,45 @@ conflicts and duplicate declarations.
 
 **Goal.** The parts of the port converted from
 [ReRAC](https://github.com/re-rac/rerac) (the disc readers, the extractor, the
-geometry and world data readers, sound, movies and audio, the world renderers)
+geometry and world data readers, sound, movies and audio)
 are reviewed, tested and built by default, and the sound library already plays
-through `openrac_audio`. What is left is to use the rest of them:
+through `openrac_taunter`. What is left is to use the rest of them:
 
-- **Bridge the asset readers to the world renderers.** `port/assets/geometry/`
-  and `port/assets/world/` read a level; `port/renderer/world/draw_data.h` is
-  the render-ready form the world renderers upload. Nothing builds one from
-  the other yet. ReRAC gives RAC1 NTSC-U's `WorldConstants`; a bridge for
-  another game or version supplies its own.
-- **Renderers for the rest of the world.** Terrain (tfrag) and ties have
-  theirs (tested by `world_lod` and `world_gl_smoke`); shrubs, mobys, the sky,
-  particles, water and the HUD have draw data but no renderer yet.
 - **Drive the viewer from the disc.** `openrac-viewer` draws the editor's
   `port` export ([port/viewer/README.md](../port/viewer/README.md)); it should
-  read the level from the player's disc through the asset readers and draw it
-  with the world renderers.
+  read the level from the player's disc through the asset readers.
 - **The launcher on the C++ extractor.** The launcher still runs
   `tools/extractor.py` (`launcher/core/src/install.rs`) and moves to
   `openrac-extractor` once the port is packaged with it
   ([port/extract/README.md](../port/extract/README.md)).
 
-What the sound engine does not do yet (streams through the voices' own
-streaming, reverb on streams, movie sound) is in
-[port/audio/README.md](../port/audio/README.md). Code adapted from ReRAC
+What the sound engine does not do yet (reverb on streams) is in
+[port/taunter/README.md](../port/taunter/README.md). Code adapted from ReRAC
 names its source in its header and is credited in
 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 **Verify:** the port's tests (`ctest --preset release`) after each step; what
 changes the picture, in the maintainers' regression run
 ([docs/port/REGRESSION.md](port/REGRESSION.md)).
+
+## 4. Size Matters' picture in the Discord application (launcher)
+
+**Goal.** Discord shows Size Matters' logo while it plays, as it does for the
+other games.
+
+**What is known.** The launcher sends only the picture's name (`game_image_url`
+in `launcher/core/src/discord.rs`); the picture itself is in the "OpenRAC
+Launcher" Discord application, 1558096324602363955. That has `rac1` to `rac4`
+and `openrac`, and on 2026-12-28 no `rac5`. Since #1648 the launcher asks for
+`rac5`, so Discord may show no picture for Size Matters until it is there.
+
+**How.** Someone who manages the application adds one image to it: Developer
+Portal > Rich Presence > Art Assets, with the exact name `rac5`, next to `rac1`
+to `rac4`. The image is [port/game/rac5-ntsc/icon.png](../port/game/rac5-ntsc/icon.png),
+a 512 x 512 PNG. Nothing in the repository changes but this section, which goes.
+Best before the next launcher release.
+
+**Check.** `rac5` is in the application's
+[public list of images](https://discord.com/api/v9/oauth2/applications/1558096324602363955/assets),
+and Discord shows the logo while Size Matters plays, with "Show in Discord" on
+in the launcher's settings.

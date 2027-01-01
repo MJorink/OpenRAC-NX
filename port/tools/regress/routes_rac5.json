@@ -1,0 +1,260 @@
+{
+ "comment": "Size Matters' routes for port/tools/regress: one tour of each level (20, the menu before the maps for two players, has none), entered through the game's own menu with --level N, which makes a new game start there: walking, turning the camera, jumping, the wrench, firing, the pause pages, the quick select. The hero's words are not mapped, so a route only presses (addresses is empty). The presses before control count window frames through the first films, so a run starts from frame_rate = original.",
+ "addresses": {
+  "rac5-ntsc": {}
+ },
+ "sets": {
+  "rac5-tour": {
+   "comment": "One route a level.",
+   "defaults": {
+    "sequence": "tour",
+    "length": 1500,
+    "max_frames": 12000,
+    "timeout": 600,
+    "env": {
+     "OPENRAC_STUCK": "60:6000",
+     "OPENRAC_SOFT_FAULTS": "1"
+    },
+    "boot": [
+     {
+      "at": 300,
+      "what": "past the memory card's message",
+      "buttons": "cross",
+      "hold": 5
+     },
+     {
+      "at": 2050,
+      "what": "skip the title's film",
+      "buttons": "start",
+      "hold": 5
+     },
+     {
+      "at": 2400,
+      "what": "the title",
+      "buttons": "start",
+      "hold": 5
+     },
+     {
+      "at": 2700,
+      "what": "new game",
+      "buttons": "cross",
+      "hold": 5
+     },
+     {
+      "at": 3000,
+      "what": "no save",
+      "buttons": "square",
+      "hold": 5
+     },
+     {
+      "at": 3300,
+      "what": "no save, sure",
+      "buttons": "square",
+      "hold": 5
+     },
+     {
+      "at": 3600,
+      "what": "start",
+      "buttons": "cross",
+      "hold": 5
+     }
+    ]
+   },
+   "sequences": {
+    "tour": [
+     {
+      "at": 10,
+      "what": "forward",
+      "hold": 120,
+      "left": [
+       128,
+       0
+      ]
+     },
+     {
+      "at": 140,
+      "what": "turn the camera round",
+      "hold": 150,
+      "right": [
+       255,
+       128
+      ]
+     },
+     {
+      "at": 300,
+      "what": "jump",
+      "hold": 5,
+      "buttons": "cross"
+     },
+     {
+      "at": 340,
+      "what": "wrench",
+      "hold": 5,
+      "buttons": "square"
+     },
+     {
+      "at": 380,
+      "what": "walk left",
+      "hold": 90,
+      "left": [
+       0,
+       128
+      ]
+     },
+     {
+      "at": 480,
+      "what": "jump while walking",
+      "hold": 5,
+      "buttons": "cross",
+      "left": [
+       128,
+       0
+      ]
+     },
+     {
+      "at": 520,
+      "what": "fire the weapon held",
+      "hold": 30,
+      "buttons": "circle"
+     },
+     {
+      "at": 580,
+      "what": "talk",
+      "hold": 5,
+      "buttons": "triangle"
+     },
+     {
+      "at": 640,
+      "what": "the pause menu",
+      "hold": 5,
+      "buttons": "start"
+     },
+     {
+      "at": 760,
+      "what": "its next page",
+      "hold": 5,
+      "buttons": "down"
+     },
+     {
+      "at": 800,
+      "what": "open it",
+      "hold": 5,
+      "buttons": "cross"
+     },
+     {
+      "at": 900,
+      "what": "back",
+      "hold": 5,
+      "buttons": "triangle"
+     },
+     {
+      "at": 960,
+      "what": "close the menu",
+      "hold": 5,
+      "buttons": "start"
+     },
+     {
+      "at": 1040,
+      "what": "the map",
+      "hold": 5,
+      "buttons": "select"
+     },
+     {
+      "at": 1160,
+      "what": "close it",
+      "hold": 5,
+      "buttons": "select"
+     },
+     {
+      "at": 1240,
+      "what": "the quick select",
+      "hold": 90,
+      "buttons": "triangle",
+      "left": [
+       128,
+       0
+      ]
+     }
+    ]
+   },
+   "routes": {
+    "01-tour": {
+     "level": 1,
+     "name": "pokitaru"
+    },
+    "02-tour": {
+     "level": 2,
+     "name": "ryllus"
+    },
+    "03-tour": {
+     "level": 3,
+     "name": "kalidon"
+    },
+    "04-tour": {
+     "level": 4,
+     "name": "metalis"
+    },
+    "05-tour": {
+     "level": 5,
+     "name": "medical_outpost_omega"
+    },
+    "06-tour": {
+     "level": 6,
+     "name": "challax"
+    },
+    "07-tour": {
+     "level": 7,
+     "name": "dreamtime"
+    },
+    "08-tour": {
+     "level": 8,
+     "name": "dayni_moon"
+    },
+    "09-tour": {
+     "level": 9,
+     "name": "inside_clank"
+    },
+    "10-tour": {
+     "level": 10,
+     "name": "quodrona"
+    },
+    "15-tour": {
+     "level": 15,
+     "name": "giant_clank_metalis"
+    },
+    "16-tour": {
+     "level": 16,
+     "name": "two_players_1"
+    },
+    "17-tour": {
+     "level": 17,
+     "name": "two_players_2"
+    },
+    "18-tour": {
+     "level": 18,
+     "name": "two_players_3"
+    },
+    "19-tour": {
+     "level": 19,
+     "name": "two_players_4"
+    },
+    "21-tour": {
+     "level": 21,
+     "name": "giant_clank_challax"
+    },
+    "22-tour": {
+     "level": 22,
+     "name": "skyboard_kalidon"
+    },
+    "23-tour": {
+     "level": 23,
+     "name": "skyboard_challax"
+    },
+    "24-tour": {
+     "level": 24,
+     "name": "tree_house"
+    }
+   }
+  }
+ }
+}

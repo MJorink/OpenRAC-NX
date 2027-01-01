@@ -18,13 +18,16 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
-#include "renderer/textures/sharp_cells.h"
+#include "polaris/assets/textures/sharp_cells.h"
 
 namespace openrac::key_prompts {
 
+// The fonts' sizes: up to three fonts of 256 x 128 texels, a byte each, and one palette of 256
+// colours of 4 bytes for the three (assumed).
 inline constexpr int kFontsMax = 3;
 inline constexpr std::uint32_t kFontWidth = 256;
 inline constexpr std::uint32_t kFontBytes = 256u * 128u;
@@ -32,16 +35,16 @@ inline constexpr std::uint32_t kPaletteBytes = 1024;
 
 // The cells, by their place along row 96: the eight buttons, then the left and right sticks.
 enum Cell {
-    Cross,
-    Square,
-    Triangle,
-    Circle,
+    kCross,
+    kSquare,
+    kTriangle,
+    kCircle,
     L1,
     L2,
     R1,
     R2,
-    LeftStick,
-    RightStick,
+    kLeftStick,
+    kRightStick,
     kCells
 };
 
@@ -50,23 +53,25 @@ enum Cell {
 // text as it is (at most 5 letters, "WASD"); empty for the game's own icon.
 using Labels = std::array<std::string, kCells>;
 
-// How many times as big the glyph atlas is drawn (one atlas texel a glyph pixel).
-inline constexpr int kGlyphAtlasScale = 4;
-
-// The glyph atlas the keys' letters and mouse pictures come from, for a texture pack to replace as
-// one picture: a square of 12 x 12 texels a glyph, white with the game's grey edge on clear (alpha
-// 0x80 opaque, as the GS reads it). Rows
-// A-M, N-Z, 0-9, signs, then the return, shift, backspace and space signs and the arrows (up,
-// right, down, left), then the mouse (alone, left, right, middle and side button lit) and the
-// wheel's ways; under them a tab key and a narrow key (24 x 16 each, clear: the game's key). All
-// kGlyphAtlasScale times as big. The keys draw from a pack's picture of it (sharp_cells::Glyph);
-// without one they look as the game's.
+// The glyph atlas: what the keys show that the game's own font has not, for a texture pack to
+// replace as one picture, a texel a font texel. A square of 16 x 16 texels a glyph (a cell of the
+// game's font), white with a grey edge on clear (alpha 0x80 opaque, as the GS reads it). Rows: the
+// signs, then return, shift, backspace, space and the arrows (up, right, down, left), then the
+// mouse (alone, left, right, middle and side button lit) and the wheel's ways; under them a tab key
+// and a narrow key (24 x 16 each, clear: the game's key). A dump leaves out the signs the game's
+// font has. A pack's picture of the atlas, and of the game's font for the letters, draws the keys
+// (sharp_cells::Glyph); without one they look as the game's.
 std::shared_ptr<const renderer::sharp_cells::Picture> glyph_atlas();
 
 // A level's fonts in game memory.
 struct Fonts {
+    // Each font's texels in game memory, which the game owns; the first `count` are set.
     std::array<std::uint8_t*, kFontsMax> font{};
+
+    // How many fonts are found, 2 or 3.
     int count = 0;
+
+    // The fonts' shared palette in game memory, which the game owns.
     std::uint8_t* palette = nullptr;
 };
 
@@ -87,6 +92,7 @@ bool paint(const Fonts& f, const Labels& labels);
 // Paints and puts back, tick by tick.
 class Painter {
 public:
+    // Paints the cells or puts them back, once a tick.
     // `labels` while the keyboard and mouse are in use, all empty while the gamepad is; `f` the
     // fonts now. Paints when the fonts are new (a level loaded them, or another mod painted them)
     // or the labels changed; puts the game's cells back when the labels are all empty.
@@ -95,16 +101,98 @@ public:
     // Forgets what it painted (a level that is gone): nothing is put back.
     void forget() { m_painted = false; }
 
-    bool painted() const { return m_painted; }
+    // Returns whether the cells show keys now.
+    [[nodiscard]] bool painted() const { return m_painted; }
 
 private:
+    // Puts the game's cells saved in `m_cells` back into `f`.
     void restore(const Fonts& f);
 
+    // True while the cells show keys.
     bool m_painted = false;
-    std::uint32_t m_hash = 0;  // the fonts' hash just after painting
+    std::uint32_t m_hash = 0;  // the fonts' hash right after painting
+    // The labels last painted.
     Labels m_labels{};
+
+    // How many fonts were painted, and have their rows in `m_cells`.
     int m_count = 0;
+
     std::array<std::vector<std::uint8_t>, kFontsMax> m_cells;  // the game's icon rows
 };
+
+// ---- Fonts with a glyph table (Up Your Arsenal) ----
+//
+// Each font keeps its glyphs in a 4-bit image with 16-colour palettes, and a table says where each
+// glyph is. A key goes over the game's own cell where that is a shoulder tab drawn in colours the
+// keys share; else into clear space of the image, and the caller points the icon's glyph there.
+
+// A rectangle of an image, in texels.
+struct Rect {
+    int x = 0, y = 0, w = 0, h = 0;
+};
+
+// An icon in another image of its font, one of 8 bits a texel: that image, the icon's cell in it and
+// the 256-colour palette (RGBA, in CSM1 order) it is drawn with.
+struct OtherCell {
+    std::uint8_t* texels = nullptr;  // the image, in game memory; none: the icon is not in one
+    int width = 0, height = 0;       // its size as the game draws it
+    int rows = 0;                    // the rows its icons are in: no others are read or written
+    Rect cell;
+    const std::uint8_t* palette = nullptr;
+};
+
+// One font image of 4 bits a texel (the low half of a byte first), and what is in it.
+struct SheetFont {
+    std::uint8_t* texels = nullptr;             // the image, in game memory
+    int width = 0, height = 0;                  // its size as the game draws it
+    int rows = 0;                               // rows the game keeps for it (clear space in these)
+    std::vector<const std::uint8_t*> palettes;  // every 16-colour palette (RGBA) it is drawn with
+    std::vector<Rect> used;                     // every glyph's cell in it
+    const std::uint8_t* key_palette = nullptr;  // the palette the keys are drawn with (L1's)
+    Rect blank;                                 // the blank key's cell (a tab with no letters)
+    Rect tab;                                   // the L1 tab's cell, with its letters
+    std::array<Rect, kCells> own{};             // each icon's cell in this image; w 0: elsewhere
+    std::array<const std::uint8_t*, kCells> own_palette{};  // and the palette it is drawn with
+    std::array<int, kCells> width_of{};                     // each icon's width as drawn (16 or 32)
+    std::array<OtherCell, kCells> other{};                  // each icon's cell in another image
+};
+
+// The game's letters keys are written in: an image of 4 bits a texel, the palette its letters are
+// drawn with, and the cell of A-Z then 0-9 in it with how far down each is drawn.
+struct SheetLetters {
+    const std::uint8_t* texels = nullptr;
+    int width = 0, height = 0;
+    const std::uint8_t* palette = nullptr;
+    std::array<Rect, 36> cells{};
+    std::array<int, 36> down{};
+};
+
+// Returns the middle of a capital relative to the top of its cell, in texels, if it has ink.
+[[nodiscard]] std::optional<float> sheet_cap_middle(const SheetLetters& letters);
+
+// Where a key went: its cell, and whether it moved from the game's own (the caller points the
+// icon's glyph there, drawn with SheetFont::key_palette). `other`: it is over the game's own cell in
+// the font's other image (SheetFont::other).
+struct Placed {
+    Rect at;
+    bool moved = false;
+    bool other = false;
+};
+
+using Placement = std::array<Placed, kCells>;
+
+// Paints `labels` as keys into each font (`letters`: the game's letters for them, none: the pixel
+// letters) and gives the renderer the painted cells; `out` gets each font's placement. False, and
+// nothing changed, when a font's keys cannot be made (no blank key, or an icon with neither clear
+// space nor a cell of its own).
+bool paint_sheets(
+    const std::vector<SheetFont>& fonts,
+    const SheetLetters* letters,
+    const Labels& labels,
+    std::vector<Placement>& out
+);
+
+// Takes the painted cells back from the renderer, once the caller has put the game's texels back.
+void drop_pages();
 
 }  // namespace openrac::key_prompts

@@ -23,6 +23,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace openrac::env {
 
@@ -49,7 +50,7 @@ enum class Truth : std::uint8_t {
 };
 
 // The variables, one per name: each enumerator is the name without OPENRAC_, in PascalCase
-// (OPENRAC_GL_API is GlApi), in the table's order, which is alphabetical by name.
+// (OPENRAC_GPU_BAKE is GpuBake), in the table's order, which is alphabetical by name.
 enum class Var : std::uint16_t {
     AdpfOff,
     Anim,
@@ -57,6 +58,9 @@ enum class Var : std::uint16_t {
     AsrQuality,
     AudioBufferMs,
     AudioDump,
+    AudioEffects,
+    AudioFilter,
+    AudioOutput,
     AudioReverb,
     AudioStats,
     AudioTicked,
@@ -71,6 +75,9 @@ enum class Var : std::uint16_t {
     CollCheckPrint,
     CollTrace,
     ControlFrames,
+    ControlMovies,
+    CoopRoom,
+    CoopTest,
     CrashTest,
     Data,
     Debug,
@@ -87,22 +94,23 @@ enum class Var : std::uint16_t {
     DumpSnapshot,
     DumpTexture,
     DumpTextures,
-    DumpVif,
     EarlyLightingOff,
+    EarlyUpscale,
     EffectPairsOff,
     EffectQuadsOff,
+    EmbreeMaxIsa,
     Enhanced,
     FocusedPacing,
     Fps,
     FrameCost,
     FrameLog,
+    Freecam,
     FurView,
     FxDump,
     GamesRoot,
+    GameLightShadersOff,
     Give,
     GlApi,
-    GlHideExtensions,
-    GlProgramCache,
     Gpu,
     GpuBake,
     GpuBakeCheck,
@@ -119,6 +127,7 @@ enum class Var : std::uint16_t {
     HdrFrame,
     HeroShadow,
     Hidden,
+    HideFormats,
     HidePasses,
     HidePassesEvery,
     Hitch,
@@ -128,11 +137,21 @@ enum class Var : std::uint16_t {
     Invincible,
     ItemsDebug,
     Keys,
+    LauncherPid,
     LauncherVersion,
     ListStream,
+    LiveGuest,
+    LiveHome,
+    LiveLeave,
+    LiveLog,
+    LivePads,
+    LiveSign,
+    LiveSleep,
+    LiveTalk,
     Log,
     MapWatch,
     MeatProxyReview,
+    MemorySums,
     Menu,
     MobyExtra,
     MobyLog,
@@ -148,16 +167,22 @@ enum class Var : std::uint16_t {
     Overlay,
     OverlayShot,
     Pacing,
+    PassTape,
     PauseAt,
     Pcsx2TexturePack,
     PerfCapture,
     PickTrace,
+    PlainServer,
+    PlayerName,
     PlayTrace,
     PlayTraceSave,
     Press,
     Press2,
+    Press3,
+    Press4,
     ProbeBacklight,
-    ProbeComputeOff,
+    ProbeBricks,
+    ProbeBrickDebug,
     ProbeDense,
     ProbeFastOff,
     ProbeGi,
@@ -166,26 +191,55 @@ enum class Var : std::uint16_t {
     ProbeSky,
     ProbeSkyIntensity,
     ProbeSpheres,
-    ProbeTiledReference,
     ProbeView,
-    ProbeZeroWeightReference,
+    ProfileMobyColour,
     PvsOff,
     Rac2DeathTrace,
+    Rac3Backdrop,
+    Rac3Bot,
+    Rac3Bots,
     Rac3Chains,
     Rac3FlightLog,
+    Rac3FrontDemo,
     Rac3Hero,
     Rac3LoadSeconds,
     Rac3MaxPlayers,
     Rac3MenuLog,
     Rac3Mobys,
     Rac3MpFixesLog,
+    Rac3MpHostTrusted,
+    Rac3MpInvitation,
+    Rac3MpProbe,
+    Rac3MpProbeArm,
+    Rac3MpProbeDuel,
+    Rac3MpProbeEvents,
+    Rac3MpProbeFlags,
+    Rac3MpProbeRide,
+    Rac3MpProbeSpawns,
+    Rac3MpProbeWarp,
+    Rac3MpScreens,
     Rac3MpStock,
     Rac3MpUi,
-    Rac3MpUiMock,
     Rac3NetLog,
     Rac3Next,
     Rac3Profile,
-    Rac3StripTrace,
+    Rac4Backdrop,
+    Rac4Coop,
+    Rac4CoopDemo,
+    Rac4CoopHeroes,
+    Rac4FrontDemo,
+    Rac4Language,
+    Rac4LoadSeconds,
+    Rac4MenuLog,
+    Rac4MpDuel,
+    Rac4MpPlay,
+    Rac4MpRules,
+    Rac4MpScript,
+    Rac4NetLog,
+    Rac4Next,
+    Rac4Show,
+    Rac4Steps,
+    Rac4Texts,
     Reach,
     Record,
     RenderGraphDump,
@@ -197,9 +251,8 @@ enum class Var : std::uint16_t {
     ScriptBudgetMs,
     ScrollingShadows,
     Server,
-    ShaderDir,
+    Session,
     ShaderPackageStrict,
-    ShaderReload,
     ShadowAtlasOff,
     ShadowBatchOff,
     ShadowFilterReference,
@@ -211,7 +264,9 @@ enum class Var : std::uint16_t {
     ShotBetween,
     ShotFrom,
     ShowMissing,
+    Signer,
     SkipScenes,
+    SkySpriteOrderOff,
     SlowFrame,
     SoftwareGl,
     SoftFaults,
@@ -219,9 +274,6 @@ enum class Var : std::uint16_t {
     StateDump,
     StaticTranslucentCullOff,
     Strict,
-    StripFogOff,
-    StripOnly,
-    StripTrace,
     Stuck,
     SunDepthClamp,
     SunInstanceCullOff,
@@ -239,15 +291,13 @@ enum class Var : std::uint16_t {
     TraceMissing,
     TraceRelocation,
     TraceSif,
+    TraceThreads,
     TraceWad,
     UiColors,
     UiLog,
-    UiReplay,
-    UiResidual,
-    UiSkip,
     Uncapped,
+    UncappedUntil,
     VkBulkTextureUploadOff,
-    VkEffectUploadReuseOff,
     VkPalettePartialOff,
     VkParticleTextureReuseOff,
     VkPipelineStats,
@@ -255,9 +305,12 @@ enum class Var : std::uint16_t {
     VkSurfaceScratchOff,
     VkSurfaceScratchStats,
     VkUniformReuseOff,
+    VoiceTone,
     VulkanLibrary,
     VulkanPipelineCache,
+    VulkanRenderPasses,
     VulkanValidation,
+    VulkanVersion,
     Walk,
     Watch,
     WaterOff,
@@ -273,6 +326,9 @@ struct Variable {
     Truth truth;                   // For a flag, which values turn it on; NotAFlag otherwise.
     std::string_view when_unset;   // What holds when it is unset, in words ("off", "1024").
     std::string_view description;  // What it does, in one line.
+    // The games that read it, by their short names with a space between ("rac2 rac3"); empty when
+    // the port's shared code reads it, or when it is set for every game whether read or not.
+    std::string_view games = {};
 };
 
 // Returns every variable, in the table's order, for listing them and checking the table.
@@ -291,12 +347,21 @@ struct Variable {
 // are first read, also when that first read happens in a static constructor before main.
 void load_switch_file();
 
+// Returns whether the game `game` (its short name, "rac2") reads the variable of `row`: always when
+// the row names no games.
+[[nodiscard]] bool read_by(const Variable& row, std::string_view game);
+
+// Returns the variables that are set, to more than the empty string, and that `game` does not read
+// (read_by), in the table's order: they do nothing in this run, which its log says.
+[[nodiscard]] std::vector<Var> ignored_by(std::string_view game);
+
 // Returns the value `var` was set to, or nothing when it is unset. The view stays valid for the
 // life of the program, and its data() ends in a NUL, so it can be handed to C as a string.
 [[nodiscard]] std::optional<std::string_view> value(Var var);
 
-// A Kind::Path in the filesystem's native encoding, from the same startup snapshot as value().
-// Windows paths retain characters outside the process's narrow code page.
+// Returns the Kind::Path `var` in the filesystem's native encoding, from the same startup snapshot
+// as value(), or nothing when it is unset. Windows paths retain characters outside the process's
+// narrow code page.
 [[nodiscard]] std::optional<std::filesystem::path> path(Var var);
 
 // Returns whether the flag `var` is on, by its row's Truth. `var` is a Kind::Flag.

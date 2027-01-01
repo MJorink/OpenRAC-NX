@@ -14,8 +14,10 @@
 
 #include "openrac/host_env.h"
 
+/* The checks that failed; main returns 1 when there are any. */
 static int failures;
 
+/* Records a failure with its file, line and condition when `condition` is false, and carries on. */
 #define CHECK(condition)                                                                           \
     do {                                                                                           \
         if (!(condition)) {                                                                        \
@@ -30,10 +32,12 @@ static void put_variable(const char* name, const char* value) {
     /* Windows unsets a variable that is given the empty string. */
     CHECK(_putenv_s(name, value != NULL ? value : "") == 0);
 #else
+    /* Unset has no setenv form, so it takes its own call. */
     if (value == NULL) {
         CHECK(unsetenv(name) == 0);
         return;
     }
+
     CHECK(setenv(name, value, 1) == 0);
 #endif
 }
@@ -43,12 +47,13 @@ static int is(const char* value, const char* expected) {
     return value != NULL && strcmp(value, expected) == 0;
 }
 
+/* Sets variables before the first read, then checks the values, their lifetime and bad names. */
 int main(void) {
     /* Set before the first read, which takes every variable of the table at once. */
     put_variable("OPENRAC_TRACE_CD", "1");
     put_variable("OPENRAC_SOUND_LOG", "0");
     put_variable("OPENRAC_TRACE_WAD", NULL);
-    put_variable("OPENRAC_UI_SKIP", "hud,menu");
+    put_variable("OPENRAC_UI_LOG", "hud,menu");
 #if !defined(_WIN32)
     put_variable("OPENRAC_TRACE_SIF", ""); /* Windows cannot hold an empty variable */
 #endif
@@ -56,7 +61,7 @@ int main(void) {
 
     /* The raw value, as getenv gave it. */
     CHECK(is(openrac_env_string("OPENRAC_TRACE_CD"), "1"));
-    CHECK(is(openrac_env_string("OPENRAC_UI_SKIP"), "hud,menu"));
+    CHECK(is(openrac_env_string("OPENRAC_UI_LOG"), "hud,menu"));
 
     /* "0" is a value like any other: a caller that tests against NULL still takes it as set. */
     CHECK(is(openrac_env_string("OPENRAC_SOUND_LOG"), "0"));
@@ -84,9 +89,11 @@ int main(void) {
     CHECK(openrac_env_string("openrac_trace_cd") == NULL);
     CHECK(openrac_env_string(NULL) == NULL);
 
+    /* Any failed check fails the program, so CTest marks it failed. */
     if (failures != 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;
     }
+
     return 0;
 }

@@ -1,0 +1,884 @@
+{
+  "about": "Written by port/trespasser/translator/match/release_carry_rac5.py; do not edit.",
+  "names": {
+    "D_01EDC208": "D_01EDC008",
+    "D_01EDC308": "D_01EDC108",
+    "D_01EDC408": "D_01EDC208",
+    "D_01EDC508": "D_01EDC308",
+    "D_01EDC530": "D_01EDC330",
+    "D_01EDC630": "D_01EDC430",
+    "D_01EDC730": "D_01EDC530",
+    "D_01EDC770": "D_01EDC570",
+    "D_01EDC788": "D_01EDC588",
+    "D_01EDC790": "D_01EDC590",
+    "D_01EDC7A0": "D_01EDC5A0",
+    "D_01EDC7AC": "D_01EDC5AC",
+    "D_01EDC7B0": "D_01EDC5B0",
+    "D_01EDC7BC": "D_01EDC5BC",
+    "D_01EDC7DC": "D_01EDC5DC",
+    "D_01EDC7E0": "D_01EDC5E0",
+    "D_01EDC828": "D_01EDC628",
+    "D_01EDC8D0": "D_01EDC6D0",
+    "D_01EDCC10": "D_01EDCA10",
+    "D_01EDCCB8": "D_01EDCAB8",
+    "D_01EDDAAC": "D_01EDD8AC",
+    "D_01EDDAB8": "D_01EDD8B8",
+    "D_01EDDAC8": "D_01EDD8C8",
+    "D_01EDDAD4": "D_01EDD8D4",
+    "D_01EDDADC": "D_01EDD8DC",
+    "D_01EDDAF0": "D_01EDD8F0",
+    "D_01EDDB04": "D_01EDD904",
+    "func_01E62780": "func_01E62480",
+    "func_01E62F28": "func_01E62C28",
+    "func_01E636E0": "func_01E63408",
+    "func_01E644A8": "func_01E641D0",
+    "func_01E644B0": "func_01E641D8",
+    "func_01E644E8": "func_01E64210",
+    "func_01E645A8": "func_01E642D0",
+    "func_01E647C0": "func_01E644E8",
+    "func_01E647F8": "func_01E64520",
+    "func_01E64CE0": "func_01E64A08",
+    "func_01E65248": "func_01E64F70",
+    "func_01E65C28": "func_01E65950",
+    "func_01E65F20": "func_01E65C48",
+    "func_01E66128": "func_01E65E50",
+    "func_01E66148": "func_01E65E70",
+    "func_01E66168": "func_01E65E90",
+    "func_01E66AC8": "func_01E667F0",
+    "func_01E66B28": "func_01E66850",
+    "func_01E66BD8": "func_01E66900",
+    "func_01E66C50": "func_01E66978",
+    "func_01E66CB8": "func_01E669E0",
+    "func_01E66D18": "func_01E66A40",
+    "func_01E66D50": "func_01E66A78",
+    "func_01E66F78": "func_01E66CA0",
+    "func_01E66F80": "func_01E66CA8",
+    "func_01E67040": "func_01E66D68",
+    "func_01E67288": "func_01E66FB0",
+    "func_01E67568": "func_01E67290",
+    "func_01E678A0": "func_01E675C8",
+    "func_01E67D40": "func_01E67AA8",
+    "func_01E6BEA8": "func_01E6BC50",
+    "func_01E6BF80": "func_01E6BD28",
+    "func_01E6C368": "func_01E6C110",
+    "func_01E6E2E0": "func_01E6E088",
+    "func_01E6F050": "func_01E6EDF8",
+    "func_01E70228": "func_01E6FFD0",
+    "func_01E70280": "func_01E70028",
+    "func_01E70F98": "func_01E70D40",
+    "func_01E72078": "func_01E71E20",
+    "func_01E720D0": "func_01E71E78",
+    "func_01E72D48": "func_01E72AF0",
+    "func_01E73E28": "func_01E73BD0",
+    "func_01E73E80": "func_01E73C28",
+    "func_01E75228": "func_01E74FD0",
+    "func_01E75698": "func_01E75440",
+    "func_01E782A8": "func_01E78050",
+    "func_01E78A38": "func_01E787E0",
+    "func_01E78FC8": "func_01E78D70",
+    "func_01E79040": "func_01E78DE8",
+    "func_01E790B0": "func_01E78E58",
+    "func_01E79380": "func_01E79128",
+    "func_01E794A8": "func_01E79250",
+    "func_01E79510": "func_01E792B8",
+    "func_01E7A3A0": "func_01E7A148",
+    "func_01E7A5D0": "func_01E7A378",
+    "func_01E7A830": "func_01E7A5D8",
+    "func_01E7AC78": "func_01E7AA20",
+    "func_01E7B818": "func_01E7B5C0",
+    "func_01E7B860": "func_01E7B608",
+    "func_01E7B8A8": "func_01E7B650",
+    "func_01E7BA40": "func_01E7B7E8",
+    "func_01E7BBE0": "func_01E7B988",
+    "func_01E7BC08": "func_01E7B9B0",
+    "func_01E7BD00": "func_01E7BAA8",
+    "func_01E81230": "func_01E80FD8",
+    "func_01E86EA8": "func_01E86C50",
+    "func_01E895A8": "func_01E89350",
+    "func_01E896D8": "func_01E89480",
+    "func_01E8B098": "func_01E8AE40",
+    "func_01E8CC10": "func_01E8C9B8",
+    "func_01E8DC50": "func_01E8D9F8",
+    "func_01E8E458": "func_01E8E200",
+    "func_01E8E4B0": "func_01E8E258",
+    "func_01E8FDB8": "func_01E8FB60",
+    "func_01E91EA8": "func_01E91C50",
+    "func_01E92B40": "func_01E928E8",
+    "func_01E92FC0": "func_01E92D68",
+    "func_01E961C0": "func_01E95F68",
+    "func_01E970F8": "func_01E96EA0",
+    "func_01E971A0": "func_01E96F48",
+    "func_01E971C8": "func_01E96F70",
+    "func_01E987E8": "func_01E98590",
+    "func_01E988E8": "func_01E98690",
+    "func_01E98B50": "func_01E988F8",
+    "func_01E98B98": "func_01E98940",
+    "func_01E98C20": "func_01E989C8",
+    "func_01E98D60": "func_01E98B08",
+    "func_01E98E48": "func_01E98BF0",
+    "func_01E98F50": "func_01E98CF8",
+    "func_01E99560": "func_01E99308",
+    "func_01E9AD00": "func_01E9AAA8",
+    "func_01E9AD58": "func_01E9AB00",
+    "func_01E9AE08": "func_01E9ABB0",
+    "func_01E9B010": "func_01E9ADB8",
+    "func_01E9B0A8": "func_01E9AE50",
+    "func_01E9B0C8": "func_01E9AE70",
+    "func_01E9B150": "func_01E9AEF8",
+    "func_01E9B268": "func_01E9B010",
+    "func_01E9B340": "func_01E9B0E8",
+    "func_01E9B3E8": "func_01E9B190",
+    "func_01E9B5A8": "func_01E9B350",
+    "func_01E9B998": "func_01E9B740",
+    "func_01E9BA80": "func_01E9B828",
+    "func_01E9C530": "func_01E9C2D8",
+    "func_01E9C5D0": "func_01E9C378",
+    "func_01E9CDB0": "func_01E9CB58",
+    "func_01EA3860": "func_01EA3608",
+    "func_01EA38A8": "func_01EA3650",
+    "func_01EA3A50": "func_01EA37F8",
+    "func_01EA3E08": "func_01EA3BB0",
+    "func_01EA43A0": "func_01EA4148",
+    "func_01EA4530": "func_01EA42D8",
+    "func_01EA7398": "func_01EA7188",
+    "func_01EA73C0": "func_01EA71B0",
+    "func_01EA73E8": "func_01EA71D8",
+    "func_01EA7410": "func_01EA7200",
+    "func_01EA7430": "func_01EA7220",
+    "func_01EA7450": "func_01EA7240",
+    "func_01EA7490": "func_01EA7280",
+    "func_01EA8448": "func_01EA8238",
+    "func_01EA8728": "func_01EA8518",
+    "func_01EA8A38": "func_01EA8828",
+    "func_01EA8D20": "func_01EA8B10",
+    "func_01EA8F58": "func_01EA8D48",
+    "func_01EA9150": "func_01EA8F40",
+    "func_01EA9408": "func_01EA91F8",
+    "func_01EA9860": "func_01EA9650",
+    "func_01EAB610": "func_01EAB400",
+    "func_01EAB7E0": "func_01EAB5D0",
+    "func_01EABD20": "func_01EABB10",
+    "func_01EAD118": "func_01EACF08",
+    "func_01EAD250": "func_01EAD040",
+    "func_01EAD3D8": "func_01EAD1C8",
+    "func_01EAD520": "func_01EAD310",
+    "func_01EAD6F8": "func_01EAD4E8",
+    "func_01EAD860": "func_01EAD650",
+    "func_01EADA48": "func_01EAD838",
+    "func_01EADBD0": "func_01EAD9C0",
+    "func_01EAE080": "func_01EADE70",
+    "func_01EAE198": "func_01EADF88",
+    "func_01EAE698": "func_01EAE488",
+    "func_01EAE848": "func_01EAE638",
+    "func_01EB0DB0": "func_01EB0BA0",
+    "func_01EB0F68": "func_01EB0D58",
+    "func_01EB10E8": "func_01EB0ED8",
+    "func_01EB15C0": "func_01EB13B0",
+    "func_01EB17B8": "func_01EB15A8",
+    "func_01EB18B0": "func_01EB16A0",
+    "func_01EB19C8": "func_01EB17B8",
+    "func_01EB19D8": "func_01EB17C8",
+    "func_01EB1A70": "func_01EB1860",
+    "func_01EB2600": "func_01EB23F0",
+    "func_01EB2920": "func_01EB2710",
+    "func_01EB2A98": "func_01EB2888",
+    "func_01EB2AA0": "func_01EB2890",
+    "func_01EB2AA8": "func_01EB2898",
+    "func_01EB2AB0": "func_01EB28A0",
+    "func_01EB2AE8": "func_01EB28D8",
+    "func_01EB2B28": "func_01EB2918",
+    "func_01EB2B38": "func_01EB2928",
+    "func_01EB2B48": "func_01EB2938",
+    "func_01EB2BD0": "func_01EB29C0",
+    "func_01EB2F30": "func_01EB2D20",
+    "func_01EB43E8": "func_01EB41D8",
+    "func_01EB4E08": "func_01EB4BF8",
+    "func_01EB51B8": "func_01EB4FA8",
+    "func_01EB5CC8": "func_01EB5AB8",
+    "func_01EB5EE8": "func_01EB5CD8",
+    "func_01EB61D8": "func_01EB5FC8",
+    "func_01EB6580": "func_01EB6370",
+    "func_01EB6D80": "func_01EB6B70",
+    "func_01EB75A8": "func_01EB7398",
+    "func_01EB77B8": "func_01EB75A8",
+    "func_01EB7AD0": "func_01EB78C0",
+    "func_01EB7E08": "func_01EB7BF8",
+    "func_01EB8188": "func_01EB7F78",
+    "func_01EB8640": "func_01EB8430",
+    "func_01EB8B20": "func_01EB8910",
+    "func_01EB91C0": "func_01EB8FB0",
+    "func_01EB9378": "func_01EB9168",
+    "func_01EB9760": "func_01EB9550",
+    "func_01EB9870": "func_01EB9660",
+    "func_01EB9A18": "func_01EB9808",
+    "func_01EB9BC0": "func_01EB99B0",
+    "func_01EB9C90": "func_01EB9A80",
+    "func_01EB9D60": "func_01EB9B50",
+    "func_01EB9E28": "func_01EB9C18",
+    "func_01EB9E70": "func_01EB9C60",
+    "func_01EB9F58": "func_01EB9D48",
+    "func_01EBA020": "func_01EB9E10",
+    "func_01EBA0A8": "func_01EB9E98",
+    "func_01EBA0E0": "func_01EB9ED0",
+    "func_01EBA218": "func_01EBA008",
+    "func_01EBA290": "func_01EBA080",
+    "func_01EBA318": "func_01EBA108",
+    "func_01EBA3E8": "func_01EBA1D8",
+    "func_01EBAE98": "func_01EBAC88",
+    "func_01EBAF00": "func_01EBACF0",
+    "func_01EBAF60": "func_01EBAD50",
+    "func_01EBAFB8": "func_01EBADA8",
+    "func_01EBB118": "func_01EBAF08",
+    "func_01EBB290": "func_01EBB080",
+    "func_01EBB4D8": "func_01EBB2C8",
+    "func_01EBB548": "func_01EBB338",
+    "func_01EBB6F8": "func_01EBB4E8",
+    "func_01EBB8C0": "func_01EBB6B0",
+    "func_01EBB920": "func_01EBB710",
+    "func_01EBB960": "func_01EBB750",
+    "func_01EBD308": "func_01EBD0F8",
+    "func_01EBDAE8": "func_01EBD8D8",
+    "func_01EBDB10": "func_01EBD900",
+    "func_01EBDBB0": "func_01EBD9A0",
+    "func_01EBDC90": "func_01EBDA80",
+    "func_01EBDD80": "func_01EBDB70",
+    "func_01EBDED0": "func_01EBDCC0",
+    "func_01EBDF80": "func_01EBDD70",
+    "func_01EBE1F8": "func_01EBDFE8",
+    "func_01EBE280": "func_01EBE070",
+    "func_01EBE3C0": "func_01EBE1B0",
+    "func_01EBE3E0": "func_01EBE1D0",
+    "func_01EBE400": "func_01EBE1F0",
+    "func_01EBE420": "func_01EBE210",
+    "func_01EBE448": "func_01EBE238",
+    "func_01EBE508": "func_01EBE2F8",
+    "func_01EBE5D8": "func_01EBE3C8",
+    "func_01EBE6C0": "func_01EBE4B0",
+    "func_01EBE760": "func_01EBE550",
+    "func_01EBE7C8": "func_01EBE5B8",
+    "func_01EBE840": "func_01EBE630",
+    "func_01EBE940": "func_01EBE730",
+    "func_01EBE960": "func_01EBE750",
+    "func_01EBE980": "func_01EBE770",
+    "func_01EBE9A0": "func_01EBE790",
+    "func_01EBE9C0": "func_01EBE7B0",
+    "func_01EBEC30": "func_01EBEA20",
+    "func_01EBEC68": "func_01EBEA58",
+    "func_01EBECA8": "func_01EBEA98",
+    "func_01EBECE8": "func_01EBEAD8",
+    "func_01EBED20": "func_01EBEB10",
+    "func_01EBED60": "func_01EBEB50",
+    "func_01EBED98": "func_01EBEB88",
+    "func_01EBEE30": "func_01EBEC20",
+    "func_01EBEEF8": "func_01EBECE8",
+    "func_01EBEF00": "func_01EBECF0",
+    "func_01EBEFB8": "func_01EBEDA8",
+    "func_01EBF150": "func_01EBEF40",
+    "func_01EBF1A8": "func_01EBEF98",
+    "func_01EBF238": "func_01EBF028",
+    "func_01EBF2D8": "func_01EBF0C8",
+    "func_01EBF4B0": "func_01EBF2A0",
+    "func_01EBF4D0": "func_01EBF2C0",
+    "func_01EBF5E8": "func_01EBF3D8",
+    "func_01EBF730": "func_01EBF520",
+    "func_01EBF790": "func_01EBF580",
+    "func_01EBF7B0": "func_01EBF5A0",
+    "func_01EBF818": "func_01EBF608",
+    "func_01EBF890": "func_01EBF680",
+    "func_01EBF8D8": "func_01EBF6C8",
+    "func_01EBF948": "func_01EBF738",
+    "func_01EBFAB8": "func_01EBF8A8",
+    "func_01EBFB00": "func_01EBF8F0",
+    "func_01EBFB60": "func_01EBF950",
+    "func_01EBFBD8": "func_01EBF9C8",
+    "func_01EBFC88": "func_01EBFA78",
+    "func_01EBFD00": "func_01EBFAF0",
+    "func_01EBFD48": "func_01EBFB38",
+    "func_01EBFD88": "func_01EBFB78",
+    "func_01EBFDB8": "func_01EBFBA8",
+    "func_01EBFFD0": "func_01EBFDC0",
+    "func_01EC0190": "func_01EBFF80",
+    "func_01EC0258": "func_01EC0048",
+    "func_01EC02D0": "func_01EC00C0",
+    "func_01EC0308": "func_01EC00F8",
+    "func_01EC0340": "func_01EC0130",
+    "func_01EC0378": "func_01EC0168",
+    "func_01EC03B0": "func_01EC01A0",
+    "func_01EC04F8": "func_01EC02E8",
+    "func_01EC0518": "func_01EC0308",
+    "func_01EC0758": "func_01EC0548",
+    "func_01EC0960": "func_01EC0750",
+    "func_01EC0A48": "func_01EC0838",
+    "func_01EC0AB0": "func_01EC08A0",
+    "func_01EC0B28": "func_01EC0918",
+    "func_01EC0B90": "func_01EC0980",
+    "func_01EC0BD0": "func_01EC09C0",
+    "func_01EC0C10": "func_01EC0A00",
+    "func_01EC0C48": "func_01EC0A38",
+    "func_01EC0E00": "func_01EC0BF0",
+    "func_01EC0E08": "func_01EC0BF8",
+    "func_01EC0E10": "func_01EC0C00",
+    "func_01EC0E80": "func_01EC0C70",
+    "func_01EC0EA8": "func_01EC0C98",
+    "func_01EC0F20": "func_01EC0D10",
+    "func_01EC0F40": "func_01EC0D30",
+    "func_01EC0F78": "func_01EC0D68",
+    "func_01EC0F98": "func_01EC0D88",
+    "func_01EC0FB8": "func_01EC0DA8",
+    "func_01EC0FD8": "func_01EC0DC8",
+    "func_01EC0FF8": "func_01EC0DE8",
+    "func_01EC1188": "func_01EC0F78",
+    "func_01EC1338": "func_01EC1128",
+    "func_01EC1488": "func_01EC1278",
+    "func_01EC14C8": "func_01EC12B8",
+    "func_01EC1998": "func_01EC1788",
+    "func_01EC1A20": "func_01EC1810",
+    "func_01EC1AA0": "func_01EC1890",
+    "func_01EC1DC0": "func_01EC1BB0",
+    "func_01EC2620": "func_01EC2410",
+    "func_01EC2708": "func_01EC24F8",
+    "func_01EC27A8": "func_01EC2598",
+    "func_01EC2800": "func_01EC25F0",
+    "func_01EC3DC0": "func_01EC3BB0",
+    "func_01EC4198": "func_01EC3F88",
+    "func_01EC45A0": "func_01EC4390",
+    "func_01EC4EC0": "func_01EC4CB0",
+    "func_01EC4F28": "func_01EC4D18",
+    "func_01EC4FA8": "func_01EC4D98",
+    "func_01EC5028": "func_01EC4E18",
+    "func_01EC5140": "func_01EC4F30",
+    "func_01EC51C8": "func_01EC4FB8",
+    "func_01EC52F8": "func_01EC50E8",
+    "func_01EC5CF8": "func_01EC5AE8",
+    "func_01EC5D28": "func_01EC5B18",
+    "func_01EC5D48": "func_01EC5B38",
+    "func_01EC5DB0": "func_01EC5BA0",
+    "func_01EC5E18": "func_01EC5C08",
+    "func_01EC5ED0": "func_01EC5CC0",
+    "func_01EC5F78": "func_01EC5D68",
+    "func_01EC5FA8": "func_01EC5D98",
+    "func_01EC5FD0": "func_01EC5DC0",
+    "func_01EC71A0": "func_01EC6F90",
+    "func_01EC7450": "func_01EC7240",
+    "func_01ECAC90": "func_01ECAA80",
+    "func_01ECC060": "func_01ECBE50",
+    "func_01ECD0A0": "func_01ECCE90",
+    "func_01ED1808": "func_01ED1608",
+    "func_01ED1CB0": "func_01ED1AB0",
+    "func_01ED1CD8": "func_01ED1AD8",
+    "func_01ED1D00": "func_01ED1B00",
+    "func_01ED1D40": "func_01ED1B40",
+    "func_01ED1D80": "func_01ED1B80",
+    "func_01ED2220": "func_01ED2020",
+    "func_01ED2258": "func_01ED2058",
+    "func_01ED2308": "func_01ED2108",
+    "func_01ED2340": "func_01ED2140",
+    "func_01ED23D0": "func_01ED21D0",
+    "func_01ED25A8": "func_01ED23A8",
+    "func_01ED32C0": "func_01ED30C0",
+    "func_01ED32E8": "func_01ED30E8",
+    "func_01ED3310": "func_01ED3110",
+    "func_01ED3460": "func_01ED3260",
+    "func_01ED3480": "func_01ED3280",
+    "func_01ED34B8": "func_01ED32B8",
+    "func_01ED39D8": "func_01ED37D8",
+    "func_01ED3B90": "func_01ED3990",
+    "func_01ED3F50": "func_01ED3D50",
+    "func_01ED3FF8": "func_01ED3DF8",
+    "func_01ED4018": "func_01ED3E18",
+    "func_01ED4048": "func_01ED3E48",
+    "func_01ED4088": "func_01ED3E88",
+    "func_01ED4158": "func_01ED3F58",
+    "func_01ED4198": "func_01ED3F98",
+    "func_01ED4270": "func_01ED4070",
+    "func_01ED42C0": "func_01ED40C0",
+    "func_01ED4300": "func_01ED4100",
+    "func_01ED4520": "func_01ED4320",
+    "func_01ED4CE0": "func_01ED4AE0",
+    "func_01ED4DE0": "func_01ED4BE0",
+    "func_01ED4F40": "func_01ED4D40",
+    "func_01ED52F8": "func_01ED50F8",
+    "func_01ED5350": "func_01ED5150",
+    "func_01ED5380": "func_01ED5180",
+    "func_01ED5430": "func_01ED5230",
+    "func_01ED6478": "func_01ED6278",
+    "func_01ED7E98": "func_01ED7C98",
+    "func_01ED7F98": "func_01ED7D98",
+    "func_01ED8028": "func_01ED7E28",
+    "func_01ED8590": "func_01ED8390",
+    "func_01ED8BA0": "func_01ED89A0",
+    "func_01ED8BD8": "func_01ED89D8",
+    "func_01ED8C18": "func_01ED8A18",
+    "func_01ED8C30": "func_01ED8A30",
+    "func_01ED8D30": "func_01ED8B30",
+    "func_01ED8DB8": "func_01ED8BB8",
+    "func_01ED8E00": "func_01ED8C00",
+    "func_01ED8F18": "func_01ED8D18",
+    "func_01ED8F28": "func_01ED8D28",
+    "func_01ED8F58": "func_01ED8D58",
+    "func_01ED8F68": "func_01ED8D68",
+    "func_01ED9080": "func_01ED8E80",
+    "func_01ED9120": "func_01ED8F20",
+    "func_01ED94D8": "func_01ED92D8",
+    "func_01ED9668": "func_01ED9468",
+    "func_01ED96F0": "func_01ED94F0",
+    "func_01ED9728": "func_01ED9528",
+    "func_01ED9F10": "func_01ED9D10",
+    "func_01EDA3D0": "func_01EDA1D0",
+    "func_01EDA3E0": "func_01EDA1E0",
+    "func_01EDA418": "func_01EDA218",
+    "func_01EDA428": "func_01EDA228"
+  },
+  "units": {
+    "src/boot/ExpandBink.c": {
+      "func_1EA9860": "func_01EA9650"
+    },
+    "src/boot/FastIDCT8x8.c": {
+      "func_1EB4E08": "func_01EB4BF8"
+    },
+    "src/boot/FastIDCT8x8d.c": {
+      "func_1EB51B8": "func_01EB4FA8"
+    },
+    "src/boot/GlobalWad_ResetLoadedFlags__Fv.c": {
+      "func_1E90960": "func_01E90708"
+    },
+    "src/boot/MCPFONT_FontStringPixelLength__FPCcUi.c": {
+      "func_1E678A0": "func_01E675C8"
+    },
+    "src/boot/MEMCARD_ProcessClientRequests__Fv.c": {
+      "func_1E644B0": "func_01E641D8",
+      "func_1E647C0": "func_01E644E8",
+      "func_1E647F8": "func_01E64520"
+    },
+    "src/boot/MODULE_LoadModule__FPCc.c": {
+      "func_1E8F838": "func_01E8F5E0"
+    },
+    "src/boot/PART_Init__Fv.c": {
+      "func_1E7BD00": "func_01E7BAA8"
+    },
+    "src/boot/PAR_PostInit__Fv.c": {
+      "func_1E7A3E0": "func_01E7A188",
+      "func_1E7B818": "func_01E7B5C0",
+      "func_1E7B860": "func_01E7B608"
+    },
+    "src/boot/PAR_Reset__Fv.c": {
+      "func_1E7B758": "func_01E7B500",
+      "func_1E7B7B8": "func_01E7B560"
+    },
+    "src/boot/PAR_UpdateAndTesselate__F10DRAW_LayerT0Uib.c": {
+      "func_1E7A3E0": "func_01E7A188"
+    },
+    "src/boot/PS2HEAP_Malloc__FUi.c": {
+      "func_1E8FD40": "func_01E8FAE8"
+    },
+    "src/boot/RIBBON_ClearInactiveJoints__FP20PAR_ParticleIteratorPC9PAR_Groupii.c": {
+      "func_1E75280": "func_01E75028"
+    },
+    "src/boot/SND_Init__Fv.c": {
+      "func_1E92AB0": "func_01E92858"
+    },
+    "src/boot/SND_PlayATRAC__FPCcPifb.c": {
+      "func_1E92E48": "func_01E92BF0"
+    },
+    "src/boot/SND_PlayPositionalSound__FP14SND_PositionalUi.c": {
+      "func_1E92AB0": "func_01E92858",
+      "func_1E92D78": "func_01E92B20",
+      "func_1E92F40": "func_01E92CE8"
+    },
+    "src/boot/SND_StopATRACInstance__FP13ATRACInstance.c": {
+      "func_1E92E60": "func_01E92C08"
+    },
+    "src/boot/SND_StopSoundsImmediate__Fb.c": {
+      "func_1E92AB0": "func_01E92858",
+      "func_1E92DE8": "func_01E92B90"
+    },
+    "src/boot/SND_UpdateATRAC__Fv.c": {
+      "func_1E92E60": "func_01E92C08"
+    },
+    "src/boot/SND_Update__FPC7MATRIX4T0.c": {
+      "func_1E92B40": "func_01E928E8"
+    },
+    "src/boot/UMD_ExpandFilename__FPcUiPCcb.c": {
+      "func_1E65680": "func_01E653A8"
+    },
+    "src/boot/_GLOBAL_$I$CORE_camera.cppyGcaaa.c": {
+      "func_1E68DD8": "func_01E68B80"
+    },
+    "src/boot/_GLOBAL_$I$ENGINE_DeferredRender.cpppscaaa.c": {
+      "func_1E89828": "func_01E895D0"
+    },
+    "src/boot/_GLOBAL_$I$ENGINE_draw.cppBZbaaa.c": {
+      "func_1E7A200": "func_01E79FA8"
+    },
+    "src/boot/_GLOBAL_$I$ENGINE_gdemesh.cppyBcaaa.c": {
+      "func_1E86EA8": "func_01E86C50"
+    },
+    "src/boot/_GLOBAL_$I$ENGINE_material.cppNscaaa.c": {
+      "func_1E8B098": "func_01E8AE40"
+    },
+    "src/boot/_GLOBAL_$I$ENGINE_particle.cppsJcaaa.c": {
+      "func_1E7BE58": "func_01E7BC00"
+    },
+    "src/boot/_GLOBAL_$I$ENGINE_rendereffect.cppO5aaaa.c": {
+      "func_1E81230": "func_01E80FD8"
+    },
+    "src/boot/_GLOBAL_$I$MCP_mcptrans.cppRqcaaa.c": {
+      "func_1E6C368": "func_01E6C110"
+    },
+    "src/boot/_GLOBAL_$I$MCP_mcptrans_dream.cppvacaaa.c": {
+      "func_1E6E288": "func_01E6E030"
+    },
+    "src/boot/_GLOBAL_$I$MCP_mcptrans_fall.cpprQcaaa.c": {
+      "func_1E6D818": "func_01E6D5C0"
+    },
+    "src/boot/_GLOBAL_$I$MCP_mcptrans_shrink.cppxlcaaa.c": {
+      "func_1E6CDE8": "func_01E6CB90"
+    },
+    "src/boot/_GLOBAL_$I$SHARED_Math_quat.cppsFcaaa.c": {
+      "func_1E77FB8": "func_01E77D60"
+    },
+    "src/boot/_GLOBAL_$I$SHARED_WAD_loader.cppNOcaaa.c": {
+      "func_1E8E458": "func_01E8E200"
+    },
+    "src/boot/_GLOBAL_$I$SYSTEMS_platformSysHigSys.cppXNbaaa.c": {
+      "func_1E8DC50": "func_01E8D9F8"
+    },
+    "src/boot/_GLOBAL_$I$mobys_ShrinkBeam_ShrinkBeam.cppoQaaaa.c": {
+      "func_1E763F8": "func_01E761A0"
+    },
+    "src/boot/_GLOBAL_$I$particles_ClankTransExhaust.cppjScaaa.c": {
+      "func_1E72078": "func_01E71E20"
+    },
+    "src/boot/_GLOBAL_$I$particles_GCS_STrek.cppZ5aaaa.c": {
+      "func_1E75228": "func_01E74FD0"
+    },
+    "src/boot/_GLOBAL_$I$particles_RatchetShipExhaust.cppcYbaaa.c": {
+      "func_1E70228": "func_01E6FFD0"
+    },
+    "src/boot/_GLOBAL_$I$particles_Ribbon.cppnTcaaa.c": {
+      "func_1E75450": "func_01E751F8"
+    },
+    "src/boot/_GLOBAL_$I$particles_SkyboardTransExhaust.cppB0caaa.c": {
+      "func_1E73E28": "func_01E73BD0"
+    },
+    "src/boot/_GLOBAL_$I$particles_Spiral.cppjdbaaa.c": {
+      "func_1E75600": "func_01E753A8"
+    },
+    "src/boot/__rethrow.c": {
+      "func_1E97900": "func_01E976A8"
+    },
+    "src/boot/__throw.c": {
+      "func_1E97900": "func_01E976A8"
+    },
+    "src/boot/func_01E7A3A0.c": {
+      "func_1E7A3E0": "func_01E7A188"
+    },
+    "src/boot/func_01E7A5D0.c": {
+      "func_1E7A3E0": "func_01E7A188"
+    },
+    "src/boot/func_01E92FC0.c": {
+      "func_1E92B40": "func_01E928E8",
+      "func_1E92E98": "func_01E92C40"
+    },
+    "src/boot/func_01ED8028.c": {
+      "func_1ED8028": "func_01ED7E28"
+    },
+    "src/boot/func_1E64A38.c": {
+      "func_1E64A38": "func_01E64760"
+    },
+    "src/boot/func_1E65680.c": {
+      "func_1E65680": "func_01E653A8"
+    },
+    "src/boot/func_1E65930.c": {
+      "func_1E65930": "func_01E65658"
+    },
+    "src/boot/func_1E65E48.c": {
+      "func_1E65E48": "func_01E65B70"
+    },
+    "src/boot/func_1E65EF0.c": {
+      "func_1E65EF0": "func_01E65C18"
+    },
+    "src/boot/func_1E67648.c": {
+      "func_1E67648": "func_01E67370"
+    },
+    "src/boot/func_1E685D8.c": {
+      "func_1E685D8": "func_01E68380"
+    },
+    "src/boot/func_1E68DD8.c": {
+      "func_1E68DD8": "func_01E68B80"
+    },
+    "src/boot/func_1E6CDE8.c": {
+      "func_1E6CDE8": "func_01E6CB90"
+    },
+    "src/boot/func_1E6D818.c": {
+      "func_1E6D818": "func_01E6D5C0"
+    },
+    "src/boot/func_1E6E288.c": {
+      "func_1E6E288": "func_01E6E030"
+    },
+    "src/boot/func_1E75280.c": {
+      "func_1E75280": "func_01E75028"
+    },
+    "src/boot/func_1E75450.c": {
+      "func_1E75450": "func_01E751F8"
+    },
+    "src/boot/func_1E75600.c": {
+      "func_1E75600": "func_01E753A8"
+    },
+    "src/boot/func_1E763F8.c": {
+      "func_1E763F8": "func_01E761A0"
+    },
+    "src/boot/func_1E77FB8.c": {
+      "func_1E77FB8": "func_01E77D60"
+    },
+    "src/boot/func_1E7A200.c": {
+      "func_1E7A200": "func_01E79FA8"
+    },
+    "src/boot/func_1E7A3E0.c": {
+      "func_1E7A3E0": "func_01E7A188"
+    },
+    "src/boot/func_1E7BE58.c": {
+      "func_1E7BE58": "func_01E7BC00"
+    },
+    "src/boot/func_1E863A8.c": {
+      "func_1E863A8": "func_01E86150"
+    },
+    "src/boot/func_1E86F30.c": {
+      "func_1E86F30": "func_01E86CD8"
+    },
+    "src/boot/func_1E88A18.c": {
+      "func_1E88A18": "func_01E887C0"
+    },
+    "src/boot/func_1E89828.c": {
+      "func_1E89828": "func_01E895D0"
+    },
+    "src/boot/func_1E8A2A0.c": {
+      "func_1E8A2A0": "func_01E8A048"
+    },
+    "src/boot/func_1E8A928.c": {
+      "func_1E8A928": "func_01E8A6D0"
+    },
+    "src/boot/func_1E8B108.c": {
+      "func_1E8B108": "func_01E8AEB0"
+    },
+    "src/boot/func_1E8D228.c": {
+      "func_1E8D228": "func_01E8CFD0"
+    },
+    "src/boot/func_1E8DB90.c": {
+      "func_1E8DB90": "func_01E8D938"
+    },
+    "src/boot/func_1E8DCC0.c": {
+      "func_1E8DCC0": "func_01E8DA68"
+    },
+    "src/boot/func_1E8E808.c": {
+      "func_1E8E808": "func_01E8E5B0"
+    },
+    "src/boot/func_1E8F838.c": {
+      "func_1E8F838": "func_01E8F5E0"
+    },
+    "src/boot/func_1E8F918.c": {
+      "func_1E8F918": "func_01E8F6C0"
+    },
+    "src/boot/func_1E8FD40.c": {
+      "func_1E8FD40": "func_01E8FAE8"
+    },
+    "src/boot/func_1E90960.c": {
+      "func_1E90960": "func_01E90708"
+    },
+    "src/boot/func_1E90A68.c": {
+      "func_1E90A68": "func_01E90810"
+    },
+    "src/boot/func_1E92AB0.c": {
+      "func_1E92AB0": "func_01E92858"
+    },
+    "src/boot/func_1E92B40.c": {
+      "func_1E92B40": "func_01E928E8",
+      "func_1E92DE8": "func_01E92B90",
+      "func_1E92E98": "func_01E92C40",
+      "func_1E92F40": "func_01E92CE8"
+    },
+    "src/boot/func_1E92D78.c": {
+      "func_1E92AB0": "func_01E92858",
+      "func_1E92D78": "func_01E92B20"
+    },
+    "src/boot/func_1E92DE8.c": {
+      "func_1E92AB0": "func_01E92858",
+      "func_1E92DE8": "func_01E92B90"
+    },
+    "src/boot/func_1E92E48.c": {
+      "func_1E92E48": "func_01E92BF0"
+    },
+    "src/boot/func_1E92E60.c": {
+      "func_1E92E60": "func_01E92C08"
+    },
+    "src/boot/func_1E92E98.c": {
+      "func_1E92E98": "func_01E92C40"
+    },
+    "src/boot/func_1E92F40.c": {
+      "func_1E92B40": "func_01E928E8",
+      "func_1E92F40": "func_01E92CE8"
+    },
+    "src/boot/func_1E932D8.c": {
+      "func_1E932D8": "func_01E93080"
+    },
+    "src/boot/func_1E94448.c": {
+      "func_1E94448": "func_01E941F0"
+    },
+    "src/boot/func_1E97540.c": {
+      "func_1E97540": "func_01E972E8"
+    },
+    "src/boot/func_1E97618.c": {
+      "func_1E97618": "func_01E973C0"
+    },
+    "src/boot/func_1E97760.c": {
+      "func_1E97760": "func_01E97508",
+      "func_1E977E8": "func_01E97590",
+      "func_1E97868": "func_01E97610",
+      "func_1E97900": "func_01E976A8"
+    },
+    "src/boot/func_1E977E8.c": {
+      "func_1E97760": "func_01E97508",
+      "func_1E977E8": "func_01E97590"
+    },
+    "src/boot/func_1E97868.c": {
+      "func_1E97760": "func_01E97508",
+      "func_1E97868": "func_01E97610",
+      "func_1E97900": "func_01E976A8"
+    },
+    "src/boot/func_1E97900.c": {
+      "func_1E97540": "func_01E972E8",
+      "func_1E97618": "func_01E973C0",
+      "func_1E97760": "func_01E97508",
+      "func_1E977E8": "func_01E97590",
+      "func_1E97868": "func_01E97610",
+      "func_1E97900": "func_01E976A8"
+    },
+    "src/boot/func_1EA4058.c": {
+      "func_1EA4058": "func_01EA3E00"
+    },
+    "src/boot/main.c": {
+      "func_1E65E48": "func_01E65B70",
+      "func_1E65EF0": "func_01E65C18"
+    },
+    "src/boot/ps2fioAddSpaceToPartition.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioBuildFilesystem.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioChStat.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioCreatePartition.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioFileCompare.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioFormatDevice.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioFormatPartition.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioFreeFilesystem.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioGetDeviceStatus.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioGetFreeSpaceInMount.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioInitializeDevice.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioLoadExec.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioLoadModule.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioLoadStartModule.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioMkdir.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioMountPartition.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioOpen.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioOpenPartition.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioRebootIop.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioRemoveDir.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioRemoveFile.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioRemovePartition.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioRename.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioShutdownDevice.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioSync.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioUmountPartition.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioUnformatDevice.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/ps2fioVerifyDir.c": {
+      "func_1EBB8C0": "func_01EBB6B0"
+    },
+    "src/boot/scePadSetActAlign.c": {
+      "func_1EA4058": "func_01EA3E00"
+    },
+    "src/boot/scePadSetMainMode.c": {
+      "func_1EA4058": "func_01EA3E00"
+    },
+    "src/boot/sceSifBindRpc.c": {
+      "func_1ED3FF8": "func_01ED3DF8"
+    },
+    "src/boot/sceSifLoadModuleBuffer.c": {
+      "func_1ED8028": "func_01ED7E28"
+    },
+    "src/boot/sceSifRemoveCmdHandler.c": {
+      "D_1FE3EA4": "D_01FE3EA4",
+      "D_1FE3EAC": "D_01FE3EAC"
+    },
+    "src/boot/snDllLoaded.c": {
+      "func_1E9AD00": "func_01E9AAA8"
+    },
+    "src/pal/boot/MCPFONT_FontStringPixelLength__FPCcUi.c": {
+      "func_1E678A0": "func_01E675C8"
+    },
+    "src/pal/boot/SND_PlayPositionalSound__FP14SND_PositionalUi.c": {
+      "func_1E92AB0": "func_01E92858",
+      "func_1E92D78": "func_01E92B20",
+      "func_1E92F40": "func_01E92CE8"
+    },
+    "src/pal/boot/SND_UpdateATRAC__Fv.c": {
+      "func_1E92E60": "func_01E92C08"
+    },
+    "src/pal/boot/func_1E92B40.c": {
+      "func_1E92B40": "func_01E928E8",
+      "func_1E92DE8": "func_01E92B90",
+      "func_1E92E98": "func_01E92C40",
+      "func_1E92F40": "func_01E92CE8"
+    }
+  }
+}

@@ -1,0 +1,71 @@
+# rac4-ntsc's list in PAL's names. Written by port/trespasser/translator/match/release_rac4.py; do not edit.
+# name	why	callers
+func_001267E0	by hand: LoadExecPS2's syscall; only func_0012D9D8 calls it, which the host answers (libraries.tsv)
+func_0012D098	by hand: only func_0012D058 calls it, which the host answers (libraries.tsv)
+func_0012EE30	nothing calls it, and no data holds its address
+func_0012F5F0	nothing calls it, and no data holds its address
+func_0012F748	nothing calls it, and no data holds its address
+func_001309C0	nothing calls it, and no data holds its address
+func_00130AF0	nothing calls it, and no data holds its address
+func_00130B90	nothing calls it, and no data holds its address
+func_001312A0	nothing calls it, and no data holds its address
+func_001315F8	nothing calls it, and no data holds its address
+func_00131680	nothing calls it, and no data holds its address
+func_00131790	nothing calls it, and no data holds its address
+func_001318E8	nothing calls it, and no data holds its address
+func_0013C410	nothing calls it, and no data holds its address
+func_0013C4A0	nothing calls it, and no data holds its address
+func_0013F1C8	what calls it never runs	func_0013D6B8
+func_001482D0	nothing calls it, and no data holds its address
+func_00440258	by hand: a VU0 program's stub; only func_00470B38 calls it, which never runs
+func_0044C3B8	by hand: only the disc's code of func_0044BFA8 calls it, whose C (hand/hand.tsv) does its work itself
+func_0044C530	by hand: only the disc's code of func_0044BFA8 calls it, whose C (hand/hand.tsv) does its work itself
+func_0044CC10	by hand: only the disc's code of func_0044BFA8 calls it, whose C (hand/hand.tsv) does its work itself
+func_0044CC90	by hand: only the disc's code of func_0044BFA8 calls it, whose C (hand/hand.tsv) does its work itself
+func_0044CCD0	by hand: only the disc's code of func_0044BFA8 calls it, whose C (hand/hand.tsv) does its work itself
+func_0046AB28	nothing calls it, and no data holds its address
+func_0046E958	nothing calls it, and no data holds its address
+func_00470B10	nothing calls it, and no data holds its address
+func_00470B18	nothing calls it, and no data holds its address
+func_00471158	what calls it never runs	func_0046D3C8
+func_00471418	what calls it never runs	func_0046D9A8
+func_00492360	nothing calls it, and no data holds its address
+func_004DE780	what calls it never runs	func_004DE0B0
+func_004DE950	what calls it never runs	func_004DE0B0
+func_004DEA58	what calls it never runs	func_004DE0B0
+func_004DEB18	what calls it never runs	func_004DE0B0
+func_004DEBC8	what calls it never runs	func_004DE0B0
+func_004DECD0	what calls it never runs	func_004DE0B0
+func_004DED88	what calls it never runs	func_004DE0B0
+func_004DEE78	nothing calls it, and no data holds its address
+func_004DEEF0	what calls it never runs	func_004DE0B0
+func_004DEF48	what calls it never runs	func_004DE0B0
+func_004DF030	what calls it never runs	func_004DE0B0
+func_004DF170	what calls it never runs	func_004DE0B0
+func_004DF310	what calls it never runs	func_004DE0B0
+func_004DF588	nothing calls it, and no data holds its address
+func_004DF598	nothing calls it, and no data holds its address
+func_004E07A8	what calls it never runs	func_004E0058,func_004E0218
+func_004E0850	what calls it never runs	func_004E0058,func_004E0218
+func_004E0948	what calls it never runs	func_004E0218
+func_004E0A48	what calls it never runs	func_004E0058
+func_004E0D38	what calls it never runs	func_004E0058,func_004E0218
+func_004E3F60	nothing calls it, and no data holds its address
+func_004E4CD0	what calls it never runs	func_004E3C48
+func_004FF1B8	by hand: only the disc's code of the turns about an axis calls it, whose C (hand/hand.tsv) works the sine and cosine out itself
+func_004FF3C0	nothing calls it, and no data holds its address
+func_004FF468	nothing calls it, and no data holds its address
+func_00454080	nothing calls it, and no data holds its address
+func_L00_0066A3F8	nothing calls it, and no data holds its address
+func_L00_0066BCF0	what calls it never runs	func_L00_0066A110
+func_L00_00673E60	by hand: only the disc's code of func_L00_006703A0 (TieDraw) calls it, which the host answers; the word at 0x0018A4D0 that equals its address in level 5 is four of a table's bytes
+func_L00_00674DE0	nothing calls it, and no data holds its address
+func_L00_00676168	nothing calls it, and no data holds its address
+func_L00_00676190	nothing calls it, and no data holds its address
+func_L00_006761B8	nothing calls it, and no data holds its address
+func_L00_00676BF4	nothing calls it, and no data holds its address
+func_L00_00676C1C	nothing calls it, and no data holds its address
+func_L00_00677650	nothing calls it, and no data holds its address
+func_L00_00677678	nothing calls it, and no data holds its address
+func_L00_00677798	nothing calls it, and no data holds its address
+func_L00_00678A40	nothing calls it, and no data holds its address

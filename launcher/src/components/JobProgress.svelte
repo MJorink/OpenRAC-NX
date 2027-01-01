@@ -60,7 +60,7 @@
   const queued = $derived(job.state === "queued");
   /** The game itself has nothing to count: a bar would only wait for the end of the session. */
   const bar = $derived(!isGame(job));
-  const text = $derived(tailLines(job.lines).join("\n"));
+  const text = $derived(tailLines(job.lines, 8, job.actionId, game).join("\n"));
   const percent = $derived(progress.percent === null ? null : Math.round(progress.percent));
 
   // The newest line is in view while the box is open.
@@ -69,7 +69,7 @@
   });
 </script>
 
-<div class="job" class:plain aria-live="off">
+<div class={["job", { plain }]} aria-live="off">
   <div class="top">
     <span class="phase" role="status">{phase}{queued ? "…" : ""}</span>
     {#if count}
@@ -85,8 +85,9 @@
       aria-expanded={open}
       aria-controls="job-details"
     >
-      Details<span class="caret" class:open aria-hidden="true"><Icon name="arrow" size={13} /></span
-      >
+      Details<span class={["caret", { open }]} aria-hidden="true">
+        <Icon name="arrow" size={13} />
+      </span>
     </button>
   </div>
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { backupLabel, emptySlots, newestSave, savedSeconds, stampSeconds } from "./saves";
+import { backupLabel, emptySlots, newestSave, savedSeconds, stampDay, stampSeconds } from "./saves";
 
 describe("emptySlots", () => {
   it("says one slot, a run, or a list", () => {
@@ -8,6 +8,15 @@ describe("emptySlots", () => {
     expect(emptySlots([4])).toBe("Slot 4 is empty");
     expect(emptySlots([5, 3, 4])).toBe("Slots 3 to 5 are empty");
     expect(emptySlots([1, 3, 5])).toBe("Slots 1, 3 and 5 are empty");
+  });
+});
+
+describe("stampDay", () => {
+  it("reads a day without an hour, and nothing else", () => {
+    expect(stampDay("2026-12-27")).toBe(new Date(2026, 11, 27).getTime() / 1000);
+    expect(stampSeconds("2026-12-27")).toBeNull();
+    expect(stampDay("2026-12-27 10:00:00")).toBeNull();
+    expect(stampDay(null)).toBeNull();
   });
 });
 

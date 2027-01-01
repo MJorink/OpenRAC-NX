@@ -67,8 +67,7 @@ std::string_view error_text(ErrorCode code) {
         case ErrorCode::ImageTooSmall:
             return "the image is too small to be a PlayStation 2 disc";
         case ErrorCode::NotYet:
-            return "this step does not exist yet: the native port is being built "
-                   "(docs/port/ROADMAP.md)";
+            return "this step does not exist yet: the native port is being built";
         case ErrorCode::NoSpace:
             return "there is not enough free space where the files go";
         case ErrorCode::CannotWrite:
@@ -113,7 +112,7 @@ void Reporter::progress(
 ) {
     // A person reads the info lines instead of progress.
     if (!m_json) {
-        return;  // a person reads the info lines
+        return;
     }
 
     const auto now = std::chrono::steady_clock::now();
@@ -223,6 +222,7 @@ std::string json_string(std::string_view text) {
     }
 
     out += '"';
+
     return out;
 }
 

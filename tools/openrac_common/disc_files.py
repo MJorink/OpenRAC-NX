@@ -29,8 +29,8 @@ Where a game's table of contents is known (extractor/disc.py, extractor/wads.py)
 when the editor's readers are not there or do not know the disc, the sectors are cut at the
 file system's files only, which the port reads the same way.
 
-Up Your Arsenal's two programs (its boot executable and I5BOOTN.ELF, the multiplayer game) are a
-loader carrying the game WAD-compressed at file offset 0x7080: they are unpacked here, into
+Up Your Arsenal's two programs (its boot executable and I5BOOTN.ELF, the multiplayer game) and
+Deadlocked's one are a loader carrying the game WAD-compressed at file offset 0x7080: they are unpacked here, into
 programs/<file>.records (the loader's records, as port/game/rac3-pal/host/exec.c copies them to
 memory), so the port never unpacks a program from the disc at run time.
 """
@@ -48,9 +48,10 @@ LUMPS = "lumps"
 PROGRAMS = "programs"
 COPY_BLOCK = 1 << 23
 
-# Up Your Arsenal's loaders: the packed game at file offset 0x7080 (port/game/rac3-pal/host/exec.c).
-RAC3_PAYLOAD_OFFSET = 0x7080
-RAC3_PROGRAMS = ("I5BOOTN.ELF",)
+# Up Your Arsenal's and Deadlocked's loaders: the packed game at file offset 0x7080
+# (port/game/rac3-pal/host/exec.c, rac4-ntsc/host/boot_program.c), and the programs beside the boot one.
+PAYLOAD_OFFSET = 0x7080
+PACKED_PROGRAMS = {"rac3": ("I5BOOTN.ELF",), "rac4": ()}
 
 
 @dataclass(frozen=True)
@@ -236,26 +237,26 @@ def read_map(folder: Path) -> list[Piece]:
 
 def unpack_programs(game: str, out: Path, log: Callable[[str], None] = print,
                     boot: str | None = None) -> list[str]:
-    """Up Your Arsenal's programs unpacked into OUT/programs/<file>.records (the module comment):
+    """Up Your Arsenal's and Deadlocked's programs unpacked into OUT/programs/<file>.records (the module comment):
     the boot executable BOOT and I5BOOTN.ELF, from their extracted files in OUT. Nothing for the
     other games. Raises ValueError when a loader holds no packed game."""
-    if game != "rac3":
+    if game not in PACKED_PROGRAMS:
         return []
     editor = _editor()
     if editor is None:
-        raise ValueError("Up Your Arsenal's programs need the extractor's WAD reader (extractor/formats.py)")
+        raise ValueError("the packed programs need the extractor's WAD reader (extractor/formats.py)")
     if str(editor) not in sys.path:
         sys.path.insert(1, str(editor))
     from formats import wad  # noqa: PLC0415
     done = []
-    for name in (*([boot] if boot else []), *RAC3_PROGRAMS):
+    for name in (*([boot] if boot else []), *PACKED_PROGRAMS[game]):
         src = out / name
         if not src.is_file():
             continue
         data = src.read_bytes()
-        if len(data) <= RAC3_PAYLOAD_OFFSET + 16 or data[RAC3_PAYLOAD_OFFSET:RAC3_PAYLOAD_OFFSET + 3] != b"WAD":
-            raise ValueError(f"{name} carries no packed game at {RAC3_PAYLOAD_OFFSET:#x}")
-        records = wad(data[RAC3_PAYLOAD_OFFSET:])
+        if len(data) <= PAYLOAD_OFFSET + 16 or data[PAYLOAD_OFFSET:PAYLOAD_OFFSET + 3] != b"WAD":
+            raise ValueError(f"{name} carries no packed game at {PAYLOAD_OFFSET:#x}")
+        records = wad(data[PAYLOAD_OFFSET:])
         dest = out / PROGRAMS / f"{name}.records"
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(records)

@@ -2,55 +2,76 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The direct renderer on a real GPU context (headless: SDL's offscreen
-// driver, Mesa's llvmpipe in CI): a few GIF packets drawn into a 512 x 448
+// driver, Mesa's llvmpipe in CI): recorded quads drawn into a 512 x 448
 // framebuffer through the Renderer, then pixels read back. Skipped (exit 77)
-// where no OpenGL 4.1 context can be made.
+// where no Vulkan device can be made.
+//
+// The expected colours are the console's blend and test rules worked out by hand for each quad, within
+// a step of 3 for the GPU's rounding.
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "check.h"
 #include "common/breadcrumbs.h"
-#include "renderer/direct/direct.h"
-#include "renderer/gl/framebuffer.h"
-#include "renderer/gl/gl.h"
-#include "renderer/renderer.h"
-#include "renderer_gif_builder.h"
+#include "game/common/frontend/tick_picture.h"
+#include "polaris/core/framebuffer.h"
+#include "polaris/core/renderer.h"
+#include "polaris/features/direct/direct.h"
+#include "polaris/gpu/target.h"
 #include "renderer_gl_context.h"
+#include "tests/gl_calls/gl_calls.h"
+#include "ui_frame.h"
 
 namespace {
 
 using namespace openrac::renderer;
-using openrac::test::GifBuilder;
-using openrac::test::prim;
-using openrac::test::rgbaq;
-using openrac::test::xyz2;
+using openrac::test::blended;
+using openrac::test::flat_rect;
+using openrac::test::tex0;
+using openrac::test::textured;
+using openrac::test::UiFrame;
+namespace gs = openrac::renderer::gs;
 
+// White at the games' full strength.
+constexpr std::uint32_t kGrey = 0x8080'8080u;
+
+// The console's picture size in pixels, the framebuffer's.
 constexpr int kWidth = 512;
 constexpr int kHeight = 448;
 
+// The framebuffer's pixels as read back.
 struct Pixels {
+    // Four bytes a pixel, red first, rows from the top.
     std::vector<std::uint8_t> rgba;
 
-    std::uint32_t at(int x, int y) const {
-        const auto i = static_cast<std::size_t>((y * kWidth + x) * 4);
+    // Returns the pixel at (x, y) as blue, green and red bytes, red lowest.
+    [[nodiscard]] std::uint32_t at(int x, int y) const {
+        const auto i = (static_cast<std::size_t>(y) * kWidth + x) * 4;
+
         return rgba[i] | (rgba[i + 1] << 8) | (rgba[i + 2] << 16);
     }
 };
 
-bool close(
-    std::uint32_t got, std::uint32_t r, std::uint32_t g, std::uint32_t b, int where_x, int where_y
-) {
+// Returns whether `got` is within 3 of `rgb`, and prints the difference when it is not.
+bool close(std::uint32_t got, const std::array<std::uint32_t, 3>& rgb, int where_x, int where_y) {
+    const auto [r, g, b] = rgb;
     auto near = [](std::uint32_t a, std::uint32_t e) {
         return (a > e ? a - e : e - a) <= 3;
     };
     const bool ok =
         near(got & 0xFF, r) && near((got >> 8) & 0xFF, g) && near((got >> 16) & 0xFF, b);
+
+    // Print both colours, so a failure shows what was drawn.
     if (!ok) {
         std::fprintf(
             stderr,
@@ -63,431 +84,694 @@ bool close(
             r
         );
     }
+
     return ok;
 }
 
-std::vector<std::uint8_t> packets() {
-    GifBuilder p;
-    const std::uint64_t sprite = prim(gs::PrimKind::Sprite, false, false, false);
-    // The draw environment: depth on, always passing.
-    p.ad(
-        {{gs::kTest1,
-          openrac::test::test_reg(
-              false, gs::AlphaTest::Always, 0, gs::AlphaFail::Keep, gs::DepthTest::Always
-          )},
-         {gs::kZbuf1, std::uint64_t{1} << 24},
-         {gs::kScissor1, openrac::test::scissor(0, 511, 0, 447)}}
-    );
+// Adds to `frame` a red rectangle and a blue one blended over its right half.
+void add_rects(UiFrame& frame) {
+    // 1. Red, 10 to 49 square. 2. Blue at alpha 0x40 (half) over its right half.
+    frame.quad(flat_rect({10, 10}, {50, 50}, 0x8000'00FFu));
+    frame.quad(blended(flat_rect({30, 10}, {70, 50}, 0x40FF'0000u)));
+}
 
-    // 1. A red sprite, 10..49 square.
-    p.ad(
-        {{gs::kPrim, sprite},
-         {gs::kRgbaq, rgbaq(0xFF, 0, 0, 0x80)},
-         {gs::kXyz2, xyz2(10, 10, 0)},
-         {gs::kXyz2, xyz2(50, 50, 0)}}
-    );
-    // 2. Blue at alpha 0x40 (half) blended over its right half: (Cs - Cd) * As + Cd.
-    p.ad(
-        {{gs::kAlpha1, openrac::test::alpha_reg(0, 1, 0, 1)},
-         {gs::kPrim, prim(gs::PrimKind::Sprite, false, false, true)},
-         {gs::kRgbaq, rgbaq(0, 0, 0xFF, 0x40)},
-         {gs::kXyz2, xyz2(30, 10, 0)},
-         {gs::kXyz2, xyz2(70, 50, 0)}}
-    );
-
-    // 3. A 4 x 4 32-bit texture sent by IMAGE transfer, drawn 40 x 40 with UV.
+// Adds to `frame` a 4 x 4 32-bit image and an 8-bit one with its palette, each drawn.
+void add_images(UiFrame& frame) {
+    constexpr std::uint32_t kImage = 0x1000;
+    constexpr std::uint32_t kPalette = 0x2000;
+    constexpr std::uint32_t kIndices = 0x2100;
+    // 3. The 32-bit image, drawn 40 x 40.
     std::vector<std::uint8_t> texels;
+
+    // Sixteen texels of a red ramp against a green one.
     for (int i = 0; i < 16; ++i) {
         texels.insert(
             texels.end(),
             {static_cast<std::uint8_t>(i * 16), static_cast<std::uint8_t>(255 - i * 16), 0x30, 0x80}
         );
     }
-    p.image(0x1000, 1, gs::kPsmct32, 4, 4, texels);
-    p.ad(
-        {{gs::kTex0_1, openrac::test::tex0(0x1000, 1, gs::kPsmct32, 2, 2, true)},
-         {gs::kTex1_1, 0},
-         {gs::kPrim, prim(gs::PrimKind::Sprite, false, true, false, true)},
-         {gs::kRgbaq, rgbaq(0x80, 0x80, 0x80, 0x80)},
-         {gs::kUv, openrac::test::uv(0, 0)},
-         {gs::kXyz2, xyz2(100, 100, 0)},
-         {gs::kUv, openrac::test::uv(4, 4)},
-         {gs::kXyz2, xyz2(140, 140, 0)}}
-    );
 
-    // 4. An 8-bit texture with a 256-entry CLUT in CSM1 order.
-    std::vector<std::uint8_t> clut(256 * 4);
+    frame.image(kImage, 4, 4, texels);
+    frame.quad(textured(
+        flat_rect({100, 100}, {140, 140}, kGrey), tex0(kImage, 1, gs::kPsmct32, 2, 2, true), {4, 4}
+    ));
+
+    // 4. The 8-bit image with its 256 colours in the console's order.
+    std::vector<std::uint8_t> palette(std::size_t{256} * 4);
+
+    // Each palette index sits where that order puts it.
     for (std::uint32_t i = 0; i < 256; ++i) {
         const std::uint32_t at = csm1_position(i) * 4;
-        clut[at] = static_cast<std::uint8_t>(i);
-        clut[at + 1] = 0x20;
-        clut[at + 2] = static_cast<std::uint8_t>(255 - i);
-        clut[at + 3] = 0x80;
+
+        palette[at] = static_cast<std::uint8_t>(i);
+        palette[at + 1] = 0x20;
+        palette[at + 2] = static_cast<std::uint8_t>(255 - i);
+        palette[at + 3] = 0x80;
     }
-    p.image(0x2000, 1, gs::kPsmct32, 16, 16, clut);
-    p.image(0x2100, 1, gs::kPsmt8, 2, 2, {0x08, 0x10, 0x00, 0xFF});
-    p.ad(
-        {{gs::kTex0_1, openrac::test::tex0(0x2100, 1, gs::kPsmt8, 1, 1, true, 0x2000, gs::kPsmct32)
-         },
-         {gs::kPrim, prim(gs::PrimKind::Sprite, false, true, false, true)},
-         {gs::kUv, openrac::test::uv(0, 0)},
-         {gs::kXyz2, xyz2(160, 100, 0)},
-         {gs::kUv, openrac::test::uv(2, 2)},
-         {gs::kXyz2, xyz2(200, 140, 0)}}
-    );
 
-    // 5. Depth, reversed as on the console: green near (z 1000), then blue
-    // farther (z 500) with GEQUAL, overlapping it.
-    p.ad(
-        {{gs::kTest1,
-          openrac::test::test_reg(
-              false, gs::AlphaTest::Always, 0, gs::AlphaFail::Keep, gs::DepthTest::Gequal
-          )},
-         {gs::kPrim, sprite},
-         {gs::kRgbaq, rgbaq(0, 0xFF, 0, 0x80)},
-         {gs::kXyz2, xyz2(200, 200, 1000)},
-         {gs::kXyz2, xyz2(260, 260, 1000)},
-         {gs::kRgbaq, rgbaq(0, 0, 0xFF, 0x80)},
-         {gs::kXyz2, xyz2(230, 230, 500)},
-         {gs::kXyz2, xyz2(290, 290, 500)}}
-    );
-
-    // 6. The scissor clips a white sprite to 300..319.
-    p.ad(
-        {{gs::kTest1,
-          openrac::test::test_reg(
-              false, gs::AlphaTest::Always, 0, gs::AlphaFail::Keep, gs::DepthTest::Always
-          )},
-         {gs::kScissor1, openrac::test::scissor(300, 319, 300, 319)},
-         {gs::kPrim, sprite},
-         {gs::kRgbaq, rgbaq(0xFF, 0xFF, 0xFF, 0x80)},
-         {gs::kXyz2, xyz2(280, 280, 0)},
-         {gs::kXyz2, xyz2(340, 340, 0)},
-         {gs::kScissor1, openrac::test::scissor(0, 511, 0, 447)}}
-    );
-
-    // 7. Alpha test GEQUAL 0x40: a sprite at alpha 0x20 fails and keeps
-    // nothing; with FB_ONLY it still writes colour.
-    p.ad(
-        {{gs::kTest1,
-          openrac::test::test_reg(
-              true, gs::AlphaTest::Gequal, 0x40, gs::AlphaFail::Keep, gs::DepthTest::Always
-          )},
-         {gs::kPrim, sprite},
-         {gs::kRgbaq, rgbaq(0xFF, 0xFF, 0, 0x20)},
-         {gs::kXyz2, xyz2(400, 10, 0)},
-         {gs::kXyz2, xyz2(440, 50, 0)},
-         {gs::kTest1,
-          openrac::test::test_reg(
-              true, gs::AlphaTest::Gequal, 0x40, gs::AlphaFail::FbOnly, gs::DepthTest::Always
-          )},
-         {gs::kXyz2, xyz2(450, 10, 0)},
-         {gs::kXyz2, xyz2(490, 50, 0)}}
-    );
-
-    // 8. A Gouraud triangle: red, green and blue corners.
-    p
-        .ad({{gs::kTest1,
-              openrac::test::test_reg(
-                  false, gs::AlphaTest::Always, 0, gs::AlphaFail::Keep, gs::DepthTest::Always
-              )},
-             {gs::kPrim, prim(gs::PrimKind::Triangle, true, false, false)},
-             {gs::kRgbaq, rgbaq(0xFF, 0, 0, 0x80)},
-             {gs::kXyz2, xyz2(20, 400, 0)},
-             {gs::kRgbaq, rgbaq(0, 0xFF, 0, 0x80)},
-             {gs::kXyz2, xyz2(120, 400, 0)},
-             {gs::kRgbaq, rgbaq(0, 0, 0xFF, 0x80)},
-             {gs::kXyz2, xyz2(20, 300, 0)}},
-            true);
-
-    // 9. Weights above 1, which GL's factors would clamp: Cs * As + Cd at As 0xFF and Cs * FIX + Cd
-    // at FIX 0xC0, over black (Oltanis's ice adds its layers so).
-    p.ad(
-        {{gs::kAlpha1, openrac::test::alpha_reg(0, 2, 0, 1)},
-         {gs::kPrim, prim(gs::PrimKind::Sprite, false, false, true)},
-         {gs::kRgbaq, rgbaq(0x40, 0x20, 0, 0xFF)},
-         {gs::kXyz2, xyz2(360, 400, 0)},
-         {gs::kXyz2, xyz2(400, 440, 0)},
-         {gs::kAlpha1, openrac::test::alpha_reg(0, 2, 2, 1, 0xC0)},
-         {gs::kRgbaq, rgbaq(0x40, 0x20, 0, 0x80)},
-         {gs::kXyz2, xyz2(420, 400, 0)},
-         {gs::kXyz2, xyz2(460, 440, 0)}}
-    );
-
-    // A rejected first draw leaves the panel unallocated until a later sprite samples it.
-    constexpr std::uint64_t kPanelPage = 0x180;
-    p.ad(
-        {{gs::kFrame1, kPanelPage | (4u << 16)},
-         {gs::kTest1,
-          openrac::test::test_reg(
-              false, gs::AlphaTest::Always, 0, gs::AlphaFail::Keep, gs::DepthTest::Never
-          )},
-         {gs::kScissor1, openrac::test::scissor(0, 255, 0, 255)},
-         {gs::kPrim, sprite},
-         {gs::kRgbaq, rgbaq(255, 0, 0, 128)},
-         {gs::kXyz2, xyz2(20, 20, 0)},
-         {gs::kXyz2, xyz2(40, 40, 0)}}
-    );
-    p
-        .ad({{gs::kFrame1, 8u << 16},
-             {gs::kTest1,
-              openrac::test::test_reg(
-                  false, gs::AlphaTest::Always, 0, gs::AlphaFail::Keep, gs::DepthTest::Always
-              )},
-             {gs::kScissor1, openrac::test::scissor(0, 511, 0, 447)},
-             {gs::kTex0_1, openrac::test::tex0(kPanelPage * 32, 4, gs::kPsmct32, 8, 8, true)},
-             {gs::kPrim, prim(gs::PrimKind::Sprite, false, true, false, true)},
-             {gs::kRgbaq, rgbaq(128, 128, 128, 128)},
-             {gs::kUv, openrac::test::uv(0, 0)},
-             {gs::kXyz2, xyz2(17, 34, 0)},
-             {gs::kUv, openrac::test::uv(256, 256)},
-             {gs::kXyz2, xyz2(25, 45, 0)}},
-            true);
-    return p.bytes;
+    frame.image(kPalette, 16, 16, palette);
+    frame.image(kIndices, 2, 2, {0x08, 0x10, 0x00, 0xFF}, gs::kPsmt8);
+    frame.quad(textured(
+        flat_rect({160, 100}, {200, 140}, kGrey),
+        tex0(kIndices, 1, gs::kPsmt8, 1, 1, true, kPalette, gs::kPsmct32),
+        {2, 2}
+    ));
 }
 
+// Adds to `frame` rectangles drawn through a depth test, a scissor and an alpha test.
+void add_tests(UiFrame& frame) {
+    // 5. Depth, reversed as on the console: green near (1000), then blue farther (500), drawn only
+    // where nothing is nearer, overlapping it.
+    UiQuad near_rect = flat_rect({200, 200}, {260, 260}, 0x8000'FF00u, 1000);
+    UiQuad far_rect = flat_rect({230, 230}, {290, 290}, 0x80FF'0000u, 500);
+
+    near_rect.state.depth = far_rect.state.depth = {true, DepthCompare::GreaterEqual};
+    frame.quad(near_rect);
+    frame.quad(far_rect);
+
+    // 6. The scissor clips a white rectangle to 300..319.
+    UiQuad cut = flat_rect({280, 280}, {340, 340}, 0x80FF'FFFFu);
+
+    cut.scissor = {300, 319, 300, 319};
+    frame.quad(cut);
+
+    // 7. An alpha test for 0x40 or more: a rectangle at alpha 0x20 fails and keeps nothing; one that
+    // keeps a failed pixel's colour still writes it.
+    UiQuad failed = flat_rect({400, 10}, {440, 50}, 0x2000'FFFFu);
+    UiQuad kept = flat_rect({450, 10}, {490, 50}, 0x2000'FFFFu);
+
+    failed.state.alpha_test = {Compare::GreaterEqual, 0x40, FailWrites::Nothing};
+    kept.state.alpha_test = {Compare::GreaterEqual, 0x40, FailWrites::Colour};
+    frame.quad(failed);
+    frame.quad(kept);
+}
+
+// Adds to `frame` a shaded quad and two rectangles blended with weights above 1.
+void add_shades_and_weights(UiFrame& frame) {
+    // 8. Shaded between red, green, blue and red corners.
+    UiQuad shaded = flat_rect({20, 300}, {120, 400});
+
+    shaded.flags = kUiFlat | kUiOpaque | kUiCorners | kUiShaded;
+    shaded.corners[0] = shaded.corners[3] = 0x8000'00FFu;
+    shaded.corners[1] = 0x8000'FF00u;
+    shaded.corners[2] = 0x80FF'0000u;
+    frame.quad(shaded);
+
+    // 9. Weights above 1, which the GPU's factors would clamp: the source by its alpha 0xFF and by
+    // the constant 0xC0, added to black (Oltanis's ice adds its layers so).
+    Blend constant = Blend::of(BlendMode::Add);
+
+    constant.weight = BlendWeight::Constant;
+    constant.constant = 1.5f;
+    frame.quad(blended(flat_rect({360, 400}, {400, 440}, 0xFF00'2040u), Blend::of(BlendMode::Add)));
+    frame.quad(blended(flat_rect({420, 400}, {460, 440}, 0x8000'2040u), constant));
+}
+
+// Adds to `frame` a panel whose first draw is rejected, then sampled by a later quad.
+void add_rejected_panel(UiFrame& frame) {
+    // A rejected first draw leaves the panel unallocated until a later quad samples it.
+    constexpr std::uint32_t kPlace = 0x3000;
+    UiQuad rejected = flat_rect({20, 20}, {40, 40}, 0x8000'00FFu);
+
+    rejected.state.depth = {true, DepthCompare::Never};
+    frame.panel(kRecordedTargets, 256, 256, kPlace);
+    frame.quad(rejected);
+    frame.command(FrameOp::TargetEnd);
+    frame.quad(textured(
+        flat_rect({17, 34}, {25, 45}, kGrey), tex0(kPlace, 4, gs::kPsmct32, 8, 8, true), {256, 256}
+    ));
+}
+
+// Returns the scene the checks read: rectangles, images, depth, scissor, alpha test, shades and a
+// panel drawn after a rejected draw.
+UiFrame scene() {
+    UiFrame frame;
+
+    add_rects(frame);
+    add_images(frame);
+    add_tests(frame);
+    add_shades_and_weights(frame);
+    add_rejected_panel(frame);
+
+    return frame;
+}
+
+// Returns what the renderer draws `frame` from.
+FrameInput input_of(const UiFrame& frame) {
+    FrameInput input;
+
+    input.recording = &frame.recording;
+    input.splices = frame.splices;
+
+    return input;
+}
+
+// Declared here for test_images_of_a_skipped_tick, which ends with it.
 void test_pass_breadcrumbs(Renderer& renderer, const FrameInput& input, FrameBuffer& frame);
 
-// A skipped tick retains a one-shot texture, but none of that tick's sprite geometry.
-void skipped_tick_uploads() {
+// Checks that `direct` keeps a skipped tick's image in `renderer`.
+void check_skipped_tick_kept(Renderer& renderer, DirectRenderer* direct) {
+    UiFrame skipped;
+    std::vector<std::uint8_t> green;
+
+    // Sixteen green texels for the 4 x 4 image.
+    for (int i = 0; i < 16; ++i) {
+        green.insert(green.end(), {0, 255, 0, 128});
+    }
+
+    skipped.image(0x1000, 4, 4, green);
+    skipped.quad(flat_rect({10, 10}, {20, 20}, 0x8000'00FFu));
+    direct->keep_images(skipped.recording, skipped.splices);
+    const auto kept = renderer.textures()
+                          .resolve(gs::Tex0::decode(tex0(0x1000, 1, gs::kPsmct32, 2, 2, true)), {});
+
+    CHECK(kept != renderer.textures().placeholder());
+}
+
+// A skipped tick keeps an image sent once, but none of what that tick draws.
+void test_images_of_a_skipped_tick() {
     Renderer renderer;
     auto hud = std::make_unique<DirectRenderer>("hud", Bucket::Hud);
     auto* direct = hud.get();
     std::string error;
+
     CHECK(renderer.add(std::move(hud), error));
     CHECK(renderer.init(error));
     // Gameplay can skip only after an initial frame has populated the GPU's fallback texture.
-    renderer.textures().gl_texture(renderer.textures().placeholder());
-    GifBuilder skipped;
-    std::vector<std::uint8_t> green;
-    for (int i = 0; i < 16; ++i) {
-        green.insert(green.end(), {0, 255, 0, 128});
-    }
-    skipped.image(0x1000, 1, gs::kPsmct32, 4, 4, green);
-    skipped.ad(
-        {{gs::kPrim, prim(gs::PrimKind::Sprite, false, false, false)},
-         {gs::kRgbaq, rgbaq(255, 0, 0, 128)},
-         {gs::kXyz2, xyz2(10, 10, 0)},
-         {gs::kXyz2, xyz2(20, 20, 0)}}
-    );
-    CHECK(direct->retain_uploads(skipped.bytes));
-    CHECK(direct->interpreter().vertices().empty());
-    CHECK(direct->interpreter().draws().empty());
-    const auto retained = renderer.textures().resolve(
-        gs::Tex0::decode(openrac::test::tex0(0x1000, 1, gs::kPsmct32, 2, 2, true)), {}
-    );
-    CHECK(retained != renderer.textures().placeholder());
-    GifBuilder shown;
-    shown.ad(
-        {{gs::kTest1,
-          openrac::test::test_reg(
-              false, gs::AlphaTest::Always, 0, gs::AlphaFail::Keep, gs::DepthTest::Always
-          )},
-         {gs::kScissor1, openrac::test::scissor(0, 511, 0, 447)},
-         {gs::kTex0_1, openrac::test::tex0(0x1000, 1, gs::kPsmct32, 2, 2, true)},
-         {gs::kTex1_1, 0},
-         {gs::kPrim, prim(gs::PrimKind::Sprite, false, true, false, true)},
-         {gs::kRgbaq, rgbaq(128, 128, 128, 128)},
-         {gs::kUv, openrac::test::uv(0, 0)},
-         {gs::kXyz2, xyz2(30, 30, 0)},
-         {gs::kUv, openrac::test::uv(4, 4)},
-         {gs::kXyz2, xyz2(40, 40, 0)}}
-    );
+    renderer.textures().gpu_texture(renderer.textures().placeholder());
+    check_skipped_tick_kept(renderer, direct);
+    UiFrame shown;
+
+    shown.quad(textured(
+        flat_rect({30, 30}, {40, 40}, kGrey), tex0(0x1000, 1, gs::kPsmct32, 2, 2, true), {4, 4}
+    ));
     FrameBuffer frame;
+
     CHECK(frame.create(kWidth, kHeight, error));
-    FrameInput input;
-    input.packets[static_cast<std::size_t>(Bucket::Hud)] = shown.bytes;
+    FrameInput input = input_of(shown);
+
     // The window can discard world depth before a HUD whose depth tests always pass.
-    input.before_hud = [] {
+    input.passes.at(AfterWorld::KeepWorld) = [](const auto&) {
         using namespace openrac::gl;
-        if (glInvalidateFramebuffer != nullptr) {
-            constexpr GLenum discarded[] = {GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT};
-            glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, discarded);
-        }
+
+        constexpr GLenum kDiscarded[] = {GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT};
+
+        glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, kDiscarded);
     };
     renderer.render(input, {frame.id(), kWidth, kHeight});
     const Pixels pixels{frame.read_rgba()};
-    CHECK(close(pixels.at(15, 15), 0, 0, 0, 15, 15));
-    CHECK(close(pixels.at(35, 35), 0, 255, 0, 35, 35));
+
+    CHECK(close(pixels.at(15, 15), {0, 0, 0}, 15, 15));
+    CHECK(close(pixels.at(35, 35), {0, 255, 0}, 35, 35));
     // One representative HUD draw fits on the bounded trail with its Vulkan graph scopes.
     test_pass_breadcrumbs(renderer, input, frame);
+}
+
+// What a frame left on the breadcrumb trail.
+struct FrameMarkers {
+    bool clear = false;          // a "frame clear" marker
+    bool hud = false;            // a "hud" marker
+    bool correct_thread = true;  // every marker on the thread of the frame
+};
+
+// Returns the markers of frame `frame_id` on the trail, and whether all are on `thread`.
+FrameMarkers frame_markers(openrac::crash::BreadcrumbThread thread, std::int64_t frame_id) {
+    using namespace openrac::crash;
+    FrameMarkers markers;
+    Breadcrumbs::Snapshot entries{};
+    const auto count = breadcrumbs().snapshot(entries);
+
+    // The trail holds earlier frames too; only this frame's markers count.
+    for (std::size_t i = 0; i < count; ++i) {
+        // This frame's marker.
+        if (entries[i].value == frame_id) {
+            markers.correct_thread &= entries[i].thread == thread;
+            markers.clear |= std::string_view(entries[i].message) == "frame clear";
+            markers.hud |= std::string_view(entries[i].message) == "hud";
+        }
+    }
+
+    return markers;
 }
 
 // Actual renderer passes inherit either trail's frame and leave the rendered pixels unchanged.
 void test_pass_breadcrumbs(Renderer& renderer, const FrameInput& input, FrameBuffer& frame) {
     using namespace openrac::crash;
     const auto baseline = frame.read_rgba();
+
+    // Once on the main thread's trail and once on the render thread's.
     for (const auto thread : {BreadcrumbThread::Main, BreadcrumbThread::Render}) {
         const std::int64_t frame_id = thread == BreadcrumbThread::Main ? 9001 : 9002;
-        bool clear = false, hud = false, correct_thread = true;
-        const auto inspect = [&] {
-            Breadcrumbs::Snapshot entries{};
-            const auto count = breadcrumbs().snapshot(entries);
-            for (std::size_t i = 0; i < count; ++i) {
-                if (entries[i].value == frame_id) {
-                    correct_thread &= entries[i].thread == thread;
-                    clear |= std::string_view(entries[i].message) == "frame clear";
-                    hud |= std::string_view(entries[i].message) == "hud";
-                }
-            }
-        };
+
         {
             const BreadcrumbScope context(thread, frame_id);
             renderer.render(input, {frame.id(), kWidth, kHeight});
         }
-        inspect();
-        CHECK(clear && hud && correct_thread);
+        const FrameMarkers markers = frame_markers(thread, frame_id);
+
+        CHECK(markers.clear && markers.hud && markers.correct_thread);
         CHECK(frame.read_rgba() == baseline);
     }
 }
 
+// Draws scene() into `frame`, checks its pixels, and that a second frame of it draws the same.
+void test_scene(Renderer& renderer, FrameBuffer& frame) {
+    const UiFrame shown = scene();
+    const FrameInput input = input_of(shown);
+
+    renderer.render(input, {frame.id(), kWidth, kHeight});
+    const Pixels px{frame.read_rgba()};
+
+    CHECK(renderer.last_stats().draw_calls >= 8);
+    CHECK(close(px.at(15, 30), {0xFF, 0, 0}, 15, 30));            // red
+    CHECK(close(px.at(20, 40), {0, 0, 0}, 20, 40));               // newly cleared panel over red
+    CHECK(close(px.at(40, 30), {0x7F, 0, 0x7F}, 40, 30));         // half blue over red
+    CHECK(close(px.at(60, 30), {0, 0, 0x7F}, 60, 30));            // half blue over black
+    CHECK(close(px.at(5, 5), {0, 0, 0}, 5, 5));                   // the clear colour
+    CHECK(close(px.at(105, 105), {0, 0xFF, 0x30}, 105, 105));     // texel (0, 0)
+    CHECK(close(px.at(135, 105), {0x30, 0xCF, 0x30}, 135, 105));  // texel (3, 0)
+    CHECK(close(px.at(105, 135), {0xC0, 0x3F, 0x30}, 105, 135));  // texel (0, 3)
+    CHECK(close(px.at(165, 105), {0x08, 0x20, 0xF7}, 165, 105));  // index 0x08
+    CHECK(close(px.at(195, 105), {0x10, 0x20, 0xEF}, 195, 105));  // index 0x10
+    CHECK(close(px.at(195, 135), {0xFF, 0x20, 0x00}, 195, 135));  // index 0xFF
+    CHECK(close(px.at(240, 240), {0, 0xFF, 0}, 240, 240));        // the nearer green stays
+    CHECK(close(px.at(280, 280), {0, 0, 0xFF}, 280, 280));        // blue where nothing is nearer
+    CHECK(close(px.at(310, 310), {0xFF, 0xFF, 0xFF}, 310, 310));
+    CHECK(close(px.at(290, 310), {0, 0, 0}, 290, 310));  // scissored out
+    CHECK(close(px.at(330, 330), {0, 0, 0}, 330, 330));
+    CHECK(close(px.at(420, 30), {0, 0, 0}, 420, 30));        // failed, nothing kept
+    CHECK(close(px.at(470, 30), {0xFF, 0xFF, 0}, 470, 30));  // failed, its colour kept
+    CHECK(
+        close(px.at(380, 420), {0x7F, 0x3F, 0}, 380, 420)
+    );  // alpha 0xFF: twice the source, nearly
+    CHECK(close(px.at(440, 420), {0x60, 0x30, 0}, 440, 420));  // 1.5 times the source
+    const std::uint32_t mixed = px.at(45, 345);                // inside the shades' first triangle
+
+    CHECK((mixed & 0xFF) > 0x20 && ((mixed >> 8) & 0xFF) > 0x20 && ((mixed >> 16) & 0xFF) > 0x20);
+
+    // A second frame of the same commands draws the same.
+    renderer.render(input, {frame.id(), kWidth, kHeight});
+    CHECK(frame.read_rgba() == px.rgba);
+}
+
+// Checks the window's last columns when it is four times the game's picture.
+void test_window_edge(Renderer& renderer) {
+    // Four times the game's picture: a sprite from half a pixel past the screen's last column (the
+    // HUD's air meter slid away) covers no pixel of the game and leaves none in the window; one
+    // from half a pixel before it fills the last game column (from half a game pixel before it, as
+    // the whole 2D layer sits on the window: UiPainter::convert).
+    std::string error;
+    constexpr int kScale = 4;
+    FrameBuffer big;
+
+    CHECK(big.create(kWidth * kScale, kHeight * kScale, error));
+    UiFrame edges;
+
+    edges.quad(flat_rect({511.5, 100}, {553.5, 200}, 0x8000'00FFu));
+    edges.quad(flat_rect({510.5, 300}, {552.5, 400}, 0x8000'FF00u));
+    const FrameInput scaled = input_of(edges);
+
+    renderer.render(scaled, {big.id(), kWidth * kScale, kHeight * kScale});
+    const std::vector<std::uint8_t> rgba = big.read_rgba();
+
+    auto at = [&](int x, int y) {
+        const auto i = (static_cast<std::size_t>(y) * kWidth * kScale + x) * 4;
+        return static_cast<std::uint32_t>(rgba[i] | (rgba[i + 1] << 8) | (rgba[i + 2] << 16));
+    };
+
+    // The last four columns of the window.
+    for (int x = kWidth * kScale - 4; x < kWidth * kScale; ++x) {
+        CHECK(close(at(x, 150 * kScale), {0, 0, 0}, x, 150 * kScale));
+        CHECK(close(at(x, 350 * kScale), {0, 0xFF, 0}, x, 350 * kScale));
+    }
+
+    CHECK(
+        close(at(kWidth * kScale - 7, 350 * kScale), {0, 0, 0}, kWidth * kScale - 7, 350 * kScale)
+    );
+    big.release();
+}
+
+// Adds the 2D renderer to `renderer` and starts it. False, with the reason in `error`, when it does
+// not start.
+bool add_direct(Renderer& renderer, std::string& error) {
+    return renderer.add(std::make_unique<DirectRenderer>("hud", Bucket::Hud), error) != nullptr
+           && renderer.init(error);
+}
+
+// Checks that tiles drawn under FrameOp::Wide (`whole`) cover the widescreen sides of a picture
+// `picture` of the window wide, and others keep the original picture's width.
+void check_tiles(Renderer& renderer, float picture, bool whole) {
+    std::string error;
+    FrameBuffer wide;
+    constexpr int kWideWidth = 768;
+
+    CHECK(wide.create(kWideWidth, kHeight, error));
+    constexpr int kTile = 32;
+    const std::uint64_t image = tex0(0x1000, 1, gs::kPsmct32, 0, 0, true);
+    UiFrame tiles;
+
+    tiles.command(FrameOp::Wide, whole ? 1 : 0);
+    tiles.image(0x1000, 1, 1, {0xFF, 0, 0, 0x80});
+
+    // Tiles over the whole picture.
+    for (int y = 0; y < kHeight; y += kTile) {
+        // Each tile of the row.
+        for (int x = 0; x < kWidth; x += kTile) {
+            const openrac::test::Point from{static_cast<double>(x), static_cast<double>(y)};
+
+            tiles.quad(
+                textured(flat_rect(from, {from.x + kTile, from.y + kTile}, kGrey), image, {1, 1})
+            );
+        }
+    }
+
+    const FrameInput tiled = input_of(tiles);
+
+    renderer.render(tiled, {wide.id(), kWideWidth, kHeight, picture});
+    const auto pixels = wide.read_rgba();
+
+    auto red = [&](int x) {
+        return pixels[(std::size_t{200} * kWideWidth + x) * 4];
+    };
+    CHECK(red(kWideWidth / 2) > 250);
+    CHECK((red(4) > 250) == (whole || picture == 1.0f));
+    CHECK((red(kWideWidth - 5) > 250) == (whole || picture == 1.0f));
+}
+
+// Checks that a screen effect weighed by distance keeps the world's depth, which the frame lets go
+// before a HUD that does not read it; and that one over the whole frame does not.
+void test_a_screen_effects_depth_is_kept(Renderer& renderer, FrameBuffer& frame) {
+    // The effect's depth in the game's units: none, then one far off.
+    for (const std::uint32_t depth : {0U, 0x1000U}) {
+        UiFrame effects;
+        ScreenEffect effect;
+
+        effect.kind = ScreenEffectKind::Soften;
+        effect.depth = depth;
+        effect.near_plane = 1.0f;
+        effect.far_plane = 1000.0f;
+        effects.recording.screen_effects.push_back(effect);
+        effects.command(FrameOp::ScreenEffect);
+
+        FrameInput input = input_of(effects);
+        RenderTarget target{frame.id(), kWidth, kHeight};
+
+        target.depth_lens = {0.0f, 1.0f};
+
+        // As the frontend does before the HUD (retain_world, scene_hud.cpp).
+        input.passes.at(AfterWorld::KeepWorld) = [&](const auto& drawn) {
+            CHECK(renderer.hud_reads_depth() == (depth != 0));
+
+            // Read after this, the depth would stop the frame.
+            if (!renderer.hud_reads_depth()) {
+                gpu::drop(drawn.framebuffer, gpu::kDepth);
+            }
+        };
+        renderer.render(input, target);
+    }
+}
+
+// Checks that an effect weighed by distance can follow a render that keeps its depth, as a split
+// screen view's does (render_view, split_views.cpp).
+void test_a_views_depth_is_kept(Renderer& renderer, FrameBuffer& frame) {
+    RenderTarget target{frame.id(), kWidth, kHeight};
+    ScreenEffect effect;
+    ScreenEffects effects;
+    FrameInput input;
+
+    target.depth_lens = {0.0f, 1.0f};
+    effect.kind = ScreenEffectKind::Soften;
+    effect.depth = 0x1000U;
+    effect.near_plane = 1.0f;
+    effect.far_plane = 1000.0f;
+    input.keep_depth = true;
+    renderer.render(input, target);
+
+    // Let go, the depth would stop the effect.
+    try {
+        effects.apply(effect, target, frame.resolved());
+    } catch (const std::runtime_error& failure) {
+        std::fprintf(stderr, "%s\n", failure.what());
+        CHECK(false);
+    }
+
+    effects.release();
+}
+
+// A renderer that cannot start, as one whose shader the driver refuses.
+class RefusedRenderer : public BucketRenderer {
+public:
+    RefusedRenderer() : BucketRenderer("refused", Bucket::Particles) {}
+
+    bool init(RenderState&, std::string& error) override {
+        error = "refused: no shader";
+        return false;
+    }
+
+    void render(const FrameInput&, RenderState&) override { CHECK(false); }
+};
+
+// Added to a renderer that has started, one that cannot start is left out, and the 2D layer after it
+// still starts and draws (the game's first level, on a driver that refuses an effect's shader).
+void test_a_refused_renderer_is_left_out(FrameBuffer& frame) {
+    Renderer renderer;
+    std::string error;
+
+    CHECK(renderer.init(error));
+    CHECK(renderer.add(std::make_unique<RefusedRenderer>(), error) == nullptr);
+    CHECK(error == "refused: no shader");
+    CHECK(renderer.add(std::make_unique<DirectRenderer>("hud", Bucket::Hud), error) != nullptr);
+    UiFrame shown;
+
+    shown.quad(flat_rect({30, 30}, {40, 40}, 0x8000'FF00u));
+    renderer.render(input_of(shown), {frame.id(), kWidth, kHeight});
+    const Pixels pixels{frame.read_rgba()};
+
+    CHECK(close(pixels.at(35, 35), {0, 255, 0}, 35, 35));
+    renderer.release();
+}
+
+// Checks that a menu background reaches both edges behind a preview and the label stays on top.
+void test_wide_preview(FrameBuffer& frame) {
+    Renderer renderer;
+    auto hud = std::make_unique<DirectRenderer>("hud", Bucket::Hud);
+    std::string error;
+
+    CHECK(renderer.add(std::make_unique<DirectBackground>(*hud), error));
+    CHECK(renderer.add(std::move(hud), error));
+    CHECK(renderer.init(error));
+    UiFrame menu;
+
+    // A red band through the middle with blue pieces wholly outside the 4:3 picture.
+    menu.quad(flat_rect({0, 128}, {kWidth, 320}, 0x8000'00FFu));
+    menu.quad(flat_rect({-kWidth, 128}, {0, 320}, 0x80FF'0000u));
+    menu.quad(flat_rect({kWidth, 128}, {2 * kWidth, 320}, 0x80FF'0000u));
+    const std::size_t split = menu.splices.size();
+
+    // A white label across the centre of the preview.
+    menu.quad(flat_rect({248, 216}, {264, 232}, 0x80FF'FFFFu));
+    FrameInput input = input_of(menu);
+    // The preview draws only the moby bucket between the band and the label.
+    constexpr std::uint32_t kMobysOnly = 1u << static_cast<unsigned>(Bucket::Mobys);
+
+    input.splices_before_world =
+        openrac::frontend::background_splices(kMobysOnly, split, menu.splices.size());
+    // The renderer calls this on its thread to draw a green square in the model's place.
+    input.passes.at(AfterWorld::ModDrawing) = [](const RenderTarget&) {
+        gpu::keep_inside(gpu::Rect{224, 192, 64, 64});
+        gpu::clear({.colour = {{0, 1, 0, 1}}});
+    };
+
+    // A 4:3 picture is 12 units wide at the same height as 16:9, 21:9 and 32:9.
+    for (const float width : {16.0f, 21.0f, 32.0f}) {
+        RenderTarget target{frame.id(), kWidth, kHeight, 12.0f / width};
+
+        // Both HUD placements must fill the window.
+        for (const bool edges : {true, false}) {
+            target.wide_2d = edges;
+            renderer.render(input, target);
+            const Pixels pixels{frame.read_rgba()};
+            // The band and its side pieces in readback RGB order.
+            constexpr std::array<std::uint32_t, 3> kRed{0xFF, 0, 0};
+            constexpr std::array<std::uint32_t, 3> kBlue{0, 0, 0xFF};
+
+            // Only the HUD at the edges shows the blue pieces over the full-width red band.
+            const auto& edge = edges ? kBlue : kRed;
+
+            CHECK(close(pixels.at(0, 224), edge, 0, 224));
+            CHECK(close(pixels.at(kWidth - 1, 224), edge, kWidth - 1, 224));
+            // Red inside the picture, green beside the label and white at the centre.
+            CHECK(close(pixels.at(200, 224), kRed, 200, 224));
+            CHECK(close(pixels.at(272, 224), {0, 0xFF, 0}, 272, 224));
+            CHECK(close(pixels.at(256, 224), {0xFF, 0xFF, 0xFF}, 256, 224));
+        }
+    }
+
+    renderer.release();
+}
+
+// Checks that a fill of the whole screen a pixel short of its last column and row (Going Commando's
+// arena door) covers a widescreen window, and one of a part of the screen stays short.
+void test_wide_fill(FrameBuffer& frame) {
+    Renderer renderer;
+    std::string error;
+
+    CHECK(add_direct(renderer, error));
+    UiFrame door;
+
+    // Blended a little below full strength: a solid one would be the game's clear of the frame.
+    door.quad(blended(flat_rect({-1, -1}, {kWidth - 1, kHeight - 1}, 0x7F00'00FFu)));
+    RenderTarget target{frame.id(), kWidth, kHeight, 0.75f};
+
+    // Without the fix, the line the console leaves stays.
+    renderer.render(input_of(door), target);
+    const Pixels console{frame.read_rgba()};
+
+    CHECK(close(console.at(256, 224), {0xFF, 0, 0}, 256, 224));
+    CHECK(close(console.at(256, kHeight - 1), {0, 0, 0}, 256, kHeight - 1));
+
+    target.full_fills = true;
+    renderer.render(input_of(door), target);
+    const Pixels pixels{frame.read_rgba()};
+
+    // The middle, the last column, the last row and the corner.
+    for (const auto& [x, y] :
+         {std::pair{256, 224},
+          std::pair{kWidth - 1, 224},
+          std::pair{256, kHeight - 1},
+          std::pair{kWidth - 1, kHeight - 1}}) {
+        CHECK(close(pixels.at(x, y), {0xFF, 0, 0}, x, y));
+    }
+
+    UiFrame bar;
+
+    // A bar across the screen that ends in its middle: only the sides reach the edges.
+    bar.quad(flat_rect({-1, -1}, {kWidth - 1, 200}, 0x8000'00FFu));
+    renderer.render(input_of(bar), target);
+    const Pixels part{frame.read_rgba()};
+
+    CHECK(close(part.at(kWidth - 1, 100), {0xFF, 0, 0}, kWidth - 1, 100));
+    CHECK(close(part.at(kWidth - 1, 300), {0, 0, 0}, kWidth - 1, 300));
+    renderer.release();
+}
+
+// Checks tiles over each picture width, both covering the whole window and not.
+void test_widescreen_tiles() {
+    Renderer renderer;
+    std::string error;
+
+    CHECK(add_direct(renderer, error));
+
+    // A full-screen effect made of textured tiles must cover widescreen sides.
+    // Other HUD textures retain the original picture's width.
+    for (const float picture : {1.0f, 5.0f / 6.0f, 0.75f, 0.5f}) {
+        // Tiles covering the whole window, and tiles that keep the picture's place.
+        for (const bool whole : {false, true}) {
+            check_tiles(renderer, picture, whole);
+        }
+    }
+
+    renderer.release();
+}
+
+// Draws a frame of `red` with half of the one before it over it, and returns the red it has then.
+int red_with_trail(
+    Renderer& renderer,
+    FrameBuffer& frame,
+    std::uint64_t serial,
+    std::uint32_t run,
+    std::uint32_t red
+) {
+    constexpr std::uint32_t kTrail = 0x2000;
+    UiFrame picture;
+    FrameCommand last;
+
+    picture.recording.serial = serial;
+    // Not over the whole frame, which would be the game's clear of it.
+    picture.quad(flat_rect({200, 200}, {300, 300}, 0x8000'0000u | red));
+    picture.command(FrameOp::Previous, kTrail, run);
+    last.op = FrameOp::Picture;
+    last.index = kTrail;
+    last.rgba = 0x4080'8080u;
+    last.blend = BlendMode::Mix;
+    picture.add(last);
+    // Kept without holes: the next frame mixes it by its alpha too, whose 1.0 counts as 0xFF there.
+    FrameCommand opaque;
+
+    opaque.op = FrameOp::Fill;
+    opaque.rgba = 0x4000'0000u;
+    opaque.writes = kWriteAlpha;
+    picture.add(opaque);
+    picture.command(FrameOp::Snapshot, kTrail + 1);
+    renderer.render(input_of(picture), RenderTarget{frame.id(), kWidth, kHeight});
+
+    return static_cast<int>(Pixels{frame.read_rgba()}.at(256, 224) & 0xFF);
+}
+
+// Each of the game's frames has half of the one before it, however often the window draws one, and
+// whichever it leaves out. The first frame of a run has nothing.
+void test_a_trail_is_mixed_once(Renderer& renderer, FrameBuffer& frame) {
+    const auto near = [](int got, int wanted) {
+        return std::abs(got - wanted) <= 3;
+    };
+
+    CHECK(near(red_with_trail(renderer, frame, 1, 1, 200), 200));
+    CHECK(near(red_with_trail(renderer, frame, 2, 1, 0), 100));
+    CHECK(near(red_with_trail(renderer, frame, 2, 1, 0), 100));
+    CHECK(near(red_with_trail(renderer, frame, 2, 1, 0), 100));
+    // The third was left out.
+    CHECK(near(red_with_trail(renderer, frame, 4, 1, 0), 50));
+    CHECK(near(red_with_trail(renderer, frame, 5, 2, 80), 80));
+    CHECK(near(red_with_trail(renderer, frame, 6, 2, 0), 40));
+}
+
 }  // namespace
 
+// Opens a GPU context, runs the skipped tick check, then draws the scene and checks its pixels,
+// the repeat, the window's edge at four times the size, and widescreen tiles.
 int main() {
     openrac::test::GlContext context;
     std::string why;
+
+    // Without a context nothing can be drawn, so the test is skipped.
     if (!context.open(why)) {
-        std::printf("SKIP: no OpenGL 4.1 core context: %s\n", why.c_str());
+        std::printf("SKIP: no Vulkan device: %s\n", why.c_str());
         return openrac::test::kSkip;
     }
 
-    skipped_tick_uploads();
+    test_images_of_a_skipped_tick();
 
     Renderer renderer;
     std::string error;
-    CHECK(renderer.add_game_renderers(error));
-    CHECK(renderer.init(error));
+
+    CHECK(add_direct(renderer, error));
+
+    // A renderer that did not start cannot draw the scene.
     if (!error.empty()) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
     }
+
     FrameBuffer frame;
+
+    // Without a framebuffer there is nothing to read back.
     if (!frame.create(kWidth, kHeight, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
     }
 
-    const std::vector<std::uint8_t> hud = packets();
-    FrameInput input;
-    input.packets[static_cast<std::size_t>(Bucket::Hud)] = hud;
-    renderer.render(input, {frame.id(), kWidth, kHeight});
-    const Pixels px{frame.read_rgba()};
-
-    CHECK(renderer.last_stats().draw_calls >= 8);
-    CHECK(close(px.at(15, 30), 0xFF, 0, 0, 15, 30));            // red
-    CHECK(close(px.at(20, 40), 0, 0, 0, 20, 40));               // newly cleared panel over red
-    CHECK(close(px.at(40, 30), 0x7F, 0, 0x7F, 40, 30));         // half blue over red
-    CHECK(close(px.at(60, 30), 0, 0, 0x7F, 60, 30));            // half blue over black
-    CHECK(close(px.at(5, 5), 0, 0, 0, 5, 5));                   // the clear colour
-    CHECK(close(px.at(105, 105), 0, 0xFF, 0x30, 105, 105));     // texel (0, 0)
-    CHECK(close(px.at(135, 105), 0x30, 0xCF, 0x30, 135, 105));  // texel (3, 0)
-    CHECK(close(px.at(105, 135), 0xC0, 0x3F, 0x30, 105, 135));  // texel (0, 3)
-    CHECK(close(px.at(165, 105), 0x08, 0x20, 0xF7, 165, 105));  // index 0x08
-    CHECK(close(px.at(195, 105), 0x10, 0x20, 0xEF, 195, 105));  // index 0x10
-    CHECK(close(px.at(195, 135), 0xFF, 0x20, 0x00, 195, 135));  // index 0xFF
-    CHECK(close(px.at(240, 240), 0, 0xFF, 0, 240, 240));        // the nearer green stays
-    CHECK(close(px.at(280, 280), 0, 0, 0xFF, 280, 280));        // blue where nothing is nearer
-    CHECK(close(px.at(310, 310), 0xFF, 0xFF, 0xFF, 310, 310));
-    CHECK(close(px.at(290, 310), 0, 0, 0, 290, 310));  // scissored out
-    CHECK(close(px.at(330, 330), 0, 0, 0, 330, 330));
-    CHECK(close(px.at(420, 30), 0, 0, 0, 420, 30));        // failed, KEEP
-    CHECK(close(px.at(470, 30), 0xFF, 0xFF, 0, 470, 30));  // failed, FB_ONLY: colour written
-    CHECK(close(px.at(380, 420), 0x7F, 0x3F, 0, 380, 420));  // As 0xFF: twice Cs, nearly
-    CHECK(close(px.at(440, 420), 0x60, 0x30, 0, 440, 420));  // FIX 0xC0: Cs and a half
-    const std::uint32_t mixed = px.at(50, 370);
-    CHECK((mixed & 0xFF) > 0x20 && ((mixed >> 8) & 0xFF) > 0x20 && ((mixed >> 16) & 0xFF) > 0x20);
-
-    // A second frame from the same packets draws the same (the uploads are
-    // cached, the registers keep their values).
-    renderer.render(input, {frame.id(), kWidth, kHeight});
-    CHECK(frame.read_rgba() == px.rgba);
-
-    // Four times the chip's picture: a sprite from half a pixel past the screen's last column (the
-    // HUD's air meter slid away) covers no pixel of the chip and leaves none in the window; one
-    // from half a pixel before it fills the last game column (from half a game pixel before it, as
-    // the whole 2D layer sits on the window: DirectRenderer, convert).
-    {
-        constexpr int kScale = 4;
-        FrameBuffer big;
-        CHECK(big.create(kWidth * kScale, kHeight * kScale, error));
-        GifBuilder p;
-        p.ad(
-            {{gs::kTest1,
-              openrac::test::test_reg(
-                  false, gs::AlphaTest::Always, 0, gs::AlphaFail::Keep, gs::DepthTest::Always
-              )},
-             {gs::kScissor1, openrac::test::scissor(0, 511, 0, 447)},
-             {gs::kPrim, prim(gs::PrimKind::Sprite, false, false, false)},
-             {gs::kRgbaq, rgbaq(0xFF, 0, 0, 0x80)},
-             {gs::kXyz2, xyz2(511.5, 100, 0)},
-             {gs::kXyz2, xyz2(553.5, 200, 0)},
-             {gs::kRgbaq, rgbaq(0, 0xFF, 0, 0x80)},
-             {gs::kXyz2, xyz2(510.5, 300, 0)},
-             {gs::kXyz2, xyz2(552.5, 400, 0)}},
-            true
-        );
-        FrameInput scaled;
-        scaled.packets[static_cast<std::size_t>(Bucket::Hud)] = p.bytes;
-        renderer.render(scaled, {big.id(), kWidth * kScale, kHeight * kScale});
-        const std::vector<std::uint8_t> rgba = big.read_rgba();
-        auto at = [&](int x, int y) {
-            const auto i = static_cast<std::size_t>((y * kWidth * kScale + x) * 4);
-            return static_cast<std::uint32_t>(rgba[i] | (rgba[i + 1] << 8) | (rgba[i + 2] << 16));
-        };
-        for (int x = kWidth * kScale - 4; x < kWidth * kScale; ++x) {
-            CHECK(close(at(x, 150 * kScale), 0, 0, 0, x, 150 * kScale));
-            CHECK(close(at(x, 350 * kScale), 0, 0xFF, 0, x, 350 * kScale));
-        }
-        CHECK(close(at(kWidth * kScale - 7, 350 * kScale), 0, 0, 0, kWidth * kScale - 7, 350 * kScale));
-        big.release();
-    }
-
-    // A full-screen effect made of textured tiles must cover widescreen sides.
-    // Unmarked HUD textures retain the original picture's width.
-    for (float picture : {1.0f, 5.0f / 6.0f, 0.75f, 0.5f}) {
-        for (bool whole : {false, true}) {
-            FrameBuffer wide;
-            constexpr int width = 768;
-            CHECK(wide.create(width, kHeight, error));
-            GifBuilder tiles;
-            tiles.image(0x1000, 1, gs::kPsmct32, 1, 1, {0xFF, 0, 0, 0x80});
-            tiles.ad(
-                {{gs::kTest1,
-                  openrac::test::test_reg(
-                      false, gs::AlphaTest::Always, 0, gs::AlphaFail::Keep, gs::DepthTest::Always
-                  )},
-                 {gs::kScissor1, openrac::test::scissor(0, 511, 0, 447)},
-                 {gs::kTex0_1, openrac::test::tex0(0x1000, 1, gs::kPsmct32, 0, 0, true)},
-                 {gs::kTex1_1, 0},
-                 {0x7F, (GifInterpreter::kWholeMarker << 48) | (whole ? 1u : 0u)}}
-            );
-            for (int y = 0; y < kHeight; y += 32) {
-                for (int x = 0; x < kWidth; x += 32) {
-                    tiles.ad(
-                        {{gs::kPrim, prim(gs::PrimKind::Sprite, false, true, false, true)},
-                         {gs::kRgbaq, rgbaq(0x80, 0x80, 0x80, 0x80)},
-                         {gs::kUv, openrac::test::uv(0, 0)},
-                         {gs::kXyz2, xyz2(x, y, 0)},
-                         {gs::kUv, openrac::test::uv(1, 1)},
-                         {gs::kXyz2, xyz2(x + 32, y + 32, 0)}}
-                    );
-                }
-            }
-            tiles.ad({{0x7F, GifInterpreter::kWholeMarker << 48}}, true);
-            FrameInput tiled;
-            tiled.packets[static_cast<std::size_t>(Bucket::Hud)] = tiles.bytes;
-            renderer.render(tiled, {wide.id(), width, kHeight, picture});
-            const auto pixels = wide.read_rgba();
-            auto red = [&](int x) {
-                return pixels[static_cast<std::size_t>((200 * width + x) * 4)];
-            };
-            CHECK(red(width / 2) > 250);
-            CHECK((red(4) > 250) == (whole || picture == 1.0f));
-            CHECK((red(width - 5) > 250) == (whole || picture == 1.0f));
-        }
-    }
+    test_scene(renderer, frame);
+    test_window_edge(renderer);
+    test_a_screen_effects_depth_is_kept(renderer, frame);
+    test_a_views_depth_is_kept(renderer, frame);
+    test_a_refused_renderer_is_left_out(frame);
+    test_wide_preview(frame);
+    test_wide_fill(frame);
+    test_widescreen_tiles();
+    test_a_trail_is_mixed_once(renderer, frame);
 
     frame.release();
     renderer.release();
+
     return openrac::test::result();
 }

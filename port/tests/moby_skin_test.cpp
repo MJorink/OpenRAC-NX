@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// scene/moby_skin.h: the editor's skins.json read with its model, which animation plays for a
+// polaris/features/scene/moby_skin.h: the editor's skins.json read with its model, which animation plays for a
 // class's sequence, and the clock that restarts it when the sequence changes.
 
 #include <array>
@@ -14,15 +14,18 @@
 #include <vector>
 
 #include "check.h"
-#include "scene/moby_skin.h"
+#include "polaris/features/scene/moby_skin.h"
 
 namespace {
 
 using namespace openrac;
 
+// Returns `bytes` as base64 text, the form a glTF data URI carries.
 std::string base64(const std::vector<unsigned char>& bytes) {
     static const char* table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
+
+    // Each three bytes become four characters of six bits; a short last group is padded with '='.
     for (std::size_t i = 0; i < bytes.size(); i += 3) {
         const unsigned v = (bytes[i] << 16) | ((i + 1 < bytes.size() ? bytes[i + 1] : 0) << 8)
                            | (i + 2 < bytes.size() ? bytes[i + 2] : 0);
@@ -31,12 +34,16 @@ std::string base64(const std::vector<unsigned char>& bytes) {
         out += i + 1 < bytes.size() ? table[(v >> 6) & 63] : '=';
         out += i + 2 < bytes.size() ? table[v & 63] : '=';
     }
+
     return out;
 }
 
+// Appends `values` to `bytes` as 4-byte floats in the machine's order.
 void put(std::vector<unsigned char>& bytes, std::initializer_list<float> values) {
+    // Each float goes in as its four bytes.
     for (float v : values) {
         unsigned char b[4];
+
         std::memcpy(b, &v, 4);
         bytes.insert(bytes.end(), b, b + 4);
     }
@@ -45,15 +52,21 @@ void put(std::vector<unsigned char>& bytes, std::initializer_list<float> values)
 // A triangle on two joints with two animations, "a" and "b", in DIR/skins/model.gltf.
 void write_model(const std::filesystem::path& dir) {
     std::vector<unsigned char> buffer;
+
     put(buffer, {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});
     put(buffer, {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -1, 1});
     put(buffer, {0.0f, 1.0f});
     const float h = std::sqrt(0.5f);
+
     put(buffer, {0, 0, 0, 1, 0, 0, h, h});
     put(buffer, {0, 0, 0, 1, 0, 0, 0, 1, 0});
+
+    // Each of the three vertices is bound to joint 1 alone.
     for (int i = 0; i < 3; ++i) {
         buffer.insert(buffer.end(), {1, 0, 0, 0});
     }
+
+    // Each vertex has its whole weight on that joint.
     for (int i = 0; i < 3; ++i) {
         put(buffer, {1, 0, 0, 0});
     }
@@ -92,6 +105,8 @@ void write_model(const std::filesystem::path& dir) {
     std::ofstream(dir / "skins" / "model.gltf") << json;
 }
 
+// Writes `skins` as DIR/skins.json and reads it into `out`. Returns what the reader returned, with
+// its error in `error`; its warnings go to stderr.
 bool load(
     const std::filesystem::path& dir,
     const std::string& skins,
@@ -102,36 +117,52 @@ bool load(
     scene::LevelData level;
     std::vector<std::string> warnings;
     const bool read = scene::load_moby_skins(dir / "skins.json", level, out, error, warnings);
+
+    // Warnings show in the test's output only, for a reader of a failed run.
     for (const auto& warning : warnings) {
         std::fprintf(stderr, "warning: %s\n", warning.c_str());
     }
+
     return read;
 }
 
-}  // namespace
-
-int main() {
-    const auto dir = std::filesystem::temp_directory_path() / "openrac_moby_skin_test";
-    std::filesystem::remove_all(dir);
-    write_model(dir);
-
+// Pins the read of a skins.json with two skins on one model, into `skins`.
+void test_the_skins_are_read(const std::filesystem::path& dir, scene::MobySkins& skins) {
     std::string error;
-    scene::MobySkins skins;
+
     CHECK(load(
         dir,
         R"({"format": 1, "skins": [
         {"spawn_id": 7, "model": "skins/model.gltf", "scale": 2, "animations": [1, -1, 5]},
-        {"spawn_id": 9, "model": "skins/model.gltf", "scale": 0.5}]})",
+        {"spawn_id": 9, "class": 500, "model": "skins/model.gltf", "scale": 0.5}]})",
         skins,
         error
     ));
+
+    // A failed read says why in the test's output.
     if (!error.empty()) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
+
     CHECK(skins.by_spawn_id.size() == 2);
     const auto& skin = skins.by_spawn_id[7];
+
     CHECK(skin.scale == 2.0f && skin.rig.animations.size() == 2);
     CHECK(skins.by_spawn_id[9].model == skin.model);  // one model for both
+}
+
+// Pins that a skin with a class is for that class only: a moby made by the game may share the id.
+void test_a_skin_is_for_its_class(const scene::MobySkins& skins) {
+    CHECK(scene::moby_skin(skins, 7, 1) != nullptr);
+    CHECK(scene::moby_skin(skins, 9, 500) != nullptr);
+    CHECK(scene::moby_skin(skins, 9, 4254) == nullptr);
+    CHECK(scene::moby_skin(skins, -1, 500) == nullptr);
+}
+
+// Pins which animation plays for each of a class's sequences.
+void test_the_animation_of_each_sequence(scene::MobySkins& skins) {
+    const auto& skin = skins.by_spawn_id[7];
+
     // Sequence 0 plays the chosen 1; 1 (-1) its own number; 2 (5, not in the rig) and 3 (none,
     // past the rig's) the first.
     CHECK(scene::moby_skin_animation(skin, 0) == 1);
@@ -139,20 +170,27 @@ int main() {
     CHECK(scene::moby_skin_animation(skin, 2) == 0);
     CHECK(scene::moby_skin_animation(skin, 3) == 0);
     CHECK(scene::moby_skin_animation(skins.by_spawn_id[9], 1) == 1);
+}
 
-    // The clock: a tick a call, from 0 again when the sequence changes, by moby.
+// Pins the clock: a tick a call, from 0 again when the sequence changes, by moby.
+void test_the_clock_restarts_with_the_sequence(scene::MobySkins& skins) {
     CHECK(scene::moby_skin_seconds(skins, 0x1000, 4) == 0.0f);
     CHECK(scene::moby_skin_seconds(skins, 0x1000, 4) == 1.0f / 60.0f);
     CHECK(scene::moby_skin_seconds(skins, 0x2000, 4) == 0.0f);
     CHECK(scene::moby_skin_seconds(skins, 0x1000, 4) == 2.0f / 60.0f);
     CHECK(scene::moby_skin_seconds(skins, 0x1000, 5) == 0.0f);
+}
 
-    // A model outside the pack, a broken entry, a model that is not there: refused or left out.
+// Pins that a model outside the pack, a broken entry and a missing model are refused or left out.
+void test_bad_skins_are_refused_or_left_out(const std::filesystem::path& dir) {
+    std::string error;
     scene::MobySkins outside;
+
     CHECK(!load(
         dir, R"({"format": 1, "skins": [{"spawn_id": 1, "model": "../x.glb"}]})", outside, error
     ));
     scene::MobySkins bad;
+
     CHECK(!load(
         dir,
         R"({"format": 1, "skins": [{"spawn_id": -3, "model": "skins/model.gltf"}]})",
@@ -160,6 +198,7 @@ int main() {
         error
     ));
     scene::MobySkins missing;
+
     error.clear();
     CHECK(load(
         dir,
@@ -168,6 +207,25 @@ int main() {
         error
     ));
     CHECK(missing.empty());
+}
+
+}  // namespace
+
+// Pins the read of a skins.json, the animation each sequence plays, the clock and the refusals.
+int main() {
+    const auto dir = std::filesystem::temp_directory_path() / "openrac_moby_skin_test";
+
     std::filesystem::remove_all(dir);
+    write_model(dir);
+
+    scene::MobySkins skins;
+
+    test_the_skins_are_read(dir, skins);
+    test_a_skin_is_for_its_class(skins);
+    test_the_animation_of_each_sequence(skins);
+    test_the_clock_restarts_with_the_sequence(skins);
+    test_bad_skins_are_refused_or_left_out(dir);
+    std::filesystem::remove_all(dir);
+
     return openrac::test::result();
 }

@@ -10,6 +10,8 @@ import {
   KIND_HINT,
   KIND_LABEL,
   type Label,
+  needsGames,
+  needsGamesHint,
   rangeText,
   sharesWith,
   STATE_LABEL,
@@ -48,6 +50,8 @@ export function modKind(kind: string): Label {
       return KIND_LABEL.builtIn;
     case "always-on":
       return KIND_LABEL.alwaysOn;
+    case "map":
+      return KIND_LABEL.map;
     default:
       return KIND_LABEL.pack;
   }
@@ -58,6 +62,7 @@ export function modHint(kind: string): string {
   if (kind === "built-in") return KIND_HINT.builtIn;
   if (kind === "always-on") return KIND_HINT.alwaysOn;
   if (kind === "tool") return KIND_HINT.tool;
+  if (kind === "map") return KIND_HINT.map;
 
   return kind === "native"
     ? KIND_HINT.native
@@ -156,14 +161,20 @@ function groupTitle(id: string, list: PluginSetting[], count: number): string {
 /** Whether a mod's page has a choice to make: its settings, or a preset. */
 export const hasSettings = (mod: PluginView): boolean => mod.settings.length > 0;
 
-/** The one badge a mod's row shows, most pressing first: it cannot load, an update, what it runs. */
+/** The one badge a mod's row shows, most pressing first: it cannot load, a game it reads is not
+ *  installed (`games`, by name), an update, what it runs. */
 export function modBadge(
   mod: PluginView,
   update: string | null,
   purist: boolean,
+  games: string[] = [],
 ): Label & { hint: string } {
   if (mod.enabled && !purist && (mod.state === "refused" || mod.state === "failed")) {
     return { ...STATE_LABEL[mod.state], hint: mod.reason };
+  }
+
+  if (mod.enabled && !purist && games.length > 0) {
+    return { text: needsGames(games), tone: "warn", hint: needsGamesHint(mod.name, games) };
   }
 
   if (update) return { text: BADGE.update(update), tone: "warn", hint: BADGE.updateHint };

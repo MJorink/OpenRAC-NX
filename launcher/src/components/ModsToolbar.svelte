@@ -70,9 +70,9 @@
         }}
       />
       {#if modsView.query}
-        <button class="clear" aria-label={VIEW.clear} onclick={() => (modsView.query = "")}
-          ><Icon name="x" size={14} /></button
-        >
+        <button class="clear" aria-label={VIEW.clear} onclick={() => (modsView.query = "")}>
+          <Icon name="x" size={14} />
+        </button>
       {/if}
     </label>
     <div class="kinds" role="radiogroup" aria-label={VIEW.label}>
@@ -80,9 +80,11 @@
         <button
           role="radio"
           aria-checked={modsView.filter === f.id}
-          class:on={modsView.filter === f.id}
-          onclick={() => (modsView.filter = f.id)}>{f.label}<b>{total(f.id)}</b></button
+          class={{ on: modsView.filter === f.id }}
+          onclick={() => (modsView.filter = f.id)}
         >
+          {f.label}<b>{total(f.id)}</b>
+        </button>
       {/each}
     </div>
     <div class="kinds" role="radiogroup" aria-label={VIEW.sortLabel}>
@@ -90,9 +92,11 @@
         <button
           role="radio"
           aria-checked={modsView.sort === o.id}
-          class:on={modsView.sort === o.id}
-          onclick={() => (modsView.sort = o.id)}>{o.label}</button
+          class={{ on: modsView.sort === o.id }}
+          onclick={() => (modsView.sort = o.id)}
         >
+          {o.label}
+        </button>
       {/each}
     </div>
     <label class="checked">
@@ -110,12 +114,14 @@
 
 <style>
   /* The Mods switch off: said above the lists, with the way to turn it on. */
+  /* Inset as the cards around it (their text at 22 px), and the button 8 px from three edges. */
   .notice {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 8px 10px 8px 12px;
-    border-radius: var(--radius-sm);
+    min-height: 56px;
+    padding: 8px 8px 8px 22px;
+    border-radius: var(--radius);
     /* Warm, as the Get mods card: a hint about the game, not a grey slab. */
     background: color-mix(in srgb, var(--amber) 9%, var(--panel));
     --control: color-mix(in srgb, var(--amber) 16%, var(--panel));

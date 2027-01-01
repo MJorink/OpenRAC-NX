@@ -19,7 +19,7 @@ use crate::texture_packs;
 /// The run file's format (interface_runs.h kInterfaceRunFormat).
 pub const FORMAT: u32 = 1;
 
-/// The port's conversion the names are made with (renderer/textures/interface_run.h kConverter).
+/// The port's conversion the names are made with (polaris/assets/textures/interface_run.h kConverter).
 /// A run of another one is out of date: the export would find none of its textures.
 pub const CONVERTER: u32 = 1;
 
@@ -27,7 +27,7 @@ pub const CONVERTER: u32 = 1;
 pub const CATEGORIES: [&str; 3] = ["font", "interface", "effects"];
 
 /// The versions whose routes the run plays (port/tools/interface_runs/run.py ROUTE_SETS).
-pub const RUNNABLE: [&str; 3] = ["rac1-pal", "rac1-ntsc", "rac2-ntsc"];
+pub const RUNNABLE: [&str; 5] = ["rac1-pal", "rac1-ntsc", "rac2-ntsc", "rac3-pal", "rac4-ntsc"];
 
 /// The largest run file read: a real one is a few MB.
 const MAX_FILE: u64 = 64 * 1024 * 1024;
@@ -294,7 +294,7 @@ mod tests {
     #[test]
     fn constants_match_the_port_and_the_actions() {
         let root = checkout();
-        let header = std::fs::read_to_string(root.join("port/renderer/textures/interface_run.h")).unwrap();
+        let header = std::fs::read_to_string(root.join("port/polaris/assets/textures/interface_run.h")).unwrap();
         assert!(header.contains(&format!("inline constexpr int kConverter = {CONVERTER};")));
         let program = std::fs::read_to_string(root.join("port/game/common/program/interface_runs.h")).unwrap();
         assert!(program.contains(&format!("inline constexpr int kInterfaceRunFormat = {FORMAT};")));

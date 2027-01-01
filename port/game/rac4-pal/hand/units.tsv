@@ -1,0 +1,1122 @@
+# Written by port/trespasser/translator/match/release_rac4.py from port/game/rac4-ntsc/hand/units.tsv; do not edit.
+func_0011D6F0	extern int func_0011C2D8(int); int func_0011D6F0(int file) { return func_0011C2D8(file); }
+func_0012CBE0	extern int func_0012C680(int, int, int, int *); int func_0012CBE0(int path, int arguments, int size, int *result) { return func_0012C680(path, arguments, size, result); }
+func_0013C478	core_13C478.c
+func_0015DB98	extern void func_0015DB58(int); void func_0015DB98(int block) { func_0015DB58(block); }
+func_L00_004F42F0	#include "../game/003FBDD8.c" func_003FBDD8=func_L00_004F42F0 func_003FB530=func_L00_004F3A48 D_0035618C=D_L00_004077CC
+func_L00_005311E8	#include "../game/003FD508.c" func_003FD508=func_L00_005311E8 func_00403210=func_L00_00533700
+func_L00_00531FB0	#include "../game/003FE500.c" func_003FE500=func_L00_00531FB0 func_003FE6C0=func_L00_00532170 func_003FD508=func_L00_005311E8 func_00403308=func_L00_005337F8
+func_L00_00532170	#include "../game/003FE6C0.c" func_003FE6C0=func_L00_00532170 func_003FE7D0=func_L00_00532280 func_00403308=func_L00_005337F8
+func_L00_00532280	#include "../game/003FE7D0.c" func_003FE7D0=func_L00_00532280 func_00403308=func_L00_005337F8
+func_L00_005322A0	#include "../game/003FE7F0.c" func_003FE7F0=func_L00_005322A0 func_00403440=func_L00_00533930
+func_L00_005338A0	#include "../game/004033B0.c" func_004033B0=func_L00_005338A0 func_003FB530=func_L00_004F3A48
+func_L00_00533930	#include "../game/00403440.c" func_00403440=func_L00_00533930 func_003FB868=func_L00_004F3D80
+func_L00_005533E8	#include "../game/00413C50.c" func_00413C50=func_L00_005533E8 func_00403308=func_L00_005337F8 func_00403440=func_L00_00533930
+func_L00_0057AD20	#include "../game/00416F60.c" func_00416F60=func_L00_0057AD20 func_00416EC8=func_L00_0057AC88 D_0021E4E0=D_L00_00221E20 D_0021E4E8=D_L00_00221E28
+func_L00_005C9970	#include "../game/0045C960.c" func_0045D158=func_L00_005C9970 func_0045D0C0=func_L00_005C98D8
+func_L00_005CF648	#include "../game/00461E08.c" func_00462648=func_L00_005CF648 func_004621D0=func_L00_005CF1D0
+func_L00_00621698	#include "../game/00496CB0.c" func_00497908=func_L00_00621698 func_004978E8=func_L00_00621678
+func_L00_00624E70	#include "../game/0049A368.c" func_0049B0A0=func_L00_00624E70 func_00502520=func_L00_0069C908
+func_L00_00629080	#include "../game/0049E578.c" func_0049F2B0=func_L00_00629080 func_005063C0=func_L00_006A0BE8
+func_L00_0062ACA0	#include "../game/004A0198.c" func_004A0ED0=func_L00_0062ACA0 func_005062D0=func_L00_006A0AF8 D_00307354=D_L00_0030D154
+func_L00_0062B1C0	#include "../game/004A06B8.c" func_004A13F0=func_L00_0062B1C0 func_00506DC8=func_L00_006A16F8
+func_L00_0062C760	#include "../game/004A1AE0.c" func_004A2818=func_L00_0062C760 func_004A27B0=func_L00_0062C6F8 D_0021F6FC=D_L00_0021EFCC D_0021F6F8=D_L00_0021EFC8
+func_L00_0062CC08	#include "../game/004A1F88.c" func_004A2CC0=func_L00_0062CC08 func_004A2AC0=func_L00_0062CA08 func_00502520=func_L00_0069C908
+func_L00_00630360	#include "../game/004A5558.c" func_004A62C8=func_L00_00630360 func_004A7420=func_L00_006314B8
+func_L00_006314B8	#include "../game/004A66B0.c" func_004A7420=func_L00_006314B8 func_00506DC8=func_L00_006A16F8
+func_L00_006318B0	#include "../game/004A6AA8.c" func_004A7818=func_L00_006318B0 func_004AA978=func_L00_00634A10
+func_L00_00634A10	#include "../game/004A9C00.c" func_004AA978=func_L00_00634A10 func_00506DC8=func_L00_006A16F8
+func_L00_00638380	#include "../game/004AD1B8.c" func_004AE038=func_L00_00638380 func_00506DC8=func_L00_006A16F8
+func_L00_00638AC0	#include "../game/004AD8E8.c" func_004AE778=func_L00_00638AC0 func_004AEEA8=func_L00_006391F0
+func_L00_006398B0	#include "../game/004AE6D8.c" func_004AF568=func_L00_006398B0 func_004B05A0=func_L00_0063A8E8
+func_L00_0063AB90	#include "../game/004AF9B8.c" func_004B0848=func_L00_0063AB90 func_004B08A8=func_L00_0063ABF0
+func_L00_0063ABC8	#include "../game/004AF9F0.c" func_004B0880=func_L00_0063ABC8 func_00507C08=func_L00_006A28D0
+func_L00_0063ABF0	#include "../game/004AFA18.c" func_004B08A8=func_L00_0063ABF0 func_00506DC8=func_L00_006A16F8
+func_L00_0063FEA0	#include "../game/004B4C68.c" func_004B5B58=func_L00_0063FEA0 func_00506DC8=func_L00_006A16F8
+func_L00_00640688	#include "../game/004B5450.c" func_004B6340=func_L00_00640688 func_00506DC8=func_L00_006A16F8
+func_L00_006408F0	#include "../game/004B56B8.c" func_004B65A8=func_L00_006408F0 func_004B6860=func_L00_00640BA8 D_22186C=D_L00_002228FC
+func_L00_00640BA8	#include "../game/004B5970.c" func_004B6860=func_L00_00640BA8 func_00506DC8=func_L00_006A16F8
+func_L00_00645E98	#include "../game/004BAD50.c" func_004BBB50=func_L00_00645E98 func_00448990=func_L00_005ADF50
+func_L00_006569F0	#include "../game/004CB808.c" func_004CC6A8=func_L00_006569F0 func_004CE490=func_L00_006587D8 D_30EAA0_=D_L00_003148A0_
+func_L00_006587D8	#include "../game/004CD5F0.c" func_004CE490=func_L00_006587D8 func_00462648=func_L00_005CF648
+func_L00_0065E250	#include "../game/004D2FF8.c" func_004D3F08=func_L00_0065E250 func_00506DC8=func_L00_006A16F8
+func_L00_00661538	#include "../game/004D6140.c" func_004D7058=func_L00_00661538 func_00499A30=func_L00_00623800 D_0021FCB9_=D_L00_0021F589_
+func_L00_00666F68	#include "../game/004DBB88.c" func_004DCA88=func_L00_00666F68 func_004DDAE0=func_L00_00667FC0 D_322FC8_=D_L00_00328DC8_
+func_L00_00679628	#include "../game/004E5590.c" func_004E64B8=func_L00_00679628 func_0043DF40=func_L00_005A0850 D_00221328=D_L00_00222308
+func_L00_0068B008	#include "../game/004F5678.c" func_004F66F8=func_L00_0068B008 func_004F64A0=func_L00_0068ADB0
+func_L00_0068BBE0	#include "../game/004F6250.c" func_004F72D0=func_L00_0068BBE0 func_004F68E8=func_L00_0068B1F8
+func_L00_0069D928	#include "../game/005024D0.c" func_00503540=func_L00_0069D928 func_005034B8=func_L00_0069D8A0
+func_L00_006A21D8	#include "../game/005065D8.c" func_00507670=func_L00_006A21D8 func_005075A0=func_L00_006A2108
+func_L00_006D72E8	#include "../game/00527430.c" func_00528628=func_L00_006D72E8 func_00420AD8=func_L00_00591E18
+func_L00_00706298	#include "../game/0054AA00.c" func_0054BF68=func_L00_00706298 func_0054C070=func_L00_007063A0 D_0021F218_=D_L00_0021EAD8_
+func_L00_007063A0	#include "../game/0054AB08.c" func_0054C070=func_L00_007063A0 func_0054BEE8=func_L00_00706218
+func_L01_003D7D40	extern void func_L01_003D6D10(s32); void func_L01_003D7D40(s32 a0) { func_L01_003D6D10(a0); }
+func_L01_003D7D60	extern void func_L01_003D6C80(s32); void func_L01_003D7D60(s32 a0) { func_L01_003D6C80(a0); }
+func_L01_003F9940	#include "../game/00416F60.c" func_00416F60=func_L01_003F9940 func_00416EC8=func_L00_00576DE8 D_0021E4E0=D_L01_00220FA0 D_0021E4E8=D_L01_00220FA8
+func_L01_00412BB0	extern void func_L01_004126C8(s32); void func_L01_00412BB0(s32 a0) { func_L01_004126C8(a0); }
+func_L01_00421F30	#include "../levels/shared/L00_005CC320.c" func_L00_005CE9C0=func_L01_00421F30 func_00461AF8=func_L01_004238F0 func_L00_005CE7F0=func_L01_00423B78
+func_L01_00431E90	extern void func_0046C6B0(s32); void func_L01_00431E90(s32 a0) { func_0046C6B0(a0); }
+func_L01_00435C68	extern void func_L01_004368D8(void); void func_L01_00435C68(void) { func_L01_004368D8(); }
+func_L01_004378F0	extern void func_00421958(s32, f32, f32); void func_L01_004378F0(s32 a0, f32 a1, f32 a2) { func_00421958(a0, a1, a2); }
+func_L01_00439070	extern void func_L01_00439E80(void); void func_L01_00439070(void) { func_L01_00439E80(); }
+func_L01_0043C530	extern void func_L01_0043B398(s32); void func_L01_0043C530(s32 a0) { func_L01_0043B398(a0); }
+func_L01_0043C550	extern void func_L01_0043B450(s32); void func_L01_0043C550(s32 a0) { func_L01_0043B450(a0); }
+func_L01_00444FF8	#include "../levels/shared/L00_0061E540.c" func_L00_00621678=func_L01_00444FF8 func_004A5C70=func_00474368
+func_L01_0045E8D8	#include "../levels/shared/L00_004FF488.c" func_L00_004FF988=func_L01_0045E8D8 func_L00_004FF9A8=func_L01_0045AB50
+func_L01_0045E8F8	#include "../levels/shared/L00_0071F7B0.c" func_L00_00723770=func_L01_0045E8F8 func_L00_0071F2E0=func_L01_0045AC58 func_L00_0071FCE8=func_L01_0045D240
+func_L01_00466248	#include "../levels/shared/L00_00732CC8.c" func_L00_007372D0=func_L01_00466248 func_L00_0071F2E0=func_L01_00466A48 func_L00_0071FCE8=func_L01_00466CD0
+func_L01_0046A320	extern s32 func_L01_005AF6A8(s32, f32); s32 func_L01_0046A320(s32 a0, f32 a1) { return func_L01_005AF6A8(a0, a1); }
+func_L01_0046B0C0	#include "../levels/shared/L00_00566270.c" func_L00_00566770=func_L01_0046B0C0 func_L00_005673F8=func_L01_0046A0A8
+func_L01_0046B0E0	extern void func_L01_0046A130(s32); void func_L01_0046B0E0(s32 a0) { func_L01_0046A130(a0); }
+func_L01_00472E40	extern void func_0046C6B0(s32); void func_L01_00472E40(s32 a0) { func_0046C6B0(a0); }
+func_L01_0047EBD0	#include "../levels/shared/L00_006B8FD8.c" func_L00_006BC8B8=func_L01_0047EBD0 func_L00_006BBBB0=func_L01_0047E848 func_L00_006BC418=func_L01_0047DC20 func_L00_006BB798=func_L01_0047E288
+func_L01_0047EC08	#include "../levels/shared/L00_00737730.c" func_L00_0073BDE8=func_L01_0047EC08 func_L00_0071F2E0=func_L01_0047DC20 func_L00_0071FCE8=func_L01_0047E288
+func_L01_00489F88	extern void func_L01_004885B8(s32); void func_L01_00489F88(s32 a0) { func_L01_004885B8(a0); }
+func_L01_00493F70	extern void func_L01_00493008(s32); void func_L01_00493F70(s32 a0) { func_L01_00493008(a0); }
+func_L01_00493F90	extern void func_L01_004930C0(s32); void func_L01_00493F90(s32 a0) { func_L01_004930C0(a0); }
+func_L01_004972A8	#include "../levels/shared/L00_00699150.c" func_L00_0069C908=func_L01_004972A8 func_00502518=func_L01_004966F0
+func_L01_004972C8	#include "../levels/shared/L00_00743550.c" func_L00_00747DA0=func_L01_004972C8 func_L00_0071F2E0=func_L01_00496778 func_L00_0071FCE8=func_L01_00497090
+func_L01_0049E7A8	extern void func_0046C6B0(s32); void func_L01_0049E7A8(s32 a0) { func_0046C6B0(a0); }
+func_L01_004AF738	#include "../levels/shared/L00_00765A40.c" func_L00_0076AA50=func_L01_004AF738 func_L00_0076ADB8=func_L01_004AF568
+func_L01_004AF758	extern void func_L01_004AF4A0(s32); void func_L01_004AF758(s32 a0) { func_L01_004AF4A0(a0); }
+func_L01_004AFFD0	#include "../levels/shared/L00_007542C0.c" func_L00_007590F0=func_L01_004AFFD0 func_L00_0071F2E0=func_L01_004B0000 func_L00_0071FCE8=func_L01_0058A000
+func_L01_004B5B88	#include "../levels/shared/L00_0075EF10.c" func_L00_00763F20=func_L01_004B5B88 func_L00_0071F2E0=func_L01_004B4870 func_L00_0071F9C0=func_L01_004B57F8
+func_L01_004BDE10	extern void func_L01_004BD778(s32); void func_L01_004BDE10(s32 a0) { func_L01_004BD778(a0); }
+func_L01_004C4590	extern s32 func_L01_004C2648(s32); s32 func_L01_004C4590(s32 a0) { return func_L01_004C2648(a0); }
+func_L01_004C5D38	extern void func_L01_004C55C0(s32); void func_L01_004C5D38(s32 a0) { func_L01_004C55C0(a0); }
+func_L01_004C6610	#include "../levels/shared/L00_00531480.c" func_L00_00531980=func_L01_004C6610 func_003FEC08=func_00483D30
+func_L01_004C68A8	extern void func_L01_004C6460(s32); void func_L01_004C68A8(s32 a0) { func_L01_004C6460(a0); }
+func_L01_004C79C8	extern s32 func_L01_0058CDE8(s32); s32 func_L01_004C79C8(s32 a0) { return func_L01_0058CDE8(a0); }
+func_L01_004C9BE8	extern void func_L01_004C99D8(s32); void func_L01_004C9BE8(s32 a0) { func_L01_004C99D8(a0); }
+func_L01_004CCA50	extern u32 func_00512370(s32); u32 func_L01_004CCA50(s32 a0) { return func_00512370(a0); }
+func_L01_0052BF28	#include "../levels/00_multiplayer_menu/L00_005684A0.c" func_L00_005689A0=func_L01_0052BF28 func_L00_00568928=func_0043D988
+func_L01_0052CAA8	extern void func_00445B08(void); void func_L01_0052CAA8(void) { func_00445B08(); }
+func_L01_0052CAC8	extern void func_00445BE0(void); void func_L01_0052CAC8(void) { func_00445BE0(); }
+func_L01_0052CAE8	extern s32 func_00445C70(void); s32 func_L01_0052CAE8(void) { return func_00445C70(); }
+func_L01_0052CB08	extern void func_L00_005AB038(void); void func_L01_0052CB08(void) { func_L00_005AB038(); }
+func_L01_005309A8	extern u8 D_L01_003B3B30[], D_L01_003B3BB0[]; extern u8 *D_L01_0022FFA0[]; void func_L01_005309A8(void); void func_L01_005309A8(void) { D_L01_0022FFA0[2] = D_L01_003B3BB0; D_L01_0022FFA0[1] = D_L01_003B3B30; }
+func_L01_0053CF08	#include "../levels/shared/L00_005A02D8.c" func_L00_005A1258=func_L01_0053CF08 func_L00_005A1250=func_L00_0052E698
+func_L01_0054A320	extern void func_00459C48(void); void func_L01_0054A320(void) { func_00459C48(); }
+func_L01_00563AF0	extern s32 func_00454C38(s32, s32, s32); s32 func_L01_00563AF0(s32 a0, s32 a1, s32 a2) { return func_00454C38(a0, a1, a2); }
+func_L01_00563B10	#include "../levels/shared/L00_005C07C8.c" func_L00_005C19A0=func_L01_00563B10 func_L00_005BECE0=func_L00_005BF228
+func_L01_00563B30	#include "../levels/shared/L00_00595E28.c" func_L00_00596A28=func_L01_00563B30 func_0043D988=func_L00_005BF228
+func_L01_00563BA8	extern s32 func_00454F98(s32, s32, f32); s32 func_L01_00563BA8(s32 a0, s32 a1, f32 a2) { return func_00454F98(a0, a1, a2); }
+func_L01_005640E0	extern void func_00454878(void); void func_L01_005640E0(void) { func_00454878(); }
+func_L01_0056AF20	extern void func_0045CE28(void); void func_L01_0056AF20(void) { func_0045CE28(); }
+func_L01_0056B1D8	extern void func_0045CF60(s32); void func_L01_0056B1D8(s32 a0) { func_0045CF60(a0); }
+func_L01_0056B270	#include "../game/0045C960.c" func_0045D158=func_L01_0056B270 func_0045D0C0=func_L01_0056B1D8
+func_L01_00579B20	#include "../game/00461E08.c" func_00462648=func_L01_00579B20 func_004621D0=func_L01_005796A8
+func_L01_0058A6C0	typedef struct { s32 id, value; } variant_entry; extern s32 D_L01_0021EC60; extern variant_entry D_L01_0026A618[]; variant_entry *func_L01_0058A6C0(s32 id); variant_entry *func_L01_0058A6C0(s32 id) { s32 i; for (i = 0; i < D_L01_0021EC60; i++) if (D_L01_0026A618[i].id == id) return &D_L01_0026A618[i]; return 0; }
+func_L01_005923B8	extern void func_0046FE10(s32); void func_L01_005923B8(s32 a0) { func_0046FE10(a0); }
+func_L01_005981F8	extern s32 func_00454480(s32, s32, f32); s32 func_L01_005981F8(s32 a0, s32 a1, f32 a2) { return func_00454480(a0, a1, a2); }
+func_L01_0059B080	extern void func_00477AD0(s32, s32); void func_L01_0059B080(s32 a0, s32 a1) { func_00477AD0(a0, a1); }
+func_L01_005AC970	extern void func_L01_005DC070(s32, s32, s32); void func_L01_005AC970(s32 a0, s32 a1, s32 a2) { func_L01_005DC070(a0, a1, a2); }
+func_L01_005AF598	#include "../levels/shared/L00_0061E448.c" func_L00_00621580=func_L01_005AF598 func_00498090=func_004801E8
+func_L01_005B4E10	extern f32 func_0046C940(s32); f32 func_L01_005B4E10(s32 a0) { return func_0046C940(a0); }
+func_L01_005C2FC8	extern s32 D_L01_0021EE60; extern s32 func_00491450(s32); s32 func_L01_005C2FC8(s32 type) { s32 count = D_L01_0021EE60, entry; D_L01_0021EE60 = -1; entry = func_00491450(type); D_L01_0021EE60 = count; return entry; }
+func_L01_005DBD48	extern void func_00497D50(s32); void func_L01_005DBD48(s32 a0) { func_00497D50(a0); }
+func_L01_005DBD68	extern s32 func_00498468(u32); s32 func_L01_005DBD68(u32 a0) { return func_00498468(a0); }
+func_L01_005DBD88	extern s32 func_L01_005DCBD0(u32); s32 func_L01_005DBD88(u32 a0) { return func_L01_005DCBD0(a0); }
+func_L01_005DBDC8	extern void func_00498DD0(s32, s32); void func_L01_005DBDC8(s32 a0, s32 a1) { func_00498DD0(a0, a1); }
+func_L01_005DBDE8	extern u8 func_00498E38(s32); u8 func_L01_005DBDE8(s32 a0) { return func_00498E38(a0); }
+func_L01_005DBE08	extern s32 func_004985B0(s32); s32 func_L01_005DBE08(s32 a0) { return func_004985B0(a0); }
+func_L01_005DBE28	extern void func_00498BF0(s32, s32); void func_L01_005DBE28(s32 a0, s32 a1) { func_00498BF0(a0, a1); }
+func_L01_005DBE50	extern s32 func_0049BE58(s32); s32 func_L01_005DBE50(s32 a0) { return func_0049BE58(a0); }
+func_L01_005DBEA8	extern s32 func_L00_0062FBB0(u32, s32); s32 func_L01_005DBEA8(u32 a0, s32 a1) { return func_L00_0062FBB0(a0, a1); }
+func_L01_005DBEC8	extern s32 func_L01_005EB1E0(s32, u32, s32); s32 func_L01_005DBEC8(s32 a0, u32 a1, s32 a2) { return func_L01_005EB1E0(a0, a1, a2); }
+func_L01_005DBF08	extern void func_L01_005EA778(s32, f32); void func_L01_005DBF08(s32 a0, f32 a1) { func_L01_005EA778(a0, a1); }
+func_L01_005DBF48	#include "../game/00496CB0.c" func_00497908=func_L01_005DBF48 func_004978E8=func_L01_005DBF28
+func_L01_005DBF80	#include "../levels/shared/L00_0061E5A0.c" func_L00_006216D8=func_L01_005DBF80 func_004A5EE0=func_L01_005EAA08
+func_L01_005DBFE8	extern s32 func_004A8A28(s32, s32); s32 func_L01_005DBFE8(s32 a0, s32 a1) { return func_004A8A28(a0, a1); }
+func_L01_005DC008	extern s32 func_004A8B40(s32, s32, s32); s32 func_L01_005DC008(s32 a0, s32 a1, s32 a2) { return func_004A8B40(a0, a1, a2); }
+func_L01_005DC028	extern s32 func_L00_00718C18(void); s32 func_L01_005DC028(void) { return func_L00_00718C18(); }
+func_L01_005DC048	extern void func_004A8AB8(s32); void func_L01_005DC048(s32 a0) { func_004A8AB8(a0); }
+func_L01_005DC070	extern void func_L00_00634C70(s32, s32, s32); void func_L01_005DC070(s32 a0, s32 a1, s32 a2) { func_L00_00634C70(a0, a1, a2); }
+func_L01_005DC090	extern void func_004ABDF8(s32, s32, s32, s32, s32, s32); void func_L01_005DC090(s32 a0, s32 a1, s32 a2, s32 a3, s32 a4, s32 a5) { func_004ABDF8(a0, a1, a2, a3, a4, a5); }
+func_L01_005DC0B8	extern s32 func_004ABBD8(s32, s32); s32 func_L01_005DC0B8(s32 a0, s32 a1) { return func_004ABBD8(a0, a1); }
+func_L01_005DC0D8	extern s32 func_004ABCE8(s32, s32); s32 func_L01_005DC0D8(s32 a0, s32 a1) { return func_004ABCE8(a0, a1); }
+func_L01_005DC0F8	extern s32 func_004ABEA0(s32); s32 func_L01_005DC0F8(s32 a0) { return func_004ABEA0(a0); }
+func_L01_005DC118	extern s64 func_004ABF78(s32); s64 func_L01_005DC118(s32 a0) { return func_004ABF78(a0); }
+func_L01_005DC138	extern s32 func_004ABFC0(s32); s32 func_L01_005DC138(s32 a0) { return func_004ABFC0(a0); }
+func_L01_005DC158	extern void func_0049B3A8(s32, u32, s32); void func_L01_005DC158(s32 a0, u32 a1, s32 a2) { func_0049B3A8(a0, a1, a2); }
+func_L01_005DC178	extern s32 func_L01_005DFB08(s32); s32 func_L01_005DC178(s32 a0) { return func_L01_005DFB08(a0); }
+func_L01_005DC1A0	extern void func_004AE2D8(s32, s32); void func_L01_005DC1A0(s32 a0, s32 a1) { func_004AE2D8(a0, a1); }
+func_L01_005DC1D0	extern void func_L01_005EFDE0(s32, s32); void func_L01_005DC1D0(s32 a0, s32 a1) { func_L01_005EFDE0(a0, a1); }
+func_L01_005DC1F0	extern void func_L01_005EB818(s32, s32); void func_L01_005DC1F0(s32 a0, s32 a1) { func_L01_005EB818(a0, a1); }
+func_L01_005DC238	extern void func_004AEC70(s32, s32); void func_L01_005DC238(s32 a0, s32 a1) { func_004AEC70(a0, a1); }
+func_L01_005DC260	extern void func_L01_005FB990(f32); void func_L01_005DC260(f32 a0) { func_L01_005FB990(a0); }
+func_L01_005DC280	extern void func_L01_005FB9C8(s32); void func_L01_005DC280(s32 a0) { func_L01_005FB9C8(a0); }
+func_L01_005DC2A8	extern void func_004A43F0(s32, s32); void func_L01_005DC2A8(s32 a0, s32 a1) { func_004A43F0(a0, a1); }
+func_L01_005DC2D0	extern void func_00499B20(s32, s32); void func_L01_005DC2D0(s32 a0, s32 a1) { func_00499B20(a0, a1); }
+func_L01_005DC2F8	extern void func_L00_00623AD0(s32); void func_L01_005DC2F8(s32 a0) { func_L00_00623AD0(a0); }
+func_L01_005DC318	extern void func_00499D28(s32, s32); void func_L01_005DC318(s32 a0, s32 a1) { func_00499D28(a0, a1); }
+func_L01_005DC338	extern void func_L00_00623D78(s32); void func_L01_005DC338(s32 a0) { func_L00_00623D78(a0); }
+func_L01_005DC358	extern void func_004B1D50(s32); void func_L01_005DC358(s32 a0) { func_004B1D50(a0); }
+func_L01_005DF0E0	extern void func_0049A4C8(void); void func_L01_005DF0E0(void) { func_0049A4C8(); }
+func_L01_005DF7C8	#include "../game/0049A368.c" func_0049B0A0=func_L01_005DF7C8 func_00502520=func_L01_0065B238
+func_L01_005DFDA8	extern void func_004B6440(void); void func_L01_005DFDA8(void) { func_004B6440(); }
+func_L01_005E0D70	extern s32 func_004A1328(void); s32 func_L01_005E0D70(void) { return func_004A1328(); }
+func_L01_005E0D90	extern s32 func_L01_005E5B48(void); s32 func_L01_005E0D90(void) { return func_L01_005E5B48(); }
+func_L01_005E5B48	#include "../game/004A06B8.c" func_004A13F0=func_L01_005E5B48 func_00506DC8=func_L00_006A14B8
+func_L01_005E7128	extern void func_0049BE10(s32); void func_L01_005E7128(s32 a0) { func_0049BE10(a0); }
+func_L01_005E7590	#include "../game/004A1F88.c" func_004A2CC0=func_L01_005E7590 func_004A2AC0=func_L00_0062CA08 func_00502520=func_L01_0065B238
+func_L01_005E7A28	extern void func_0049BE10(s32); void func_L01_005E7A28(s32 a0) { func_0049BE10(a0); }
+func_L01_005E7F00	#include "../levels/shared/L00_005C07E8.c" func_L00_005C19C0=func_L01_005E7F00 func_L00_005BECE0=func_0049BF40
+func_L01_005EB6F0	#include "../game/004A5558.c" func_004A62C8=func_L01_005EB6F0 func_004A7420=func_L01_005EC868
+func_L01_005EC868	#include "../game/004A66B0.c" func_004A7420=func_L01_005EC868 func_00506DC8=func_L00_006A14B8
+func_L01_005ECC60	#include "../game/004A6AA8.c" func_004A7818=func_L01_005ECC60 func_004AA978=func_L01_005EFDC0
+func_L01_005EFDC0	#include "../game/004A9C00.c" func_004AA978=func_L01_005EFDC0 func_00506DC8=func_L00_006A14B8
+func_L01_005F3750	#include "../game/004AD1B8.c" func_004AE038=func_L01_005F3750 func_00506DC8=func_L00_006A14B8
+func_L01_005F3E90	#include "../game/004AD8E8.c" func_004AE778=func_L01_005F3E90 func_004AEEA8=func_L01_005F45C0
+func_L01_005F45C0	#include "../levels/shared/L00_00635E98.c" func_L00_006391F0=func_L01_005F45C0 func_L00_006A16F8=func_L00_006A14B8
+func_L01_005F4C80	#include "../game/004AE6D8.c" func_004AF568=func_L01_005F4C80 func_004B05A0=func_L01_005F5CB8
+func_L01_005F5CB8	#include "../levels/shared/L00_00637590.c" func_L00_0063A8E8=func_L01_005F5CB8 func_L00_006A16F8=func_L00_006A14B8
+func_L01_005F5F40	extern s32 func_L01_005F5F98(void); s32 func_L01_005F5F40(void) { return func_L01_005F5F98(); }
+func_L01_005F5F60	#include "../game/004AF9B8.c" func_004B0848=func_L01_005F5F60 func_004B08A8=func_L01_005F5FC0
+func_L01_005F5F98	#include "../game/004AF9F0.c" func_004B0880=func_L01_005F5F98 func_00507C08=func_L01_00660920
+func_L01_005F5FC0	#include "../game/004AFA18.c" func_004B08A8=func_L01_005F5FC0 func_00506DC8=func_L00_006A14B8
+func_L01_005F63D8	#include "../levels/shared/L00_00637CB0.c" func_L00_0063B008=func_L01_005F63D8 func_L00_006A16F8=func_L00_006A14B8
+func_L01_005F7448	#include "../levels/shared/L00_00638D20.c" func_L00_0063C078=func_L01_005F7448 func_L00_006A16F8=func_L00_006A14B8
+func_L01_005F86E0	#include "../levels/shared/L00_00639FB8.c" func_L00_0063D310=func_L01_005F86E0 func_L00_006A16F8=func_L00_006A14B8
+func_L01_005FB270	#include "../game/004B4C68.c" func_004B5B58=func_L01_005FB270 func_00506DC8=func_L00_006A14B8
+func_L01_005FBAE0	#include "../game/004B5450.c" func_004B6340=func_L01_005FBAE0 func_00506DC8=func_L00_006A14B8
+func_L01_005FBD48	#include "../game/004B56B8.c" func_004B65A8=func_L01_005FBD48 func_004B6860=func_L01_005FC000 D_22186C=D_L01_002231AC
+func_L01_005FC000	#include "../game/004B5970.c" func_004B6860=func_L01_005FC000 func_00506DC8=func_L00_006A14B8
+func_L01_005FF658	#include "../levels/shared/L00_00640E48.c" func_L00_00644200=func_L01_005FF658 func_L00_006A16F8=func_L00_006A14B8
+func_L01_00600038	#include "../levels/shared/L00_00641828.c" func_L00_00644BE0=func_L01_00600038 func_L00_006A16F8=func_L00_006A14B8
+func_L01_00601250	#include "../levels/shared/L00_00642AF0.c" func_L00_00645DF8=func_L01_00601250 func_L00_006A16F8=func_L00_006A14B8
+func_L01_006012F0	#include "../game/004BAD50.c" func_004BBB50=func_L01_006012F0 func_00448990=func_L01_00549C00
+func_L01_0060AA58	#include "../levels/shared/L00_00540F98.c" func_L00_00541498=func_L01_0060AA58 func_L00_0051CE10=func_00506BB8 func_L00_0051AE70=func_0049BF40
+func_L01_0060BB38	#include "../levels/shared/L00_0064D3F0.c" func_L00_006506E0=func_L01_0060BB38 func_L00_006A16F8=func_L00_006A14B8
+func_L01_0060FA90	#include "../levels/shared/L00_00651348.c" func_L00_00654638=func_L01_0060FA90 func_L00_006A16F8=func_L00_006A14B8
+func_L01_00611600	extern void func_004CB6E8(void); void func_L01_00611600(void) { func_004CB6E8(); }
+func_L01_00611C38	#include "../levels/shared/L00_00653478.c" func_L00_006567E0=func_L01_00611C38 func_L00_006A16F8=func_L00_006A14B8
+func_L01_00611E48	#include "../game/004CB808.c" func_004CC6A8=func_L01_00611E48 func_004CE490=func_L01_00613C30 D_30EAA0_=D_L01_00336AE0_
+func_L01_00612848	extern s32 func_00506BB8(void); s32 func_L01_00612848(void) { return func_00506BB8(); }
+func_L01_00612DC0	#include "../levels/shared/L00_00654600.c" func_L00_00657968=func_L01_00612DC0 func_L00_006A16F8=func_L00_006A14B8
+func_L01_006133E0	extern s32 func_004CDD68(s32); s32 func_L01_006133E0(s32 a0) { return func_004CDD68(a0); }
+func_L01_00613C30	#include "../game/004CD5F0.c" func_004CE490=func_L01_00613C30 func_00462648=func_L01_00579B20
+func_L01_00614A30	#include "../levels/shared/L00_00656270.c" func_L00_006595D8=func_L01_00614A30 func_L00_006A16F8=func_L00_006A14B8
+func_L01_00615820	#include "../levels/shared/L00_00657060.c" func_L00_0065A3C8=func_L01_00615820 func_L00_006A16F8=func_L00_006A14B8
+func_L01_00616500	#include "../levels/shared/L00_00657D40.c" func_L00_0065B0A8=func_L01_00616500 func_L00_006A16F8=func_L00_006A14B8
+func_L01_00616BE0	extern void func_004D0ED8(s32, s32); void func_L01_00616BE0(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L01_00616C00	extern void func_004D0ED8(s32, s32); void func_L01_00616C00(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L01_00616E70	extern void func_004D0ED8(s32, s32); void func_L01_00616E70(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L01_00616E90	extern void func_004D0ED8(s32, s32); void func_L01_00616E90(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L01_00616EB0	extern void func_004D0ED8(s32, s32); void func_L01_00616EB0(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L01_00616ED0	extern void func_004D0ED8(s32, s32); void func_L01_00616ED0(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L01_00616FB8	extern void func_004D0ED8(s32, s32); void func_L01_00616FB8(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L01_00616FD8	extern void func_004D0ED8(s32, s32); void func_L01_00616FD8(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L01_00616FF8	extern void func_004D0ED8(s32, s32); void func_L01_00616FF8(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L01_00617020	extern void func_004D0ED8(s32, s32); void func_L01_00617020(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L01_00617B78	#include "../levels/shared/L00_00659348.c" func_L00_0065C720=func_L01_00617B78 func_L00_006A16F8=func_L00_006A14B8
+func_L01_006186E8	#include "../levels/shared/L00_00659EB8.c" func_L00_0065D290=func_L01_006186E8 func_L00_006A16F8=func_L00_006A14B8
+func_L01_006196A8	#include "../game/004D2FF8.c" func_004D3F08=func_L01_006196A8 func_00506DC8=func_L00_006A14B8
+func_L01_00619A18	extern s32 func_L01_0065B238(s32); s32 func_L01_00619A18(s32 a0) { return func_L01_0065B238(a0); }
+func_L01_00619AB0	extern void func_L00_00717258(void); void func_L01_00619AB0(void) { func_L00_00717258(); }
+func_L01_0061C3E0	#include "../levels/shared/L00_0065DBA8.c" func_L00_00660F88=func_L01_0061C3E0 func_L00_006A16F8=func_L00_006A14B8
+func_L01_0061E008	#include "../levels/shared/L00_00540FC8.c" func_L00_005414C8=func_L01_0061E008 func_L00_0051CF88=func_00506BB8 func_L00_00541498=func_0049BF40
+func_L01_00621988	#include "../levels/shared/L00_00663148.c" func_L00_00666530=func_L01_00621988 func_L00_006A16F8=func_L00_006A14B8
+func_L01_006223C0	#include "../game/004DBB88.c" func_004DCA88=func_L01_006223C0 func_004DDAE0=func_L01_00623418 D_322FC8_=D_L01_0034B008_
+func_L01_00623418	extern void func_0046DF48(void); void func_L01_00623418(void) { func_0046DF48(); }
+func_L01_006415E8	extern void func_004EF730(s32, s32, f32, f32); void func_L01_006415E8(s32 a0, s32 a1, f32 a2, f32 a3) { func_004EF730(a0, a1, a2, a3); }
+func_L01_00641608	extern void func_004EF730(s32, s32, f32, f32); void func_L01_00641608(s32 a0, s32 a1, f32 a2, f32 a3) { func_004EF730(a0, a1, a2, a3); }
+func_L01_006481C0	#include "../game/004F5678.c" func_004F66F8=func_L01_006481C0 func_004F64A0=func_L01_00647F68
+func_L01_00648D98	#include "../game/004F6250.c" func_004F72D0=func_L01_00648D98 func_004F68E8=func_L01_006483B0
+func_L01_006503D8	extern void func_004FAB48(void); void func_L01_006503D8(void) { func_004FAB48(); }
+func_L01_0065B6C8	#include "../levels/shared/L00_00663E90.c" func_L00_00667258=func_L01_0065B6C8 func_0049BF40=func_004492A8
+func_L01_0065B6E8	extern void func_004493D8(void); void func_L01_0065B6E8(void) { func_004493D8(); }
+func_L01_0065C258	#include "../game/005024D0.c" func_00503540=func_L01_0065C258 func_005034B8=func_L00_00541360
+func_L01_0065E258	overlay_659100.c
+func_L01_00660920	extern s32 func_00505148(u32); s32 func_L01_00660920(u32 a0) { return func_00505148(a0); }
+func_L01_00667078	extern void func_L01_00667078(s32); void func_L01_00667078(s32 a0) { func_L01_00667078(a0); }
+func_L01_0066B840	extern void func_L00_006EFC78(void); void func_L01_0066B840(void) { func_L00_006EFC78(); }
+func_L01_0067ACF0	#include "../levels/shared/L00_0071BE80.c" func_L00_0071FCE8=func_L01_0067ACF0 func_L00_0071FC28=func_L00_006BBBB0 func_L00_0071FAD0=func_L00_006BC418 func_L00_0071F9C0=func_L00_006BB798
+func_L01_006961A0	extern s32 func_L01_006961A0(const u8 *hero); s32 func_L01_006961A0(const u8 *hero) { return *(const s32 *)(hero + 0x2F14); }
+func_L01_006B9140	extern void func_00541150(s32); void func_L01_006B9140(s32 a0) { func_00541150(a0); }
+func_L01_006B9160	extern void func_005412B0(s32); void func_L01_006B9160(s32 a0) { func_005412B0(a0); }
+func_L01_006C6800	#include "../levels/shared/L00_0064C310.c" func_L00_0064F600=func_L01_006C6800 func_00506BB8=func_L00_00706298 func_0049BF40=func_0054BF00
+func_L01_006C72F0	extern s32 func_L00_007069A0(void); s32 func_L01_006C72F0(void) { return func_L00_007069A0(); }
+func_L01_006C7310	extern s32 func_L00_007069A0(void); s32 func_L01_006C7310(void) { return func_L00_007069A0(); }
+func_L01_006C7DE8	extern s32 func_L00_006EFD70(s32, s32, s32, s32); s32 func_L01_006C7DE8(s32 a0, s32 a1, s32 a2, s32 a3) { return func_L00_006EFD70(a0, a1, a2, a3); }
+func_L01_006C9D10	extern void func_0046DF48(void); void func_L01_006C9D10(void) { func_0046DF48(); }
+func_L02_003DE5A0	extern void func_L01_004368D8(void); void func_L02_003DE5A0(void) { func_L01_004368D8(); }
+func_L02_003F2088	extern s32 func_L01_004C2648(s32); s32 func_L02_003F2088(s32 a0) { return func_L01_004C2648(a0); }
+func_L02_003FB578	extern void func_L01_004C55C0(s32); void func_L02_003FB578(s32 a0) { func_L01_004C55C0(a0); }
+func_L02_003FC0E8	extern void func_L01_004C6460(s32); void func_L02_003FC0E8(s32 a0) { func_L01_004C6460(a0); }
+func_L02_00401558	extern void func_0046C6B0(s32); void func_L02_00401558(s32 a0) { func_0046C6B0(a0); }
+func_L02_00403290	#include "../levels/shared/L00_005314A0.c" func_L00_005319A0=func_L02_00403290 func_003FEF38=func_0046C6B0
+func_L02_004354D0	extern void func_L01_004126C8(s32); void func_L02_004354D0(s32 a0) { func_L01_004126C8(a0); }
+func_L02_0044A0A8	extern void func_0046C6B0(s32); void func_L02_0044A0A8(s32 a0) { func_0046C6B0(a0); }
+func_L02_0044DAF8	extern void func_00421958(s32, f32, f32); void func_L02_0044DAF8(s32 a0, f32 a1, f32 a2) { func_00421958(a0, a1, a2); }
+func_L02_0044F278	extern void func_L01_00466278(void); void func_L02_0044F278(void) { func_L01_00466278(); }
+func_L02_00479F98	extern void func_L01_003D6D10(s32); void func_L02_00479F98(s32 a0) { func_L01_003D6D10(a0); }
+func_L02_00479FB8	extern void func_L01_003D6C80(s32); void func_L02_00479FB8(s32 a0) { func_L01_003D6C80(a0); }
+func_L02_0048E7F0	#include "../levels/shared/L01_00516E28.c" func_L01_00519060=func_L02_0048E7F0 func_L00_00622EC0=func_L00_005DE130
+func_L02_0048E978	#include "../levels/shared/L01_004AF060.c" func_L01_004B0B50=func_L02_0048E978 func_00474368=func_L01_00595EF8
+func_L02_004AF768	extern u32 func_00512370(s32); u32 func_L02_004AF768(s32 a0) { return func_00512370(a0); }
+func_L02_004BEE68	extern void func_L01_0043B398(s32); void func_L02_004BEE68(s32 a0) { func_L01_0043B398(a0); }
+func_L02_004BEE88	extern void func_L01_0043B450(s32); void func_L02_004BEE88(s32 a0) { func_L01_0043B450(a0); }
+func_L02_004C14F8	#include "../levels/shared/L01_00456458.c" func_L01_00457730=func_L02_004C14F8 func_L01_00457760=func_L02_004C1528
+func_L02_004C1AB0	#include "../levels/shared/L01_00516FB0.c" func_L01_005191E8=func_L02_004C1AB0 func_L01_00595EF8=func_00474368
+func_L02_004D0598	extern s32 func_L01_0058CDE8(s32); s32 func_L02_004D0598(s32 a0) { return func_L01_0058CDE8(a0); }
+func_L02_004DB740	#include "../levels/shared/L00_00743550.c" func_L00_00747DA0=func_L02_004DB740 func_L00_0071F2E0=func_L01_00523F98 func_L00_0071FCE8=func_L01_005244D0
+func_L02_00515C30	#include "../levels/shared/L00_00595E28.c" func_L00_00596A28=func_L02_00515C30 func_0043D988=func_L00_005BECE0
+func_L02_0052AF98	#include "../levels/shared/L00_007542C0.c" func_L00_007590F0=func_L02_0052AF98 func_L00_0071F2E0=func_00461AF8 func_L00_0071FCE8=func_L00_005CE7F0
+func_L02_0052BC20	#include "../game/00461E08.c" func_00462648=func_L02_0052BC20 func_004621D0=func_L02_0052B7A8
+func_L02_0055D148	extern void func_L02_0058C348(s32, s32, s32); void func_L02_0055D148(s32 a0, s32 a1, s32 a2) { func_L02_0058C348(a0, a1, a2); }
+func_L02_0058C078	extern s32 func_L01_005DCBD0(u32); s32 func_L02_0058C078(u32 a0) { return func_L01_005DCBD0(a0); }
+func_L02_0058C0B8	extern void func_00498DD0(s32, s32); void func_L02_0058C0B8(s32 a0, s32 a1) { func_00498DD0(a0, a1); }
+func_L02_0058C0D8	extern u8 func_00498E38(s32); u8 func_L02_0058C0D8(s32 a0) { return func_00498E38(a0); }
+func_L02_0058C0F8	extern s32 func_004985B0(s32); s32 func_L02_0058C0F8(s32 a0) { return func_004985B0(a0); }
+func_L02_0058C118	extern void func_00498BF0(s32, s32); void func_L02_0058C118(s32 a0, s32 a1) { func_00498BF0(a0, a1); }
+func_L02_0058C180	extern s32 func_L00_0062FBB0(u32, s32); s32 func_L02_0058C180(u32 a0, s32 a1) { return func_L00_0062FBB0(a0, a1); }
+func_L02_0058C1A0	extern s32 func_L01_005EB1E0(s32, u32, s32); s32 func_L02_0058C1A0(s32 a0, u32 a1, s32 a2) { return func_L01_005EB1E0(a0, a1, a2); }
+func_L02_0058C1C0	#include "../levels/shared/L01_004C8AC8.c" func_L01_004CA9D8=func_L02_0058C1C0 func_00474368=func_L01_005EA690
+func_L02_0058C1E0	extern void func_L01_005EA778(s32, f32); void func_L02_0058C1E0(s32 a0, f32 a1) { func_L01_005EA778(a0, a1); }
+func_L02_0058C200	#include "../levels/shared/L01_005D7438.c" func_L01_005DBEE8=func_L02_0058C200 func_L01_005EA690=func_004A5C70
+func_L02_0058C220	#include "../game/00496CB0.c" func_00497908=func_L02_0058C220 func_004978E8=func_L02_0058C200
+func_L02_0058C2C0	extern s32 func_004A8A28(s32, s32); s32 func_L02_0058C2C0(s32 a0, s32 a1) { return func_004A8A28(a0, a1); }
+func_L02_0058C2E0	extern s32 func_004A8B40(s32, s32, s32); s32 func_L02_0058C2E0(s32 a0, s32 a1, s32 a2) { return func_004A8B40(a0, a1, a2); }
+func_L02_0058C300	extern s32 func_L00_00707548(void); s32 func_L02_0058C300(void) { return func_L00_00707548(); }
+func_L02_0058C320	extern void func_004A8AB8(s32); void func_L02_0058C320(s32 a0) { func_004A8AB8(a0); }
+func_L02_0058C348	extern void func_L00_00634C70(s32, s32, s32); void func_L02_0058C348(s32 a0, s32 a1, s32 a2) { func_L00_00634C70(a0, a1, a2); }
+func_L02_0058C368	extern void func_004ABDF8(s32, s32, s32, s32, s32, s32); void func_L02_0058C368(s32 a0, s32 a1, s32 a2, s32 a3, s32 a4, s32 a5) { func_004ABDF8(a0, a1, a2, a3, a4, a5); }
+func_L02_0058C390	extern s32 func_004ABBD8(s32, s32); s32 func_L02_0058C390(s32 a0, s32 a1) { return func_004ABBD8(a0, a1); }
+func_L02_0058C3B0	extern s32 func_004ABCE8(s32, s32); s32 func_L02_0058C3B0(s32 a0, s32 a1) { return func_004ABCE8(a0, a1); }
+func_L02_0058C3D0	extern s32 func_004ABEA0(s32); s32 func_L02_0058C3D0(s32 a0) { return func_004ABEA0(a0); }
+func_L02_0058C3F0	extern s64 func_004ABF78(s32); s64 func_L02_0058C3F0(s32 a0) { return func_004ABF78(a0); }
+func_L02_0058C410	extern s32 func_004ABFC0(s32); s32 func_L02_0058C410(s32 a0) { return func_004ABFC0(a0); }
+func_L02_0058C430	extern void func_0049B3A8(s32, u32, s32); void func_L02_0058C430(s32 a0, u32 a1, s32 a2) { func_0049B3A8(a0, a1, a2); }
+func_L02_0058C450	extern s32 func_L01_005DFB08(s32); s32 func_L02_0058C450(s32 a0) { return func_L01_005DFB08(a0); }
+func_L02_0058C478	extern void func_004AE2D8(s32, s32); void func_L02_0058C478(s32 a0, s32 a1) { func_004AE2D8(a0, a1); }
+func_L02_0058C4E0	extern void func_004AEC70(s32, s32); void func_L02_0058C4E0(s32 a0, s32 a1) { func_004AEC70(a0, a1); }
+func_L02_0058C520	extern void func_004A43F0(s32, s32); void func_L02_0058C520(s32 a0, s32 a1) { func_004A43F0(a0, a1); }
+func_L02_0058C548	extern void func_00499B20(s32, s32); void func_L02_0058C548(s32 a0, s32 a1) { func_00499B20(a0, a1); }
+func_L02_0058C570	extern void func_L00_00623AD0(s32); void func_L02_0058C570(s32 a0) { func_L00_00623AD0(a0); }
+func_L02_0058C590	extern void func_00499D28(s32, s32); void func_L02_0058C590(s32 a0, s32 a1) { func_00499D28(a0, a1); }
+func_L02_0058C5B0	extern void func_L00_00623D78(s32); void func_L02_0058C5B0(s32 a0) { func_L00_00623D78(a0); }
+func_L02_0058C5D0	extern void func_004B1D50(s32); void func_L02_0058C5D0(s32 a0) { func_004B1D50(a0); }
+func_L02_0058F358	extern void func_0049A4C8(void); void func_L02_0058F358(void) { func_0049A4C8(); }
+func_L02_0058FA40	#include "../game/0049A368.c" func_0049B0A0=func_L02_0058FA40 func_00502520=func_L02_0060ABE8
+func_L02_00590020	extern void func_004B6440(void); void func_L02_00590020(void) { func_004B6440(); }
+func_L02_00590FE8	extern s32 func_004A1328(void); s32 func_L02_00590FE8(void) { return func_004A1328(); }
+func_L02_00591008	extern s32 func_L01_005E5B48(void); s32 func_L02_00591008(void) { return func_L01_005E5B48(); }
+func_L02_005973A0	extern void func_0049BE10(s32); void func_L02_005973A0(s32 a0) { func_0049BE10(a0); }
+func_L02_00597808	#include "../game/004A1F88.c" func_004A2CC0=func_L02_00597808 func_004A2AC0=func_L00_0062CA08 func_00502520=func_L02_0060ABE8
+func_L02_00597CA0	extern void func_0049BE10(s32); void func_L02_00597CA0(s32 a0) { func_0049BE10(a0); }
+func_L02_005A6178	extern s32 func_L02_005A61D0(void); s32 func_L02_005A6178(void) { return func_L02_005A61D0(); }
+func_L02_005A61D0	#include "../game/004AF9F0.c" func_004B0880=func_L02_005A61D0 func_00507C08=func_L02_006102D0
+func_L02_005B14A0	#include "../game/004BAD50.c" func_004BBB50=func_L02_005B14A0 func_00448990=func_L02_004FC4B8
+func_L02_005C17B0	extern void func_004CB6E8(void); void func_L02_005C17B0(void) { func_004CB6E8(); }
+func_L02_005C1FF8	#include "../game/004CB808.c" func_004CC6A8=func_L02_005C1FF8 func_004CE490=func_L02_005C3DE0 D_30EAA0_=D_L02_00333660_
+func_L02_005C29F8	extern s32 func_00506BB8(void); s32 func_L02_005C29F8(void) { return func_00506BB8(); }
+func_L02_005C3590	extern s32 func_004CDD68(s32); s32 func_L02_005C3590(s32 a0) { return func_004CDD68(a0); }
+func_L02_005C3DE0	#include "../game/004CD5F0.c" func_004CE490=func_L02_005C3DE0 func_00462648=func_L02_0052BC20
+func_L02_005C7168	extern void func_004D0ED8(s32, s32); void func_L02_005C7168(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L02_005C7188	extern void func_004D0ED8(s32, s32); void func_L02_005C7188(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L02_005C71A8	extern void func_004D0ED8(s32, s32); void func_L02_005C71A8(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L02_005C71D0	extern void func_004D0ED8(s32, s32); void func_L02_005C71D0(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L02_005C9BC8	extern s32 func_L02_0060ABE8(s32); s32 func_L02_005C9BC8(s32 a0) { return func_L02_0060ABE8(a0); }
+func_L02_005C9C60	extern void func_L00_007149E8(void); void func_L02_005C9C60(void) { func_L00_007149E8(); }
+func_L02_005D2570	#include "../game/004DBB88.c" func_004DCA88=func_L02_005D2570 func_004DDAE0=func_L02_005D35C8 D_322FC8_=D_L02_00347B88_
+func_L02_005D35C8	extern void func_0046DF48(void); void func_L02_005D35C8(void) { func_0046DF48(); }
+func_L02_005F1058	extern void func_004EF730(s32, s32, f32, f32); void func_L02_005F1058(s32 a0, s32 a1, f32 a2, f32 a3) { func_004EF730(a0, a1, a2, a3); }
+func_L02_005F1078	extern void func_004EF730(s32, s32, f32, f32); void func_L02_005F1078(s32 a0, s32 a1, f32 a2, f32 a3) { func_004EF730(a0, a1, a2, a3); }
+func_L02_005F7C30	#include "../game/004F5678.c" func_004F66F8=func_L02_005F7C30 func_004F64A0=func_L01_00638090
+func_L02_005FFE48	extern void func_004FAB48(void); void func_L02_005FFE48(void) { func_004FAB48(); }
+func_L02_0060ABE8	#include "../levels/shared/L00_00566270.c" func_L00_00566770=func_L02_0060ABE8 func_L00_005673F8=func_00502518
+func_L02_0060B098	extern void func_004493D8(void); void func_L02_0060B098(void) { func_004493D8(); }
+func_L02_006102D0	extern s32 func_00505148(u32); s32 func_L02_006102D0(u32 a0) { return func_00505148(a0); }
+func_L02_00616A28	extern s32 func_L02_00616A28(void); s32 func_L02_00616A28(void) { return func_L02_00616A28(); }
+func_L02_0061B1F0	extern void func_L00_006EFC78(void); void func_L02_0061B1F0(void) { func_L00_006EFC78(); }
+func_L02_00668A80	extern void func_00541150(s32); void func_L02_00668A80(s32 a0) { func_00541150(a0); }
+func_L02_00668AA0	extern void func_005412B0(s32); void func_L02_00668AA0(s32 a0) { func_005412B0(a0); }
+func_L02_00676C30	extern s32 func_L00_007069A0(void); s32 func_L02_00676C30(void) { return func_L00_007069A0(); }
+func_L02_00676C50	extern s32 func_L00_007069A0(void); s32 func_L02_00676C50(void) { return func_L00_007069A0(); }
+func_L02_00677728	extern s32 func_L00_006EFD70(s32, s32, s32, s32); s32 func_L02_00677728(s32 a0, s32 a1, s32 a2, s32 a3) { return func_L00_006EFD70(a0, a1, a2, a3); }
+func_L02_00679650	extern void func_0046DF48(void); void func_L02_00679650(void) { func_0046DF48(); }
+func_L04_003EDD28	extern void func_L01_0043B398(s32); void func_L04_003EDD28(s32 a0) { func_L01_0043B398(a0); }
+func_L04_003EDD48	extern void func_L01_0043B450(s32); void func_L04_003EDD48(s32 a0) { func_L01_0043B450(a0); }
+func_L04_003F2DC0	#include "../levels/shared/L01_0045D4F0.c" func_L01_0045E7D0=func_L04_003F2DC0 func_L01_0045D380=func_L01_004B9EC0
+func_L04_003F2E10	#include "../levels/shared/L00_004FF488.c" func_L00_004FF988=func_L04_003F2E10 func_L00_004FF9A8=func_L01_004B8618
+func_L04_003FCE30	#include "../levels/shared/L01_00469C88.c" func_L01_0046B070=func_L04_003FCE30 func_L01_0046AB88=func_L01_0045D380
+func_L04_003FCF38	#include "../levels/shared/L00_00566270.c" func_L00_00566770=func_L04_003FCF38 func_L00_005673F8=func_L01_0045AB50
+func_L04_003FF048	extern void func_L01_00493008(s32); void func_L04_003FF048(s32 a0) { func_L01_00493008(a0); }
+func_L04_003FF068	extern void func_L01_004930C0(s32); void func_L04_003FF068(s32 a0) { func_L01_004930C0(a0); }
+func_L04_00403E20	extern void func_0046C6B0(s32); void func_L04_00403E20(s32 a0) { func_0046C6B0(a0); }
+func_L04_004374B0	extern void func_L01_004126C8(s32); void func_L04_004374B0(s32 a0) { func_L01_004126C8(a0); }
+func_L04_0044C088	extern void func_0046C6B0(s32); void func_L04_0044C088(s32 a0) { func_0046C6B0(a0); }
+func_L04_0044FAD8	extern void func_00421958(s32, f32, f32); void func_L04_0044FAD8(s32 a0, f32 a1, f32 a2) { func_00421958(a0, a1, a2); }
+func_L04_00451258	extern void func_L01_00466278(void); void func_L04_00451258(void) { func_L01_00466278(); }
+func_L04_0047FEA0	#include "../levels/shared/L01_004B1390.c" func_L01_004B2EC0=func_L04_0047FEA0 func_00474368=func_L01_00595EF8
+func_L04_004AD1E8	#include "../levels/shared/L01_004C2760.c" func_L01_004C45B0=func_L04_004AD1E8 func_L01_004C27D0=func_L00_006AEDA0 func_00474368=func_00474368
+func_L04_004B8620	extern u32 func_00512370(s32); u32 func_L04_004B8620(s32 a0) { return func_00512370(a0); }
+func_L04_004D1CA8	extern s32 func_L01_0058CDE8(s32); s32 func_L04_004D1CA8(s32 a0) { return func_L01_0058CDE8(a0); }
+func_L04_004DEFF8	#include "../levels/shared/L00_007542C0.c" func_L00_007590F0=func_L04_004DEFF8 func_L00_0071F2E0=func_L04_004DF028 func_L00_0071FCE8=func_L04_004DF7C8
+func_L04_004E5728	extern void func_00445B08(void); void func_L04_004E5728(void) { func_00445B08(); }
+func_L04_004E5748	extern void func_00445BE0(void); void func_L04_004E5748(void) { func_00445BE0(); }
+func_L04_004E5768	extern s32 func_00445C70(void); s32 func_L04_004E5768(void) { return func_00445C70(); }
+func_L04_004E5788	extern void func_L00_005AB038(void); void func_L04_004E5788(void) { func_L00_005AB038(); }
+func_L04_004FCDE8	extern void func_00459C48(void); void func_L04_004FCDE8(void) { func_00459C48(); }
+func_L04_00515E58	extern s32 func_00454C38(s32, s32, s32); s32 func_L04_00515E58(s32 a0, s32 a1, s32 a2) { return func_00454C38(a0, a1, a2); }
+func_L04_00515F10	extern s32 func_00454F98(s32, s32, f32); s32 func_L04_00515F10(s32 a0, s32 a1, f32 a2) { return func_00454F98(a0, a1, a2); }
+func_L04_00516448	extern void func_00454878(void); void func_L04_00516448(void) { func_00454878(); }
+func_L04_0051D288	extern void func_0045CE28(void); void func_L04_0051D288(void) { func_0045CE28(); }
+func_L04_0051D540	extern void func_0045CF60(s32); void func_L04_0051D540(s32 a0) { func_0045CF60(a0); }
+func_L04_0051D5D8	#include "../game/0045C960.c" func_0045D158=func_L04_0051D5D8 func_0045D0C0=func_L04_0051D540
+func_L04_0052B1E0	#include "../levels/shared/L00_0075EF10.c" func_L00_00763F20=func_L04_0052B1E0 func_L00_0071F2E0=func_00461AF8 func_L00_0071F9C0=func_L00_005CE7F0
+func_L04_0052BE68	#include "../game/00461E08.c" func_00462648=func_L04_0052BE68 func_004621D0=func_L04_0052B9F0
+func_L04_0054A2B0	extern s32 func_00454480(s32, s32, f32); s32 func_L04_0054A2B0(s32 a0, s32 a1, f32 a2) { return func_00454480(a0, a1, a2); }
+func_L04_0054D138	extern void func_00477AD0(s32, s32); void func_L04_0054D138(s32 a0, s32 a1) { func_00477AD0(a0, a1); }
+func_L04_0055CD98	extern void func_L00_00621790(s32, s32, s32); void func_L04_0055CD98(s32 a0, s32 a1, s32 a2) { func_L00_00621790(a0, a1, a2); }
+func_L04_00564F50	extern f32 func_0046C940(s32); f32 func_L04_00564F50(s32 a0) { return func_0046C940(a0); }
+func_L04_0058BBE0	extern void func_00497D50(s32); void func_L04_0058BBE0(s32 a0) { func_00497D50(a0); }
+func_L04_0058BC00	extern s32 func_00498468(u32); s32 func_L04_0058BC00(u32 a0) { return func_00498468(a0); }
+func_L04_0058BC20	extern s32 func_L01_005DCBD0(u32); s32 func_L04_0058BC20(u32 a0) { return func_L01_005DCBD0(a0); }
+func_L04_0058BC60	extern void func_00498DD0(s32, s32); void func_L04_0058BC60(s32 a0, s32 a1) { func_00498DD0(a0, a1); }
+func_L04_0058BC80	extern u8 func_00498E38(s32); u8 func_L04_0058BC80(s32 a0) { return func_00498E38(a0); }
+func_L04_0058BCA0	extern s32 func_004985B0(s32); s32 func_L04_0058BCA0(s32 a0) { return func_004985B0(a0); }
+func_L04_0058BCC0	extern void func_00498BF0(s32, s32); void func_L04_0058BCC0(s32 a0, s32 a1) { func_00498BF0(a0, a1); }
+func_L04_0058BD28	extern s32 func_L00_0062FBB0(u32, s32); s32 func_L04_0058BD28(u32 a0, s32 a1) { return func_L00_0062FBB0(a0, a1); }
+func_L04_0058BD48	extern s32 func_L01_005EB1E0(s32, u32, s32); s32 func_L04_0058BD48(s32 a0, u32 a1, s32 a2) { return func_L01_005EB1E0(a0, a1, a2); }
+func_L04_0058BD88	extern void func_L01_005EA778(s32, f32); void func_L04_0058BD88(s32 a0, f32 a1) { func_L01_005EA778(a0, a1); }
+func_L04_0058BEA8	extern s32 func_L00_006D7338(void); s32 func_L04_0058BEA8(void) { return func_L00_006D7338(); }
+func_L04_0058BFF8	extern s32 func_L01_005DFB08(s32); s32 func_L04_0058BFF8(s32 a0) { return func_L01_005DFB08(a0); }
+func_L04_0058C020	extern void func_004AE2D8(s32, s32); void func_L04_0058C020(s32 a0, s32 a1) { func_004AE2D8(a0, a1); }
+func_L04_0058C088	extern void func_004AEC70(s32, s32); void func_L04_0058C088(s32 a0, s32 a1) { func_004AEC70(a0, a1); }
+func_L04_0058C0C8	extern void func_004A43F0(s32, s32); void func_L04_0058C0C8(s32 a0, s32 a1) { func_004A43F0(a0, a1); }
+func_L04_0058C0F0	extern void func_00499B20(s32, s32); void func_L04_0058C0F0(s32 a0, s32 a1) { func_00499B20(a0, a1); }
+func_L04_0058C118	extern void func_L00_00623AD0(s32); void func_L04_0058C118(s32 a0) { func_L00_00623AD0(a0); }
+func_L04_0058C138	extern void func_00499D28(s32, s32); void func_L04_0058C138(s32 a0, s32 a1) { func_00499D28(a0, a1); }
+func_L04_0058C158	extern void func_L00_00623D78(s32); void func_L04_0058C158(s32 a0) { func_L00_00623D78(a0); }
+func_L04_0058C178	extern void func_004B1D50(s32); void func_L04_0058C178(s32 a0) { func_004B1D50(a0); }
+func_L04_0058EF00	extern void func_0049A4C8(void); void func_L04_0058EF00(void) { func_0049A4C8(); }
+func_L04_0058FBC8	extern void func_004B6440(void); void func_L04_0058FBC8(void) { func_004B6440(); }
+func_L04_00590B90	extern s32 func_004A1328(void); s32 func_L04_00590B90(void) { return func_004A1328(); }
+func_L04_00590BB0	extern s32 func_L01_005E5B48(void); s32 func_L04_00590BB0(void) { return func_L01_005E5B48(); }
+func_L04_00597848	extern void func_0049BE10(s32); void func_L04_00597848(s32 a0) { func_0049BE10(a0); }
+func_L04_005A5D20	extern s32 func_L04_005A5D78(void); s32 func_L04_005A5D20(void) { return func_L04_005A5D78(); }
+func_L04_005A5D78	#include "../game/004AF9F0.c" func_004B0880=func_L04_005A5D78 func_00507C08=func_L04_0060FFE0
+func_L04_005B1048	#include "../game/004BAD50.c" func_004BBB50=func_L04_005B1048 func_00448990=func_L04_004FC6C8
+func_L04_005C1358	extern void func_004CB6E8(void); void func_L04_005C1358(void) { func_004CB6E8(); }
+func_L04_005C1BA0	#include "../game/004CB808.c" func_004CC6A8=func_L04_005C1BA0 func_004CE490=func_L04_005C3988 D_30EAA0_=D_L04_003335E0_
+func_L04_005C25A0	extern s32 func_00506BB8(void); s32 func_L04_005C25A0(void) { return func_00506BB8(); }
+func_L04_005C3138	extern s32 func_004CDD68(s32); s32 func_L04_005C3138(s32 a0) { return func_004CDD68(a0); }
+func_L04_005C3988	#include "../game/004CD5F0.c" func_004CE490=func_L04_005C3988 func_00462648=func_L04_0052BE68
+func_L04_005C9770	extern s32 func_L00_0069C908(s32); s32 func_L04_005C9770(s32 a0) { return func_L00_0069C908(a0); }
+func_L04_005C9808	extern void func_L00_00714970(void); void func_L04_005C9808(void) { func_L00_00714970(); }
+func_L04_005D2118	#include "../game/004DBB88.c" func_004DCA88=func_L04_005D2118 func_004DDAE0=func_L04_005D3170 D_322FC8_=D_L04_00347B08_
+func_L04_005D3170	extern void func_0046DF48(void); void func_L04_005D3170(void) { func_0046DF48(); }
+func_L04_005F0C20	extern void func_004EF730(s32, s32, f32, f32); void func_L04_005F0C20(s32 a0, s32 a1, f32 a2, f32 a3) { func_004EF730(a0, a1, a2, a3); }
+func_L04_005FF9F0	extern void func_004FAB48(void); void func_L04_005FF9F0(void) { func_004FAB48(); }
+func_L04_0060ADA8	extern void func_004493D8(void); void func_L04_0060ADA8(void) { func_004493D8(); }
+func_L04_0060FFE0	extern s32 func_00505148(u32); s32 func_L04_0060FFE0(u32 a0) { return func_00505148(a0); }
+func_L04_00616738	extern void func_L04_00616738(void); void func_L04_00616738(void) { func_L04_00616738(); }
+func_L04_0061AF00	extern void func_L00_006EFC78(void); void func_L04_0061AF00(void) { func_L00_006EFC78(); }
+func_L04_00668948	extern void func_00541150(s32); void func_L04_00668948(s32 a0) { func_00541150(a0); }
+func_L04_00668968	extern void func_005412B0(s32); void func_L04_00668968(s32 a0) { func_005412B0(a0); }
+func_L04_00676B18	extern s32 func_L00_007069A0(void); s32 func_L04_00676B18(void) { return func_L00_007069A0(); }
+func_L04_006775F0	extern s32 func_L00_006EFD70(s32, s32, s32, s32); s32 func_L04_006775F0(s32 a0, s32 a1, s32 a2, s32 a3) { return func_L00_006EFD70(a0, a1, a2, a3); }
+func_L04_00679518	extern void func_0046DF48(void); void func_L04_00679518(void) { func_0046DF48(); }
+func_L05_003E6070	#include "../levels/shared/L00_00531480.c" func_L00_00531980=func_L05_003E6070 func_003FEC08=func_0046C6B0
+func_L05_003FF860	#include "../levels/shared/L01_0041F1A8.c" func_L01_0041FDB0=func_L05_003FF860 func_L01_0041FDD0=func_L01_004AC7F0
+func_L05_0041A0C0	extern void func_L01_004126C8(s32); void func_L05_0041A0C0(s32 a0) { func_L01_004126C8(a0); }
+func_L05_004272C0	#include "../levels/shared/L01_00483558.c" func_L01_00484AB0=func_L05_004272C0 func_L01_00484AD0=func_L01_0041FDD0
+func_L05_00439990	extern void func_0046C6B0(s32); void func_L05_00439990(s32 a0) { func_0046C6B0(a0); }
+func_L05_0043D098	extern void func_L01_004885B8(s32); void func_L05_0043D098(s32 a0) { func_L01_004885B8(a0); }
+func_L05_00440428	extern void func_L01_004368D8(void); void func_L05_00440428(void) { func_L01_004368D8(); }
+func_L05_004420B0	extern void func_00421958(s32, f32, f32); void func_L05_004420B0(s32 a0, f32 a1, f32 a2) { func_00421958(a0, a1, a2); }
+func_L05_00453CA0	extern void func_L01_00439E80(void); void func_L05_00453CA0(void) { func_L01_00439E80(); }
+func_L05_00457160	extern void func_L01_0043B398(s32); void func_L05_00457160(s32 a0) { func_L01_0043B398(a0); }
+func_L05_00457180	extern void func_L01_0043B450(s32); void func_L05_00457180(s32 a0) { func_L01_0043B450(a0); }
+func_L05_0045C3B0	#include "../levels/shared/L01_00516E28.c" func_L01_00519060=func_L05_0045C3B0 func_L00_00622EC0=func_L00_005C6790
+func_L05_00463628	#include "../levels/shared/L01_0045B2C0.c" func_L01_0045C5A0=func_L05_00463628 func_L01_0045C538=func_L01_005A5EB0
+func_L05_004637C8	#include "../levels/shared/L01_004699E0.c" func_L01_0046ADC8=func_L05_004637C8 func_L01_0046A670=func_L01_004B5360
+func_L05_00463980	#include "../levels/shared/L01_0045D4F0.c" func_L01_0045E7D0=func_L05_00463980 func_L01_0045D380=func_L01_004B5848
+func_L05_004639D0	#include "../levels/shared/L00_004FF488.c" func_L00_004FF988=func_L05_004639D0 func_L00_004FF9A8=func_L01_004B47F0
+func_L05_004639F0	#include "../levels/shared/L00_0071F7B0.c" func_L00_00723770=func_L05_004639F0 func_L00_0071F2E0=func_L01_004B4870 func_L00_0071FCE8=func_L01_004B57F8
+func_L05_00473A98	#include "../levels/shared/L01_00469C88.c" func_L01_0046B070=func_L05_00473A98 func_L01_0046AB88=func_L01_004B9EC0
+func_L05_00473AE8	#include "../levels/shared/L00_00566270.c" func_L00_00566770=func_L05_00473AE8 func_L00_005673F8=func_L01_004B8618
+func_L05_004844C0	#include "../levels/shared/L01_00469678.c" func_L01_0046AA60=func_L05_004844C0 func_L01_005A5EB0=func_L01_0045C538
+func_L05_004866F0	#include "../levels/shared/L01_00495A60.c" func_L01_00497258=func_L05_004866F0 func_L01_004970E8=func_L01_0045D380
+func_L05_004867F8	#include "../levels/shared/L00_00699150.c" func_L00_0069C908=func_L05_004867F8 func_00502518=func_L01_0045AB50
+func_L05_00486818	#include "../levels/shared/L00_00732CC8.c" func_L00_007372D0=func_L05_00486818 func_L00_0071F2E0=func_L01_0045AC58 func_L00_0071FCE8=func_L01_0045D240
+func_L05_0048CC88	extern void func_L01_004AF4A0(s32); void func_L05_0048CC88(s32 a0) { func_L01_004AF4A0(a0); }
+func_L05_0048EF78	#include "../levels/shared/L00_00737730.c" func_L00_0073BDE8=func_L05_0048EF78 func_L00_0071F2E0=func_L01_00466A48 func_L00_0071FCE8=func_L01_00466CD0
+func_L05_00494228	#include "../levels/shared/L00_00743550.c" func_L00_00747DA0=func_L05_00494228 func_L00_0071F2E0=func_L05_00493690 func_L00_0071FCE8=func_L05_00493A10
+func_L05_004942D0	#include "../levels/shared/L00_0051A970.c" func_L00_0051AE70=func_L05_004942D0 func_L00_0051C6B8=func_L05_00492668
+func_L05_00497420	#include "../levels/shared/L01_00495948.c" func_L01_00497140=func_L05_00497420 func_L01_00496B28=func_L01_0046A670
+func_L05_004976C8	#include "../levels/shared/L01_004B3FE8.c" func_L01_004B5B18=func_L05_004976C8 func_L01_004B5848=func_L01_0046AB88
+func_L05_00497718	#include "../levels/shared/L01_004B4038.c" func_L01_004B5B68=func_L05_00497718 func_L01_004B47F0=func_L01_0046A0A8
+func_L05_004AD158	#include "../levels/shared/L00_007542C0.c" func_L00_007590F0=func_L05_004AD158 func_L00_0071F2E0=func_L01_0047DC20 func_L00_0071FCE8=func_L01_0047E288
+func_L05_004B3C20	extern void func_L01_004BD778(s32); void func_L05_004B3C20(s32 a0) { func_L01_004BD778(a0); }
+func_L05_004BE6E8	#include "../levels/shared/L01_004AAD30.c" func_L01_004AC7D0=func_L05_004BE6E8 func_L01_004AC7F0=func_L01_00484AD0
+func_L05_004E1C90	#include "../levels/shared/L02_004CF710.c" func_L02_004D1388=func_L05_004E1C90 func_L01_004944F0=func_L05_004E1CC0
+func_L05_004E21B0	extern u32 func_00512370(s32); u32 func_L05_004E21B0(s32 a0) { return func_00512370(a0); }
+func_L05_004F1048	#include "../levels/shared/L01_004C2760.c" func_L01_004C45B0=func_L05_004F1048 func_L01_004C27D0=func_L00_0070F358 func_00474368=func_00474368
+func_L05_005003C8	#include "../levels/shared/L00_0075EF10.c" func_L00_00763F20=func_L05_005003C8 func_L00_0071F2E0=func_L01_00523F98 func_L00_0071F9C0=func_L01_005244D0
+func_L05_00503090	#include "../levels/shared/L01_005225B0.c" func_L01_00524858=func_L05_00503090 func_L01_00523F98=func_L04_004DF028 func_L01_005244D0=func_L04_004DF7C8
+func_L05_005097E8	extern void func_00445B08(void); void func_L05_005097E8(void) { func_00445B08(); }
+func_L05_00509808	extern void func_00445BE0(void); void func_L05_00509808(void) { func_00445BE0(); }
+func_L05_00509828	extern s32 func_00445C70(void); s32 func_L05_00509828(void) { return func_00445C70(); }
+func_L05_00509848	extern void func_L00_005AB038(void); void func_L05_00509848(void) { func_L00_005AB038(); }
+func_L05_0050AF90	#include "../levels/shared/L02_004E3248.c" func_L02_004E5148=func_L05_0050AF90 func_L02_004E5C18=func_L00_006D55C0 D_0023C2F0_=D_L05_0023C6B0_
+func_L05_00520EF0	extern void func_00459C48(void); void func_L05_00520EF0(void) { func_00459C48(); }
+func_L05_0053A498	extern s32 func_00454C38(s32, s32, s32); s32 func_L05_0053A498(s32 a0, s32 a1, s32 a2) { return func_00454C38(a0, a1, a2); }
+func_L05_0053A550	extern s32 func_00454F98(s32, s32, f32); s32 func_L05_0053A550(s32 a0, s32 a1, f32 a2) { return func_00454F98(a0, a1, a2); }
+func_L05_0053AA88	extern void func_00454878(void); void func_L05_0053AA88(void) { func_00454878(); }
+func_L05_005418C8	extern void func_0045CE28(void); void func_L05_005418C8(void) { func_0045CE28(); }
+func_L05_00541B80	extern void func_0045CF60(s32); void func_L05_00541B80(s32 a0) { func_0045CF60(a0); }
+func_L05_00541C18	#include "../game/0045C960.c" func_0045D158=func_L05_00541C18 func_0045D0C0=func_L05_00541B80
+func_L05_00550560	#include "../game/00461E08.c" func_00462648=func_L05_00550560 func_004621D0=func_L05_005500E8
+func_L05_0056ECB0	extern s32 func_00454480(s32, s32, f32); s32 func_L05_0056ECB0(s32 a0, s32 a1, f32 a2) { return func_00454480(a0, a1, a2); }
+func_L05_00571B38	extern void func_00477AD0(s32, s32); void func_L05_00571B38(s32 a0, s32 a1) { func_00477AD0(a0, a1); }
+func_L05_00582F38	extern void func_L05_005B2038(s32, s32, s32); void func_L05_00582F38(s32 a0, s32 a1, s32 a2) { func_L05_005B2038(a0, a1, a2); }
+func_L05_0058B158	extern f32 func_0046C940(s32); f32 func_L05_0058B158(s32 a0) { return func_0046C940(a0); }
+func_L05_005B1D28	extern void func_00497D50(s32); void func_L05_005B1D28(s32 a0) { func_00497D50(a0); }
+func_L05_005B1D48	extern s32 func_00498468(u32); s32 func_L05_005B1D48(u32 a0) { return func_00498468(a0); }
+func_L05_005B1D68	extern s32 func_L01_005DCBD0(u32); s32 func_L05_005B1D68(u32 a0) { return func_L01_005DCBD0(a0); }
+func_L05_005B1E90	extern s32 func_L01_005EB1E0(s32, u32, s32); s32 func_L05_005B1E90(s32 a0, u32 a1, s32 a2) { return func_L01_005EB1E0(a0, a1, a2); }
+func_L05_005B1EB0	#include "../levels/shared/L01_004C6030.c" func_L01_004C7F48=func_L05_005B1EB0 func_00474368=func_L01_005EA690
+func_L05_005B1ED0	extern void func_L01_005EA778(s32, f32); void func_L05_005B1ED0(s32 a0, f32 a1) { func_L01_005EA778(a0, a1); }
+func_L05_005B1EF0	#include "../levels/shared/L01_004C8AC8.c" func_L01_004CA9D8=func_L05_005B1EF0 func_00474368=func_004A5C70
+func_L05_005B1F10	#include "../game/00496CB0.c" func_00497908=func_L05_005B1F10 func_004978E8=func_L05_005B1EF0
+func_L05_005B1FB0	extern s32 func_004A8A28(s32, s32); s32 func_L05_005B1FB0(s32 a0, s32 a1) { return func_004A8A28(a0, a1); }
+func_L05_005B1FD0	extern s32 func_004A8B40(s32, s32, s32); s32 func_L05_005B1FD0(s32 a0, s32 a1, s32 a2) { return func_004A8B40(a0, a1, a2); }
+func_L05_005B1FF0	extern s32 func_L00_00718C18(void); s32 func_L05_005B1FF0(void) { return func_L00_00718C18(); }
+func_L05_005B2010	extern void func_004A8AB8(s32); void func_L05_005B2010(s32 a0) { func_004A8AB8(a0); }
+func_L05_005B2038	extern void func_L00_00634C70(s32, s32, s32); void func_L05_005B2038(s32 a0, s32 a1, s32 a2) { func_L00_00634C70(a0, a1, a2); }
+func_L05_005B2058	extern void func_004ABDF8(s32, s32, s32, s32, s32, s32); void func_L05_005B2058(s32 a0, s32 a1, s32 a2, s32 a3, s32 a4, s32 a5) { func_004ABDF8(a0, a1, a2, a3, a4, a5); }
+func_L05_005B2080	extern s32 func_004ABBD8(s32, s32); s32 func_L05_005B2080(s32 a0, s32 a1) { return func_004ABBD8(a0, a1); }
+func_L05_005B20A0	extern s32 func_004ABCE8(s32, s32); s32 func_L05_005B20A0(s32 a0, s32 a1) { return func_004ABCE8(a0, a1); }
+func_L05_005B20C0	extern s32 func_004ABEA0(s32); s32 func_L05_005B20C0(s32 a0) { return func_004ABEA0(a0); }
+func_L05_005B20E0	extern s64 func_004ABF78(s32); s64 func_L05_005B20E0(s32 a0) { return func_004ABF78(a0); }
+func_L05_005B2100	extern s32 func_004ABFC0(s32); s32 func_L05_005B2100(s32 a0) { return func_004ABFC0(a0); }
+func_L05_005B2120	extern void func_0049B3A8(s32, u32, s32); void func_L05_005B2120(s32 a0, u32 a1, s32 a2) { func_0049B3A8(a0, a1, a2); }
+func_L05_005B2140	extern s32 func_L01_005DFB08(s32); s32 func_L05_005B2140(s32 a0) { return func_L01_005DFB08(a0); }
+func_L05_005B2168	extern void func_004AE2D8(s32, s32); void func_L05_005B2168(s32 a0, s32 a1) { func_004AE2D8(a0, a1); }
+func_L05_005B21D0	extern void func_004AEC70(s32, s32); void func_L05_005B21D0(s32 a0, s32 a1) { func_004AEC70(a0, a1); }
+func_L05_005B21F0	extern void func_L00_00714A50(void); void func_L05_005B21F0(void) { func_L00_00714A50(); }
+func_L05_005B2210	extern void func_L01_005FB990(f32); void func_L05_005B2210(f32 a0) { func_L01_005FB990(a0); }
+func_L05_005B2230	extern void func_L01_005FB9C8(s32); void func_L05_005B2230(s32 a0) { func_L01_005FB9C8(a0); }
+func_L05_005B2258	extern void func_004A43F0(s32, s32); void func_L05_005B2258(s32 a0, s32 a1) { func_004A43F0(a0, a1); }
+func_L05_005B2280	extern void func_00499B20(s32, s32); void func_L05_005B2280(s32 a0, s32 a1) { func_00499B20(a0, a1); }
+func_L05_005B22A8	extern void func_L00_00623AD0(s32); void func_L05_005B22A8(s32 a0) { func_L00_00623AD0(a0); }
+func_L05_005B22C8	extern void func_00499D28(s32, s32); void func_L05_005B22C8(s32 a0, s32 a1) { func_00499D28(a0, a1); }
+func_L05_005B22E8	extern void func_L00_00623D78(s32); void func_L05_005B22E8(s32 a0) { func_L00_00623D78(a0); }
+func_L05_005B2308	extern void func_004B1D50(s32); void func_L05_005B2308(s32 a0) { func_004B1D50(a0); }
+func_L05_005B5090	extern void func_0049A4C8(void); void func_L05_005B5090(void) { func_0049A4C8(); }
+func_L05_005B5778	#include "../game/0049A368.c" func_0049B0A0=func_L05_005B5778 func_00502520=func_L05_00631238
+func_L05_005B5D58	extern void func_004B6440(void); void func_L05_005B5D58(void) { func_004B6440(); }
+func_L05_005B6D20	extern s32 func_004A1328(void); s32 func_L05_005B6D20(void) { return func_004A1328(); }
+func_L05_005B6D40	extern s32 func_L01_005E5B48(void); s32 func_L05_005B6D40(void) { return func_L01_005E5B48(); }
+func_L05_005BD0D8	extern void func_0049BE10(s32); void func_L05_005BD0D8(s32 a0) { func_0049BE10(a0); }
+func_L05_005BD540	#include "../game/004A1F88.c" func_004A2CC0=func_L05_005BD540 func_004A2AC0=func_L00_0062CA08 func_00502520=func_L05_00631238
+func_L05_005BD9D8	extern void func_0049BE10(s32); void func_L05_005BD9D8(s32 a0) { func_0049BE10(a0); }
+func_L05_005CBEB0	extern s32 func_L05_005CBF08(void); s32 func_L05_005CBEB0(void) { return func_L05_005CBF08(); }
+func_L05_005CBF08	#include "../game/004AF9F0.c" func_004B0880=func_L05_005CBF08 func_00507C08=func_L05_00636920
+func_L05_005D7268	#include "../game/004BAD50.c" func_004BBB50=func_L05_005D7268 func_00448990=func_L05_005207D0
+func_L05_005E7578	extern void func_004CB6E8(void); void func_L05_005E7578(void) { func_004CB6E8(); }
+func_L05_005E7DC0	#include "../game/004CB808.c" func_004CC6A8=func_L05_005E7DC0 func_004CE490=func_L05_005E9BA8 D_30EAA0_=D_L05_00333A20_
+func_L05_005E87C0	extern s32 func_00506BB8(void); s32 func_L05_005E87C0(void) { return func_00506BB8(); }
+func_L05_005E9358	extern s32 func_004CDD68(s32); s32 func_L05_005E9358(s32 a0) { return func_004CDD68(a0); }
+func_L05_005E9BA8	#include "../game/004CD5F0.c" func_004CE490=func_L05_005E9BA8 func_00462648=func_L05_00550560
+func_L05_005ECF70	extern void func_004D0ED8(s32, s32); void func_L05_005ECF70(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L05_005ECF98	extern void func_004D0ED8(s32, s32); void func_L05_005ECF98(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L05_005EF990	extern s32 func_L05_00631238(s32); s32 func_L05_005EF990(s32 a0) { return func_L05_00631238(a0); }
+func_L05_005EFA28	extern void func_L00_00714A90(void); void func_L05_005EFA28(void) { func_L00_00714A90(); }
+func_L05_005F8338	#include "../game/004DBB88.c" func_004DCA88=func_L05_005F8338 func_004DDAE0=func_L05_005F9390 D_322FC8_=D_L05_00347F48_
+func_L05_005F9390	extern void func_0046DF48(void); void func_L05_005F9390(void) { func_0046DF48(); }
+func_L05_006175E8	extern void func_004EF730(s32, s32, f32, f32); void func_L05_006175E8(s32 a0, s32 a1, f32 a2, f32 a3) { func_004EF730(a0, a1, a2, a3); }
+func_L05_00617608	extern void func_004EF730(s32, s32, f32, f32); void func_L05_00617608(s32 a0, s32 a1, f32 a2, f32 a3) { func_004EF730(a0, a1, a2, a3); }
+func_L05_006263D8	extern void func_004FAB48(void); void func_L05_006263D8(void) { func_004FAB48(); }
+func_L05_00631238	#include "../levels/shared/L01_004B8FB8.c" func_L01_004BAB30=func_L05_00631238 func_L01_004B8618=func_00502518
+func_L05_006316E8	extern void func_004493D8(void); void func_L05_006316E8(void) { func_004493D8(); }
+func_L05_00636920	extern s32 func_00505148(u32); s32 func_L05_00636920(u32 a0) { return func_00505148(a0); }
+func_L05_0063D078	extern s32 func_L05_0063D078(s32, s32, s32, s32); s32 func_L05_0063D078(s32 a0, s32 a1, s32 a2, s32 a3) { return func_L05_0063D078(a0, a1, a2, a3); }
+func_L05_006418D0	extern void func_L00_006EFC78(void); void func_L05_006418D0(void) { func_L00_006EFC78(); }
+func_L05_0068F318	extern void func_00541150(s32); void func_L05_0068F318(s32 a0) { func_00541150(a0); }
+func_L05_0068F338	extern void func_005412B0(s32); void func_L05_0068F338(s32 a0) { func_005412B0(a0); }
+func_L05_0069D4C8	extern s32 func_L00_007069A0(void); s32 func_L05_0069D4C8(void) { return func_L00_007069A0(); }
+func_L05_0069D4E8	extern s32 func_L00_007069A0(void); s32 func_L05_0069D4E8(void) { return func_L00_007069A0(); }
+func_L05_0069DFC0	extern s32 func_L00_006EFD70(s32, s32, s32, s32); s32 func_L05_0069DFC0(s32 a0, s32 a1, s32 a2, s32 a3) { return func_L00_006EFD70(a0, a1, a2, a3); }
+func_L05_0069FEE8	extern void func_0046DF48(void); void func_L05_0069FEE8(void) { func_0046DF48(); }
+func_L06_003E0F78	extern void func_L01_004885B8(s32); void func_L06_003E0F78(s32 a0) { func_L01_004885B8(a0); }
+func_L06_003E1F10	extern void func_L01_004368D8(void); void func_L06_003E1F10(void) { func_L01_004368D8(); }
+func_L06_003F85A0	extern void func_L01_0043B398(s32); void func_L06_003F85A0(s32 a0) { func_L01_0043B398(a0); }
+func_L06_003F85C0	extern void func_L01_0043B450(s32); void func_L06_003F85C0(s32 a0) { func_L01_0043B450(a0); }
+func_L06_00418D28	#include "../levels/shared/L01_004ADC38.c" func_L01_004AF6E0=func_L06_00418D28 func_L01_004AFA58=func_L01_004C9FC0
+func_L06_00418D80	#include "../levels/shared/L00_00699150.c" func_L00_0069C908=func_L06_00418D80 func_00502518=func_L01_004C9A80
+func_L06_00418DA0	extern void func_L01_004C99D8(s32); void func_L06_00418DA0(s32 a0) { func_L01_004C99D8(a0); }
+func_L06_004229B8	extern void func_L01_004BD778(s32); void func_L06_004229B8(s32 a0) { func_L01_004BD778(a0); }
+func_L06_00453758	extern void func_L01_004126C8(s32); void func_L06_00453758(s32 a0) { func_L01_004126C8(a0); }
+func_L06_00468330	extern void func_0046C6B0(s32); void func_L06_00468330(s32 a0) { func_0046C6B0(a0); }
+func_L06_0046BD80	extern void func_00421958(s32, f32, f32); void func_L06_0046BD80(s32 a0, f32 a1, f32 a2) { func_00421958(a0, a1, a2); }
+func_L06_0046D500	extern void func_L01_00466278(void); void func_L06_0046D500(void) { func_L01_00466278(); }
+func_L06_00480C30	#include "../levels/shared/L01_004669C8.c" func_L01_00467DB0=func_L06_00480C30 func_L01_00467D20=func_L01_004CA788 D_00221950=D_L06_00221968 D_00221958=D_L06_00221970
+func_L06_004918F8	#include "../levels/shared/L00_00743550.c" func_L00_00747DA0=func_L06_004918F8 func_L00_0071F2E0=func_L01_0047DC20 func_L00_0071FCE8=func_L01_0047E288
+func_L06_0049B6E0	#include "../levels/shared/L01_004C2760.c" func_L01_004C45B0=func_L06_0049B6E0 func_L01_004C27D0=func_L00_006D7268 func_00474368=func_00474368
+func_L06_004C0430	extern s32 func_L01_0058CDE8(s32); s32 func_L06_004C0430(s32 a0) { return func_L01_0058CDE8(a0); }
+func_L06_004C07B8	#include "../levels/shared/L01_004C5E38.c" func_L01_004C7D50=func_L06_004C07B8 func_L01_004C7F48=func_L01_004CA9D8
+func_L06_004C6DC0	#include "../levels/shared/L01_00516F90.c" func_L01_005191C8=func_L06_004C6DC0 func_L01_00595EF8=func_00474368
+func_L06_004C7098	#include "../levels/shared/L01_00456458.c" func_L01_00457730=func_L06_004C7098 func_L01_00457760=func_L01_00467250
+func_L06_004D4E88	#include "../levels/shared/L00_007542C0.c" func_L00_007590F0=func_L06_004D4E88 func_L00_0071F2E0=func_L01_00523F98 func_L00_0071FCE8=func_L01_005244D0
+func_L06_004DD0E8	extern void func_00445B08(void); void func_L06_004DD0E8(void) { func_00445B08(); }
+func_L06_004DD108	extern void func_00445BE0(void); void func_L06_004DD108(void) { func_00445BE0(); }
+func_L06_004DD128	extern s32 func_00445C70(void); s32 func_L06_004DD128(void) { return func_00445C70(); }
+func_L06_004DD148	extern void func_L00_005AB038(void); void func_L06_004DD148(void) { func_L00_005AB038(); }
+func_L06_004F47A8	extern void func_00459C48(void); void func_L06_004F47A8(void) { func_00459C48(); }
+func_L06_0050D7C8	extern s32 func_00454C38(s32, s32, s32); s32 func_L06_0050D7C8(s32 a0, s32 a1, s32 a2) { return func_00454C38(a0, a1, a2); }
+func_L06_0050D880	extern s32 func_00454F98(s32, s32, f32); s32 func_L06_0050D880(s32 a0, s32 a1, f32 a2) { return func_00454F98(a0, a1, a2); }
+func_L06_0050DDB8	extern void func_00454878(void); void func_L06_0050DDB8(void) { func_00454878(); }
+func_L06_00514BF8	extern void func_0045CE28(void); void func_L06_00514BF8(void) { func_0045CE28(); }
+func_L06_00514EB0	extern void func_0045CF60(s32); void func_L06_00514EB0(s32 a0) { func_0045CF60(a0); }
+func_L06_00514F48	#include "../game/0045C960.c" func_0045D158=func_L06_00514F48 func_0045D0C0=func_L06_00514EB0
+func_L06_005237F8	#include "../game/00461E08.c" func_00462648=func_L06_005237F8 func_004621D0=func_L06_00523380
+func_L06_00541D68	extern s32 func_00454480(s32, s32, f32); s32 func_L06_00541D68(s32 a0, s32 a1, f32 a2) { return func_00454480(a0, a1, a2); }
+func_L06_00544C70	extern void func_00477AD0(s32, s32); void func_L06_00544C70(s32 a0, s32 a1) { func_00477AD0(a0, a1); }
+func_L06_00554CC8	extern void func_L06_005840D0(s32, s32, s32); void func_L06_00554CC8(s32 a0, s32 a1, s32 a2) { func_L06_005840D0(a0, a1, a2); }
+func_L06_0055CEE8	extern f32 func_0046C940(s32); f32 func_L06_0055CEE8(s32 a0) { return func_0046C940(a0); }
+func_L06_00583DC0	extern void func_00497D50(s32); void func_L06_00583DC0(s32 a0) { func_00497D50(a0); }
+func_L06_00583DE0	extern s32 func_00498468(u32); s32 func_L06_00583DE0(u32 a0) { return func_00498468(a0); }
+func_L06_00583E00	extern s32 func_L01_005DCBD0(u32); s32 func_L06_00583E00(u32 a0) { return func_L01_005DCBD0(a0); }
+func_L06_00583E40	extern void func_00498DD0(s32, s32); void func_L06_00583E40(s32 a0, s32 a1) { func_00498DD0(a0, a1); }
+func_L06_00583E60	extern u8 func_00498E38(s32); u8 func_L06_00583E60(s32 a0) { return func_00498E38(a0); }
+func_L06_00583E80	extern s32 func_004985B0(s32); s32 func_L06_00583E80(s32 a0) { return func_004985B0(a0); }
+func_L06_00583EA0	extern void func_00498BF0(s32, s32); void func_L06_00583EA0(s32 a0, s32 a1) { func_00498BF0(a0, a1); }
+func_L06_00583F08	extern s32 func_L00_0062FBB0(u32, s32); s32 func_L06_00583F08(u32 a0, s32 a1) { return func_L00_0062FBB0(a0, a1); }
+func_L06_00583F28	extern s32 func_L01_005EB1E0(s32, u32, s32); s32 func_L06_00583F28(s32 a0, u32 a1, s32 a2) { return func_L01_005EB1E0(a0, a1, a2); }
+func_L06_00583F68	extern void func_L01_005EA778(s32, f32); void func_L06_00583F68(s32 a0, f32 a1) { func_L01_005EA778(a0, a1); }
+func_L06_00584048	extern s32 func_004A8A28(s32, s32); s32 func_L06_00584048(s32 a0, s32 a1) { return func_004A8A28(a0, a1); }
+func_L06_00584068	extern s32 func_004A8B40(s32, s32, s32); s32 func_L06_00584068(s32 a0, s32 a1, s32 a2) { return func_004A8B40(a0, a1, a2); }
+func_L06_00584088	extern s32 func_L00_00707548(void); s32 func_L06_00584088(void) { return func_L00_00707548(); }
+func_L06_005840A8	extern void func_004A8AB8(s32); void func_L06_005840A8(s32 a0) { func_004A8AB8(a0); }
+func_L06_005840D0	extern void func_L00_00634C70(s32, s32, s32); void func_L06_005840D0(s32 a0, s32 a1, s32 a2) { func_L00_00634C70(a0, a1, a2); }
+func_L06_005840F0	extern void func_004ABDF8(s32, s32, s32, s32, s32, s32); void func_L06_005840F0(s32 a0, s32 a1, s32 a2, s32 a3, s32 a4, s32 a5) { func_004ABDF8(a0, a1, a2, a3, a4, a5); }
+func_L06_00584118	extern s32 func_004ABBD8(s32, s32); s32 func_L06_00584118(s32 a0, s32 a1) { return func_004ABBD8(a0, a1); }
+func_L06_00584138	extern s32 func_004ABCE8(s32, s32); s32 func_L06_00584138(s32 a0, s32 a1) { return func_004ABCE8(a0, a1); }
+func_L06_00584158	extern s32 func_004ABEA0(s32); s32 func_L06_00584158(s32 a0) { return func_004ABEA0(a0); }
+func_L06_00584178	extern s64 func_004ABF78(s32); s64 func_L06_00584178(s32 a0) { return func_004ABF78(a0); }
+func_L06_00584198	extern s32 func_004ABFC0(s32); s32 func_L06_00584198(s32 a0) { return func_004ABFC0(a0); }
+func_L06_005841B8	extern void func_0049B3A8(s32, u32, s32); void func_L06_005841B8(s32 a0, u32 a1, s32 a2) { func_0049B3A8(a0, a1, a2); }
+func_L06_005841D8	extern s32 func_L01_005DFB08(s32); s32 func_L06_005841D8(s32 a0) { return func_L01_005DFB08(a0); }
+func_L06_00584200	extern void func_004AE2D8(s32, s32); void func_L06_00584200(s32 a0, s32 a1) { func_004AE2D8(a0, a1); }
+func_L06_00584268	extern void func_004AEC70(s32, s32); void func_L06_00584268(s32 a0, s32 a1) { func_004AEC70(a0, a1); }
+func_L06_005842A8	extern void func_004A43F0(s32, s32); void func_L06_005842A8(s32 a0, s32 a1) { func_004A43F0(a0, a1); }
+func_L06_005842D0	extern void func_00499B20(s32, s32); void func_L06_005842D0(s32 a0, s32 a1) { func_00499B20(a0, a1); }
+func_L06_005842F8	extern void func_L00_00623AD0(s32); void func_L06_005842F8(s32 a0) { func_L00_00623AD0(a0); }
+func_L06_00584318	extern void func_00499D28(s32, s32); void func_L06_00584318(s32 a0, s32 a1) { func_00499D28(a0, a1); }
+func_L06_00584338	extern void func_L00_00623D78(s32); void func_L06_00584338(s32 a0) { func_L00_00623D78(a0); }
+func_L06_00584358	extern void func_004B1D50(s32); void func_L06_00584358(s32 a0) { func_004B1D50(a0); }
+func_L06_005870E0	extern void func_0049A4C8(void); void func_L06_005870E0(void) { func_0049A4C8(); }
+func_L06_005877C8	#include "../game/0049A368.c" func_0049B0A0=func_L06_005877C8 func_00502520=func_L06_00602D68
+func_L06_00587DA8	extern void func_004B6440(void); void func_L06_00587DA8(void) { func_004B6440(); }
+func_L06_00588D70	extern s32 func_004A1328(void); s32 func_L06_00588D70(void) { return func_004A1328(); }
+func_L06_00588D90	extern s32 func_L01_005E5B48(void); s32 func_L06_00588D90(void) { return func_L01_005E5B48(); }
+func_L06_0058F590	#include "../game/004A1F88.c" func_004A2CC0=func_L06_0058F590 func_004A2AC0=func_L00_0062CA08 func_00502520=func_L06_00602D68
+func_L06_0058FA28	extern void func_0049BE10(s32); void func_L06_0058FA28(s32 a0) { func_0049BE10(a0); }
+func_L06_0059DF00	extern s32 func_L06_0059DF58(void); s32 func_L06_0059DF00(void) { return func_L06_0059DF58(); }
+func_L06_0059DF58	#include "../game/004AF9F0.c" func_004B0880=func_L06_0059DF58 func_00507C08=func_L06_00608450
+func_L06_005A9228	#include "../game/004BAD50.c" func_004BBB50=func_L06_005A9228 func_00448990=func_L06_004F4088
+func_L06_005B9538	extern void func_004CB6E8(void); void func_L06_005B9538(void) { func_004CB6E8(); }
+func_L06_005B9D80	#include "../game/004CB808.c" func_004CC6A8=func_L06_005B9D80 func_004CE490=func_L06_005BBB68 D_30EAA0_=D_L06_003334A0_
+func_L06_005BA780	extern s32 func_00506BB8(void); s32 func_L06_005BA780(void) { return func_00506BB8(); }
+func_L06_005BB318	extern s32 func_004CDD68(s32); s32 func_L06_005BB318(s32 a0) { return func_004CDD68(a0); }
+func_L06_005BBB68	#include "../game/004CD5F0.c" func_004CE490=func_L06_005BBB68 func_00462648=func_L06_005237F8
+func_L06_005C1950	extern s32 func_L06_00602D68(s32); s32 func_L06_005C1950(s32 a0) { return func_L06_00602D68(a0); }
+func_L06_005C19E8	extern void func_L00_007149E8(void); void func_L06_005C19E8(void) { func_L00_007149E8(); }
+func_L06_005CA2F8	#include "../game/004DBB88.c" func_004DCA88=func_L06_005CA2F8 func_004DDAE0=func_L06_005CB350 D_322FC8_=D_L06_003479C8_
+func_L06_005CB350	extern void func_0046DF48(void); void func_L06_005CB350(void) { func_0046DF48(); }
+func_L06_005E91F8	extern void func_004EF730(s32, s32, f32, f32); void func_L06_005E91F8(s32 a0, s32 a1, f32 a2, f32 a3) { func_004EF730(a0, a1, a2, a3); }
+func_L06_005F7FC8	extern void func_004FAB48(void); void func_L06_005F7FC8(void) { func_004FAB48(); }
+func_L06_00602D68	#include "../levels/shared/L00_00765A40.c" func_L00_0076AA50=func_L06_00602D68 func_L00_0076ADB8=func_00502518
+func_L06_00603218	extern void func_004493D8(void); void func_L06_00603218(void) { func_004493D8(); }
+func_L06_00608450	extern s32 func_00505148(u32); s32 func_L06_00608450(u32 a0) { return func_00505148(a0); }
+func_L06_0060EBA8	extern void func_L06_0060EBA8(s32); void func_L06_0060EBA8(s32 a0) { func_L06_0060EBA8(a0); }
+func_L06_00613400	extern void func_L00_006EFC78(void); void func_L06_00613400(void) { func_L00_006EFC78(); }
+func_L06_00660C90	extern void func_00541150(s32); void func_L06_00660C90(s32 a0) { func_00541150(a0); }
+func_L06_00660CB0	extern void func_005412B0(s32); void func_L06_00660CB0(s32 a0) { func_005412B0(a0); }
+func_L06_0066EE60	extern s32 func_L00_007069A0(void); s32 func_L06_0066EE60(void) { return func_L00_007069A0(); }
+func_L06_0066F938	extern s32 func_L00_006EFD70(s32, s32, s32, s32); s32 func_L06_0066F938(s32 a0, s32 a1, s32 a2, s32 a3) { return func_L00_006EFD70(a0, a1, a2, a3); }
+func_L06_00671860	extern void func_0046DF48(void); void func_L06_00671860(void) { func_0046DF48(); }
+func_L07_003FB018	#include "../levels/shared/L00_00699150.c" func_L00_0069C908=func_L07_003FB018 func_00502518=func_L01_004AF568
+func_L07_003FB038	extern void func_L01_004AF4A0(s32); void func_L07_003FB038(s32 a0) { func_L01_004AF4A0(a0); }
+func_L07_00481258	extern u32 func_00512370(s32); u32 func_L07_00481258(s32 a0) { return func_00512370(a0); }
+func_L07_004B4458	#include "../levels/shared/L01_004C2760.c" func_L01_004C45B0=func_L07_004B4458 func_L01_004C27D0=func_L00_006AED78 func_00474368=func_00474368
+func_L07_004CE328	extern void func_00445B08(void); void func_L07_004CE328(void) { func_00445B08(); }
+func_L07_004CE348	extern void func_00445BE0(void); void func_L07_004CE348(void) { func_00445BE0(); }
+func_L07_004CE368	extern s32 func_00445C70(void); s32 func_L07_004CE368(void) { return func_00445C70(); }
+func_L07_004CE388	extern void func_L00_005AB038(void); void func_L07_004CE388(void) { func_L00_005AB038(); }
+func_L07_004E59E8	extern void func_00459C48(void); void func_L07_004E59E8(void) { func_00459C48(); }
+func_L07_004FEF40	extern s32 func_00454C38(s32, s32, s32); s32 func_L07_004FEF40(s32 a0, s32 a1, s32 a2) { return func_00454C38(a0, a1, a2); }
+func_L07_004FEFF8	extern s32 func_00454F98(s32, s32, f32); s32 func_L07_004FEFF8(s32 a0, s32 a1, f32 a2) { return func_00454F98(a0, a1, a2); }
+func_L07_004FF530	extern void func_00454878(void); void func_L07_004FF530(void) { func_00454878(); }
+func_L07_00506370	extern void func_0045CE28(void); void func_L07_00506370(void) { func_0045CE28(); }
+func_L07_00506628	extern void func_0045CF60(s32); void func_L07_00506628(s32 a0) { func_0045CF60(a0); }
+func_L07_005066C0	#include "../game/0045C960.c" func_0045D158=func_L07_005066C0 func_0045D0C0=func_L07_00506628
+func_L07_00515008	#include "../game/00461E08.c" func_00462648=func_L07_00515008 func_004621D0=func_L07_00514B90
+func_L07_00533308	extern s32 func_00454480(s32, s32, f32); s32 func_L07_00533308(s32 a0, s32 a1, f32 a2) { return func_00454480(a0, a1, a2); }
+func_L07_00536160	extern void func_00477AD0(s32, s32); void func_L07_00536160(s32 a0, s32 a1) { func_00477AD0(a0, a1); }
+func_L07_00548010	extern void func_L07_005770A8(s32, s32, s32); void func_L07_00548010(s32 a0, s32 a1, s32 a2) { func_L07_005770A8(a0, a1, a2); }
+func_L07_005501F0	extern f32 func_0046C940(s32); f32 func_L07_005501F0(s32 a0) { return func_0046C940(a0); }
+func_L07_00576D98	extern void func_00497D50(s32); void func_L07_00576D98(s32 a0) { func_00497D50(a0); }
+func_L07_00576DB8	extern s32 func_00498468(u32); s32 func_L07_00576DB8(u32 a0) { return func_00498468(a0); }
+func_L07_00576DD8	extern s32 func_L01_005DCBD0(u32); s32 func_L07_00576DD8(u32 a0) { return func_L01_005DCBD0(a0); }
+func_L07_00576E18	extern void func_00498DD0(s32, s32); void func_L07_00576E18(s32 a0, s32 a1) { func_00498DD0(a0, a1); }
+func_L07_00576E38	extern u8 func_00498E38(s32); u8 func_L07_00576E38(s32 a0) { return func_00498E38(a0); }
+func_L07_00576E58	extern s32 func_004985B0(s32); s32 func_L07_00576E58(s32 a0) { return func_004985B0(a0); }
+func_L07_00576E78	extern void func_00498BF0(s32, s32); void func_L07_00576E78(s32 a0, s32 a1) { func_00498BF0(a0, a1); }
+func_L07_00576EE0	extern s32 func_L00_0062FBB0(u32, s32); s32 func_L07_00576EE0(u32 a0, s32 a1) { return func_L00_0062FBB0(a0, a1); }
+func_L07_00576F00	extern s32 func_L01_005EB1E0(s32, u32, s32); s32 func_L07_00576F00(s32 a0, u32 a1, s32 a2) { return func_L01_005EB1E0(a0, a1, a2); }
+func_L07_00576F40	extern void func_L01_005EA778(s32, f32); void func_L07_00576F40(s32 a0, f32 a1) { func_L01_005EA778(a0, a1); }
+func_L07_00577020	extern s32 func_004A8A28(s32, s32); s32 func_L07_00577020(s32 a0, s32 a1) { return func_004A8A28(a0, a1); }
+func_L07_00577040	extern s32 func_004A8B40(s32, s32, s32); s32 func_L07_00577040(s32 a0, s32 a1, s32 a2) { return func_004A8B40(a0, a1, a2); }
+func_L07_00577060	extern s32 func_L00_00707548(void); s32 func_L07_00577060(void) { return func_L00_00707548(); }
+func_L07_00577080	extern void func_004A8AB8(s32); void func_L07_00577080(s32 a0) { func_004A8AB8(a0); }
+func_L07_005770A8	extern void func_L00_00634C70(s32, s32, s32); void func_L07_005770A8(s32 a0, s32 a1, s32 a2) { func_L00_00634C70(a0, a1, a2); }
+func_L07_005770C8	extern void func_004ABDF8(s32, s32, s32, s32, s32, s32); void func_L07_005770C8(s32 a0, s32 a1, s32 a2, s32 a3, s32 a4, s32 a5) { func_004ABDF8(a0, a1, a2, a3, a4, a5); }
+func_L07_005770F0	extern s32 func_004ABBD8(s32, s32); s32 func_L07_005770F0(s32 a0, s32 a1) { return func_004ABBD8(a0, a1); }
+func_L07_00577110	extern s32 func_004ABCE8(s32, s32); s32 func_L07_00577110(s32 a0, s32 a1) { return func_004ABCE8(a0, a1); }
+func_L07_00577130	extern s32 func_004ABEA0(s32); s32 func_L07_00577130(s32 a0) { return func_004ABEA0(a0); }
+func_L07_00577150	extern s64 func_004ABF78(s32); s64 func_L07_00577150(s32 a0) { return func_004ABF78(a0); }
+func_L07_00577170	extern s32 func_004ABFC0(s32); s32 func_L07_00577170(s32 a0) { return func_004ABFC0(a0); }
+func_L07_00577190	extern void func_0049B3A8(s32, u32, s32); void func_L07_00577190(s32 a0, u32 a1, s32 a2) { func_0049B3A8(a0, a1, a2); }
+func_L07_005771B0	extern s32 func_L01_005DFB08(s32); s32 func_L07_005771B0(s32 a0) { return func_L01_005DFB08(a0); }
+func_L07_005771D8	extern void func_004AE2D8(s32, s32); void func_L07_005771D8(s32 a0, s32 a1) { func_004AE2D8(a0, a1); }
+func_L07_00577240	extern void func_004AEC70(s32, s32); void func_L07_00577240(s32 a0, s32 a1) { func_004AEC70(a0, a1); }
+func_L07_00577280	extern void func_004A43F0(s32, s32); void func_L07_00577280(s32 a0, s32 a1) { func_004A43F0(a0, a1); }
+func_L07_005772A8	extern void func_00499B20(s32, s32); void func_L07_005772A8(s32 a0, s32 a1) { func_00499B20(a0, a1); }
+func_L07_005772D0	extern void func_L00_00623AD0(s32); void func_L07_005772D0(s32 a0) { func_L00_00623AD0(a0); }
+func_L07_005772F0	extern void func_00499D28(s32, s32); void func_L07_005772F0(s32 a0, s32 a1) { func_00499D28(a0, a1); }
+func_L07_00577310	extern void func_L00_00623D78(s32); void func_L07_00577310(s32 a0) { func_L00_00623D78(a0); }
+func_L07_00577330	extern void func_004B1D50(s32); void func_L07_00577330(s32 a0) { func_004B1D50(a0); }
+func_L07_0057A0B8	extern void func_0049A4C8(void); void func_L07_0057A0B8(void) { func_0049A4C8(); }
+func_L07_0057AD80	extern void func_004B6440(void); void func_L07_0057AD80(void) { func_004B6440(); }
+func_L07_0057BD48	extern s32 func_004A1328(void); s32 func_L07_0057BD48(void) { return func_004A1328(); }
+func_L07_0057BD68	extern s32 func_L01_005E5B48(void); s32 func_L07_0057BD68(void) { return func_L01_005E5B48(); }
+func_L07_00582100	extern void func_0049BE10(s32); void func_L07_00582100(s32 a0) { func_0049BE10(a0); }
+func_L07_00590ED8	extern s32 func_L07_00590F30(void); s32 func_L07_00590ED8(void) { return func_L07_00590F30(); }
+func_L07_00590F30	#include "../game/004AF9F0.c" func_004B0880=func_L07_00590F30 func_00507C08=func_L07_005FB2A8
+func_L07_0059C200	#include "../game/004BAD50.c" func_004BBB50=func_L07_0059C200 func_00448990=func_L07_004E52C8
+func_L07_005AC510	extern void func_004CB6E8(void); void func_L07_005AC510(void) { func_004CB6E8(); }
+func_L07_005ACD58	#include "../game/004CB808.c" func_004CC6A8=func_L07_005ACD58 func_004CE490=func_L07_005AEB40 D_30EAA0_=D_L07_00333420_
+func_L07_005AD758	extern s32 func_00506BB8(void); s32 func_L07_005AD758(void) { return func_00506BB8(); }
+func_L07_005AE2F0	extern s32 func_004CDD68(s32); s32 func_L07_005AE2F0(s32 a0) { return func_004CDD68(a0); }
+func_L07_005AEB40	#include "../game/004CD5F0.c" func_004CE490=func_L07_005AEB40 func_00462648=func_L07_00515008
+func_L07_005B1AF0	extern void func_004D0ED8(s32, s32); void func_L07_005B1AF0(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L07_005B4928	extern s32 func_L06_00602D68(s32); s32 func_L07_005B4928(s32 a0) { return func_L06_00602D68(a0); }
+func_L07_005B49C0	extern void func_L00_007148F8(void); void func_L07_005B49C0(void) { func_L00_007148F8(); }
+func_L07_005BD2D0	#include "../game/004DBB88.c" func_004DCA88=func_L07_005BD2D0 func_004DDAE0=func_L07_005BE328 D_322FC8_=D_L07_00347948_
+func_L07_005BE328	extern void func_0046DF48(void); void func_L07_005BE328(void) { func_0046DF48(); }
+func_L07_005DC188	extern void func_004EF730(s32, s32, f32, f32); void func_L07_005DC188(s32 a0, s32 a1, f32 a2, f32 a3) { func_004EF730(a0, a1, a2, a3); }
+func_L07_005EAF78	extern void func_004FAB48(void); void func_L07_005EAF78(void) { func_004FAB48(); }
+func_L07_005F6070	extern void func_004493D8(void); void func_L07_005F6070(void) { func_004493D8(); }
+func_L07_005FB2A8	extern s32 func_00505148(u32); s32 func_L07_005FB2A8(u32 a0) { return func_00505148(a0); }
+func_L07_00601A00	extern s32 func_L07_00601A00(u32); s32 func_L07_00601A00(u32 a0) { return func_L07_00601A00(a0); }
+func_L07_006061C8	extern void func_L00_006EFC78(void); void func_L07_006061C8(void) { func_L00_006EFC78(); }
+func_L07_006539B8	extern void func_00541150(s32); void func_L07_006539B8(s32 a0) { func_00541150(a0); }
+func_L07_006539D8	extern void func_005412B0(s32); void func_L07_006539D8(s32 a0) { func_005412B0(a0); }
+func_L07_00661B68	extern s32 func_L00_007069A0(void); s32 func_L07_00661B68(void) { return func_L00_007069A0(); }
+func_L07_00662660	extern s32 func_L00_006EFD70(s32, s32, s32, s32); s32 func_L07_00662660(s32 a0, s32 a1, s32 a2, s32 a3) { return func_L00_006EFD70(a0, a1, a2, a3); }
+func_L07_00664588	extern void func_0046DF48(void); void func_L07_00664588(void) { func_0046DF48(); }
+func_L08_003EE958	#include "../levels/shared/L00_0071F7B0.c" func_L00_00723770=func_L08_003EE958 func_L00_0071F2E0=func_L01_00466A48 func_L00_0071FCE8=func_L01_00466CD0
+func_L08_003FA898	extern void func_L01_003D6D10(s32); void func_L08_003FA898(s32 a0) { func_L01_003D6D10(a0); }
+func_L08_003FA8B8	extern void func_L01_003D6C80(s32); void func_L08_003FA8B8(s32 a0) { func_L01_003D6C80(a0); }
+func_L08_0042AD88	extern void func_L01_004126C8(s32); void func_L08_0042AD88(s32 a0) { func_L01_004126C8(a0); }
+func_L08_00445648	extern void func_L01_004885B8(s32); void func_L08_00445648(s32 a0) { func_L01_004885B8(a0); }
+func_L08_00478CE8	#include "../levels/shared/L00_00732CC8.c" func_L00_007372D0=func_L08_00478CE8 func_L00_0071F2E0=func_L01_0047DC20 func_L00_0071FCE8=func_L01_0047E288
+func_L08_00494D50	extern void func_L01_0043B398(s32); void func_L08_00494D50(s32 a0) { func_L01_0043B398(a0); }
+func_L08_00494D70	extern void func_L01_0043B450(s32); void func_L08_00494D70(s32 a0) { func_L01_0043B450(a0); }
+func_L08_004A1018	#include "../levels/shared/L00_00737730.c" func_L00_0073BDE8=func_L08_004A1018 func_L00_0071F2E0=func_L01_004B4870 func_L00_0071FCE8=func_L01_004B57F8
+func_L08_004A8FD0	#include "../levels/shared/L00_00743550.c" func_L00_00747DA0=func_L08_004A8FD0 func_L00_0071F2E0=func_L01_0045AC58 func_L00_0071FCE8=func_L01_0045D240
+func_L08_004B1E08	#include "../levels/shared/L01_00495A60.c" func_L01_00497258=func_L08_004B1E08 func_L01_004970E8=func_L01_004B9EC0
+func_L08_004B1E58	#include "../levels/shared/L00_00699150.c" func_L00_0069C908=func_L08_004B1E58 func_00502518=func_L01_004B8618
+func_L08_004B9E50	#include "../levels/shared/L01_004CA240.c" func_L01_004CC168=func_L08_004B9E50 func_L01_004CC080=func_L08_004B9D48
+func_L08_004CE880	#include "../levels/shared/L01_00456458.c" func_L01_00457730=func_L08_004CE880 func_L01_00457760=func_L08_004CE858
+func_L08_0058EA68	extern s32 func_L00_00707548(void); s32 func_L08_0058EA68(void) { return func_L00_00707548(); }
+func_L08_0058EC88	extern void func_004A43F0(s32, s32); void func_L08_0058EC88(s32 a0, s32 a1) { func_004A43F0(a0, a1); }
+func_L08_0058ECB0	extern void func_00499B20(s32, s32); void func_L08_0058ECB0(s32 a0, s32 a1) { func_00499B20(a0, a1); }
+func_L08_0058ECD8	extern void func_L00_00623AD0(s32); void func_L08_0058ECD8(s32 a0) { func_L00_00623AD0(a0); }
+func_L08_0058ECF8	extern void func_00499D28(s32, s32); void func_L08_0058ECF8(s32 a0, s32 a1) { func_00499D28(a0, a1); }
+func_L08_0058ED18	extern void func_L00_00623D78(s32); void func_L08_0058ED18(s32 a0) { func_L00_00623D78(a0); }
+func_L08_0058ED38	extern void func_004B1D50(s32); void func_L08_0058ED38(s32 a0) { func_004B1D50(a0); }
+func_L08_00591AC0	extern void func_0049A4C8(void); void func_L08_00591AC0(void) { func_0049A4C8(); }
+func_L08_00592788	extern void func_004B6440(void); void func_L08_00592788(void) { func_004B6440(); }
+func_L08_00593750	extern s32 func_004A1328(void); s32 func_L08_00593750(void) { return func_004A1328(); }
+func_L08_00593770	extern s32 func_L01_005E5B48(void); s32 func_L08_00593770(void) { return func_L01_005E5B48(); }
+func_L08_005A88E0	extern s32 func_L08_005A8938(void); s32 func_L08_005A88E0(void) { return func_L08_005A8938(); }
+func_L08_005A8938	#include "../game/004AF9F0.c" func_004B0880=func_L08_005A8938 func_00507C08=func_L08_006131F8
+func_L08_005C3F18	extern void func_004CB6E8(void); void func_L08_005C3F18(void) { func_004CB6E8(); }
+func_L08_005C5160	extern s32 func_00506BB8(void); s32 func_L08_005C5160(void) { return func_00506BB8(); }
+func_L08_005C5CF8	extern s32 func_004CDD68(s32); s32 func_L08_005C5CF8(s32 a0) { return func_004CDD68(a0); }
+func_L08_005CC330	extern s32 func_L06_00602D68(s32); s32 func_L08_005CC330(s32 a0) { return func_L06_00602D68(a0); }
+func_L08_005CC3C8	extern void func_L00_00714A20(void); void func_L08_005CC3C8(void) { func_L00_00714A20(); }
+func_L08_005D4CD8	#include "../game/004DBB88.c" func_004DCA88=func_L08_005D4CD8 func_004DDAE0=func_L08_005D5D30 D_322FC8_=D_L08_003479C8_
+func_L08_005D5D30	extern void func_0046DF48(void); void func_L08_005D5D30(void) { func_0046DF48(); }
+func_L08_00602CF0	extern void func_004FAB48(void); void func_L08_00602CF0(void) { func_004FAB48(); }
+func_L08_0060DFC0	extern void func_004493D8(void); void func_L08_0060DFC0(void) { func_004493D8(); }
+func_L08_006131F8	extern s32 func_00505148(u32); s32 func_L08_006131F8(u32 a0) { return func_00505148(a0); }
+func_L08_00619950	extern void func_L08_00619950(s32); void func_L08_00619950(s32 a0) { func_L08_00619950(a0); }
+func_L08_0061E118	extern void func_L00_006EFC78(void); void func_L08_0061E118(void) { func_L00_006EFC78(); }
+func_L08_0066B9A8	extern void func_00541150(s32); void func_L08_0066B9A8(s32 a0) { func_00541150(a0); }
+func_L08_0066B9C8	extern void func_005412B0(s32); void func_L08_0066B9C8(s32 a0) { func_005412B0(a0); }
+func_L08_0067AC30	extern s32 func_L00_006EFD70(s32, s32, s32, s32); s32 func_L08_0067AC30(s32 a0, s32 a1, s32 a2, s32 a3) { return func_L00_006EFD70(a0, a1, a2, a3); }
+func_L08_0067CB58	extern void func_0046DF48(void); void func_L08_0067CB58(void) { func_0046DF48(); }
+func_L10_003EF590	extern void func_0046C6B0(s32); void func_L10_003EF590(s32 a0) { func_0046C6B0(a0); }
+func_L10_004224D0	extern void func_L01_004126C8(s32); void func_L10_004224D0(s32 a0) { func_L01_004126C8(a0); }
+func_L10_0043DD88	extern void func_L01_00466278(void); void func_L10_0043DD88(void) { func_L01_00466278(); }
+func_L10_0044DFF8	#include "../levels/shared/L00_00732CC8.c" func_L00_007372D0=func_L10_0044DFF8 func_L00_0071F2E0=func_L01_004B4870 func_L00_0071FCE8=func_L01_004B57F8
+func_L10_00461D68	#include "../levels/shared/L00_00737730.c" func_L00_0073BDE8=func_L10_00461D68 func_L00_0071F2E0=func_L01_0045AC58 func_L00_0071FCE8=func_L01_0045D240
+func_L10_00467240	extern void func_L01_004AF4A0(s32); void func_L10_00467240(s32 a0) { func_L01_004AF4A0(a0); }
+func_L10_00472418	#include "../levels/shared/L00_00765A40.c" func_L00_0076AA50=func_L10_00472418 func_L00_0076ADB8=func_L01_004C9A80
+func_L10_00472438	extern void func_L01_004C99D8(s32); void func_L10_00472438(s32 a0) { func_L01_004C99D8(a0); }
+func_L10_004A8650	extern s32 func_L01_004C2648(s32); s32 func_L10_004A8650(s32 a0) { return func_L01_004C2648(a0); }
+func_L10_004AAC00	extern void func_L01_004C55C0(s32); void func_L10_004AAC00(s32 a0) { func_L01_004C55C0(a0); }
+func_L10_004AB770	extern void func_L01_004C6460(s32); void func_L10_004AB770(s32 a0) { func_L01_004C6460(a0); }
+func_L10_004C7CB8	extern u32 func_00512370(s32); u32 func_L10_004C7CB8(s32 a0) { return func_00512370(a0); }
+func_L10_004D88A0	extern s32 func_L01_0058CDE8(s32); s32 func_L10_004D88A0(s32 a0) { return func_L01_0058CDE8(a0); }
+func_L10_004DB5D0	extern void func_L01_003D6D10(s32); void func_L10_004DB5D0(s32 a0) { func_L01_003D6D10(a0); }
+func_L10_004DB5F0	extern void func_L01_003D6C80(s32); void func_L10_004DB5F0(s32 a0) { func_L01_003D6C80(a0); }
+func_L10_004F13E8	extern void func_00445B08(void); void func_L10_004F13E8(void) { func_00445B08(); }
+func_L10_004F1408	extern void func_00445BE0(void); void func_L10_004F1408(void) { func_00445BE0(); }
+func_L10_004F1428	extern s32 func_00445C70(void); s32 func_L10_004F1428(void) { return func_00445C70(); }
+func_L10_004F1448	extern void func_L00_005AB038(void); void func_L10_004F1448(void) { func_L00_005AB038(); }
+func_L10_00508AA8	extern void func_00459C48(void); void func_L10_00508AA8(void) { func_00459C48(); }
+func_L10_00521BC8	extern s32 func_00454C38(s32, s32, s32); s32 func_L10_00521BC8(s32 a0, s32 a1, s32 a2) { return func_00454C38(a0, a1, a2); }
+func_L10_00521C80	extern s32 func_00454F98(s32, s32, f32); s32 func_L10_00521C80(s32 a0, s32 a1, f32 a2) { return func_00454F98(a0, a1, a2); }
+func_L10_005221B8	extern void func_00454878(void); void func_L10_005221B8(void) { func_00454878(); }
+func_L10_00528FF8	extern void func_0045CE28(void); void func_L10_00528FF8(void) { func_0045CE28(); }
+func_L10_005292B0	extern void func_0045CF60(s32); void func_L10_005292B0(s32 a0) { func_0045CF60(a0); }
+func_L10_00529348	#include "../game/0045C960.c" func_0045D158=func_L10_00529348 func_0045D0C0=func_L10_005292B0
+func_L10_00537BF8	#include "../game/00461E08.c" func_00462648=func_L10_00537BF8 func_004621D0=func_L10_00537780
+func_L10_00556168	extern s32 func_00454480(s32, s32, f32); s32 func_L10_00556168(s32 a0, s32 a1, f32 a2) { return func_00454480(a0, a1, a2); }
+func_L10_00558FB0	extern void func_00477AD0(s32, s32); void func_L10_00558FB0(s32 a0, s32 a1) { func_00477AD0(a0, a1); }
+func_L10_0056A1E8	extern void func_L10_005993E8(s32, s32, s32); void func_L10_0056A1E8(s32 a0, s32 a1, s32 a2) { func_L10_005993E8(a0, a1, a2); }
+func_L10_005723E8	extern f32 func_0046C940(s32); f32 func_L10_005723E8(s32 a0) { return func_0046C940(a0); }
+func_L10_005990D8	extern void func_00497D50(s32); void func_L10_005990D8(s32 a0) { func_00497D50(a0); }
+func_L10_005990F8	extern s32 func_00498468(u32); s32 func_L10_005990F8(u32 a0) { return func_00498468(a0); }
+func_L10_00599118	extern s32 func_L01_005DCBD0(u32); s32 func_L10_00599118(u32 a0) { return func_L01_005DCBD0(a0); }
+func_L10_00599158	extern void func_00498DD0(s32, s32); void func_L10_00599158(s32 a0, s32 a1) { func_00498DD0(a0, a1); }
+func_L10_00599178	extern u8 func_00498E38(s32); u8 func_L10_00599178(s32 a0) { return func_00498E38(a0); }
+func_L10_00599198	extern s32 func_004985B0(s32); s32 func_L10_00599198(s32 a0) { return func_004985B0(a0); }
+func_L10_005991B8	extern void func_00498BF0(s32, s32); void func_L10_005991B8(s32 a0, s32 a1) { func_00498BF0(a0, a1); }
+func_L10_00599220	extern s32 func_L00_0062FBB0(u32, s32); s32 func_L10_00599220(u32 a0, s32 a1) { return func_L00_0062FBB0(a0, a1); }
+func_L10_00599240	extern s32 func_L01_005EB1E0(s32, u32, s32); s32 func_L10_00599240(s32 a0, u32 a1, s32 a2) { return func_L01_005EB1E0(a0, a1, a2); }
+func_L10_00599280	extern void func_L01_005EA778(s32, f32); void func_L10_00599280(s32 a0, f32 a1) { func_L01_005EA778(a0, a1); }
+func_L10_00599360	extern s32 func_004A8A28(s32, s32); s32 func_L10_00599360(s32 a0, s32 a1) { return func_004A8A28(a0, a1); }
+func_L10_00599380	extern s32 func_004A8B40(s32, s32, s32); s32 func_L10_00599380(s32 a0, s32 a1, s32 a2) { return func_004A8B40(a0, a1, a2); }
+func_L10_005993A0	extern s32 func_L00_00718C18(void); s32 func_L10_005993A0(void) { return func_L00_00718C18(); }
+func_L10_005993C0	extern void func_004A8AB8(s32); void func_L10_005993C0(s32 a0) { func_004A8AB8(a0); }
+func_L10_005993E8	extern void func_L00_00634C70(s32, s32, s32); void func_L10_005993E8(s32 a0, s32 a1, s32 a2) { func_L00_00634C70(a0, a1, a2); }
+func_L10_00599408	extern void func_004ABDF8(s32, s32, s32, s32, s32, s32); void func_L10_00599408(s32 a0, s32 a1, s32 a2, s32 a3, s32 a4, s32 a5) { func_004ABDF8(a0, a1, a2, a3, a4, a5); }
+func_L10_00599430	extern s32 func_004ABBD8(s32, s32); s32 func_L10_00599430(s32 a0, s32 a1) { return func_004ABBD8(a0, a1); }
+func_L10_00599450	extern s32 func_004ABCE8(s32, s32); s32 func_L10_00599450(s32 a0, s32 a1) { return func_004ABCE8(a0, a1); }
+func_L10_00599470	extern s32 func_004ABEA0(s32); s32 func_L10_00599470(s32 a0) { return func_004ABEA0(a0); }
+func_L10_00599490	extern s64 func_004ABF78(s32); s64 func_L10_00599490(s32 a0) { return func_004ABF78(a0); }
+func_L10_005994B0	extern s32 func_004ABFC0(s32); s32 func_L10_005994B0(s32 a0) { return func_004ABFC0(a0); }
+func_L10_005994D0	extern void func_0049B3A8(s32, u32, s32); void func_L10_005994D0(s32 a0, u32 a1, s32 a2) { func_0049B3A8(a0, a1, a2); }
+func_L10_005994F0	extern s32 func_L01_005DFB08(s32); s32 func_L10_005994F0(s32 a0) { return func_L01_005DFB08(a0); }
+func_L10_00599518	extern void func_004AE2D8(s32, s32); void func_L10_00599518(s32 a0, s32 a1) { func_004AE2D8(a0, a1); }
+func_L10_00599580	extern void func_004AEC70(s32, s32); void func_L10_00599580(s32 a0, s32 a1) { func_004AEC70(a0, a1); }
+func_L10_005995C0	extern void func_004A43F0(s32, s32); void func_L10_005995C0(s32 a0, s32 a1) { func_004A43F0(a0, a1); }
+func_L10_005995E8	extern void func_00499B20(s32, s32); void func_L10_005995E8(s32 a0, s32 a1) { func_00499B20(a0, a1); }
+func_L10_00599610	extern void func_L00_00623AD0(s32); void func_L10_00599610(s32 a0) { func_L00_00623AD0(a0); }
+func_L10_00599630	extern void func_00499D28(s32, s32); void func_L10_00599630(s32 a0, s32 a1) { func_00499D28(a0, a1); }
+func_L10_00599650	extern void func_L00_00623D78(s32); void func_L10_00599650(s32 a0) { func_L00_00623D78(a0); }
+func_L10_00599670	extern void func_004B1D50(s32); void func_L10_00599670(s32 a0) { func_004B1D50(a0); }
+func_L10_0059C3F8	extern void func_0049A4C8(void); void func_L10_0059C3F8(void) { func_0049A4C8(); }
+func_L10_0059CAE0	#include "../game/0049A368.c" func_0049B0A0=func_L10_0059CAE0 func_00502520=func_L10_00618408
+func_L10_0059D0C0	extern void func_004B6440(void); void func_L10_0059D0C0(void) { func_004B6440(); }
+func_L10_0059E088	extern s32 func_004A1328(void); s32 func_L10_0059E088(void) { return func_004A1328(); }
+func_L10_0059E0A8	extern s32 func_L01_005E5B48(void); s32 func_L10_0059E0A8(void) { return func_L01_005E5B48(); }
+func_L10_005A48A8	#include "../game/004A1F88.c" func_004A2CC0=func_L10_005A48A8 func_004A2AC0=func_L00_0062CA08 func_00502520=func_L10_00618408
+func_L10_005B3218	extern s32 func_L10_005B3270(void); s32 func_L10_005B3218(void) { return func_L10_005B3270(); }
+func_L10_005B3270	#include "../game/004AF9F0.c" func_004B0880=func_L10_005B3270 func_00507C08=func_L10_0061DAF0
+func_L10_005BE540	#include "../game/004BAD50.c" func_004BBB50=func_L10_005BE540 func_00448990=func_L10_00508388
+func_L10_005CE850	extern void func_004CB6E8(void); void func_L10_005CE850(void) { func_004CB6E8(); }
+func_L10_005CF098	#include "../game/004CB808.c" func_004CC6A8=func_L10_005CF098 func_004CE490=func_L10_005D0E80 D_30EAA0_=D_L10_003337A0_
+func_L10_005CFA98	extern s32 func_00506BB8(void); s32 func_L10_005CFA98(void) { return func_00506BB8(); }
+func_L10_005D0630	extern s32 func_004CDD68(s32); s32 func_L10_005D0630(s32 a0) { return func_004CDD68(a0); }
+func_L10_005D0E80	#include "../game/004CD5F0.c" func_004CE490=func_L10_005D0E80 func_00462648=func_L10_00537BF8
+func_L10_005D6C68	extern s32 func_L10_00618408(s32); s32 func_L10_005D6C68(s32 a0) { return func_L10_00618408(a0); }
+func_L10_005D6D00	extern void func_L00_00714A40(void); void func_L10_005D6D00(void) { func_L00_00714A40(); }
+func_L10_005DF610	#include "../game/004DBB88.c" func_004DCA88=func_L10_005DF610 func_004DDAE0=func_L10_005E0668 D_322FC8_=D_L10_00347CC8_
+func_L10_005E0668	extern void func_0046DF48(void); void func_L10_005E0668(void) { func_0046DF48(); }
+func_L10_0060D628	extern void func_004FAB48(void); void func_L10_0060D628(void) { func_004FAB48(); }
+func_L10_00618408	#include "../levels/shared/L01_004B4038.c" func_L01_004B5B68=func_L10_00618408 func_L01_004B47F0=func_00502518
+func_L10_006188B8	extern void func_004493D8(void); void func_L10_006188B8(void) { func_004493D8(); }
+func_L10_0061DAF0	extern s32 func_00505148(u32); s32 func_L10_0061DAF0(u32 a0) { return func_00505148(a0); }
+func_L10_00624248	extern s32 func_L10_00624248(void); s32 func_L10_00624248(void) { return func_L10_00624248(); }
+func_L10_00628A10	extern void func_L00_006EFC78(void); void func_L10_00628A10(void) { func_L00_006EFC78(); }
+func_L10_006762A0	extern void func_00541150(s32); void func_L10_006762A0(s32 a0) { func_00541150(a0); }
+func_L10_006762C0	extern void func_005412B0(s32); void func_L10_006762C0(s32 a0) { func_005412B0(a0); }
+func_L10_00684F48	extern s32 func_L00_006EFD70(s32, s32, s32, s32); s32 func_L10_00684F48(s32 a0, s32 a1, s32 a2, s32 a3) { return func_L00_006EFD70(a0, a1, a2, a3); }
+func_L11_003F5E80	extern void func_L01_004AF4A0(s32); void func_L11_003F5E80(s32 a0) { func_L01_004AF4A0(a0); }
+func_L11_0049C9B8	extern void func_L01_004BD778(s32); void func_L11_0049C9B8(s32 a0) { func_L01_004BD778(a0); }
+func_L11_004D7610	#include "../levels/shared/L00_0075EF10.c" func_L00_00763F20=func_L11_004D7610 func_L00_0071F2E0=func_L04_004DF028 func_L00_0071F9C0=func_L04_004DF7C8
+func_L11_00523CA0	#include "../levels/shared/L01_005225B0.c" func_L01_00524858=func_L11_00523CA0 func_L01_00523F98=func_00461AF8 func_L01_005244D0=func_L00_005CE7F0
+func_L11_00524928	#include "../game/00461E08.c" func_00462648=func_L11_00524928 func_004621D0=func_L11_005244B0
+func_L11_00586140	extern s32 func_L00_00707548(void); s32 func_L11_00586140(void) { return func_L00_00707548(); }
+func_L11_005AB2E0	#include "../game/004BAD50.c" func_004BBB50=func_L11_005AB2E0 func_00448990=func_L11_004F4D08
+func_L11_005BBE38	#include "../game/004CB808.c" func_004CC6A8=func_L11_005BBE38 func_004CE490=func_L11_005BDC20 D_30EAA0_=D_L11_00333520_
+func_L11_005BDC20	#include "../game/004CD5F0.c" func_004CE490=func_L11_005BDC20 func_00462648=func_L11_00524928
+func_L11_005C3A08	extern s32 func_L06_00602D68(s32); s32 func_L11_005C3A08(s32 a0) { return func_L06_00602D68(a0); }
+func_L11_005C3AA0	extern void func_L00_00714998(void); void func_L11_005C3AA0(void) { func_L00_00714998(); }
+func_L13_003E1490	extern s32 func_L01_0058CDE8(s32); s32 func_L13_003E1490(s32 a0) { return func_L01_0058CDE8(a0); }
+func_L13_003E1818	#include "../levels/shared/L01_004C5E38.c" func_L01_004C7D50=func_L13_003E1818 func_L01_004C7F48=func_L01_00444FF8
+func_L13_004209E0	extern void func_L01_004126C8(s32); void func_L13_004209E0(s32 a0) { func_L01_004126C8(a0); }
+func_L13_004799E8	extern void func_L01_00493008(s32); void func_L13_004799E8(s32 a0) { func_L01_00493008(a0); }
+func_L13_00479A08	extern void func_L01_004930C0(s32); void func_L13_00479A08(s32 a0) { func_L01_004930C0(a0); }
+func_L13_00487E88	extern void func_0046C6B0(s32); void func_L13_00487E88(s32 a0) { func_0046C6B0(a0); }
+func_L13_004BF190	#include "../levels/shared/L01_004C2760.c" func_L01_004C45B0=func_L13_004BF190 func_L01_004C27D0=func_L00_006F9238 func_00474368=func_00474368
+func_L13_004C14E0	extern void func_L01_004C99D8(s32); void func_L13_004C14E0(s32 a0) { func_L01_004C99D8(a0); }
+func_L13_004C8940	extern void func_L01_003D6D10(s32); void func_L13_004C8940(s32 a0) { func_L01_003D6D10(a0); }
+func_L13_004C8960	extern void func_L01_003D6C80(s32); void func_L13_004C8960(s32 a0) { func_L01_003D6C80(a0); }
+func_L13_004CB628	extern void func_L01_004885B8(s32); void func_L13_004CB628(s32 a0) { func_L01_004885B8(a0); }
+func_L13_004DE0D8	#include "../levels/shared/L10_004DBF08.c" func_L10_004DDA90=func_L13_004DE0D8 func_L01_004DFA38=func_L13_004DE108
+func_L13_004E0C80	extern void func_L01_004BD778(s32); void func_L13_004E0C80(s32 a0) { func_L01_004BD778(a0); }
+func_L13_004F7C28	extern void func_00445B08(void); void func_L13_004F7C28(void) { func_00445B08(); }
+func_L13_004F7C48	extern void func_00445BE0(void); void func_L13_004F7C48(void) { func_00445BE0(); }
+func_L13_004F7C68	extern s32 func_00445C70(void); s32 func_L13_004F7C68(void) { return func_00445C70(); }
+func_L13_004F7C88	extern void func_L00_005AB038(void); void func_L13_004F7C88(void) { func_L00_005AB038(); }
+func_L13_0050F338	extern void func_00459C48(void); void func_L13_0050F338(void) { func_00459C48(); }
+func_L13_00528270	extern s32 func_00454C38(s32, s32, s32); s32 func_L13_00528270(s32 a0, s32 a1, s32 a2) { return func_00454C38(a0, a1, a2); }
+func_L13_00528328	extern s32 func_00454F98(s32, s32, f32); s32 func_L13_00528328(s32 a0, s32 a1, f32 a2) { return func_00454F98(a0, a1, a2); }
+func_L13_00528860	extern void func_00454878(void); void func_L13_00528860(void) { func_00454878(); }
+func_L13_0052F6A0	extern void func_0045CE28(void); void func_L13_0052F6A0(void) { func_0045CE28(); }
+func_L13_0052F958	extern void func_0045CF60(s32); void func_L13_0052F958(s32 a0) { func_0045CF60(a0); }
+func_L13_0052F9F0	#include "../game/0045C960.c" func_0045D158=func_L13_0052F9F0 func_0045D0C0=func_L13_0052F958
+func_L13_0055C910	extern s32 func_00454480(s32, s32, f32); s32 func_L13_0055C910(s32 a0, s32 a1, f32 a2) { return func_00454480(a0, a1, a2); }
+func_L13_0055F7D8	extern void func_00477AD0(s32, s32); void func_L13_0055F7D8(s32 a0, s32 a1) { func_00477AD0(a0, a1); }
+func_L13_00570828	extern void func_L13_0059FA30(s32, s32, s32); void func_L13_00570828(s32 a0, s32 a1, s32 a2) { func_L13_0059FA30(a0, a1, a2); }
+func_L13_00578A90	extern f32 func_0046C940(s32); f32 func_L13_00578A90(s32 a0) { return func_0046C940(a0); }
+func_L13_0059F720	extern void func_00497D50(s32); void func_L13_0059F720(s32 a0) { func_00497D50(a0); }
+func_L13_0059F740	extern s32 func_00498468(u32); s32 func_L13_0059F740(u32 a0) { return func_00498468(a0); }
+func_L13_0059F760	extern s32 func_L01_005DCBD0(u32); s32 func_L13_0059F760(u32 a0) { return func_L01_005DCBD0(a0); }
+func_L13_0059F7A0	extern void func_00498DD0(s32, s32); void func_L13_0059F7A0(s32 a0, s32 a1) { func_00498DD0(a0, a1); }
+func_L13_0059F7C0	extern u8 func_00498E38(s32); u8 func_L13_0059F7C0(s32 a0) { return func_00498E38(a0); }
+func_L13_0059F7E0	extern s32 func_004985B0(s32); s32 func_L13_0059F7E0(s32 a0) { return func_004985B0(a0); }
+func_L13_0059F800	extern void func_00498BF0(s32, s32); void func_L13_0059F800(s32 a0, s32 a1) { func_00498BF0(a0, a1); }
+func_L13_0059F868	extern s32 func_L00_0062FBB0(u32, s32); s32 func_L13_0059F868(u32 a0, s32 a1) { return func_L00_0062FBB0(a0, a1); }
+func_L13_0059F888	extern s32 func_L01_005EB1E0(s32, u32, s32); s32 func_L13_0059F888(s32 a0, u32 a1, s32 a2) { return func_L01_005EB1E0(a0, a1, a2); }
+func_L13_0059F8C8	extern void func_L01_005EA778(s32, f32); void func_L13_0059F8C8(s32 a0, f32 a1) { func_L01_005EA778(a0, a1); }
+func_L13_0059F9A8	extern s32 func_004A8A28(s32, s32); s32 func_L13_0059F9A8(s32 a0, s32 a1) { return func_004A8A28(a0, a1); }
+func_L13_0059F9C8	extern s32 func_004A8B40(s32, s32, s32); s32 func_L13_0059F9C8(s32 a0, s32 a1, s32 a2) { return func_004A8B40(a0, a1, a2); }
+func_L13_0059F9E8	extern s32 func_L00_00707548(void); s32 func_L13_0059F9E8(void) { return func_L00_00707548(); }
+func_L13_0059FA08	extern void func_004A8AB8(s32); void func_L13_0059FA08(s32 a0) { func_004A8AB8(a0); }
+func_L13_0059FA30	extern void func_L00_00634C70(s32, s32, s32); void func_L13_0059FA30(s32 a0, s32 a1, s32 a2) { func_L00_00634C70(a0, a1, a2); }
+func_L13_0059FA50	extern void func_004ABDF8(s32, s32, s32, s32, s32, s32); void func_L13_0059FA50(s32 a0, s32 a1, s32 a2, s32 a3, s32 a4, s32 a5) { func_004ABDF8(a0, a1, a2, a3, a4, a5); }
+func_L13_0059FA78	extern s32 func_004ABBD8(s32, s32); s32 func_L13_0059FA78(s32 a0, s32 a1) { return func_004ABBD8(a0, a1); }
+func_L13_0059FA98	extern s32 func_004ABCE8(s32, s32); s32 func_L13_0059FA98(s32 a0, s32 a1) { return func_004ABCE8(a0, a1); }
+func_L13_0059FAB8	extern s32 func_004ABEA0(s32); s32 func_L13_0059FAB8(s32 a0) { return func_004ABEA0(a0); }
+func_L13_0059FAD8	extern s64 func_004ABF78(s32); s64 func_L13_0059FAD8(s32 a0) { return func_004ABF78(a0); }
+func_L13_0059FAF8	extern s32 func_004ABFC0(s32); s32 func_L13_0059FAF8(s32 a0) { return func_004ABFC0(a0); }
+func_L13_0059FB18	extern void func_0049B3A8(s32, u32, s32); void func_L13_0059FB18(s32 a0, u32 a1, s32 a2) { func_0049B3A8(a0, a1, a2); }
+func_L13_0059FB38	extern s32 func_L01_005DFB08(s32); s32 func_L13_0059FB38(s32 a0) { return func_L01_005DFB08(a0); }
+func_L13_0059FB60	extern void func_004AE2D8(s32, s32); void func_L13_0059FB60(s32 a0, s32 a1) { func_004AE2D8(a0, a1); }
+func_L13_0059FBC8	extern void func_004AEC70(s32, s32); void func_L13_0059FBC8(s32 a0, s32 a1) { func_004AEC70(a0, a1); }
+func_L13_005DD2B0	extern s32 func_L10_00618408(s32); s32 func_L13_005DD2B0(s32 a0) { return func_L10_00618408(a0); }
+func_L13_005DD348	extern void func_L00_00714A20(void); void func_L13_005DD348(void) { func_L00_00714A20(); }
+func_L14_003EF910	#include "../levels/shared/L00_00566270.c" func_L00_00566770=func_L14_003EF910 func_L00_005673F8=func_L01_004AF568
+func_L14_003EF930	extern void func_L01_004AF4A0(s32); void func_L14_003EF930(s32 a0) { func_L01_004AF4A0(a0); }
+func_L14_0043E528	extern void func_L01_00466278(void); void func_L14_0043E528(void) { func_L01_00466278(); }
+func_L14_0046CE70	extern void func_L01_003D6D10(s32); void func_L14_0046CE70(s32 a0) { func_L01_003D6D10(a0); }
+func_L14_0046CE90	extern void func_L01_003D6C80(s32); void func_L14_0046CE90(s32 a0) { func_L01_003D6C80(a0); }
+func_L14_00489430	#include "../levels/shared/L01_004C2760.c" func_L01_004C45B0=func_L14_00489430 func_L01_004C27D0=func_L00_006F9378 func_00474368=func_00474368
+func_L14_0048B428	extern s32 func_L01_0058CDE8(s32); s32 func_L14_0048B428(s32 a0) { return func_L01_0058CDE8(a0); }
+func_L14_00499060	extern void func_L01_0043B398(s32); void func_L14_00499060(s32 a0) { func_L01_0043B398(a0); }
+func_L14_00499080	extern void func_L01_0043B450(s32); void func_L14_00499080(s32 a0) { func_L01_0043B450(a0); }
+func_L14_004B0968	extern s32 func_L01_004C2648(s32); s32 func_L14_004B0968(s32 a0) { return func_L01_004C2648(a0); }
+func_L14_004B0988	#include "../levels/shared/L02_00493F80.c" func_L02_00495740=func_L14_004B0988 func_L00_006AEDA0=func_L01_004C27D0 func_00474368=func_00474368
+func_L14_004B2110	extern void func_L01_004C55C0(s32); void func_L14_004B2110(s32 a0) { func_L01_004C55C0(a0); }
+func_L14_004B2C80	extern void func_L01_004C6460(s32); void func_L14_004B2C80(s32 a0) { func_L01_004C6460(a0); }
+func_L14_004D5BC0	#include "../levels/shared/L00_007542C0.c" func_L00_007590F0=func_L14_004D5BC0 func_L00_0071F2E0=func_L05_00493690 func_L00_0071FCE8=func_L05_00493A10
+func_L14_004F1BD0	#include "../levels/shared/L02_004E3248.c" func_L02_004E5148=func_L14_004F1BD0 func_L02_004E5C18=func_L00_006AED78 D_0023C2F0_=D_L14_0023C2F0_
+func_L14_00599A50	extern s32 func_L00_00707548(void); s32 func_L14_00599A50(void) { return func_L00_00707548(); }
+func_L14_005D7318	extern s32 func_L06_00602D68(s32); s32 func_L14_005D7318(s32 a0) { return func_L06_00602D68(a0); }
+func_L14_005D73B0	extern void func_L00_00714A28(void); void func_L14_005D73B0(void) { func_L00_00714A28(); }
+func_L15_003E4870	extern void func_L01_0043B398(s32); void func_L15_003E4870(s32 a0) { func_L01_0043B398(a0); }
+func_L15_003E4890	extern void func_L01_0043B450(s32); void func_L15_003E4890(s32 a0) { func_L01_0043B450(a0); }
+func_L15_0047C828	#include "../levels/shared/L01_00483558.c" func_L01_00484AB0=func_L15_0047C828 func_L01_00484AD0=func_L01_004AC7F0
+func_L15_004A3408	#include "../levels/shared/L02_004CF710.c" func_L02_004D1388=func_L15_004A3408 func_L01_004944F0=func_L15_004A33F8
+func_L15_004AF0F8	#include "../levels/shared/L10_004DBF08.c" func_L10_004DDA90=func_L15_004AF0F8 func_L01_004DFA38=func_L05_004E1CC0
+func_L15_004D2CE8	extern s32 func_L01_004C2648(s32); s32 func_L15_004D2CE8(s32 a0) { return func_L01_004C2648(a0); }
+func_L15_004D4490	extern void func_L01_004C55C0(s32); void func_L15_004D4490(s32 a0) { func_L01_004C55C0(a0); }
+func_L15_004D5000	extern void func_L01_004C6460(s32); void func_L15_004D5000(s32 a0) { func_L01_004C6460(a0); }
+func_L15_004D6B00	extern s32 func_L01_005AF6A8(s32, f32); s32 func_L15_004D6B00(s32 a0, f32 a1) { return func_L01_005AF6A8(a0, a1); }
+func_L15_004D7850	#include "../levels/shared/L01_00495A60.c" func_L01_00497258=func_L15_004D7850 func_L01_004970E8=func_L01_0046AB88
+func_L15_004D78A0	#include "../levels/shared/L00_00765A40.c" func_L00_0076AA50=func_L15_004D78A0 func_L00_0076ADB8=func_L01_0046A0A8
+func_L15_004D78C0	extern void func_L01_0046A130(s32); void func_L15_004D78C0(s32 a0) { func_L01_0046A130(a0); }
+func_L15_005009A8	extern void func_00445B08(void); void func_L15_005009A8(void) { func_00445B08(); }
+func_L15_005009C8	extern void func_00445BE0(void); void func_L15_005009C8(void) { func_00445BE0(); }
+func_L15_005009E8	extern s32 func_00445C70(void); s32 func_L15_005009E8(void) { return func_00445C70(); }
+func_L15_00500A08	extern void func_L00_005AB038(void); void func_L15_00500A08(void) { func_L00_005AB038(); }
+func_L15_00519C70	extern void func_00459C48(void); void func_L15_00519C70(void) { func_00459C48(); }
+func_L15_00532B30	extern s32 func_00454C38(s32, s32, s32); s32 func_L15_00532B30(s32 a0, s32 a1, s32 a2) { return func_00454C38(a0, a1, a2); }
+func_L15_00532BE8	extern s32 func_00454F98(s32, s32, f32); s32 func_L15_00532BE8(s32 a0, s32 a1, f32 a2) { return func_00454F98(a0, a1, a2); }
+func_L15_00533120	extern void func_00454878(void); void func_L15_00533120(void) { func_00454878(); }
+func_L15_00539F60	extern void func_0045CE28(void); void func_L15_00539F60(void) { func_0045CE28(); }
+func_L15_0053A218	extern void func_0045CF60(s32); void func_L15_0053A218(s32 a0) { func_0045CF60(a0); }
+func_L15_0053A2B0	#include "../game/0045C960.c" func_0045D158=func_L15_0053A2B0 func_0045D0C0=func_L15_0053A218
+func_L15_00548B60	#include "../game/00461E08.c" func_00462648=func_L15_00548B60 func_004621D0=func_L15_005486E8
+func_L15_00567088	extern s32 func_00454480(s32, s32, f32); s32 func_L15_00567088(s32 a0, s32 a1, f32 a2) { return func_00454480(a0, a1, a2); }
+func_L15_00569ED0	extern void func_00477AD0(s32, s32); void func_L15_00569ED0(s32 a0, s32 a1) { func_00477AD0(a0, a1); }
+func_L15_0057AFB8	extern void func_L15_005AA2B0(s32, s32, s32); void func_L15_0057AFB8(s32 a0, s32 a1, s32 a2) { func_L15_005AA2B0(a0, a1, a2); }
+func_L15_00583220	extern f32 func_0046C940(s32); f32 func_L15_00583220(s32 a0) { return func_0046C940(a0); }
+func_L15_005A9FB8	extern void func_00497D50(s32); void func_L15_005A9FB8(s32 a0) { func_00497D50(a0); }
+func_L15_005A9FD8	extern s32 func_00498468(u32); s32 func_L15_005A9FD8(u32 a0) { return func_00498468(a0); }
+func_L15_005A9FF8	extern s32 func_L01_005DCBD0(u32); s32 func_L15_005A9FF8(u32 a0) { return func_L01_005DCBD0(a0); }
+func_L15_005AA038	extern void func_00498DD0(s32, s32); void func_L15_005AA038(s32 a0, s32 a1) { func_00498DD0(a0, a1); }
+func_L15_005AA058	extern u8 func_00498E38(s32); u8 func_L15_005AA058(s32 a0) { return func_00498E38(a0); }
+func_L15_005AA078	extern s32 func_004985B0(s32); s32 func_L15_005AA078(s32 a0) { return func_004985B0(a0); }
+func_L15_005AA098	extern void func_00498BF0(s32, s32); void func_L15_005AA098(s32 a0, s32 a1) { func_00498BF0(a0, a1); }
+func_L15_005AA100	extern s32 func_L00_0062FBB0(u32, s32); s32 func_L15_005AA100(u32 a0, s32 a1) { return func_L00_0062FBB0(a0, a1); }
+func_L15_005AA120	extern s32 func_L01_005EB1E0(s32, u32, s32); s32 func_L15_005AA120(s32 a0, u32 a1, s32 a2) { return func_L01_005EB1E0(a0, a1, a2); }
+func_L15_005AA160	extern void func_L01_005EA778(s32, f32); void func_L15_005AA160(s32 a0, f32 a1) { func_L01_005EA778(a0, a1); }
+func_L15_005AA228	extern s32 func_004A8A28(s32, s32); s32 func_L15_005AA228(s32 a0, s32 a1) { return func_004A8A28(a0, a1); }
+func_L15_005AA248	extern s32 func_004A8B40(s32, s32, s32); s32 func_L15_005AA248(s32 a0, s32 a1, s32 a2) { return func_004A8B40(a0, a1, a2); }
+func_L15_005AA268	extern s32 func_L00_00718C18(void); s32 func_L15_005AA268(void) { return func_L00_00718C18(); }
+func_L15_005AA288	extern void func_004A8AB8(s32); void func_L15_005AA288(s32 a0) { func_004A8AB8(a0); }
+func_L15_005AA2B0	extern void func_L00_00634C70(s32, s32, s32); void func_L15_005AA2B0(s32 a0, s32 a1, s32 a2) { func_L00_00634C70(a0, a1, a2); }
+func_L15_005AA2D0	extern void func_004ABDF8(s32, s32, s32, s32, s32, s32); void func_L15_005AA2D0(s32 a0, s32 a1, s32 a2, s32 a3, s32 a4, s32 a5) { func_004ABDF8(a0, a1, a2, a3, a4, a5); }
+func_L15_005AA2F8	extern s32 func_004ABBD8(s32, s32); s32 func_L15_005AA2F8(s32 a0, s32 a1) { return func_004ABBD8(a0, a1); }
+func_L15_005AA318	extern s32 func_004ABCE8(s32, s32); s32 func_L15_005AA318(s32 a0, s32 a1) { return func_004ABCE8(a0, a1); }
+func_L15_005AA338	extern s32 func_004ABEA0(s32); s32 func_L15_005AA338(s32 a0) { return func_004ABEA0(a0); }
+func_L15_005AA358	extern s64 func_004ABF78(s32); s64 func_L15_005AA358(s32 a0) { return func_004ABF78(a0); }
+func_L15_005AA378	extern s32 func_004ABFC0(s32); s32 func_L15_005AA378(s32 a0) { return func_004ABFC0(a0); }
+func_L15_005AA398	extern void func_0049B3A8(s32, u32, s32); void func_L15_005AA398(s32 a0, u32 a1, s32 a2) { func_0049B3A8(a0, a1, a2); }
+func_L15_005AA3B8	extern s32 func_L01_005DFB08(s32); s32 func_L15_005AA3B8(s32 a0) { return func_L01_005DFB08(a0); }
+func_L15_005AA3E0	extern void func_004AE2D8(s32, s32); void func_L15_005AA3E0(s32 a0, s32 a1) { func_004AE2D8(a0, a1); }
+func_L15_005AA448	extern void func_004AEC70(s32, s32); void func_L15_005AA448(s32 a0, s32 a1) { func_004AEC70(a0, a1); }
+func_L15_005AA470	extern void func_L01_005FB990(f32); void func_L15_005AA470(f32 a0) { func_L01_005FB990(a0); }
+func_L15_005AA490	extern void func_L01_005FB9C8(s32); void func_L15_005AA490(s32 a0) { func_L01_005FB9C8(a0); }
+func_L15_005AA4B8	extern void func_004A43F0(s32, s32); void func_L15_005AA4B8(s32 a0, s32 a1) { func_004A43F0(a0, a1); }
+func_L15_005AA4E0	extern void func_00499B20(s32, s32); void func_L15_005AA4E0(s32 a0, s32 a1) { func_00499B20(a0, a1); }
+func_L15_005AA508	extern void func_L00_00623AD0(s32); void func_L15_005AA508(s32 a0) { func_L00_00623AD0(a0); }
+func_L15_005AA528	extern void func_00499D28(s32, s32); void func_L15_005AA528(s32 a0, s32 a1) { func_00499D28(a0, a1); }
+func_L15_005AA548	extern void func_L00_00623D78(s32); void func_L15_005AA548(s32 a0) { func_L00_00623D78(a0); }
+func_L15_005AA568	extern void func_004B1D50(s32); void func_L15_005AA568(s32 a0) { func_004B1D50(a0); }
+func_L15_005AD2F0	extern void func_0049A4C8(void); void func_L15_005AD2F0(void) { func_0049A4C8(); }
+func_L15_005ADFA8	extern void func_004B6440(void); void func_L15_005ADFA8(void) { func_004B6440(); }
+func_L15_005AEF70	extern s32 func_004A1328(void); s32 func_L15_005AEF70(void) { return func_004A1328(); }
+func_L15_005AEF90	extern s32 func_L01_005E5B48(void); s32 func_L15_005AEF90(void) { return func_L01_005E5B48(); }
+func_L15_005B5328	extern void func_0049BE10(s32); void func_L15_005B5328(s32 a0) { func_0049BE10(a0); }
+func_L15_005B5C28	extern void func_0049BE10(s32); void func_L15_005B5C28(s32 a0) { func_0049BE10(a0); }
+func_L15_005C3C50	extern s32 func_L15_005C3CA8(void); s32 func_L15_005C3C50(void) { return func_L15_005C3CA8(); }
+func_L15_005C3CA8	#include "../game/004AF9F0.c" func_004B0880=func_L15_005C3CA8 func_00507C08=func_L15_0062E570
+func_L15_005CF000	#include "../game/004BAD50.c" func_004BBB50=func_L15_005CF000 func_00448990=func_L15_00519550
+func_L15_005DF310	extern void func_004CB6E8(void); void func_L15_005DF310(void) { func_004CB6E8(); }
+func_L15_005DFB58	#include "../game/004CB808.c" func_004CC6A8=func_L15_005DFB58 func_004CE490=func_L15_005E1940 D_30EAA0_=D_L15_00333620_
+func_L15_005E0558	extern s32 func_00506BB8(void); s32 func_L15_005E0558(void) { return func_00506BB8(); }
+func_L15_005E10F0	extern s32 func_004CDD68(s32); s32 func_L15_005E10F0(s32 a0) { return func_004CDD68(a0); }
+func_L15_005E1940	#include "../game/004CD5F0.c" func_004CE490=func_L15_005E1940 func_00462648=func_L15_00548B60
+func_L15_005E4CC8	extern void func_004D0ED8(s32, s32); void func_L15_005E4CC8(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L15_005E4CE8	extern void func_004D0ED8(s32, s32); void func_L15_005E4CE8(s32 a0, s32 a1) { func_004D0ED8(a0, a1); }
+func_L15_005E7728	extern s32 func_L10_00618408(s32); s32 func_L15_005E7728(s32 a0) { return func_L10_00618408(a0); }
+func_L15_005E77C0	extern void func_L00_00714A28(void); void func_L15_005E77C0(void) { func_L00_00714A28(); }
+func_L15_005F00D0	#include "../game/004DBB88.c" func_004DCA88=func_L15_005F00D0 func_004DDAE0=func_L15_005F1128 D_322FC8_=D_L15_00347B48_
+func_L15_005F1128	extern void func_0046DF48(void); void func_L15_005F1128(void) { func_0046DF48(); }
+func_L15_0060F2F8	extern void func_004EF730(s32, s32, f32, f32); void func_L15_0060F2F8(s32 a0, s32 a1, f32 a2, f32 a3) { func_004EF730(a0, a1, a2, a3); }
+func_L15_0060F318	extern void func_004EF730(s32, s32, f32, f32); void func_L15_0060F318(s32 a0, s32 a1, f32 a2, f32 a3) { func_004EF730(a0, a1, a2, a3); }
+func_L15_0061E0E8	extern void func_004FAB48(void); void func_L15_0061E0E8(void) { func_004FAB48(); }
+func_L15_00629338	extern void func_004493D8(void); void func_L15_00629338(void) { func_004493D8(); }
+func_L15_0062E570	extern s32 func_00505148(u32); s32 func_L15_0062E570(u32 a0) { return func_00505148(a0); }
+func_L15_00634CC8	extern void func_L15_00634CC8(s32); void func_L15_00634CC8(s32 a0) { func_L15_00634CC8(a0); }
+func_L15_00639520	extern void func_L00_006EFC78(void); void func_L15_00639520(void) { func_L00_006EFC78(); }
+func_L15_00686DB0	extern void func_00541150(s32); void func_L15_00686DB0(s32 a0) { func_00541150(a0); }
+func_L15_00686DD0	extern void func_005412B0(s32); void func_L15_00686DD0(s32 a0) { func_005412B0(a0); }
+func_L15_00694F60	extern s32 func_L00_007069A0(void); s32 func_L15_00694F60(void) { return func_L00_007069A0(); }
+func_L15_00694F80	extern s32 func_L00_007069A0(void); s32 func_L15_00694F80(void) { return func_L00_007069A0(); }
+func_L15_00695A58	extern s32 func_L00_006EFD70(s32, s32, s32, s32); s32 func_L15_00695A58(s32 a0, s32 a1, s32 a2, s32 a3) { return func_L00_006EFD70(a0, a1, a2, a3); }
+func_L15_00697980	extern void func_0046DF48(void); void func_L15_00697980(void) { func_0046DF48(); }
+func_L41_003BFB40	#include "../levels/shared/L05_004DFF88.c" func_L05_004E1B40=func_L41_003BFB40 func_L05_004E0F48=func_L41_003BF4B0
+func_L41_003D0350	extern u32 func_00512370(s32); u32 func_L41_003D0350(s32 a0) { return func_00512370(a0); }
+func_L41_003D7110	#include "../levels/shared/L00_0051A970.c" func_L00_0051AE70=func_L41_003D7110 func_L00_0051C6B8=func_L41_003D7088
+func_L41_003DFCA0	#include "../levels/shared/L00_006EBFC0.c" func_L00_006EFB80=func_L41_003DFCA0 func_0053DDA0=func_L01_006BA5F0
+func_L41_003E2A78	#include "../levels/shared/L01_0041F1A8.c" func_L01_0041FDB0=func_L41_003E2A78 func_L01_0041FDD0=func_L41_003E2A98
+func_L41_004425A0	extern f32 func_00474558(f32); f32 func_L41_004425A0(f32 a0) { return func_00474558(a0); }
+func_L41_004A2B78	#include "../levels/shared/L00_00732CC8.c" func_L00_007372D0=func_L41_004A2B78 func_L00_0071F2E0=func_L01_00523F98 func_L00_0071FCE8=func_L01_005244D0
+func_L41_004A5530	#include "../levels/shared/L00_00737730.c" func_L00_0073BDE8=func_L41_004A5530 func_L00_0071F2E0=func_L04_004DF028 func_L00_0071FCE8=func_L04_004DF7C8
+func_L41_004ABA68	extern void func_00445B08(void); void func_L41_004ABA68(void) { func_00445B08(); }
+func_L41_004ABA88	extern void func_00445BE0(void); void func_L41_004ABA88(void) { func_00445BE0(); }
+func_L41_004ABAA8	extern s32 func_00445C70(void); s32 func_L41_004ABAA8(void) { return func_00445C70(); }
+func_L41_004ABAC8	extern void func_L00_005AB038(void); void func_L41_004ABAC8(void) { func_L00_005AB038(); }
+func_L41_004C3748	extern void func_00459C48(void); void func_L41_004C3748(void) { func_00459C48(); }
+func_L41_004DC978	extern s32 func_00454C38(s32, s32, s32); s32 func_L41_004DC978(s32 a0, s32 a1, s32 a2) { return func_00454C38(a0, a1, a2); }
+func_L41_004DCA30	extern s32 func_00454F98(s32, s32, f32); s32 func_L41_004DCA30(s32 a0, s32 a1, f32 a2) { return func_00454F98(a0, a1, a2); }
+func_L41_004DCF68	extern void func_00454878(void); void func_L41_004DCF68(void) { func_00454878(); }
+func_L41_004E3DA8	extern void func_0045CE28(void); void func_L41_004E3DA8(void) { func_0045CE28(); }
+func_L41_004E4060	extern void func_0045CF60(s32); void func_L41_004E4060(s32 a0) { func_0045CF60(a0); }
+func_L41_004E40F8	#include "../game/0045C960.c" func_0045D158=func_L41_004E40F8 func_0045D0C0=func_L41_004E4060
+func_L41_004E9890	#include "../levels/shared/L00_00743550.c" func_L00_00747DA0=func_L41_004E9890 func_L00_0071F2E0=func_00461AF8 func_L00_0071FCE8=func_L00_005CE7F0
+func_L41_004EA518	#include "../game/00461E08.c" func_00462648=func_L41_004EA518 func_004621D0=func_L41_004EA0A0
+func_L41_00507700	extern s32 func_00454480(s32, s32, f32); s32 func_L41_00507700(s32 a0, s32 a1, f32 a2) { return func_00454480(a0, a1, a2); }
+func_L41_0050A548	extern void func_00477AD0(s32, s32); void func_L41_0050A548(s32 a0, s32 a1) { func_00477AD0(a0, a1); }
+func_L41_00517B08	extern void func_L41_00543F00(s32, s32, s32); void func_L41_00517B08(s32 a0, s32 a1, s32 a2) { func_L41_00543F00(a0, a1, a2); }
+func_L41_0051E228	extern f32 func_0046C940(s32); f32 func_L41_0051E228(s32 a0) { return func_0046C940(a0); }
+func_L41_00543C60	extern void func_00497D50(s32); void func_L41_00543C60(s32 a0) { func_00497D50(a0); }
+func_L41_00543C80	extern s32 func_00498468(u32); s32 func_L41_00543C80(u32 a0) { return func_00498468(a0); }
+func_L41_00543CA0	extern s32 func_L01_005DCBD0(u32); s32 func_L41_00543CA0(u32 a0) { return func_L01_005DCBD0(a0); }
+func_L41_00543CE0	extern void func_00498DD0(s32, s32); void func_L41_00543CE0(s32 a0, s32 a1) { func_00498DD0(a0, a1); }
+func_L41_00543D00	extern u8 func_00498E38(s32); u8 func_L41_00543D00(s32 a0) { return func_00498E38(a0); }
+func_L41_00543D20	extern s32 func_004985B0(s32); s32 func_L41_00543D20(s32 a0) { return func_004985B0(a0); }
+func_L41_00543D40	extern void func_00498BF0(s32, s32); void func_L41_00543D40(s32 a0, s32 a1) { func_00498BF0(a0, a1); }
+func_L41_00543D80	extern s32 func_L00_0062FBB0(u32, s32); s32 func_L41_00543D80(u32 a0, s32 a1) { return func_L00_0062FBB0(a0, a1); }
+func_L41_00543DA0	extern s32 func_L01_005EB1E0(s32, u32, s32); s32 func_L41_00543DA0(s32 a0, u32 a1, s32 a2) { return func_L01_005EB1E0(a0, a1, a2); }
+func_L41_00543DD0	#include "../levels/shared/L01_004C6030.c" func_L01_004C7F48=func_L41_00543DD0 func_00474368=func_004A5C70
+func_L41_00543DF0	#include "../game/00496CB0.c" func_00497908=func_L41_00543DF0 func_004978E8=func_L41_00543DD0
+func_L41_00543E78	extern s32 func_004A8A28(s32, s32); s32 func_L41_00543E78(s32 a0, s32 a1) { return func_004A8A28(a0, a1); }
+func_L41_00543E98	extern s32 func_004A8B40(s32, s32, s32); s32 func_L41_00543E98(s32 a0, s32 a1, s32 a2) { return func_004A8B40(a0, a1, a2); }
+func_L41_00543EB8	extern s32 func_L00_00718C18(void); s32 func_L41_00543EB8(void) { return func_L00_00718C18(); }
+func_L41_00543ED8	extern void func_004A8AB8(s32); void func_L41_00543ED8(s32 a0) { func_004A8AB8(a0); }
+func_L41_00543F00	extern void func_L00_00634C70(s32, s32, s32); void func_L41_00543F00(s32 a0, s32 a1, s32 a2) { func_L00_00634C70(a0, a1, a2); }
+func_L41_00543F20	extern void func_004ABDF8(s32, s32, s32, s32, s32, s32); void func_L41_00543F20(s32 a0, s32 a1, s32 a2, s32 a3, s32 a4, s32 a5) { func_004ABDF8(a0, a1, a2, a3, a4, a5); }
+func_L41_00543F48	extern s32 func_004ABBD8(s32, s32); s32 func_L41_00543F48(s32 a0, s32 a1) { return func_004ABBD8(a0, a1); }
+func_L41_00543F68	extern s32 func_004ABCE8(s32, s32); s32 func_L41_00543F68(s32 a0, s32 a1) { return func_004ABCE8(a0, a1); }
+func_L41_00543F88	extern s32 func_004ABEA0(s32); s32 func_L41_00543F88(s32 a0) { return func_004ABEA0(a0); }
+func_L41_00543FA8	extern s64 func_004ABF78(s32); s64 func_L41_00543FA8(s32 a0) { return func_004ABF78(a0); }
+func_L41_00543FC8	extern s32 func_004ABFC0(s32); s32 func_L41_00543FC8(s32 a0) { return func_004ABFC0(a0); }
+func_L41_00543FE8	extern void func_0049B3A8(s32, u32, s32); void func_L41_00543FE8(s32 a0, u32 a1, s32 a2) { func_0049B3A8(a0, a1, a2); }
+func_L41_00544008	extern s32 func_L01_005DFB08(s32); s32 func_L41_00544008(s32 a0) { return func_L01_005DFB08(a0); }
+func_L41_00544030	extern void func_004AE2D8(s32, s32); void func_L41_00544030(s32 a0, s32 a1) { func_004AE2D8(a0, a1); }
+func_L41_00544098	extern void func_004AEC70(s32, s32); void func_L41_00544098(s32 a0, s32 a1) { func_004AEC70(a0, a1); }
+func_L41_005440D8	extern void func_004A43F0(s32, s32); void func_L41_005440D8(s32 a0, s32 a1) { func_004A43F0(a0, a1); }
+func_L41_00544100	extern void func_00499B20(s32, s32); void func_L41_00544100(s32 a0, s32 a1) { func_00499B20(a0, a1); }
+func_L41_00544128	extern void func_L00_00623AD0(s32); void func_L41_00544128(s32 a0) { func_L00_00623AD0(a0); }
+func_L41_00544148	extern void func_00499D28(s32, s32); void func_L41_00544148(s32 a0, s32 a1) { func_00499D28(a0, a1); }
+func_L41_00544168	extern void func_L00_00623D78(s32); void func_L41_00544168(s32 a0) { func_L00_00623D78(a0); }
+func_L41_00544188	extern void func_004B1D50(s32); void func_L41_00544188(s32 a0) { func_004B1D50(a0); }
+func_L41_005441A8	extern void func_L41_0055ED30(s32, s32); void func_L41_005441A8(s32 a0, s32 a1) { func_L41_0055ED30(a0, a1); }
+func_L41_005441C8	extern void func_L41_0055EDC0(s32, s32, s32); void func_L41_005441C8(s32 a0, s32 a1, s32 a2) { func_L41_0055EDC0(a0, a1, a2); }
+func_L41_005441E8	extern void func_L41_0055EE78(s32, s32); void func_L41_005441E8(s32 a0, s32 a1) { func_L41_0055EE78(a0, a1); }
+func_L41_00544208	extern void func_L41_0055EF18(s32); void func_L41_00544208(s32 a0) { func_L41_0055EF18(a0); }
+func_L41_00544228	extern void func_L41_0055EFB0(s32, f32); void func_L41_00544228(s32 a0, f32 a1) { func_L41_0055EFB0(a0, a1); }
+func_L41_00547670	#include "../game/0049A368.c" func_0049B0A0=func_L41_00547670 func_00502520=func_L41_005C1E38
+func_L41_0054F428	#include "../game/004A1F88.c" func_004A2CC0=func_L41_0054F428 func_004A2AC0=func_L00_0062CA08 func_00502520=func_L41_005C1E38
+func_L41_00568E20	#include "../game/004BAD50.c" func_004BBB50=func_L41_00568E20 func_00448990=func_L41_004C3028
+func_L41_00579978	#include "../game/004CB808.c" func_004CC6A8=func_L41_00579978 func_004CE490=func_L41_0057B760 D_30EAA0_=D_L41_00315660_
+func_L41_0057B760	#include "../game/004CD5F0.c" func_004CE490=func_L41_0057B760 func_00462648=func_L41_004EA518
+func_L41_00581548	extern s32 func_L41_005C1E38(s32); s32 func_L41_00581548(s32 a0) { return func_L41_005C1E38(a0); }
+func_L41_005815E0	extern void func_L00_00714930(void); void func_L41_005815E0(void) { func_L00_00714930(); }
+func_L41_005C1E38	#include "../levels/shared/L00_004FF488.c" func_L00_004FF988=func_L41_005C1E38 func_L00_004FF9A8=func_00502518
+func_L41_005D2500	extern void func_L41_0061A5E8(void); void func_L41_005D2500(void) { func_L41_0061A5E8(); }
+func_L99_00461EF0	#include "../game/00461E08.c" func_00462648=func_L99_00461EF0 func_004621D0=func_L99_00461A78
+func_L99_004BB410	#include "../game/004BAD50.c" func_004BBB50=func_L99_004BB410 func_00448990=func_L99_00448238
+func_L99_004CBF68	#include "../game/004CB808.c" func_004CC6A8=func_L99_004CBF68 func_004CE490=func_L99_004CDD50 D_30EAA0_=D_L99_0030E820_
+func_L99_004CDD50	#include "../game/004CD5F0.c" func_004CE490=func_L99_004CDD50 func_00462648=func_L99_00461EF0
+func_L00_00590690	extern f32 func_L00_00590698(f32, f32); f32 func_L00_00590690(f32 a, f32 b) { return func_L00_00590698(a, b); }
+func_L00_00531840	#include "../game/003FDB60.c" func_003FDB60=func_L00_00531840 func_00403330=func_L00_00533820
+func_L00_00531930	#include "../game/003FDC50.c" func_003FDC50=func_L00_00531930 func_00403330=func_L00_00533820
+func_L00_00533700	#include "../game/00403210.c" func_00403210=func_L00_00533700 func_00403308=func_L00_005337F8
+func_L00_005CE430	#include "../game/00461080.c" func_004618C0=func_L00_005CE430 func_00460858=func_L00_005CD5E8
+func_L01_005787B0	#include "../game/00461080.c" func_004618C0=func_L01_005787B0 func_00460858=func_L00_007149A8
+func_L02_0052A8B0	#include "../game/00461080.c" func_004618C0=func_L02_0052A8B0 func_00460858=func_L00_006AED88
+func_L04_0052AAF8	#include "../game/00461080.c" func_004618C0=func_L04_0052AAF8 func_00460858=func_L00_006AE3B8
+func_L05_0054F1F0	#include "../game/00461080.c" func_004618C0=func_L05_0054F1F0 func_00460858=func_L00_006F9380
+func_L07_00513C98	#include "../game/00461080.c" func_004618C0=func_L07_00513C98 func_00460858=func_L00_0068B000
+func_L08_0052BB10	#include "../game/00461080.c" func_004618C0=func_L08_0052BB10 func_00460858=func_L00_006AEDA8
+func_L10_00536888	#include "../game/00461080.c" func_004618C0=func_L10_00536888 func_00460858=func_L00_006EE570
+func_L11_005235B8	#include "../game/00461080.c" func_004618C0=func_L11_005235B8 func_00460858=func_L00_006AE6E0
+func_L14_00535C90	#include "../game/00461080.c" func_004618C0=func_L14_00535C90 func_00460858=func_L00_006AEDB0
+func_L41_004E91A8	#include "../game/00461080.c" func_004618C0=func_L41_004E91A8 func_00460858=func_L00_006AE398

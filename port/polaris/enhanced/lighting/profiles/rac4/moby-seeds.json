@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "game": "rac4",
+  "classes": [
+    {"class": 501, "name": "nanotech_crate", "radius": 8},
+    {"class": 503, "name": "crate", "radius": 8},
+    {"class": 504, "name": "crate", "radius": 8},
+    {"class": 506, "name": "crate", "radius": 8},
+    {"class": 511, "name": "ammo_crate", "radius": 8}
+  ]
+}

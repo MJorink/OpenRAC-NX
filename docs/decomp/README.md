@@ -21,12 +21,12 @@ These come on top of [CONTRIBUTING.md](../../CONTRIBUTING.md).
 - **Matches are plain C.** In rac1/pal: no register pins, no inline assembly
   in a function, no artificial barriers, no `#define` in a candidate, no
   expression aliases, and the build never edits compiler output or gives one
-  function flags of its own ([BUILD_FIDELITY.md](../../games/rac1/decomp/docs/BUILD_FIDELITY.md)).
+  function flags of its own ([BUILD_FIDELITY.md](../../games/rac1/decomp/docs/build/build-fidelity.md)).
 - **Claim before you match** when several people work on rac1/pal at once:
-  `python3 tools/claims.py` ([AGENT_WORKFLOW.md](../../games/rac1/decomp/docs/AGENT_WORKFLOW.md)).
+  `python3 tools/claims.py` ([AGENT_WORKFLOW.md](../../games/rac1/decomp/docs/agents/agent-workflow.md)).
 - **Imports from a project's own repository** go through
   `tools/sources.py update`, are reviewed against the sourcing policy, and are
-  committed as `chore(import)` ([SOURCES.md](../SOURCES.md#updating-a-project)).
+  committed as `chore(import)` ([SOURCES.md](../SOURCES.md#bumping-a-pin)).
 
 ## Each game's documents
 
@@ -35,17 +35,17 @@ These come on top of [CONTRIBUTING.md](../../CONTRIBUTING.md).
 | Document | For |
 |---|---|
 | [README.md](../../games/rac1/decomp/README.md), [CONTRIBUTING.md](../../games/rac1/decomp/CONTRIBUTING.md), [LEGAL.md](../../games/rac1/decomp/LEGAL.md) | Setup and build, contributing, what the project contains |
-| [docs/WORKFLOW.md](../../games/rac1/decomp/docs/WORKFLOW.md) | From an `INCLUDE_ASM` stub to matched C, step by step |
-| [docs/LEVERS.md](../../games/rac1/decomp/docs/LEVERS.md), [docs/DECOMP_PROGRESS.md](../../games/rac1/decomp/docs/DECOMP_PROGRESS.md) | Matching levers; the knowledge base of solved questions and dead ends |
-| [docs/TOOLCHAIN.md](../../games/rac1/decomp/docs/TOOLCHAIN.md) | What builds the image and why (SN ProDG, flags, pipeline) |
-| [docs/OVERLAYS.md](../../games/rac1/decomp/docs/OVERLAYS.md) | The 19 level programs, variants, the US to PAL map |
-| [docs/ASSETS.md](../../games/rac1/decomp/docs/ASSETS.md) | Disc, WAD and level data formats, with evidence; what the editor reads |
-| [docs/NAMES.md](../../games/rac1/decomp/docs/NAMES.md), [docs/NONMATCHING.md](../../games/rac1/decomp/docs/NONMATCHING.md), [docs/ASM_CLASSIFICATION.md](../../games/rac1/decomp/docs/ASM_CLASSIFICATION.md) | Symbol names, near-miss staging, handwritten assembly |
-| [docs/AGENT_WORKFLOW.md](../../games/rac1/decomp/docs/AGENT_WORKFLOW.md), [docs/QUEUE.md](../../games/rac1/decomp/docs/QUEUE.md), [docs/WORKER.md](../../games/rac1/decomp/docs/WORKER.md), [docs/LONG_FUNCTIONS.md](../../games/rac1/decomp/docs/LONG_FUNCTIONS.md), [docs/LLM_DECOMP_INSTRUCTIONS.md](../../games/rac1/decomp/docs/LLM_DECOMP_INSTRUCTIONS.md) | AI agent waves, worker protocols, claims (the last in Czech) |
-| [docs/PERMUTER.md](../../games/rac1/decomp/docs/PERMUTER.md), [docs/CONTAINERS.md](../../games/rac1/decomp/docs/CONTAINERS.md) | decomp-permuter; the build and Ghidra containers |
-| [docs/SIBLING_DECOMPS.md](../../games/rac1/decomp/docs/SIBLING_DECOMPS.md) | The other projects and how to port from them |
-| [docs/DATAMINED_REVERSE_ENGINEERING.md](../../games/rac1/decomp/docs/DATAMINED_REVERSE_ENGINEERING.md) | A generated Ghidra datamining report |
-| [notes/](../../games/rac1/decomp/notes) | Dated investigation logs and per-function write-ups (60 files) |
+| [docs/WORKFLOW.md](../../games/rac1/decomp/docs/contributing/workflow.md) | From an `INCLUDE_ASM` stub to matched C, step by step |
+| [docs/LEVERS.md](../../games/rac1/decomp/docs/agents/levers.md), [docs/DECOMP_PROGRESS.md](../../games/rac1/decomp/docs/history/decomp-progress.md) | Matching levers; the knowledge base of solved questions and dead ends |
+| [docs/TOOLCHAIN.md](../../games/rac1/decomp/docs/build/toolchain.md) | What builds the image and why (SN ProDG, flags, pipeline) |
+| [docs/OVERLAYS.md](../../games/rac1/decomp/docs/build/overlays.md) | The 19 level programs, variants, the US to PAL map |
+| [docs/ASSETS.md](../../games/rac1/decomp/docs/game/assets.md) | Disc, WAD and level data formats, with evidence; what the editor reads |
+| [docs/NAMES.md](../../games/rac1/decomp/docs/contributing/names.md), [docs/NONMATCHING.md](../../games/rac1/decomp/docs/contributing/nonmatching.md), [docs/ASM_CLASSIFICATION.md](../../games/rac1/decomp/docs/game/asm-classification.md) | Symbol names, near-miss staging, handwritten assembly |
+| [docs/AGENT_WORKFLOW.md](../../games/rac1/decomp/docs/agents/agent-workflow.md), [docs/QUEUE.md](../../games/rac1/decomp/docs/agents/queue.md), [docs/WORKER.md](../../games/rac1/decomp/docs/agents/worker.md), [docs/LONG_FUNCTIONS.md](../../games/rac1/decomp/docs/agents/long-functions.md), [docs/LLM_DECOMP_INSTRUCTIONS.md](../../games/rac1/decomp/docs/agents/llm-decomp-instructions.md) | AI agent waves, worker protocols, claims (the last in Czech) |
+| [docs/PERMUTER.md](../../games/rac1/decomp/docs/agents/permuter.md), [docs/CONTAINERS.md](../../games/rac1/decomp/docs/build/containers.md) | decomp-permuter; the build and Ghidra containers |
+| [docs/SIBLING_DECOMPS.md](../../games/rac1/decomp/docs/agents/sibling-decomps.md) | The other projects and how to port from them |
+| [docs/DATAMINED_REVERSE_ENGINEERING.md](../../games/rac1/decomp/docs/game/datamined-reverse-engineering.md) | A generated Ghidra datamining report |
+| [notes/](../../games/rac1/decomp/docs/history/notes) | Dated investigation logs and per-function write-ups (60 files) |
 | [nonmatching/README.md](../../games/rac1/decomp/nonmatching/README.md) | Index of staged near misses (generated) |
 
 ### Ratchet & Clank, NTSC-U ([games/rac1/ntsc-decomp](../../games/rac1/ntsc-decomp))
@@ -101,9 +101,9 @@ These come on top of [CONTRIBUTING.md](../../CONTRIBUTING.md).
 |---|---|
 | [README.md](../../games/rac5/decomp/README.md), [CONTRIBUTING.md](../../games/rac5/decomp/CONTRIBUTING.md), [AGENTS.md](../../games/rac5/decomp/AGENTS.md) | The project, what is established, how to contribute and check work |
 | [LEGAL.md](../../games/rac5/decomp/LEGAL.md) | What may be committed, allowed sources |
-| [docs/ROADMAP.md](../../games/rac5/decomp/docs/ROADMAP.md) | The gates still open |
-| [docs/REL-FORMAT.md](../../games/rac5/decomp/docs/REL-FORMAT.md), [docs/BOOT-SYMBOLS.md](../../games/rac5/decomp/docs/BOOT-SYMBOLS.md) | The SNR2 level modules; the boot's named symbols |
-| [docs/BOOT-TRIAL-GATE.md](../../games/rac5/decomp/docs/BOOT-TRIAL-GATE.md), [docs/BOOT-MATCH-SCOPE.md](../../games/rac5/decomp/docs/BOOT-MATCH-SCOPE.md) | How a function is accepted, and what a boot match covers |
+| [docs/README.md](../../games/rac5/decomp/docs/README.md), [roadmap.md](../../games/rac5/decomp/docs/contributing/roadmap.md) | All its documents; what is still open |
+| [rel-format.md](../../games/rac5/decomp/docs/build/rel-format.md), [relocated-image.md](../../games/rac5/decomp/docs/build/relocated-image.md), [boot-symbols.md](../../games/rac5/decomp/docs/build/boot-symbols.md) | The SNR2 level modules and how they are loaded; the boot's named symbols |
+| [boot-trial-gate.md](../../games/rac5/decomp/docs/gates/boot-trial-gate.md), [boot-match-scope.md](../../games/rac5/decomp/docs/gates/boot-match-scope.md), [level-c-witness.md](../../games/rac5/decomp/docs/gates/level-c-witness.md) | How a function is accepted, and what a match covers |
 
 ### Ratchet & Clank: Secret Agent Clank ([games/rac6/decomp](../../games/rac6/decomp))
 

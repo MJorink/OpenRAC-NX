@@ -1,0 +1,218 @@
+# Tables of the translated C that seem to have room for two heroes only, in the campaign with three and four.
+# port/trespasser/translator/checks/coop_rows.py finds them and fails on one that has no row here, or a row whose place is gone. Read the
+# function before a row is added: a hero past the second gets his row through rac4_campaign.py and host/coop_store.c.
+# function	kind	table	reason
+func_0015A170	two	00172160	members of the settings, not rows by hero
+func_0015A8B0	two	00172160	members of the settings, not rows by hero
+func_0015D818	two	00172160	members of the settings, not rows by hero
+func_00161708	two	0021E058	a sound channel
+func_00163290	two	0021E0D8	a sound channel
+func_0043A518	two	0022B4D0	the camera's places, not a hero's
+func_0043AD00	two	00229DD0	the four views
+func_0043B648	two	00229E40	the four views
+func_0043B698	two	00229F30	the four views
+func_0043D160	two	00229CE0	the four views
+func_0043D250	two	00229CE0	the four views
+func_0044D818	two	003D7A80	a picture's kind
+func_00453FA8	two	0021DEB8	fonts
+func_00454350	two	0021DEB8	fonts
+func_00454350	two	003D7BC0	fonts
+func_00454350	two	003D7C80	fonts
+func_00468D90	two	00171948	a saved game's place on the card
+func_00473428	two	0026FF38	sums of an effect, by their own number
+func_0047B110/game_corners	two	003D0030	corners of a box
+func_00498DB0	two	002F3408	the list of pictures being read
+func_0049C808	two	003071A8	four pages of 0x200 from 003070D8 on
+func_0049C988	two	00306FFC	the page all heroes share (4); the heroes have rows of 0x200
+func_0049C988	two	003071A8	four pages of 0x200 from 003070D8 on
+func_0049CFE8	two	00306FFC	the page all heroes share (4); the heroes have rows of 0x200
+func_0049CFE8	two	003071A8	four pages of 0x200 from 003070D8 on
+func_0049D1E8	two	00306FFC	the page all heroes share (4); the heroes have rows of 0x200
+func_0049D1E8	two	003071A8	four pages of 0x200 from 003070D8 on
+func_0049D238	two	00306FFC	the page all heroes share (4); the heroes have rows of 0x200
+func_0049D238	two	003071A8	four pages of 0x200 from 003070D8 on
+func_0049D9D8	two	003072A8	four pages of 0x200 from 003070D8 on
+func_0049DB18	two	003072A8	four pages of 0x200 from 003070D8 on
+func_0049DE38	two	003072A8	four pages of 0x200 from 003070D8 on
+func_0049DFA8	two	003072A8	four pages of 0x200 from 003070D8 on
+func_0049DFF8	two	003072A8	four pages of 0x200 from 003070D8 on
+func_0049E140	two	00307220	four pages of 0x200 from 003070D8 on
+func_0049E2B8	two	00307220	four pages of 0x200 from 003070D8 on
+func_0049E3E8	two	00307220	four pages of 0x200 from 003070D8 on
+func_0049E478	two	00307220	four pages of 0x200 from 003070D8 on
+func_0049E618	two	00307220	four pages of 0x200 from 003070D8 on
+func_0049E6B8	two	00307220	four pages of 0x200 from 003070D8 on
+func_0049E790	two	00307220	four pages of 0x200 from 003070D8 on
+func_0049EF30	two	00307220	four pages of 0x200 from 003070D8 on
+func_0049EFE0	two	00307220	four pages of 0x200 from 003070D8 on
+func_0049F010	two	00307220	four pages of 0x200 from 003070D8 on
+func_0049F2F0	two	00307254	four pages of 0x200 from 003070D8 on
+func_0049F478	two	00307254	four pages of 0x200 from 003070D8 on
+func_0049F4F8	two	00307254	four pages of 0x200 from 003070D8 on
+func_0049F660	two	00307254	four pages of 0x200 from 003070D8 on
+func_0049F758	two	00307254	four pages of 0x200 from 003070D8 on
+func_0049F828	two	00307254	four pages of 0x200 from 003070D8 on
+func_0049F928	two	00307254	four pages of 0x200 from 003070D8 on
+func_0049F9F0	two	00307254	four pages of 0x200 from 003070D8 on
+func_0049FA38	two	00307254	four pages of 0x200 from 003070D8 on
+func_0049FAE0	two	00307254	four pages of 0x200 from 003070D8 on
+func_0049FB78	two	00307254	four pages of 0x200 from 003070D8 on
+func_0049FBF0	two	00307254	four pages of 0x200 from 003070D8 on
+func_004A0040__game	two	00307254	four pages of 0x200 from 003070D8 on
+func_004A0198	two	00307254	four pages of 0x200 from 003070D8 on
+func_004A01D8	two	00307254	four pages of 0x200 from 003070D8 on
+func_004A01F0	two	00307254	four pages of 0x200 from 003070D8 on
+func_004A0208	two	00307254	four pages of 0x200 from 003070D8 on
+func_004AB8E8	two	0022A010	the four views
+func_004B8908	two	003D9370	a row of the menu
+func_004B9208	two	002217B8	a page over the whole screen: the campaign opens it as page 0
+func_004B9240	two	002217B8	a page over the whole screen: the campaign opens it as page 0
+func_004B93B0/game_menu_context	two	002217B8	a page over the whole screen: the campaign opens it as page 0
+func_004B93B0/game_menu_context__in_func_004B9330_0	two	002217B8	a page over the whole screen: the campaign opens it as page 0
+func_004B93B0/game_menu_context__in_func_004B93B0_0	two	002217B8	a page over the whole screen: the campaign opens it as page 0
+func_004B9440	two	002217B8	a page over the whole screen: the campaign opens it as page 0
+func_004BB018	two	0030A6F0	a page over the whole screen: the campaign opens it as page 0
+func_004BB150	two	0030A6F0	a page over the whole screen: the campaign opens it as page 0
+func_004BB300	two	0030A6F0	a page over the whole screen: the campaign opens it as page 0
+func_004BB7B8	two	0030A6F0	a page over the whole screen: the campaign opens it as page 0
+func_004BB958	two	0030A6F0	a page over the whole screen: the campaign opens it as page 0
+func_004BB9E8	two	0030A6F0	a page over the whole screen: the campaign opens it as page 0
+func_004BBAE8	two	0030A6F0	a page over the whole screen: the campaign opens it as page 0
+func_004BBC50	two	0030A6F0	a page over the whole screen: the campaign opens it as page 0
+func_004BC5A0	two	0030A6F0	a page over the whole screen: the campaign opens it as page 0
+func_004BCA10	two	0030A6F0	a page over the whole screen: the campaign opens it as page 0
+func_004BCAE0	two	0030A6F0	a page over the whole screen: the campaign opens it as page 0
+func_004BCB90	two	0030A6F0	a page over the whole screen: the campaign opens it as page 0
+func_004BCE28	two	0030A6F0	a page over the whole screen: the campaign opens it as page 0
+func_004BD128	two	0030A6F0	a page over the whole screen: the campaign opens it as page 0
+func_004BD408	two	0030A6F0	a page over the whole screen: the campaign opens it as page 0
+func_004BD5B8	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004BD6F0	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004BD780	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004BDA08	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004BDD10	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004BE3A0	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004BE878	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004BF3A8	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004BF4F0	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004BF658	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004BF718	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004BF7D8	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004BF8E0	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004BFB88	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004BFC30	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004C04F8	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004C1068	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004C1268	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004C1360	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004C13F8	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004C1498	two	0030B358	a page over the whole screen: the campaign opens it as page 0
+func_004C1640	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C1E98	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C1FA8	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C21A0	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C21E8	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C2490	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C2558	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C2610	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C2750	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C29A0	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C2BE0	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C2DE8	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C2F78	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C2FF8	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C30B8	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C31A8	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C3250	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C3310	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C33D0	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C34D8	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C37A0	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C3820	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C38E8	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C3988	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C3A08	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C3B20	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C3B88	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C3C38	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C3CE0	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C3E48	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C3EF8	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C4018	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C40C8	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C4208	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C44E8	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C4698	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C4828	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C5620	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C57C0	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C5910	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C59A0	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C5B78	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C5BE8	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C5FC8	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C61B8	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C61B8/game_refresh	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C67D8	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C6868	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C6970	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C6AE0	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C6BA0	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C6CC0	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C6DD0	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C7168	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C76A8	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C7828	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C8118	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C81B0	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C8258	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004DBB88	two	00322FC8	a page over the whole screen: the campaign opens it as page 0
+func_004DBBC8	two	00322FC8	a page over the whole screen: the campaign opens it as page 0
+func_004DBC90	two	00322FC8	a page over the whole screen: the campaign opens it as page 0
+func_004DBCE8	two	00322FC8	a page over the whole screen: the campaign opens it as page 0
+func_004DBEC0	two	00322FC8	a page over the whole screen: the campaign opens it as page 0
+func_004DC200	two	00322FC8	a page over the whole screen: the campaign opens it as page 0
+func_004DC570	two	00322FC8	a page over the whole screen: the campaign opens it as page 0
+func_004DC5F8	two	00322FC8	a page over the whole screen: the campaign opens it as page 0
+func_004DC7D8	two	00322FC8	a page over the whole screen: the campaign opens it as page 0
+func_004DC8B0	two	00322FC8	a page over the whole screen: the campaign opens it as page 0
+func_004DC9A8	two	00322FC8	a page over the whole screen: the campaign opens it as page 0
+func_004DCAE0	two	00322FC8	a page over the whole screen: the campaign opens it as page 0
+func_004FF940	two	00329CE0	five pages
+func_005162C8	two	00339500	Juggernaut only, a mode of online play
+func_00541B68	two	00339500	Juggernaut only, a mode of online play
+func_00542168	two	00172160	members of the settings, not rows by hero
+func_00544548	two	00172160	members of the settings, not rows by hero
+func_01ED94C8	two	001B7908	two kinds of a net slot, and it asks for no third
+func_L00_005AECE8	two	00222190	four floats, one a view, which other code names one by one
+func_L00_006268E8	two	0030D020	four pages of 0x200 from 003070D8 on
+func_L00_00626918	two	0030D020	four pages of 0x200 from 003070D8 on
+func_L00_0062D088	twin	0030DD68	four rows from the disc on
+func_L00_0067C578	twin	003324E0	another list, not rows by hero
+func_L00_0068B628	two	002230B0	the two layers of the menu's bar
+func_L00_0068B628	two	00336570	the two layers of the menu's bar
+func_L00_0068B628	two	00336588	the two layers of the menu's bar
+func_L00_0068B9B0	two	00336050	the two layers of the menu's bar
+func_L00_0068BD20	two	00223108	the two layers of the menu's bar
+func_L00_0068BD20/game_draw_part	two	00223098	the two layers of the menu's bar
+func_L00_006EAC00/game_init_player	two	00220690	the game makes only the first two heroes here; the port the others (coop_heroes.c)
+func_L00_006EAC00/game_init_player__in_func_L00_006EAC00_0	two	00220690	the game makes only the first two heroes here; the port the others (coop_heroes.c)
+func_L01_0045AD58	two	003A6BE0	corners of a box
+func_L01_004BC818/game_is_open	two	001F87F0	20 worlds
+func_L01_0051D538	two	0022CA80	the four views
+func_L01_0051D7F0	two	0022CA80	the four views
+func_L01_005213D8/game_player_at	two	002303D0	the four views
+func_L01_005E6C68	twin	0032FFA8	four rows from the disc on
+func_L01_00636D50	twin	00354720	64 rows
+func_L01_00636E18	twin	00354720	64 rows
+func_L02_005CDE70	two	00347B88	a page over the whole screen: the campaign opens it as page 0
+func_L04_005BD680	two	003335E0	four rows from the disc on
+func_L04_005CDB98	two	00347B08	a page over the whole screen: the campaign opens it as page 0
+func_L06_005B5B60	two	00333520	four rows from the disc on
+func_L06_005C6078	two	00347A48	a page over the whole screen: the campaign opens it as page 0
+func_L07_005A8DF8	two	003334A0	four rows from the disc on
+func_L07_005B9310	two	003479C8	a page over the whole screen: the campaign opens it as page 0
+func_L08_005D0618	two	00347A48	a page over the whole screen: the campaign opens it as page 0
+func_L11_005B7A98	two	003335A0	four rows from the disc on
+func_L14_005CB0A8	two	003336E0	four rows from the disc on
+func_L15_005EB890	two	00347B48	a page over the whole screen: the campaign opens it as page 0

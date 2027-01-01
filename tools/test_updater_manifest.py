@@ -18,10 +18,6 @@ class TestUpdaterManifest(unittest.TestCase):
             with open(linux_sig, "w", encoding="utf-8") as f:
                 f.write("mock_linux_sig\n")
 
-            linux_arm_sig = os.path.join(tmpdir, "OpenRAC Launcher_0.5.0_aarch64.AppImage.tar.gz.sig")
-            with open(linux_arm_sig, "w", encoding="utf-8") as f:
-                f.write("mock_linux_arm_sig\n")
-
             apk_sig = os.path.join(tmpdir, "OpenRAC.Launcher_0.5.0_android-arm64.apk.sig")
             with open(apk_sig, "w", encoding="utf-8") as f:
                 f.write("mock_apk_sig\n")
@@ -34,12 +30,29 @@ class TestUpdaterManifest(unittest.TestCase):
             self.assertIn("linux-x86_64-appimage", manifest["platforms"])
             self.assertEqual(manifest["platforms"]["linux-x86_64-appimage"]["signature"], "mock_linux_sig")
             self.assertTrue("OpenRAC.Launcher" in manifest["platforms"]["linux-x86_64-appimage"]["url"])
-            self.assertIn("linux-aarch64-appimage", manifest["platforms"])
-            self.assertEqual(manifest["platforms"]["linux-aarch64-appimage"]["signature"], "mock_linux_arm_sig")
-            self.assertTrue("OpenRAC.Launcher" in manifest["platforms"]["linux-aarch64-appimage"]["url"])
             self.assertEqual(manifest["platforms"]["android-aarch64"]["signature"], "mock_apk_sig")
             self.assertTrue(manifest["platforms"]["android-aarch64"]["url"].endswith("_android-arm64.apk"))
             self.assertNotIn("darwin-aarch64-app", manifest["platforms"])
+
+    def test_linux_installers_keep_their_processor(self):
+        names = {"x86_64": ("OpenRAC.Launcher_1.2.1_amd64.AppImage", "OpenRAC.Launcher_1.2.1_amd64.deb",
+                            "OpenRAC.Launcher-1.2.1-7.x86_64.rpm"),
+                 "aarch64": ("OpenRAC.Launcher_1.2.1_aarch64.AppImage", "OpenRAC.Launcher_1.2.1_arm64.deb",
+                             "OpenRAC.Launcher-1.2.1-7.aarch64.rpm")}
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for name in names["x86_64"] + names["aarch64"]:
+                with open(os.path.join(tmpdir, name + ".sig"), "w", encoding="utf-8") as f:
+                    f.write(name)
+            platforms = generate_manifest(tmpdir, "launcher-v1.2.1")["platforms"]
+        self.assertEqual({key: entry["signature"] for key, entry in platforms.items()},
+                         {f"linux-{arch}-{kind}": name for arch, files in names.items()
+                          for kind, name in zip(("appimage", "deb", "rpm"), files)})
+
+    def test_a_dev_build_names_its_commit(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self.assertNotIn("commit", generate_manifest(tmpdir, "launcher-v0.5.0"))
+            manifest = generate_manifest(tmpdir, "launcher-dev-0.5.1-dev.7", version="0.5.1-dev.7", commit="ab12cd3ef")
+            self.assertEqual(manifest["commit"], "ab12cd3ef")
 
 
 if __name__ == "__main__":
@@ -53,7 +66,7 @@ class TestDevelopmentManifest(unittest.TestCase):
                       encoding="utf-8") as f:
                 f.write("sig\n")
             manifest = generate_manifest(tmpdir, "launcher-dev-feature-x", repo="someone/OpenRAC",
-                                         version="0.5.0-dev.42")
+                                         version="0.5.0-dev.42", server="https://github.com")
             self.assertEqual(manifest["version"], "0.5.0-dev.42")
             self.assertEqual(manifest["platforms"]["android-aarch64"]["url"],
                              "https://github.com/someone/OpenRAC/releases/download/launcher-dev-feature-x/"

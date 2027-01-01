@@ -11,7 +11,7 @@ imported from where they live today (sdk/tools, and what tools/ keeps: openrac.c
 fcheck_gate.fcheck_commit); once their callers have moved and a copy is gone, its comparison
 goes with it, as the copies in tools/, port/tools, the probe tools and the editor's disc reader
 already went (hostgen's readers keep their characterisation in
-port/tools/hostgen/test_tables.py; the editor's reader, now on iso9660, keeps its stricter
+port/trespasser/tests/test_tables.py; the editor's reader, now on iso9660, keeps its stricter
 checks' tests in extractor/test_disc.py).
 """
 import contextlib
@@ -28,7 +28,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from openrac_common import background, digest, files, games, iso9660, paths, proc, tables
+from openrac_common import background, digest, files, games, iso9660, paths, proc, resources, tables
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -206,8 +206,8 @@ class PathsTests(TempDir):
 # the editor imports nothing of tools/ but the package, and its port.py keeps its name beside
 # tools/port.py because a script's own folder comes before tools/ on the path
 # (test_the_editor_runs_from_the_launchers_bundled_copy).
-BOOTSTRAPPED = ("port/tools", "port/enhanced/tools/baker", "extractor")
-NAMES_CHECKED = ("port/tools", "port/enhanced/tools/baker")
+BOOTSTRAPPED = ("port/tools", "port/polaris/enhanced/tools/baker", "extractor")
+NAMES_CHECKED = ("port/tools", "port/polaris/enhanced/tools/baker")
 
 
 class BootstrapTests(TempDir):
@@ -222,7 +222,7 @@ class BootstrapTests(TempDir):
         (top / marker).write_text("")
         shutil.copytree(ROOT / paths.PACKAGE_DIR, top / paths.PACKAGE_DIR,
                         ignore=shutil.ignore_patterns("__pycache__"))
-        script = top / "port/enhanced/tools/baker/probe.py"
+        script = top / "port/polaris/enhanced/tools/baker/probe.py"
         script.parent.mkdir(parents=True)
         script.write_text("import sys\nfrom pathlib import Path\n" + paths.BOOTSTRAP + "\n"
                           "from openrac_common import paths\n"
@@ -230,7 +230,7 @@ class BootstrapTests(TempDir):
         return top
 
     def run_script(self, top: Path) -> list[Path]:
-        done = subprocess.run([sys.executable, "-E", str(top / "port/enhanced/tools/baker/probe.py")],
+        done = subprocess.run([sys.executable, "-E", str(top / "port/polaris/enhanced/tools/baker/probe.py")],
                               cwd=self.dir, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
         return [Path(line) for line in done.stdout.splitlines()]
@@ -321,6 +321,28 @@ class GamesTests(TempDir):
         self.assertEqual([(g["id"], name) for g, name, _v in games.versions(self.dir)],
                          [("rac8", "pal"), ("rac8", "ntsc"), ("rac9", "ntsc")])
 
+    def test_shipped_lists_the_versions_a_system_carries(self):
+        eight, nine = json.loads(json.dumps(RAC8)), json.loads(json.dumps(RAC9))
+        eight["versions"]["ntsc"]["ship"] = ["windows", "linux"]
+        nine["versions"]["ntsc"]["ship"] = ["windows", "android"]
+        for game in (eight, nine):
+            self.write(f"games/{game['id']}/game.json", json.dumps(game))
+        self.assertEqual(games.shipped("windows", self.dir), ["rac8-ntsc", "rac9-ntsc"])
+        self.assertEqual(games.shipped("android", self.dir), ["rac9-ntsc"])
+        self.assertEqual(games.shipped(None, self.dir), ["rac8-ntsc", "rac9-ntsc"])
+        with self.assertRaises(ValueError):
+            games.shipped("ios", self.dir)
+        # A version that is not ready ships nothing; the game's others do.
+        nine["versions"]["ntsc"]["unready"] = "It is being checked."
+        self.write("games/rac9/game.json", json.dumps(nine))
+        self.assertEqual(games.shipped(None, self.dir), ["rac8-ntsc"])
+        del nine["versions"]["ntsc"]["unready"]
+        # A game that is not ready ships nothing, whatever its versions' lists say.
+        nine["unready"] = "Its port does not start yet."
+        self.write("games/rac9/game.json", json.dumps(nine))
+        self.assertEqual(games.shipped(None, self.dir), ["rac8-ntsc"])
+        self.assertEqual(games.shipped("android", self.dir), [])
+
     def test_version_dir_takes_dir_or_the_default(self):
         self.assertEqual(games.version_dir(RAC8, "pal"), "games/rac8")
         self.assertEqual(games.version_dir(RAC8, "ntsc"), "games/rac8/ntsc")
@@ -385,7 +407,7 @@ LIBRARY_API = (
     "memcpy\tlibc\tvoid *memcpy(void *, const void *, size_t)\n"
     "lonely\n"
 )
-# no_c.tsv's columns (port/tools/hostgen/no_c.py, COLUMNS).
+# no_c.tsv's columns (port/trespasser/translator/checks/no_c.py, COLUMNS).
 NO_C_COLUMNS = ["name", "class", "kind", "c", "reachable", "evidence"]
 NO_C = (
     "# a comment\n"
@@ -853,6 +875,96 @@ class BackgroundTests(unittest.TestCase):
                 lowered, _, nice = self.lower("linux", wanted)
                 self.assertTrue(lowered)
                 nice.assert_called_once_with(10)
+
+
+class ResourcesTests(TempDir):
+    """resources.py on made-up /proc and /sys trees: a container's limit, no limit, CPU quotas,
+    and the job counts a small and a big machine get."""
+
+    MEMINFO = "MemTotal:       65536000 kB\nMemAvailable:   61440000 kB\n"
+
+    def env(self, **values):
+        env = {k: v for k, v in os.environ.items() if k not in ("OPENRAC_BUILD_MEMORY_MB", "OPENRAC_BUILD_JOBS")}
+        env.update(values)
+        return mock.patch.dict(os.environ, env, clear=True)
+
+    def linux(self):
+        return mock.patch.object(resources.sys, "platform", "linux")
+
+    def test_cgroup_v2_limit_wins_over_the_hosts_memory(self):
+        self.write("proc/meminfo", self.MEMINFO)  # the host: 60 GB free
+        self.write("proc/self/cgroup", "0::/crow/step\n")
+        self.write("sys/fs/cgroup/crow/step/memory.max", str(16 << 30))
+        self.write("sys/fs/cgroup/crow/step/memory.current", str(5 << 30))
+        self.write("sys/fs/cgroup/crow/step/memory.stat", f"anon 1\ninactive_file {1 << 30}\n")
+        with self.env(), self.linux():
+            self.assertEqual(resources.memory_mb(self.dir), 12 << 10)
+
+    def test_no_limit_uses_mem_available(self):
+        self.write("proc/meminfo", self.MEMINFO)
+        self.write("proc/self/cgroup", "0::/\n")
+        self.write("sys/fs/cgroup/memory.max", "max")
+        self.write("sys/fs/cgroup/memory.current", "123")
+        with self.env(), self.linux():
+            self.assertEqual(resources.memory_mb(self.dir), 60000)
+
+    def test_cgroup_v1_inside_a_container(self):
+        self.write("proc/meminfo", self.MEMINFO)
+        self.write("proc/self/cgroup", "4:memory:/docker/abc\n3:cpu,cpuacct:/docker/abc\n")
+        self.write("sys/fs/cgroup/memory/memory.limit_in_bytes", str(8 << 30))
+        self.write("sys/fs/cgroup/memory/memory.usage_in_bytes", str(2 << 30))
+        self.write("sys/fs/cgroup/memory/memory.stat", "total_inactive_file 0\n")
+        with self.env(), self.linux():
+            self.assertEqual(resources.memory_mb(self.dir), 6 << 10)
+        # v1 with no limit shows a number near 2^63.
+        self.write("sys/fs/cgroup/memory/memory.limit_in_bytes", "9223372036854771712")
+        with self.env(), self.linux():
+            self.assertEqual(resources.memory_mb(self.dir), 60000)
+
+    def test_the_variable_caps_the_memory(self):
+        self.write("proc/meminfo", self.MEMINFO)
+        with self.env(OPENRAC_BUILD_MEMORY_MB="20000"), self.linux():
+            self.assertEqual(resources.memory_mb(self.dir), 20000)
+
+    def test_cpu_quota(self):
+        self.write("sys/fs/cgroup/cpu.max", "400000 100000")
+        self.assertEqual(resources.cgroup_cpus(self.dir), 4)
+        self.write("sys/fs/cgroup/cpu.max", "max 100000")
+        self.assertIsNone(resources.cgroup_cpus(self.dir))
+        (self.dir / "sys/fs/cgroup/cpu.max").unlink()
+        self.write("sys/fs/cgroup/cpu/cpu.cfs_quota_us", "250000")
+        self.write("sys/fs/cgroup/cpu/cpu.cfs_period_us", "100000")
+        self.assertEqual(resources.cgroup_cpus(self.dir), 3)
+        self.write("sys/fs/cgroup/cpu/cpu.cfs_quota_us", "-1")
+        self.assertIsNone(resources.cgroup_cpus(self.dir))
+
+    def test_plans_fit_the_memory(self):
+        with self.env():
+            # The PC that ran out: 32 GB, 32 threads.
+            plan = resources.plan(memory=31000, cpus=32)
+            workers = resources.hostgen_workers(plan.hostgen, plan.compile * 512, memory=31000, cpus=32)
+            worst = (plan.hostgen * (resources.HOSTGEN_MAIN_MB + workers * resources.HOSTGEN_WORKER_MB)
+                     + plan.compile * 320)
+            self.assertLessEqual(worst, 31000 - resources.RESERVE_MB)
+            self.assertGreaterEqual(plan.hostgen * workers, 8)
+            # A 4-thread, 16 GB box keeps every thread busy.
+            plan = resources.plan(memory=15000, cpus=4)
+            self.assertEqual(plan.compile, 4)
+            self.assertEqual(resources.hostgen_workers(plan.hostgen, 4 * 512, memory=15000, cpus=4), 4)
+            # 4 GB: one of each, never zero.
+            small = resources.plan(memory=4000, cpus=8)
+            self.assertEqual((small.hostgen, small.compile, small.link), (1, 1, 1))
+            self.assertGreaterEqual(small.lto, 1)
+            self.assertEqual(resources.hostgen_workers(1, 0, memory=1000, cpus=8), 1)
+            # A disc's translation needs 12 GB a run.
+            self.assertEqual(resources.plan(memory=60000, cpus=16, disc=True).hostgen, 2)
+        with self.env(OPENRAC_BUILD_JOBS="2"):
+            self.assertEqual(resources.plan(memory=64000, cpus=32).compile, 2)
+
+    def test_plan_command(self):
+        out = subprocess.run([sys.executable, str(ROOT / "tools/openrac_common/resources.py"), "plan"],
+                             capture_output=True, text=True, check=True).stdout
+        self.assertRegex(out, r"^hostgen=\d+ compile=\d+ link=\d+ lto=\d+ memory=\d+ cpus=\d+$")
 
 
 if __name__ == "__main__":

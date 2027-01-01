@@ -3,23 +3,25 @@
  *
  * The memory card library (game/common/lib/mc.c) on a scratch card folder, with no game: a save the
  * game writes is on disk when the write returns, so a program killed before it closes the file
- * (a crash, a kill, a closed window) still leaves it; and the save folder's listing holds only the
- * card's own files, not what file browsers leave in it, which Going Commando counts. */
+ * (a crash, a kill, a closed window) still leaves it; the save folder's listing holds only the
+ * card's own files, not what file browsers leave in it, which Going Commando counts; and the answers
+ * only a game that asks for them gets (openrac_game_mc_strict) are the console's. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
 #include <sys/stat.h>
 
 #if !defined(_WIN32)
-#include <unistd.h>
-
 #include <sys/wait.h>
+#include <unistd.h>
 #endif
 
 #include "openrac/game_host.h"
 #include "openrac/game_lib.h"
+
+/* The host's own date (cdvd.c has it in the game). */
+int (*openrac_lib_clock)(struct tm* out);
 
 #define CHECK(condition)                                                                           \
     do {                                                                                           \
@@ -32,6 +34,7 @@
 /* The game's memory: a small fixture at guest addresses 0 up. */
 static uint8_t memory[0x10000];
 
+/* Returns the host pointer of the game address `address`, inside the fixture. */
 static void* test_guest(gaddr address) {
     CHECK(address < sizeof memory);
     return memory + address;
@@ -47,14 +50,17 @@ static void* test_guest(gaddr address) {
 #define remove_dir(p) rmdir(p)
 #endif
 
+/* The host's settings the library reads: the scratch card folder set by main, and the rest
+ * left empty, with no mods, callbacks or play host. */
 const char* openrac_game_card_dir;
 const char* openrac_game_loaded_mods;
 void (*openrac_game_save_written)(const char* path, int players);
 void (*openrac_game_save_read)(const char* path, int slot);
 const openrac_game_play* openrac_game_play_host;
 int openrac_game_no_card;
-int openrac_game_active_destination = -1;  // the campaign, not an added planet
+int openrac_game_active_destination = -1; /* the campaign, not an added planet */
 
+/* Where the fixture keeps the file name, the command and its result, the listing and the data. */
 enum {
     NAME = 0x100,
     CMD = 0x200,
@@ -70,39 +76,166 @@ static int result(int expected_cmd) {
     return GREF(int, RESULT);
 }
 
+/* Puts `text` at NAME for a command to read; returns its address. */
 static gaddr name(const char* text) {
     snprintf((char*)G(NAME), 0x100, "%s", text);
     return NAME;
 }
 
+/* Opens `path` on the card, writes `size` bytes of `bytes`, and closes it when `close`. */
 static void write_file(const char* path, const uint8_t* bytes, int size, int close) {
     CHECK(openrac_lib_sceMcOpen(0, 0, name(path), 0x203) == 0);
     const int fd = result(MC_OPEN);
+
     CHECK(fd >= 0);
     memcpy(G(DATA), bytes, (size_t)size);
     CHECK(openrac_lib_sceMcWrite(fd, DATA, size) == 0);
     CHECK(result(MC_WRITE) == size);
+
+    /* A writer that is killed never closes. */
     if (close) {
         CHECK(openrac_lib_sceMcClose(fd) == 0);
         CHECK(result(MC_CLOSE) == 0);
     }
 }
 
+/* Returns the size of the host file `path`, or -1 when it is not there. */
 static long file_size(const char* path) {
     struct stat st;
     return stat(path, &st) == 0 ? (long)st.st_size : -1;
+}
+
+/* Checks the save folder's listing past the clutter beside it, and a save whose writer is
+ * killed. */
+/* A name that leaves the card opens, makes and deletes nothing. `escaped` is where the climb would
+ * have led. */
+static void check_names_stay_on_card(const char* escaped) {
+    static const char* const names[] = {
+        "/../escaped.bin",
+        "../escaped.bin",
+        "/BASCUS-97268RATCHET/../../escaped.bin",
+        "/BASCUS-97268RATCHET/.. /../escaped.bin",
+        "/..\\escaped.bin",
+        "/C:escaped.bin",
+        "/a\nb",
+    };
+
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+        CHECK(openrac_lib_sceMcOpen(0, 0, name(names[i]), 0x203) == 0);
+        CHECK(result(MC_OPEN) < 0);
+        CHECK(openrac_lib_sceMcMkdir(0, 0, name(names[i])) == 0);
+        CHECK(result(MC_MKDIR) < 0);
+        CHECK(openrac_lib_sceMcDelete(0, 0, name(names[i])) == 0);
+        CHECK(result(MC_DELETE) < 0);
+    }
+
+    CHECK(file_size(escaped) == -1);
+}
+
+/* How many more names the card folder `folder` takes before it needs another cluster. */
+static int free_entries(const char* folder) {
+    CHECK(openrac_lib_sceMcGetEntSpace(0, 0, name(folder)) == 0);
+    return result(MC_GET_ENT_SPACE);
+}
+
+/* What the listing of `spec` answers. */
+static int listed_names(const char* spec) {
+    CHECK(openrac_lib_sceMcGetDir(0, 0, name(spec), 0, 11, TABLE) == 0);
+    return result(MC_GET_DIR);
+}
+
+/* A port without a card answers below -10, and the card that comes after it is another one. */
+static void check_missing_card(void) {
+    openrac_game_no_card = 1;
+    CHECK(openrac_lib_sceMcGetInfo(0, 0, 0, 0, 0) == 0);
+    CHECK(result(MC_GET_INFO) == MC_NOT_DETECTED);
+    CHECK(MC_NOT_DETECTED < MC_NO_CARD);
+    CHECK(openrac_lib_sceMcGetInfo(0, 0, 0, 0, 0) == 0);
+    CHECK(result(MC_GET_INFO) == MC_NOT_DETECTED);
+
+    openrac_game_no_card = 0;
+    CHECK(openrac_lib_sceMcGetInfo(0, 0, 0, 0, 0) == 0);
+    CHECK(result(MC_GET_INFO) == MC_NEW_CARD);
+    CHECK(openrac_lib_sceMcGetInfo(0, 0, 0, 0, 0) == 0);
+    CHECK(result(MC_GET_INFO) == MC_OK);
+}
+
+/* A listing is in the names' order, whatever order the files were made in. The card holds
+ * BASCUS-97268RATCHET and its seven files; the listing is in two parts, as a game may ask for it. */
+static void check_listing_order(void) {
+    enum {
+        FIRST_PART = 4,
+        ALL = 9
+    };
+
+    CHECK(openrac_lib_sceMcGetDir(0, 0, name("/BASCUS-97268RATCHET/*"), 0, FIRST_PART, TABLE) == 0);
+    CHECK(result(MC_GET_DIR) == FIRST_PART);
+    CHECK(
+        openrac_lib_sceMcGetDir(
+            0,
+            0,
+            name("/BASCUS-97268RATCHET/*"),
+            1,
+            ALL,
+            TABLE + FIRST_PART * (gaddr)sizeof(mc_entry)
+        )
+        == 0
+    );
+    CHECK(result(MC_GET_DIR) == ALL - FIRST_PART);
+
+    const mc_entry* entries = (const mc_entry*)G(TABLE);
+
+    CHECK(strcmp(entries[0].name, ".") == 0);
+    CHECK(strcmp(entries[1].name, "..") == 0);
+
+    for (int i = 1; i < ALL; i++) {
+        CHECK(strcmp(entries[i - 1].name, entries[i].name) < 0);
+    }
+}
+
+/* The console's answers that only a game which asks for them gets: a card is new once, and a folder
+ * that is not there is not an empty one. The card holds BASCUS-97268RATCHET and its seven files. */
+static void check_strict_answers(void) {
+    /* Without asking: the same card from the start, and no entries. */
+    CHECK(listed_names("/BASCUS-97615RC-SM/*") == 0);
+    openrac_game_no_card = 1;
+    CHECK(openrac_lib_sceMcGetInfo(0, 0, 0, 0, 0) == 0);
+    CHECK(result(MC_GET_INFO) == MC_NO_CARD);
+    openrac_game_no_card = 0;
+
+    openrac_game_mc_strict();
+    CHECK(openrac_lib_sceMcGetInfo(0, 0, 0, 0, 0) == 0);
+    CHECK(result(MC_GET_INFO) == MC_NEW_CARD);
+    CHECK(openrac_lib_sceMcGetInfo(0, 0, 0, 0, 0) == 0);
+    CHECK(result(MC_GET_INFO) == MC_OK);
+
+    CHECK(listed_names("/BASCUS-97615RC-SM/*") == MC_NOT_FOUND);
+    CHECK(listed_names("/BASCUS-97268RATCHET/*") == 9);
+    CHECK(listed_names("/BASCUS-97268RATCHET/none*") == 0);
+
+    /* Nine names leave one free in the fifth cluster; a folder just made is full with "." and "..". */
+    CHECK(free_entries("/BASCUS-97268RATCHET") == 1);
+    CHECK(free_entries("/BASCUS-97615RC-SM") == MC_NOT_FOUND);
+    CHECK(openrac_lib_sceMcMkdir(0, 0, name("/BASCUS-97615RC-SM")) == 0);
+    CHECK(result(MC_MKDIR) == 0);
+    CHECK(free_entries("/BASCUS-97615RC-SM") == 0);
+    CHECK(openrac_lib_sceMcDelete(0, 0, name("/BASCUS-97615RC-SM")) == 0);
+    CHECK(result(MC_DELETE) == 0);
 }
 
 int main(void) {
     char card[512], path[700];
     const char* tmp = getenv("TMPDIR");
 #if defined(_WIN32)
+    /* Windows names its temporary folder in TEMP. */
     if (tmp == NULL) {
         tmp = getenv("TEMP");
     }
 #endif
     /* A folder no earlier run left behind. */
     struct stat st;
+
+    /* Ends at the first name not taken. */
     for (int n = 0;; n++) {
         snprintf(
             card,
@@ -112,21 +245,42 @@ int main(void) {
             (long)time(NULL),
             n
         );
+
+        /* No such folder: the name is free. */
         if (stat(card, &st) != 0) {
             break;
         }
     }
+
     openrac_game_card_dir = card;
 
     /* The game's folder and its files, as Going Commando makes them on a new card. */
     CHECK(openrac_lib_sceMcGetInfo(0, 0, 0, 0, 0) == 0);
     CHECK(result(MC_GET_INFO) == 0);
+
+    /* Announced, a card is new once: again after the library's start, and after it was out. */
+    openrac_lib_card_announced = 1;
+    openrac_lib_sceMcInit();
+    static const int answers[] = {-1, 0, 0, -10, -1, 0};
+
+    for (size_t i = 0; i < sizeof answers / sizeof answers[0]; i++) {
+        openrac_game_no_card = answers[i] == -10;
+        CHECK(openrac_lib_sceMcGetInfo(0, 0, 0, 0, 0) == 0);
+        CHECK(result(MC_GET_INFO) == answers[i]);
+    }
+
+    openrac_lib_card_announced = 0;
     CHECK(openrac_lib_sceMcMkdir(0, 0, name("/BASCUS-97268RATCHET")) == 0);
     CHECK(result(MC_MKDIR) == 0);
+    snprintf(path, sizeof path, "%s/../escaped.bin", card);
+    check_names_stay_on_card(path);
     static uint8_t save[4096];
+
+    /* A pattern, so a byte out of place shows. */
     for (size_t i = 0; i < sizeof save; i++) {
         save[i] = (uint8_t)(i * 7 + 1);
     }
+
     const char* card_files[] =
         {"icon.sys",
          "BASCUS-97268RATCHET",
@@ -135,6 +289,8 @@ int main(void) {
          "save1.bin",
          "save2.bin",
          "save3.bin"};
+
+    /* Each through the library, as the game writes them. */
     for (size_t i = 0; i < sizeof card_files / sizeof card_files[0]; i++) {
         snprintf(path, sizeof path, "/BASCUS-97268RATCHET/%s", card_files[i]);
         write_file(path, save, (int)sizeof save, 1);
@@ -150,50 +306,73 @@ int main(void) {
          "save0.bin.mods",
          "save0.bin.moddata",
          ".save1.bin.moddata.tmp"};
+
+    /* Each straight on the host, beside the card's files. */
     for (size_t i = 0; i < sizeof clutter / sizeof clutter[0]; i++) {
         snprintf(path, sizeof path, "%s/BASCUS-97268RATCHET/%s", card, clutter[i]);
         FILE* f = fopen(path, "wb");
+
         CHECK(f != NULL);
         fputs("not the card's", f);
         fclose(f);
     }
+
     snprintf(path, sizeof path, "%s/BASCUS-97268RATCHET/.backup_1", card);
     CHECK(make_dir(path) == 0);
 
     /* The listing the game checks: ".", ".." and its seven files, nothing else. */
     CHECK(openrac_lib_sceMcGetDir(0, 0, name("/BASCUS-97268RATCHET/*"), 0, 11, TABLE) == 0);
     const int count = result(MC_GET_DIR);
+
     CHECK(count == 9);
     int seen_files = 0;
+
+    /* Every entry must be the card's; its files are counted. */
     for (int i = 0; i < count; i++) {
         const mc_entry* e = (const mc_entry*)G(TABLE + (gaddr)i * sizeof(mc_entry));
+
         CHECK(e->name[0] != '.' || strcmp(e->name, ".") == 0 || strcmp(e->name, "..") == 0);
         CHECK(strcmp(e->name, "Thumbs.db") != 0 && strcmp(e->name, "DESKTOP.INI") != 0);
+
+        /* "." and ".." are folders; each file must be a whole save written above. */
         if (e->attributes == MC_ATTR_FILE) {
             CHECK(e->size == sizeof save);
             seen_files++;
         }
     }
+
     CHECK(seen_files == 7);
+    check_strict_answers();
+    check_missing_card();
+    check_listing_order();
 
 #if !defined(_WIN32)
     /* A save written by a program that is then killed before it closes the file: on disk whole. */
     static uint8_t later[4096];
+
+    /* A pattern unlike the first save's, so the new bytes show. */
     for (size_t i = 0; i < sizeof later; i++) {
         later[i] = (uint8_t)(255 - i);
     }
+
     const pid_t child = fork();
+
     CHECK(child >= 0);
+
+    /* The child writes and dies; the parent waits, then reads. */
     if (child == 0) {
         write_file("/BASCUS-97268RATCHET/save2.bin", later, (int)sizeof later, 0);
         _exit(0); /* no close, no exit handlers: as a kill would leave it */
     }
+
     int status = 0;
+
     CHECK(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
 
     /* Read back through the library, as Load does. */
     CHECK(openrac_lib_sceMcOpen(0, 0, name("/BASCUS-97268RATCHET/save2.bin"), 1) == 0);
     const int fd = result(MC_OPEN);
+
     CHECK(fd >= 0);
     memset(G(DATA), 0, sizeof later);
     CHECK(openrac_lib_sceMcRead(fd, DATA, (int)sizeof later) == 0);
@@ -212,15 +391,19 @@ int main(void) {
         snprintf(path, sizeof path, "%s/BASCUS-97268RATCHET/%s", card, card_files[i]);
         remove(path);
     }
+
+    /* And the clutter. */
     for (size_t i = 0; i < sizeof clutter / sizeof clutter[0]; i++) {
         snprintf(path, sizeof path, "%s/BASCUS-97268RATCHET/%s", card, clutter[i]);
         remove(path);
     }
+
     snprintf(path, sizeof path, "%s/BASCUS-97268RATCHET/.backup_1", card);
     remove_dir(path);
     snprintf(path, sizeof path, "%s/BASCUS-97268RATCHET", card);
     remove_dir(path);
     remove_dir(card);
     printf("memory card: listing and killed-writer save OK\n");
+
     return 0;
 }

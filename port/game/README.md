@@ -14,15 +14,23 @@ share. The build makes a program for every folder whose decompilation is present
 | [rac2-pal](rac2-pal/README.md) | Going Commando, PAL (SCES-51607) | `games/rac2/decomp`, release view | `func_00131B48` |
 | [rac3-ntsc](rac3-ntsc/README.md) | Up Your Arsenal, NTSC-U (SCUS-97353) | `games/rac3/decomp`, release view of rac3-pal | as rac3-pal |
 | [rac3-pal](rac3-pal/README.md) | Up Your Arsenal, PAL (SCES-52456); its host C and profile are both discs' | `games/rac3/decomp` | `func_0013ADA8` (the port's loader and crt0) |
-| [rac4-ntsc](rac4-ntsc/README.md) | Deadlocked, NTSC-U | `games/rac4/decomp` | not known yet |
+| [rac4-ntsc](rac4-ntsc/README.md) | Deadlocked, NTSC-U (SCUS-97465) | `games/rac4/decomp` | `func_001574E8` |
+| [rac4-pal](rac4-pal/README.md) | Gladiator, PAL (SCES-53285) | `games/rac4/decomp`, release view of rac4-ntsc | as rac4-ntsc |
+| [rac5-ntsc](rac5-ntsc/README.md) | Size Matters, NTSC-U (SCUS-97615); its host C and profile are both discs' | `games/rac5/decomp` | `_start` (the port's, then `main`) |
+| [rac5-pal](rac5-pal/README.md) | Size Matters, PAL (SCES-55019) | `games/rac5/decomp`, release view of rac5-ntsc | as rac5-ntsc |
+
+A port that is only being tried has a `hostgen.trial.json` in place of `hostgen.json`: CI, the launcher and a
+build of all games leave it out, and `python3 tools/build_port.py <id>` (CMake's `OPENRAC_TRIAL_GAMES`) builds it.
+None is one now.
 
 A *release view* builds a disc from another disc's C: the same functions at the release's
 addresses, plus the release's own C where its code differs. Its tables are generated, never
-edited by hand. [rac1](rac1/README.md) and [rac2](rac2/README.md) hold what a game's discs share:
-host C, the profile, game fixes (`differences.json`) and parity reasons (`parity.tsv`).
+edited by hand. [rac1](rac1/README.md), [rac2](rac2/README.md), [rac3](rac3/README.md) and
+[rac5](rac5/README.md) hold what a game's discs share: host C, the profile, game fixes
+(`differences.json`), parity reasons (`parity.tsv`) and the built-in mods.
 
 Everything else is shared by all games: game memory ([runtime](../runtime)), the translator
-([hostgen](../tools/hostgen/README.md)), library replacements and the program itself
+([hostgen](../trespasser/README.md)), library replacements and the program itself
 ([common](common)).
 
 ## The common folder
@@ -43,7 +51,7 @@ file needs no CMake line.
 |---|---|
 | `hostgen.json` | what the game is and how to read its decompilation (keys below) |
 | `libraries.tsv` | every library entry point the game calls that the port answers: symbol, library, name, kind (`host`, `game`, `wrap`, `todo`), note, optional C type. A `host` row binds the address to the shared replacement ([common/libraries.tsv](common/libraries.tsv)) |
-| `host/` | the program's own C, if any: `wrap` functions, the overlay hook. Discs of one game share theirs (`"host_shared"`), each with a table of its names and addresses |
+| `host/` | the program's own C, if any, and the C++ it calls: `wrap` functions, the overlay hook. Discs of one game share theirs (`"host_shared"`), each with a table of its names and addresses |
 | `hand/` | C for functions the decompilation has only as assembly |
 | `no_c.tsv` | the functions hostgen has no C for, and whether the port needs C for them (below) |
 | `icon.png`, `icon-macos.png` | the window's icon; macOS draws the Dock icon as given, so it has its own |
@@ -64,18 +72,19 @@ Shared code never compares a game id.
 | `sources`, `skip`, `includes`, `defines` | the C to translate and how to read it |
 | `names` | how the decompilation names code and data by address (regular expressions with `addr` and `overlay` groups) |
 | `symbols` | splat symbol files with named globals and functions |
-| `derived` | names the decompilation's own build derives, read from that build or the port's copy ([derived.py](../tools/hostgen/derived.py)) |
+| `derived` | names the decompilation's own build derives, read from that build or the port's copy ([derived.py](../trespasser/translator/catalogue/derived.py)) |
 | `places` | where each level function sits in each level |
+| `modules` | levels that are relocatable modules: where the game loads each, and the tables of their names ([hostgen](../trespasser/README.md#levels-that-are-relocatable-modules-modules)) |
 | `groups` | parts of the tree that are separate programs over the same addresses (rac3's menu) |
 | `overlay_hook` | true if `host/` provides `openrac_game_loaded_overlay` |
-| `hand`, `drafts`, `overrides` | the port's C for assembly-only functions, the decompilation's own drafts, and the port's C in place of matched C ([hostgen](../tools/hostgen/README.md#a-games-configuration)) |
-| `asm` | C written from the assembly where there is no C, read from the disc where the files are not there ([hostgen](../tools/hostgen/README.md#functions-with-no-c-c-from-their-assembly)) |
+| `hand`, `drafts`, `overrides` | the port's C for assembly-only functions, the decompilation's own drafts, and the port's C in place of matched C ([hostgen](../trespasser/README.md#a-games-configuration)) |
+| `asm` | C written from the assembly where there is no C, read from the disc where the files are not there ([hostgen](../trespasser/README.md#functions-with-no-c-c-from-their-assembly)) |
 | `roots` | where hostgen's frontier report starts |
 | `data_allow`, `data_refs` | the data guard's allow table and the disc's data places ([below](#the-functions-with-no-c)) |
 
 ## The functions with no C
 
-[no_c.py](../tools/hostgen/no_c.py) writes each rac1 program's `no_c.tsv`. It reads every call,
+[no_c.py](../trespasser/translator/checks/no_c.py) writes each rac1 program's `no_c.tsv`. It reads every call,
 jump, branch, address and data word that refers to a function in the executable and all level
 programs, and sorts it: class `a` needs no C (linker remnants, padding, pieces of other functions,
 unused), `b` is replaced by the host on purpose, `c` needs C. Every class `c` function has C now,
@@ -86,7 +95,7 @@ moby's update, a menu page's callbacks) and the port through `wrap` rows. hostge
 fails the build when any of these has no C, with no disc needed:
 
 - `checks/data_refs.tsv`: each place the disc's data holds a function's address, written from the
-  disc by [data_refs.py](../tools/hostgen/data_refs.py) (addresses only). Write it again when a
+  disc by [data_refs.py](../trespasser/translator/links/data_refs.py) (addresses only). Write it again when a
   version is added or its catalogue moves.
 - functions a global's initializer in the decomp C names, and the `__game` side of `wrap` rows.
 - `checks/data_allow.tsv`: the ones allowed to stay without C, each with its reason (a name, or a

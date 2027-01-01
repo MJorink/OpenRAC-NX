@@ -2,17 +2,17 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * Up Your Arsenal's online protocol: the names of its ids, one enumerator per item of the layers
- * in rac3-mp/protocol.md ("Naming", "Opcode index"). Every name is ALL UPPERCASE with underscores
- * and carries its layer's prefix:
+ * in port/game/rac3-pal/docs/MP_PROTOCOL.md ("Naming", "Opcode index"). Every name is ALL UPPERCASE
+ * with underscores and carries its layer's prefix:
  *
- * - PACKET_*, PARTY_*, ERROR_*, DATAGRAM_*   layer 1, the OpenRAC server's wire (in mp_net.c)
+ * - PACKET_*, PARTY_*, ERROR_*, DATAGRAM_*   layer 1, the OpenRAC server's wire
  * - TRANSPORT_*  layer 2, SCE-RT frame ids
  * - LOBBY_*      layer 3, Medius lobby exchanges as (class << 8 | type); a request and its answer
  * - ROOM_*       layer 4, DME room message ids
  * - CHANNEL_*    layer 5, the game's application channels
  * - RELAY_*      layer 6, the kinds of the port's PACKET_RELAY payload
  *
- * Layer 1 is the server's own enums and constants and stays in mp_net.c. */
+ * The other layer 1 enums and constants live in mp_net_internal.h. */
 #ifndef OPENRAC_RAC3_MP_PROTOCOL_H
 #define OPENRAC_RAC3_MP_PROTOCOL_H
 
@@ -251,7 +251,7 @@ enum rac3_mp_channel {
     CHANNEL_PLAYER_SPAWN = 10,
     CHANNEL_OBJECT_LINK = 11,
     CHANNEL_DELAYED_DIRECTED_MESSAGE = 12,
-    CHANNEL_UNUSED_13 = 13,
+    CHANNEL_HIT_CLAIM = 13, /* The port's own (mp_hits.h). */
     CHANNEL_WEAPON_FIRE = 14,
     CHANNEL_KNOCKBACK = 15,
     CHANNEL_ROOM_JOIN_REQUEST = 16,
@@ -260,25 +260,52 @@ enum rac3_mp_channel {
     CHANNEL_TALKING_FLAG = 19,
 };
 
-/* Layer 6: the port's PACKET_RELAY payload kinds. */
+/* Optional RELAY_KINDS announcement for rooms wider than eight. */
+#define RELAY_WIDE_TEAMS 2
+
+/* Layer 6: the port's PACKET_RELAY payload kinds. The relay preserves the payload
+ * and can classify it for queueing. A member is named by its server session id on the wire (the relay's
+ * target and the sender), and by its DME client index inside a kind's bytes (MP_ROOMS.md, 2). */
 enum rac3_mp_relay_kind {
+    /* A DME message as the game sends it: [class][id][payload], to one member or to all. */
     RELAY_ROOM_PACKET = 1,
+    /* Object id, type, owner, creator and data. Settings may append revision and epoch. */
     RELAY_OBJECT = 2,
+    /* A net object destroyed: its id. */
     RELAY_OBJECT_RELEASE = 3,
     /* OBJECT_GAME_SETTINGS_WIDE: slots 8-23 of the settings object's arrays (host/mp_wide.c), sent
-     * just before the settings object itself, and only in a room of more than 8 players. */
+     * right before the settings object itself, and only in a room of more than 8 players. */
     RELAY_OBJECT_WIDE = 4,
     /* Slots 8-23 of the channel 5 end message's arrays (mode +0x18, +0x198, +0x38, +0x48, +0x50):
-     * u8 the room's width, then each array's entries for slots 8 up (host/mp_wide.c), sent just
+     * u8 the room's width, then each array's entries for slots 8 up (host/mp_wide.c), sent right
      * before the end message itself, only in a room of more than 8 players. */
     RELAY_MATCH_END_WIDE = 5,
     /* The port's room (host/mp_room.c), from its host to every member: u8 version (1), u8 the
-     * room's width, u8 count, then per player u8 DME client, u8 READY, s16 team, s16 skin (little
-     * endian), clan[8], name[16]. Sent when it changes, when the members change, and every 3 s. */
+     * room's width, u8 count, then per player u8 client (bit 7 selects local 1), u8 READY, s16 team, s16 skin (little
+     * endian), clan[8], name[16]. Optional LE session and acknowledged sequence pairs follow
+     * the complete array. Refreshed every 150 DME updates and on changes. */
     RELAY_ROOM_STATE = 6,
     /* A member's request to the host's room: u8 op (1: a slot's change), u8 the sender's local
-     * slot, s16 team, s16 skin, s16 slot state (0 joined, 6 ready). */
+     * index (which of its own slots, 0 or 1, as the game's channel 17 slot update numbers them),
+     * s16 team, s16 skin, s16 slot state (0 joined, 6 ready). Optional edit mask, LE u32
+     * sequence, name[16] and clan[8] follow the original eight bytes. */
     RELAY_ROOM_REQUEST = 7,
+    /* Empty request for a directed replay of the publisher's current objects. */
+    RELAY_REPLAY = 8,
+    /* An empty announcement or byte 1 advertises typed DME. A separate byte 2 advertises
+     * the extra team colours to peers that understand them. */
+    RELAY_KINDS = 9,
+    /* DME send flags followed by the same bytes as RELAY_ROOM_PACKET. */
+    RELAY_TYPED = 10,
+    /* A late player asks the host for the running match (mp_late.h): LE u32 request number. */
+    RELAY_WORLD_REQUEST = 11,
+    /* The host's answer to one member: LE u32 request number, u8 part, u8 parts, then that part of
+     * the snapshot (mp_world.h). */
+    RELAY_WORLD = 12,
+    /* Zero byte for support, or the staging deadline and this console's load time in room ms. */
+    RELAY_MAP_READY = 13,
+    /* The host's staging deadline, map release time and bit per starting client, all LE u32. */
+    RELAY_MAP_START = 14,
 };
 
 #endif /* OPENRAC_RAC3_MP_PROTOCOL_H */

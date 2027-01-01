@@ -7,14 +7,16 @@
  *
  * - an exponent of 0 is zero, whatever the fraction (no denormals);
  * - an exponent of 255 is an ordinary large number (no infinities or NaNs);
- * - results are cut to 24 significant bits, never rounded up;
+ * - sums and conversions are cut to 24 significant bits;
+ * - a product is the cut one or one place below it, and a * b is not always b * a; a quotient or a
+ *   root is the cut one or one place above it (fp_digits.h);
  * - a result too large is the largest number, 0x7FFFFFFF with its sign, and one too small is zero;
  * - the adder keeps one bit of the smaller operand below the larger one's last place and drops the
  *   rest before it adds.
  *
  * The rules are the ones ReRAC's `tfrag_light::ps2` module checked against a running game's
  * lighting output (ISC, https://github.com/re-rac/rerac); this is an independent implementation of
- * them. Rare last-bit deviations of the hardware multiplier are not modelled.
+ * them.
  *
  * Sources: the ReRAC rules above; a fact in this file tagged (documented) comes from them.
  */
@@ -23,7 +25,10 @@
 
 #include <bit>
 #include <cmath>
+#include <type_traits>
+#include <utility>
 
+#include "fp_digits.h"
 #include "types.h"
 
 namespace ps2::fp {
@@ -76,6 +81,23 @@ constexpr bool is_zero(u32 x) {
 }
 
 /**
+ * Test-only (port/trespasser/translator/proof/discgate.py): sums of ordinary numbers are the exact sum cut to 24 bits,
+ * as the port's floats have them, without what the console's adder drops first, and what is too large is
+ * the host's largest number. A difference in the last place, or by a factor, is then the C's.
+ */
+inline bool host_adder = false;
+
+/** The console's adder while it lives: for a microprogram, which the port has as C that adds so. */
+struct ConsoleAdder {
+    const bool was = std::exchange(host_adder, false);
+
+    ConsoleAdder() = default;
+    ConsoleAdder(const ConsoleAdder&) = delete;
+    ConsoleAdder& operator=(const ConsoleAdder&) = delete;
+    ~ConsoleAdder() { host_adder = was; }
+};
+
+/**
  * Builds a pattern from a sign, a magnitude and a unit, cutting the magnitude to 24 bits.
  *
  * The value is sign * magnitude * 2^(unit - 150): `unit` is the biased exponent a magnitude of
@@ -99,6 +121,12 @@ constexpr u32 pack(u32 sign, u64 magnitude, s32 unit, u32& flags) {
 
     // Bits below the 24 kept are dropped, so the result is cut and never rounded (documented).
     u64 m = top >= 23 ? magnitude >> (top - 23) : magnitude << (23 - top);
+
+    // The host's numbers end one exponent sooner (host_adder).
+    if (!std::is_constant_evaluated() && host_adder && e > 254) {
+        flags |= kOverflow;
+        return sign | 0x7F7FFFFFu;
+    }
 
     // A biased exponent past 255 is too large: the largest number with the sign (documented).
     if (e > 255) {
@@ -133,8 +161,30 @@ constexpr u32 mul(u32 a, u32 b, u32& flags) {
         return sign;
     }
 
+    u64 product =
+        multiply_significands(static_cast<u32>(mantissa(a)), static_cast<u32>(mantissa(b)));
+
     // The two significands multiply into 47 or 48 bits; 127 is the exponent bias, counted once.
-    return pack(sign, (mantissa(a) * mantissa(b)) >> 23, exponent(a) + exponent(b) - 127, flags);
+    return pack(sign, product >> 23, exponent(a) + exponent(b) - 127, flags);
+}
+
+/**
+ * The host's sum, which it is asked for with the rounding towards zero.
+ *
+ * @param a The first addend.
+ * @param b The second addend.
+ * @param[out] sum The sum.
+ * @return Whether the numbers and their sum are ordinary: else the console's rules are asked for.
+ */
+inline bool host_sum(u32 a, u32 b, u32& sum) {
+    if (is_zero(a) || is_zero(b) || exponent(a) == 255 || exponent(b) == 255) {
+        return false;
+    }
+
+    volatile float x = std::bit_cast<float>(a), y = std::bit_cast<float>(b);
+    volatile float z = x + y;
+    sum = std::bit_cast<u32>(static_cast<float>(z));
+    return !is_zero(sum) && exponent(sum) < 254;
 }
 
 /**
@@ -146,6 +196,12 @@ constexpr u32 mul(u32 a, u32 b, u32& flags) {
  * @return The sum.
  */
 constexpr u32 add(u32 a, u32 b, u32& flags) {
+    if (!std::is_constant_evaluated() && host_adder) {
+        if (u32 sum = 0; host_sum(a, b, sum)) {
+            return sum;
+        }
+    }
+
     // A zero operand leaves the other one as it is.
     if (is_zero(a) || is_zero(b)) {
         // Only b is zero, so the sum is a.
@@ -209,7 +265,7 @@ constexpr u32 sub(u32 a, u32 b, u32& flags) {
  * @param a The dividend.
  * @param b The divisor.
  * @param[out] flags Receives kInvalid or kDivideByZero for a zero divisor, and what `pack` raises.
- * @return The quotient, cut; the largest number with the sign when the divisor is zero.
+ * @return The quotient, cut or one place above; the largest number with the sign when the divisor is zero.
  */
 constexpr u32 div(u32 a, u32 b, u32& flags) {
     // The quotient is negative when exactly one operand is.
@@ -219,7 +275,7 @@ constexpr u32 div(u32 a, u32 b, u32& flags) {
     if (is_zero(b)) {
         // 0 / 0 is invalid; any other number over zero is a divide by zero.
         flags |= is_zero(a) ? kInvalid : kDivideByZero;
-        return sign | kMax;
+        return sign | (!std::is_constant_evaluated() && host_adder ? 0x7F7FFFFFu : kMax);
     }
 
     // A zero dividend over a nonzero divisor is a zero.
@@ -227,30 +283,19 @@ constexpr u32 div(u32 a, u32 b, u32& flags) {
         return sign;
     }
 
-    // The dividend is shifted left 24 for precision, which moves the unit from 150 to 126.
-    return pack(sign, (mantissa(a) << 24) / mantissa(b), exponent(a) - exponent(b) + 126, flags);
-}
+    const u32 divisor = static_cast<u32>(mantissa(b)) << 2;
+    CarrySave remainder = {static_cast<u32>(mantissa(a)) << 2, 0};
+    u32 quotient = 0;
+    s32 digit = 1;
 
-/**
- * Returns the integer square root of a 64-bit number, rounded down.
- *
- * @param n The number.
- * @return The largest r with r * r <= n; it fits in 32 bits.
- */
-constexpr u64 isqrt(u64 n) {
-    u64 r = 0;
-
-    // Try each bit of the root from bit 31 down, and keep it when the square still fits.
-    for (u64 bit = u64{1} << 31; bit; bit >>= 1) {
-        u64 t = r | bit;
-
-        // The root with this bit set is still not above the square root of n.
-        if (t * t <= n) {
-            r = t;
-        }
+    // The first digit is always 1.
+    for (int i = 0; i < kDigits; i++) {
+        quotient = (quotient << 1) + static_cast<u32>(digit);
+        step(remainder, digit, divisor);
     }
 
-    return r;
+    // The quotient has one bit more than a significand, which moves the unit from 127 to 126.
+    return pack(sign, quotient, exponent(a) - exponent(b) + 126, flags);
 }
 
 /**
@@ -258,7 +303,7 @@ constexpr u64 isqrt(u64 n) {
  *
  * @param x The operand.
  * @param[out] flags Receives kInvalid, ORed in, when `x` is negative.
- * @return The root, cut to 24 bits; 0 for a zero operand.
+ * @return The root, cut to 24 bits or one place above; 0 for a zero operand.
  */
 constexpr u32 sqrt(u32 x, u32& flags) {
     // The root of zero is zero.
@@ -278,12 +323,23 @@ constexpr u32 sqrt(u32 x, u32& flags) {
     // A normal number's root cannot leave the range, so the flags of `pack` are not kept.
     u32 unused = 0;
 
-    // The significand shifts left 23 plus the odd bit; the exponent halves; 127 is the bias.
-    return pack(0, isqrt(mantissa(x) << (23 + odd)), (e - odd) / 2 + 127, unused);
+    CarrySave remainder = {static_cast<u32>(mantissa(x)) << (1 + odd), 0};
+    u32 root = 0;
+    s32 digit = 1;
+
+    // A digit d at place p adds d * p * (2 * root + d * p) to the root's square.
+    for (int i = 0; i < kDigits; i++) {
+        const u32 adjust = root + (static_cast<u32>(digit) << (kDigits - 1 - i));
+        root += static_cast<u32>(digit) << (kDigits - i);
+        step(remainder, digit, adjust);
+    }
+
+    // The root's 24 bits stand above two more; the exponent halves; 127 is the bias.
+    return pack(0, root >> 2, (e - odd) / 2 + 127, unused);
 }
 
 /**
- * Returns a / sqrt(|b|): the root is cut first, then the division.
+ * Returns a / sqrt(|b|): the root as `sqrt` gives it, then the division.
  *
  * @param a The dividend.
  * @param b The operand whose root divides `a`.
@@ -295,7 +351,7 @@ constexpr u32 rsqrt(u32 a, u32 b, u32& flags) {
     if (is_zero(b)) {
         // 0 / 0 is invalid; any other number over zero is a divide by zero.
         flags |= is_zero(a) ? kInvalid : kDivideByZero;
-        return (a & kSign) | kMax;
+        return (a & kSign) | (!std::is_constant_evaluated() && host_adder ? 0x7F7FFFFFu : kMax);
     }
 
     return div(a, sqrt(b, flags), flags);

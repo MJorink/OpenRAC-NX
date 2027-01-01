@@ -1,0 +1,122 @@
+# Calls whose C reads a result the callee's definition does not return in that register, which the translation takes as 0
+# (hostgen.json "result_allow", hostgen.py result_guard; off until the guards are turned on). Each row says why 0 is right
+# here, from the calls of the disc's code. A callee that does hand a result back gets it in hand/overrides.tsv instead.
+# caller	callee	reason
+func_00146638	func_001464C0	hands up what the call leaves in $v0; no code or data holds its address (a word that is equal belongs to a level's own function there); nothing reads what its callers hand up, the message handlers of the table at 0x001954D0 included
+func_003FE7F0	func_00403440	hands up what the call leaves in $v0; no caller on the disc reads it
+func_00407198	func_00403230	hands up what the call leaves in $v0; no code or data holds its address (a word that is equal belongs to a level's own function there), and no call reads the result
+func_004073F0	func_00403230	hands up what the call leaves in $v0; no caller on the disc reads it
+func_01EA1730	func_01EA0828	hands up what the call leaves in $v0; a callback of the connection (settings +0x40, session +0xAC): its one call, 0x01EC62E4, does not read the result
+func_01EA4750	func_01EA06A8	hands up what the call leaves in $v0; no caller on the disc reads it
+func_01EA9C80	func_01EA9D28	hands up what the call leaves in $v0; no code or data holds its address (a word that is equal belongs to a level's own function there), and no call reads the result
+func_01EC90C0	func_01EA06A8	hands up what the call leaves in $v0; slot +0x60 of the module's table D_001B7258 (D_00167F38): no call through it reads the result
+func_01ED94A8	func_01ED9358	hands up what the call leaves in $v0; no caller on the disc reads it
+func_01EEBC54	func_01EEBEA4	hands up what the call leaves in $v0; no caller on the disc reads it
+func_01EEBD30	func_01EEBEA4	hands up what the call leaves in $v0; no code or data holds its address (a word that is equal belongs to a level's own function there), and no call reads the result
+func_01EEF3F8	func_01EE7B9C	hands up what the call leaves in $v0; no caller on the disc reads it
+func_01EF0430	func_01EF05A4	hands up what the call leaves in $v0; no caller on the disc reads it
+func_01EF0734	func_01EF0764	hands up what the call leaves in $v0; no caller on the disc reads it
+func_01EF3EC4	func_01EF3ED8	hands up what the call leaves in $v0; no caller on the disc reads it
+func_01EFBDB0	func_01EFBDCC	hands up what the call leaves in $v0; slot +0x10 of the text fields' tables: its one call, 0x01EE78C4, does not read the result
+func_01EFC2CC	func_01EFC2F0	hands up what the call leaves in $v0; slot +0x7C of the text fields' tables: nothing reads it, nor what its callers hand up (slots +0x54 and +0x68)
+func_01F070D0	func_01F072C8	hands up what the call leaves in $v0; no caller on the disc reads it
+func_01F07E40	func_01EE7A88	hands up what the call leaves in $v0; slot +0x14 of a message handler's table: its one call, 0x01EE747C, does not read the result
+func_01F07F04	func_01EE8B88	hands up what the call leaves in $v0; slot +0x14 of a message handler's table: its one call, 0x01EE747C, does not read the result
+func_01F07FC8	func_01EE8B88	hands up what the call leaves in $v0; slot +0x14 of a message handler's table: its one call, 0x01EE747C, does not read the result
+func_L00_00531C70	func_L00_005332F8	hands up what the call leaves in $v0; no direct call on the disc reads it
+func_L00_00531D80	func_L00_005332F8	hands up what the call leaves in $v0; no direct call on the disc reads it
+func_L00_00531DA0	func_L00_00533430	hands up what the call leaves in $v0; no direct call on the disc reads it
+func_L00_00542FC0	func_L00_00533220	passes a method on to a part of its object, and the method has no result; no direct call on the disc reads it
+func_L00_00543218	func_L00_00533220	passes a method on to a part of its object, and the method has no result; no direct call on the disc reads it
+func_L00_00548360	func_L00_00533220	passes a method on to a part of its object, and the method has no result; no direct call on the disc reads it
+func_L00_00595720	func_0045C598	hands up what the call leaves in $v0; no caller on the disc reads it
+func_L00_006176C0	func_00490AC8	hands up what the call leaves in $v0; a particle routine (D_002764C0[94]): its one call, 0x00607BC8, does not read the result
+func_L00_0061E448	func_00497438	hands up what the call leaves in $v0; no caller on the disc reads it (levels 1 to 15 have their own function there, func_L01_005AB208, whose result is read)
+func_L00_00699150	func_005014A8	hands up what the call leaves in $v0; nothing holds its address; its callers end with it and their results are not read (screens' callbacks, void)
+func_L00_007021D8	func_00420E68	hands up what the call leaves in $v0; nothing holds its address, and no call reads the result
+func_L00_00707A58	func_L00_0061DE00	hands up what the call leaves in $v0; no caller on the disc reads it
+func_L00_00710D08	func_L00_007107C0	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_007110F8	func_L00_007107C0	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00711668	func_L00_007107C0	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00711F78	func_L00_007107C0	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00712108	func_L00_007107C0	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00712608	func_L00_007107C0	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_007132F0	func_L00_007107C0	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00713490	func_L00_007107C0	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_007143D8	func_L00_007107C0	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00714A58	func_L00_007107C0	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00714E50	func_L00_007107C0	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00715760	func_L00_007107C0	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00716888	func_L00_007107C0	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_007182A8	func_L00_007107C0	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_0071A5B8	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_0071C470	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_0071CC50	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_0071DD18	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_0071F430	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00720EE0	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00721FB0	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00722AD0	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00723D80	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00726200	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00727D68	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00729B70	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_0072BD20	func_L00_0071AF88	hands up what the call leaves in $v0; a destructor, slot +8 of a screen's table: its one call, 0x007184D4, does not read the result
+func_L00_0072FDF0	func_L00_0071AF88	hands up what the call leaves in $v0; a destructor, slot +8 of a screen's table: its one call, 0x007184D4, does not read the result
+func_L00_00731078	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00732870	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00734928	func_L00_0071AF88	hands up what the call leaves in $v0; a destructor, slot +8 of a screen's table: its one call, 0x007184D4, does not read the result
+func_L00_00737208	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00739608	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_0073B2C8	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_0073E978	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00740838	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00742F08	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00745338	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00747118	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00748908	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00749120	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_0074A280	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_0074AC98	func_L00_0071AF88	hands up what the call leaves in $v0; a destructor, slot +8 of a screen's table: its one call, 0x007184D4, does not read the result
+func_L00_0074D140	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_0074FF50	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00752488	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00754078	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00756A48	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00758C10	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_0075DC10	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_0075FE70	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00762570	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00762FA0	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L00_00763760	func_L00_0071AF88	a C++ destructor (it sets its class's table and calls the base class's), which has no result
+func_L01_0045D5F8	func_L01_00459870	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L01_00469CD8	func_L01_00468CC0	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L01_00495AB0	func_L01_00494EF8	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L01_004ADC90	func_L01_004ADAC0	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L01_004B4038	func_L01_004B2CC0	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L01_004B8FB8	func_L01_004B6AF0	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L01_004C7CB0	func_L01_004C7B68	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L01_00656108	func_005014A8	hands up what the call leaves in $v0; nothing holds its address; its callers end with it and their results are not read (screens' callbacks, void)
+func_L02_006060F8	func_005014A8	hands up what the call leaves in $v0; nothing holds its address; its callers end with it and their results are not read (screens' callbacks, void)
+func_L04_003F25E0	func_L01_004B6AF0	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L04_003FC6A0	func_L01_00459870	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L05_00462800	func_L01_004B2CC0	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L05_0046A738	func_L05_00467350	hands up what the call leaves in $v0; slot +0x20 of the vehicle's table (class query 6): no call through it reads the result
+func_L05_00472810	func_L01_004B6AF0	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L05_00485378	func_L01_00459870	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L05_00492D48	func_L05_004910E0	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L05_00496178	func_L01_00468CC0	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L05_004E0078	func_L05_004DEB20	hands up what the call leaves in $v0; slot +4 of the table of class query 19: level 5's calls through it do not read the result
+func_L05_0062C6C8	func_005014A8	hands up what the call leaves in $v0; nothing holds its address; its callers end with it and their results are not read (screens' callbacks, void)
+func_L06_00418490	func_L01_004C7B68	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L06_005FE6F8	func_005014A8	hands up what the call leaves in $v0; nothing holds its address; its callers end with it and their results are not read (screens' callbacks, void)
+func_L07_003FA880	func_L01_004ADAC0	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L08_004B0458	func_L01_004B6AF0	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L08_004B8078	func_00473A88	hands up what the call leaves in $v0; no caller on the disc reads it
+func_L08_004B8130	func_00473A88	hands up what the call leaves in $v0; no caller on the disc reads it
+func_L10_00471060	func_L01_004C7B68	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L10_00613998	func_005014A8	hands up what the call leaves in $v0; nothing holds its address; its callers end with it and their results are not read (screens' callbacks, void)
+func_L14_003EF2D8	func_L01_004ADAC0	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L15_004D5C20	func_L01_00468CC0	hands up what the call leaves in $v0; slot +0x14 of the table of class query 14: no call through it reads the result
+func_L41_005BDB58	func_005014A8	hands up what the call leaves in $v0; nothing holds its address; its callers end with it and their results are not read (screens' callbacks, void)
+set_state	func_01EEBEA4	an inline of three functions that hand up what the call leaves in $v0; no direct call on the disc reads it

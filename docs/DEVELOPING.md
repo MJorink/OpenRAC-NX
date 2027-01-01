@@ -1,17 +1,20 @@
 # Developing OpenRAC
 
 How to work on OpenRAC from a checkout. To play, use the launcher from the
-[releases page](https://github.com/OpenRAC/OpenRAC/releases/latest) instead
+[releases page](https://git.openrac.dev/OpenRAC/OpenRAC/releases) instead
 ([README.md](../README.md#play)).
 
 ## Your checkout and your discs
 
 ```sh
-git clone https://github.com/OpenRAC/OpenRAC.git && cd OpenRAC
+git clone https://git.openrac.dev/OpenRAC/OpenRAC.git && cd OpenRAC
 python3 tools/sources.py init      # each game's decomp at its pinned commit, with OpenRAC's patches
 ```
 
-Run `python3 tools/sources.py init` again after every pull. The decomps are git submodules under
+Run `python3 tools/sources.py init` again after every pull. A build (`tools/build_port.py`, the
+launcher's Build) also does it for the games it builds: it puts their decomps back at the pin and
+applies the patches, unless there is work of yours in them. `--keep-decomps` builds them as they
+are. The decomps are git submodules under
 `games/`; what they are, how to change one and how to move a pin: [SOURCES.md](SOURCES.md).
 
 Put images of your own discs in `baserom/` ([baserom/README.md](../baserom/README.md)
@@ -50,9 +53,8 @@ cd port && cmake --preset release && cmake --build --preset release && ctest --p
 
 ## CI build caches
 
-The checks run on pull requests and on pushes to `develop` and `master`. A
-newer run cancels an older one on a pull request or `develop`; release
-checks on `master` always finish.
+The checks run on merge queue batches (`queue/develop`) and on pushes to
+`release/dev` and `master`, not on pull requests ([.crow/README.md](../.crow/README.md)).
 
 - Each native build has three caches: compiler objects (ccache), CMake
   preparation (dependency sources and configure results) and hostgen's
@@ -81,9 +83,9 @@ checks on `master` always finish.
 
 ## The level editor
 
-The level editor is [OpenRAC Editor](https://github.com/OpenRAC/OpenRAC-Editor), a program of its own.
+The level editor is [OpenRAC Editor](https://git.openrac.dev/OpenRAC/openrac-editor), a program of its own.
 It edits levels of all four Ratchet & Clank discs (Europe v2.00 and v1.00, USA,
-Japan); the later games open in early access.
+Japan), and of Going Commando and Up Your Arsenal. Deadlocked levels open to look at only.
 The launcher's **Mods** tab does all of this for you. By hand, with `<editor>` the
 editor's folder (the Europe disc here; name your own disc and folder):
 
@@ -99,7 +101,7 @@ python3 <editor>/openrac/tools/openrac_editor.py pack baserom/SCES_509.16.iso as
 ```
 
 The port plays the packed levels with `--mods assets/packed/rac1/pal`. More in
-[the editor's guide](https://github.com/OpenRAC/OpenRAC-Editor/blob/main/docs/LEVEL_EDITOR.md); to change how things behave, use the
+[the editor's guide](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/LEVEL_EDITOR.md); to change how things behave, use the
 mod SDK ([docs/port/MODS.md](port/MODS.md)).
 
 ## The decompilations

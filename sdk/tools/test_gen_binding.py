@@ -187,6 +187,30 @@ class Binding(unittest.TestCase):
         self.assertEqual(b["aliases"]["func_L01_004DC1C0"], "rac3.player.take_damage")
         self.assertEqual(b["aliases"]["Moby_RecordDeath"], "rac3.moby.record_death")
 
+    def test_rac4s_hooks_are_its_libraries_hook_rows(self):
+        b = gen_binding.load("rac4")
+        self.assertEqual(gen_binding.check_rows(b), [])
+        ids = {h["id"]: h for h in b["hooks"]}
+        for i in ("rac4.player.take_damage", "rac4.weapon_mod.fit_omega", "rac4.mission.points_reward",
+                  "rac4.skill_point.complete", "rac4.squad.update_bot", "rac4.vehicle.enter_driver",
+                  "rac4.hud.quick_select.update"):
+            self.assertIn(i, ids)
+        # A job Up Your Arsenal has keeps its <area>.<name>, and takes the hero or his inventory first.
+        rac3 = {h["id"].split(".", 1)[1] for h in gen_binding.load("rac3")["hooks"]}
+        for i in ("player.take_damage", "item.give", "vendor.build_list", "bolt.spawn_pickups", "bolt.collect",
+                  "level.load", "moby.record_death", "combat.post_hit", "weapon.take_ammo", "weapon.level_up"):
+            self.assertIn(i, rac3)
+            self.assertIn("rac4." + i, ids)
+        self.assertEqual(ids["rac4.item.give"]["params"][0], "inventory")
+        locked = gen_binding.read_lock(ROOT / "sdk/bindings/rac4.ids.lock")
+        self.assertEqual(locked["rac4.bolt.collect"][0], "ntsc:L01:0046AE78")
+        # No two fields share a byte.
+        size = {"i8": 1, "u8": 1, "i16": 2, "u16": 2}
+        spans = sorted((int(f["address"]["ntsc"], 16), size.get(f["type"], 4), f["name"])
+                       for f in json.loads((ROOT / "sdk/bindings/rac4.json").read_text())["fields"])
+        for (at, n, name), (after, _, other) in zip(spans, spans[1:]):
+            self.assertLessEqual(at + n, after, f"{name} runs into {other}")
+
     def test_the_catalogues_update_functions_are_hook_points(self):
         b = gen_binding.load("rac1")
         cat = [h for h in b["hooks"] if h["origin"] == "catalogue"]

@@ -192,6 +192,55 @@ typedef void (*openrac_rac3_Hero_DeathDone)(void);
 /* Hook points added since this header was last written by hand, from the binding table.
  * As the others: on a port that lacks one, openrac_api.hook returns OPENRAC_HOOK_UNKNOWN. */
 
+/* Hud_QuickSelect_Init: Sets up the quick select's panel (quick_select_ring_init) as it opens,
+ * paused or not: the first page's eight slots from the player's quick select (0x001D4C60; the
+ * second page's eight are at 0x001D4C80), its size and fades, no slot chosen. Clank's own ring
+ * is not covered. */
+#define OPENRAC_RAC3_HOOK_Hud_QuickSelect_Init "Hud_QuickSelect_Init"
+#define OPENRAC_RAC3_SIG_Hud_QuickSelect_Init "void(u32)"
+typedef void (*openrac_rac3_Hud_QuickSelect_Init)(uint32_t panel);
+
+/* Hud_QuickSelect_Update: The quick select each tick (quick_select_ring_update): while R1 is
+ * held (R2 in the other button layout) it shows the second page, the stick or the d-pad picks a
+ * slot, the gadget's class is loaded, and letting go of Triangle equips it and closes the
+ * panel. A short tap of Triangle, which takes the last gun, is not decided here but in the
+ * hero's own code (hero_quick_switch_button: let go within 17 ticks), so it stays the game's
+ * when this is replaced; a replacement equips nothing while no slot has been chosen, as the
+ * game does. */
+#define OPENRAC_RAC3_HOOK_Hud_QuickSelect_Update "Hud_QuickSelect_Update"
+#define OPENRAC_RAC3_SIG_Hud_QuickSelect_Update "void(u32)"
+typedef void (*openrac_rac3_Hud_QuickSelect_Update)(uint32_t selector);
+
+/* Hud_QuickSelect_Draw: Draws the quick select (quick_select_ring_draw): the page's icons, the
+ * chosen item's name and ammo. Returns the panel's width. */
+#define OPENRAC_RAC3_HOOK_Hud_QuickSelect_Draw "Hud_QuickSelect_Draw"
+#define OPENRAC_RAC3_SIG_Hud_QuickSelect_Draw "i32(u32)"
+typedef int32_t (*openrac_rac3_Hud_QuickSelect_Draw)(uint32_t panel);
+
+/* Hero_Update: The hero's whole update each tick: his animation, the stick and his state
+ * machine (hero_update), his floor, ledges and rails, his state's transitions, his body, camera
+ * and moby (hero_tick, in levels 1, 3, 5 to 7, 10 to 14, 16 to 24, 26 and 28 to 36; Florana's
+ * own copy, hero_tick_florana; and hero_frame_marcadia in levels 4, 8, 9 and 27: one hook
+ * point). Holostar Studios' Giant Clank runs his own update (giant_clank_rider_update) in its
+ * place, which this point does not cover. Going Commando's rac2.player.update. A replacement
+ * that skips the original moves him by itself. */
+#define OPENRAC_RAC3_HOOK_Hero_Update "Hero_Update"
+#define OPENRAC_RAC3_SIG_Hero_Update "void()"
+typedef void (*openrac_rac3_Hero_Update)(void);
+
+/* Hero_EnterMoveState: Puts the hero into a move state (the s32 at hero +0x25C4, 0x001A71A4):
+ * hero_change_state in 20 levels, and the own copies of Florana, Marcadia, Aquatos,
+ * Tyhrranosis, the Thran Asteroid Belt, Holostar Studios' Clank level, the Aquatos Base and the
+ * vid-comics (levels 30 to 36): one hook point for all of them. It refuses the change and
+ * returns 0 when hero_can_change_state says no; else it records the state before, sets up the
+ * new state's motion and, when force is non-zero, its animation, and returns 1, or 0 where it
+ * passes him on to another state. Every change of his state goes through it: his update, his
+ * items, and the mobys and triggers that move him. A replacement can send him to another state
+ * by calling the original with that state. Ratchet & Clank's rac1.player.enter_move_state. */
+#define OPENRAC_RAC3_HOOK_Hero_EnterMoveState "Hero_EnterMoveState"
+#define OPENRAC_RAC3_SIG_Hero_EnterMoveState "i32(i32,i32)"
+typedef int32_t (*openrac_rac3_Hero_EnterMoveState)(int32_t state, int32_t force);
+
 /* ---- end of the generated hook points ---- */
 
 #ifdef __cplusplus
