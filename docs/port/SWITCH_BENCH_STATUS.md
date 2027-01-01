@@ -9,7 +9,7 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
    their depth, 0.4; terrain 1.7, 0.1. A static vertex: 8 ns, 1.1-1.2 vertices a triangle. Next: the shrubs, whose cutout and
    translucent passes draw the same 43k triangles twice (0.44 ms of vertices each), and the mobys' lighting (0.3 ms).
    With Zcull, whole novalis: mobys 1.75, shrubs 1.53 (solid .31, cutout .65, translucent .58), ties 1.52 + .83 depth, terrain 1.05, present .5, effects .5.
-   Left on novalis (`tools/spikes.py RUN.log`): 143 and 4898, a new page of text (glyph field, now 7 ms of 14); 2998 and 5410 are the bench's own: speech read on the game thread (`OPENRAC_AUDIO_TICKED`);
+   Left on novalis (`tools/spikes.py RUN.log`): only 2998 and 5410, the bench's own: speech read on the game thread (`OPENRAC_AUDIO_TICKED`);
    the others were `PictureHold` ending and beginning again (the swap moves 5-9 ms): with `switch_steady_frames` (on by default, the player's choice, 2027-01-01) it does not end.
    Off -> on: novalis over 1.25 7-8 -> 4, even 97.2-97.6 -> 99.4-99.5% (three runs), veldin 10-12 -> 5-6, 84-85 -> 99.6% (two); `--set switch_steady_frames=0` for off.
    With fewer misses the GPU's span can climb to 16.6 ms (2 of 3 runs, none before): it waits for a free screen image, finished pictures queue up. Perhaps a
@@ -32,8 +32,8 @@ Handheld, folders in `temp-logs/bench`. Stock: 2026-12-30, dd657fc89, three runs
 | record avg | 4.7 | 6.4 | 6.3 | 7.8 |
 | gpu avg | 7.2 | 7.0 | 10.6-10.8 | 11.0-11.7 |
 | gpu worst window | 9.0 | 8.7 | 16.0 | 14.5-16.6 |
-Now (stock): veldin 60.00 fps, over 1.25 5 (2027-01-01, `*-rac1-steady-vel`); novalis 60.00, 4, 9.9, record 7.4,
-gpu 11.1 (see above), worst 13.4 (`*-rac1-steady-on`). (p95, p99: the highest of the three.) `tick` counts from when it was due: at stock it includes lateness.
+Now (stock): veldin 60.00 fps, over 1.25 5 (2027-01-01, `*-rac1-steady-vel`); novalis 60.00, 2, 9.9, record 7.4,
+gpu 11.1 (see above), worst 13.4 (`*-rac1-keepfix`). (p95, p99: the highest of the three.) `tick` counts from when it was due: at stock it includes lateness.
 
 ## The game thread on novalis (stock)
 - Quick comparisons: `--env OPENRAC_CONTROL_FRAMES=2100` ends novalis after the first heavy stretch (70 s; 59.91 fps).
@@ -49,13 +49,15 @@ A new checkout: configure `port/build-switch-dk` (Makefiles), both rac1 decomps 
 image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing builds: `temp-logs/bench/tools/README.md`.
 
 ## Tried
+- Kept: the three pages of text both games use made ready at the start, from `glyph-pages.bin` on the card (`glyph_pages.h`; novalis 4 -> 2; the first start ever
+  still makes them in play). The pool's threads keep the rounding of the thread that starts them: started in the wrong one, the mobys changed by a colour step.
 - Kept: a page of text's distance field in half the time (`glyph_field.cpp`; 12 -> 7-8 uneven swaps). Guessing where its time went failed three times: looped
   300 times with `OPENRAC_PC_SAMPLES=5` it showed at once. GCC narrows a vector to bytes a number at a time (`store_bytes`).
 - Kept: Zcull (`OPENRAC_DK_ZCULL=0` without; gpu -1.2 to -1.6 ms on both routes). A new way to write a depth image must set
   `need_zcull_invalidate`; prove it with `OPENRAC_DK_SELFTEST=1`, whose depth scenes must hash the same with Zcull off (`tools/zfuzz.sh`).
 - Kept: the strip clipper and shadow volumes reuse their memory (short novalis: recording 9.9 -> 8.8 ms, even 82 -> 96%): the worker waited
   for the allocator's lock, shared with the game thread. Groups out of view left alone in `draw_layer`: -0.15 ms.
-  `renderer.h` includes `shadow_volume.h`: a change to either, or to `gl.h`, rebuilds nearly everything (7 min; one .cpp: 1 min).
+  A change to `renderer.h`, `shadow_volume.h` or `gl.h` rebuilds nearly everything (7 min; one .cpp: 1 min).
 - Kept: the mobys' joints from uniform buffers too (short novalis: mobys 2.59 -> 1.83 ms, gpu 12.90 -> 12.22, 59.47 -> 59.91 fps). A struct
   a joint: uam then makes one address of it, not four. The same for the light sets: 14 instructions of 560, not built.
 - Kept: the static stage's light colours from uniform buffers (short novalis: gpu 13.22 -> 12.89 ms, 59.06 -> 59.35 fps).
@@ -73,7 +75,5 @@ image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing bui
 - Taken out, no gain on recording (short novalis, patches in `temp-logs/bench/tools`): fewer cache misses in the visibility loop and
   effect quads told apart sooner (`groups-quads-no-gain.patch`), effect uploads compared by hash (`upload-hash-no-gain.patch`, two runs).
 - Taken out, no gain: the tiled cache (effects the same, +2 ms a frame in geometry); effect quads' texture alpha tested first (6.77 -> 6.83 ms).
-- Taken out, no gain: one vertex buffer binding (`share-bindings.patch`); the sound mixer's direct path; direct field
-  reads in `read_live_moby`. Triangles reordered for vertex reuse gained 0.3 fps but changed single pixels at equal depth.
-- Look at a result that is too good: a field in `Primitive` (`scene/level.h`) changes the level cache's layout, and
-  the game then runs with a black world at 60 fps (`grep 'world is black' run.log`).
+- Taken out, no gain: one vertex buffer binding (`share-bindings.patch`); the sound mixer's direct path; direct field reads in `read_live_moby`. Triangles reordered for vertex reuse gained 0.3 fps but changed single pixels at equal depth.
+- Look at a result that is too good: a field in `Primitive` (`scene/level.h`) changes the level cache's layout, and the game then runs with a black world at 60 fps (`grep 'world is black' run.log`).

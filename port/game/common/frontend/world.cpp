@@ -461,6 +461,10 @@ void use_level(int number) {
             for (const renderer::ImageUpload& image : g->images) {
                 g->render.renderer->textures().upload(image);
             }
+#ifdef __SWITCH__
+            // Both games share the file: their text is drawn from the same pages.
+            g->render.renderer->textures().keep_glyph_pages("sdmc:/switch/openrac/glyph-pages.bin");
+#endif
         } else {
             g->render.renderer->clear_renderers();
             g->render.renderer->textures().clear_upscaled_texture_colours();

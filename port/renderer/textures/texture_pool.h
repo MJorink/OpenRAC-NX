@@ -25,15 +25,18 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "renderer/direct/gs.h"
+#include "renderer/textures/glyph_pages.h"
 #include "renderer/textures/texture.h"
 #include "renderer/textures/texture_filter.h"
 #include "renderer/textures/texture_pack.h"
@@ -238,8 +241,12 @@ public:
 
     // A distance field of `source` for drawing text sharp at any size, four times its size: in
     // alpha the signed distance to the glyphs' edge (0.5 on the edge, 1/8 per source texel), in red
-    // the glyphs' own opacity (0..1) held up to that edge; made once per content of the source.
+    // the glyphs' own opacity (0..1) held up to that edge; made once per alpha of the source.
     TextureHandle distance_field(TextureHandle source);
+
+    // Makes the fields of the pages `file` holds from earlier starts now, and adds the pages met from
+    // here on to it (glyph_pages.h), kRestingFields at most. Once, before the first frame.
+    void keep_glyph_pages(std::filesystem::path file);
 
     // The distance fields made from scratch so far: a field asked for again soon after it was
     // dropped is taken from those resting (kRestingFields), not made again.
@@ -501,19 +508,24 @@ private:
     std::unordered_map<std::uint64_t, std::pair<std::uint64_t, unsigned>> m_slot_turns;
     texture_pack::CycleWatch m_cycles;
     texture_pack::LiveWatch m_live;  // uploads the game makes anew each tick: not dumped
-    std::unordered_map<std::uint64_t, TextureHandle> m_distance_fields;  // by the source's content
+    std::unordered_map<std::uint64_t, TextureHandle> m_distance_fields;  // by the source's alpha
     // The field last given for a handle, with a sample of its texels (distance_field).
     std::unordered_map<TextureHandle, std::pair<std::uint64_t, TextureHandle>> m_field_of_handle;
 
     // Dropped fields, the oldest first (kRestingFields).
     struct RestingField {
-        std::uint64_t hash = 0;  // the source's content, as m_distance_fields keys it
+        std::uint64_t hash = 0;  // the source's alpha, as m_distance_fields keys it
         Rgba8Image image;
         std::string name;
     };
 
     std::vector<RestingField> m_resting_fields;
     std::size_t m_fields_made = 0;
+    // keep_glyph_pages: its file (empty: none is kept), what it holds, and the thread writing it.
+    std::filesystem::path m_glyph_file;
+    std::vector<GlyphPage> m_glyph_pages;
+    std::thread m_glyph_writer;
+    void keep_glyph_page(GlyphPage page);
 };
 
 // A 64-bit hash of the bytes, for the cache keys.

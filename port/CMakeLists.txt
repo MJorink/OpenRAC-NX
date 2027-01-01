@@ -493,6 +493,9 @@ openrac_add_test(sharp_cells LIBS openrac_sharp_cells)
 openrac_add_test(glyph_field
   SOURCES tests/glyph_field_test.cpp renderer/textures/glyph_field.cpp
   INCLUDES . LIBS openrac_common Threads::Threads)
+# The pages kept in a file for the next start (renderer/textures/glyph_pages.h).
+openrac_add_test(glyph_pages
+  SOURCES tests/glyph_pages_test.cpp renderer/textures/glyph_pages.cpp INCLUDES .)
 
 # dkgl's table of GL object names (renderer/dkgl/names.h), against a plain map.
 openrac_add_test(dkgl_names INCLUDES .)

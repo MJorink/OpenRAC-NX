@@ -5,15 +5,19 @@
 // kept here: every byte the same, for pages of glyph-like shapes, noise, and sides of a few texels.
 // With an argument it also prints how long each way takes for a 256 x 128 page.
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <random>
+#include <thread>
 #include <vector>
 
 #include "check.h"
+#include "common/parallel.h"
+#include "common/ps2_lanes.h"
 #include "renderer/textures/glyph_field.h"
 
 using openrac::renderer::Rgba8Image;
@@ -247,7 +251,22 @@ Rgba8Image page(int w, int h, Page kind, int most, std::mt19937& random) {
 
 }  // namespace
 
+// The pool's threads round for good as the thread that starts them, the game's: a field made first, which starts
+// them, must leave that so (the mobys' poses changed by a bit when it did not).
+void pool_keeps_the_callers_rounding() {
+    const openrac::ps2::lanes::CutRounding as_the_game;
+    openrac::renderer::glyph_field(Rgba8Image(16, 8), 128.0f);
+    std::atomic<int> nearest{0};
+    openrac::parallel::for_each(64, [&](std::size_t) {
+        volatile float one = 1.0f, tiny = 0.99f * 1.1920929e-7f;
+        nearest += one + tiny != 1.0f;
+        std::this_thread::sleep_for(std::chrono::microseconds(200));  // so that every thread takes some
+    });
+    CHECK(nearest == 0);
+}
+
 int main(int argc, char**) {
+    pool_keeps_the_callers_rounding();  // first: it starts the pool
     std::mt19937 random(7);
     constexpr int kSizes[][2] = {{256, 128}, {128, 256}, {64, 64}, {37, 21}, {16, 5}, {5, 16},
                                  {3, 3},     {2, 1},     {1, 2},   {1, 1},   {1, 40}, {40, 1}};

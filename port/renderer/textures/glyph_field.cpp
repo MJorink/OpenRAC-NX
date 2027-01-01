@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "common/parallel.h"
+#include "common/ps2_lanes.h"
 
 #ifdef __aarch64__
 #include <arm_neon.h>
@@ -80,7 +81,8 @@ Bytes bytes(int w, int h) {
 
 std::size_t at(int w, int y) { return static_cast<std::size_t>(w) * static_cast<std::size_t>(y); }
 
-// Runs body(begin, end) over [0, n) in bands, on the threads of common/parallel.h. (Few: a band makes the rows
+// Runs body(begin, end) over [0, n) in bands, on the threads of common/parallel.h, rounding to the nearest in each.
+// (Only there: the first call starts the pool's threads, and they keep the rounding of the thread that does.) (Few: a band makes the rows
 // above its first again.)
 void in_bands(int n, const std::function<void(int, int)>& body) {
     constexpr int kBands = 8;
@@ -90,6 +92,7 @@ void in_bands(int n, const std::function<void(int, int)>& body) {
         const int end =
             static_cast<int>(static_cast<long long>(n) * (static_cast<int>(band) + 1) / kBands);
         if (begin < end) {
+            const ps2::lanes::NearestRounding whichever_thread;  // the pool's cut toward zero, the worker does not
             body(begin, end);
         }
     });
@@ -422,10 +425,12 @@ Rgba8Image glyph_field(const Rgba8Image& source, float opaque) {
         shape(alpha.get(), local.get(), src_w, src_h, opaque, begin, end, stride, shade.get(), inside.get());
     });
     Values values{};
-    for (std::size_t d = 0; d < values.size(); ++d) {
-        const float v = 0.5f - std::sqrt(static_cast<float>(d)) / (2.0f * kReach);
-        values[d] = static_cast<std::uint8_t>(v * 255.0f + 0.5f);
-    }
+    in_bands(1, [&](int, int) {  // for its rounding
+        for (std::size_t d = 0; d < values.size(); ++d) {
+            const float v = 0.5f - std::sqrt(static_cast<float>(d)) / (2.0f * kReach);
+            values[d] = static_cast<std::uint8_t>(v * 255.0f + 0.5f);
+        }
+    });
     Rgba8Image out(w, h);
     in_bands(h, [&](int begin, int end) {
         finish_rows(shade.get(), inside.get(), w, h, stride, values, begin, end, out.pixels.data());

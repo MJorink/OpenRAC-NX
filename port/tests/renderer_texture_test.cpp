@@ -815,6 +815,34 @@ void resting_fields() {
     CHECK(textures.fields_made() == before + 1);
 }
 
+// The pages of an earlier start (keep_glyph_pages): their fields are there without being made again, the
+// same, whatever colour the glyphs have now; a page met since is there at the start after that.
+void kept_glyph_pages() {
+    const auto file = std::filesystem::temp_directory_path() / "openrac-kept-glyph-pages.bin";
+    std::filesystem::remove(file);
+    auto font = [](TexturePool& textures, int glyph_x, int colour) {
+        Rgba8Image image(16, 8);
+        image.set_texel(glyph_x, 3, rgba(colour, colour, colour, 0x80));
+        return textures.distance_field(textures.add(image, AlphaScale::Gs, "font"));
+    };
+    std::vector<std::uint8_t> made;
+    {
+        TexturePool first;
+        first.keep_glyph_pages(file);
+        made = first.image(font(first, 2, 0x80)).pixels;
+        CHECK(first.fields_made() == 1);
+    }
+    for (const std::size_t pages : {1u, 2u}) {
+        TexturePool later;
+        later.keep_glyph_pages(file);
+        CHECK(later.image(font(later, 2, 0x40)).pixels == made);
+        CHECK(later.fields_made() == 0);
+        font(later, 5, 0x80);
+        CHECK(later.fields_made() == 2 - pages);
+    }
+    std::filesystem::remove(file);
+}
+
 // Sizes no texture the chip samples can have: an empty image, not an allocation. In 0.8.0 a
 // garbage TEX0 (an unknown format, 32768 x 16384 texels) reached convert(), whose blank image for
 // an unknown format computed w * h * 4 in int: -2^31, which operator new was asked for as
@@ -1376,6 +1404,7 @@ int main() {
     pool();
     glyph_fields();
     resting_fields();
+    kept_glyph_pages();
     thin_glyph_marks();
     absurd_sizes();
     long_session();

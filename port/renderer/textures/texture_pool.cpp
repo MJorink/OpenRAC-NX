@@ -23,6 +23,7 @@
 #include "renderer/gl/gl.h"
 #include "renderer/gl/shader.h"
 #include "renderer/textures/glyph_field.h"
+#include "renderer/textures/glyph_pages.h"
 #include "renderer/textures/interface_run.h"
 #include "renderer/textures/pcsx2_pack.h"
 #include "renderer/textures/sharp_cells.h"
@@ -337,6 +338,9 @@ TexturePool::TexturePool() {
 }
 
 TexturePool::~TexturePool() {
+    if (m_glyph_writer.joinable()) {
+        m_glyph_writer.join();
+    }
     // GL objects are released by release_gl() while the context exists; by
     // now it may not.
 }
@@ -1874,13 +1878,58 @@ std::size_t TexturePool::size() const {
 
 namespace openrac::renderer {
 
+namespace {
+
+// A page's key among the fields: what its field is made from.
+std::uint64_t hash_page(const GlyphPage& page) {
+    const std::uint64_t shape = static_cast<std::uint64_t>(page.width) << 32
+                                | static_cast<std::uint64_t>(page.height) << 1 | (page.full ? 1u : 0u);
+    return hash_bytes(page.alpha.data(), page.alpha.size()) ^ (shape * 0x9E3779B97F4A7C15ull);
+}
+
+}  // namespace
+
+void TexturePool::keep_glyph_pages(std::filesystem::path file) {
+    m_glyph_file = std::move(file);
+    m_glyph_pages = read_glyph_pages(m_glyph_file, kRestingFields);
+    for (const GlyphPage& page : m_glyph_pages) {
+        Rgba8Image source(page.width, page.height);
+        for (std::size_t i = 0; i < page.alpha.size(); ++i) {
+            source.pixels[i * 4 + 3] = page.alpha[i];
+        }
+        m_resting_fields.push_back(
+            {hash_page(page), glyph_field(source, page.full ? 255.0f : 128.0f), "glyph page (distance field)"}
+        );
+    }
+    log::info("text: {} glyph page(s) made ready", m_glyph_pages.size());
+}
+
+// A page whose field was just made, into the file: on a thread of its own, as the frame is waiting.
+void TexturePool::keep_glyph_page(GlyphPage page) {
+    if (m_glyph_file.empty()) {
+        return;
+    }
+    if (m_glyph_pages.size() == kRestingFields) {
+        m_glyph_pages.erase(m_glyph_pages.begin());
+    }
+    m_glyph_pages.push_back(std::move(page));
+    if (m_glyph_writer.joinable()) {
+        m_glyph_writer.join();
+    }
+    m_glyph_writer = std::thread([file = m_glyph_file, pages = m_glyph_pages] {
+        if (!write_glyph_pages(file, pages)) {
+            log::warn("text: the glyph pages could not be written to {}", file.string());
+        }
+    });
+}
+
 TextureHandle TexturePool::distance_field(TextureHandle source) {
     const Rgba8Image& src = image(source);
     if (src.width <= 0 || src.height <= 0) {
         return source;
     }
     // Looked up first by the handle and a sample of its texels (cheap: this runs for every text
-    // draw), then by the source's whole contents: the pool gives the same glyph page a new handle
+    // draw), then by the source's whole alpha, all a field is made from: the pool gives the same glyph page a new handle
     // whenever it converts the page again, and a field keyed by handle alone was made again each
     // time, about 15 ms of CPU for a 256 x 128 page (the frame drops while running around Veldin,
     // 30 ms where two pages came back at once). The full field is made only for new contents.
@@ -1896,11 +1945,12 @@ TextureHandle TexturePool::distance_field(TextureHandle source) {
         m_entries[seen->second.second - 1].last_used = m_frame;
         return seen->second.second;
     }
-    const std::uint64_t shape = static_cast<std::uint64_t>(src.width) << 32
-                                | static_cast<std::uint64_t>(src.height) << 1
-                                | (alpha_scale(source) == AlphaScale::Full ? 1u : 0u);
-    const std::uint64_t hash =
-        hash_bytes(src.pixels.data(), src.pixels.size()) ^ (shape * 0x9E3779B97F4A7C15ull);
+    GlyphPage page{src.width, src.height, alpha_scale(source) == AlphaScale::Full, {}};
+    page.alpha.resize(src.pixels.size() / 4);
+    for (std::size_t i = 0; i < page.alpha.size(); ++i) {
+        page.alpha[i] = src.pixels[i * 4 + 3];
+    }
+    const std::uint64_t hash = hash_page(page);
     if (auto it = m_distance_fields.find(hash); it != m_distance_fields.end()) {
         m_field_of_handle[source] = {sample, it->second};
         m_entries[it->second - 1].last_used = m_frame;
@@ -1919,9 +1969,9 @@ TextureHandle TexturePool::distance_field(TextureHandle source) {
     }
     // Timed apart in a capture: the HUD's frame that makes one is a hitch.
     const stats::Scope timing("distance field");
-    const float opaque = alpha_scale(source) == AlphaScale::Full ? 255.0f : 128.0f;
-    Rgba8Image out = glyph_field(src, opaque);
+    Rgba8Image out = glyph_field(src, page.full ? 255.0f : 128.0f);
     ++m_fields_made;
+    keep_glyph_page(std::move(page));
     return add_field(std::move(out), name(source) + " (distance field)", hash, sample, source);
 }
 
