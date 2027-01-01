@@ -1,0 +1,5 @@
+#!/bin/sh
+# Runs job.py with a python3: the host's, or nixpkgs' where there is none.
+here=$(dirname "$(readlink -f "$0")")
+if command -v python3 >/dev/null 2>&1; then exec python3 "$here/job.py" "$@"; fi
+exec nix shell nixpkgs#python3 -c python3 "$here/job.py" "$@"

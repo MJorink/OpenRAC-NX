@@ -28,7 +28,10 @@ session notes of October and November 2026 are out of the tree; v0.3.0's `docs/p
   them into horizon-oc's config and puts the player's config back after the run; horizon-oc now and then does not apply it, so the game requests
   them too (not a handheld GPU clock between 460 and 768). The game reads the clocks every
   5 s and ends a run whose clocks are wrong, so a report's clocks are proven. Never ask the user to set clocks.
-- Run it in the background when a route is long. One run at a time: there is one console.
+- One run at a time: there is one console. Whatever runs in the background or waits for something else goes through `port/tools/switch/job`:
+  `job run build7 -- port/tools/switch/bench build`, `job run time7 --after build7 --console --limit 15 -- port/tools/switch/bench run veldin ...`,
+  `job status [NAME]`, `job stop NAME`. It fails at once, with the reason, when what it waits for failed, died or was never there, and after its
+  limit. No wait loops by hand, no `pgrep -f` or `pkill -f`: they find the shell that calls them (an hour lost on 2027-01-01).
 - Never leave `env.txt` on the card or the clock config changed: `bench clean` if a run broke off.
 
 ## Reading a report
