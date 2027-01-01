@@ -23,10 +23,10 @@ Handheld, stock, the whole route, one run each (from `flat` on: two), folders in
 
 | | `*-far-full` (v0.5.0) | `*-effects-full` | `*-flat-full` | `*-flatquad-full` | `*-fetch-full` | `*-facing-full` | `*-ahead`, `*-ahead-b` |
 |---|---|---|---|---|---|---|---|
-| fps | 58.10 | 58.43 | 58.59-58.63 | 58.71-58.76 | 58.85-58.88 | 58.91-58.95 | 59.03 |
+| fps | 58.10 | 58.43 | 58.59-58.63 | 58.71-58.76 | 58.85-58.88 | 58.91-58.95 | 59.03 (now 59.04) |
 | even | 92.7% | 94.0% | 95.1% | 95.3% | 96.0% | 96.0-96.3% | 96.8-96.9% |
 | p95 / p99 | 17.7 / 31.2 | 17.5 / 31.1 | 17.4 / 26.8 | 17.4 / 22.0 | 17.3 / 19.2 | 17.3 / 18.8 | 17.2 / 18.3 |
-| over 1.25 | 236 | 173 | 142 | 118-128 | 97-100 | 80-86 | 60-63 |
+| over 1.25 | 236 | 173 | 142 | 118-128 | 97-100 | 80-86 | 60-63 (now 56-61) |
 | over 2 | 58 | 65 | 40 | 23-28 | 35 (*) | 19 | 18-19 (*) |
 | tick avg / p95 | 9.2 / 14.4 | 8.7 / 12.7 | 7.1 / 10.5 | 7.3 / 10.9 | 7.8 / 11.0 | 7.5-7.8 / 10.9 | 7.7 / 10.7 |
 | gpu avg / worst window | 11.1 / 16.4 | 11.2 / 16.8 | 11.2 / 16.8 | 11.0 / 16.0 | 11.1 / 16.2 | 10.9 / 15.5 | 10.6 / 15.2 |
@@ -39,7 +39,7 @@ A run with `OPENRAC_PC_SAMPLES` leaves its samples on the card: fetch `/switch/o
 `bench build --game rac2` builds `port/build-switch-rac2` in the `openrac/devkita64-clang` image. `run` and `verify` take the game from the route's
 first line. The console has the game set up from its ISO (`data/port/ntsc`).
 A change to `guest.h`, `libraries.tsv` or the flags of the game's C rebuilds 4100 files (11-18 min: the console falls asleep meanwhile); `ps2float.h` or `guest_hot.h` 9 (40 s).
-Another NRO: `temp-logs/bench/tools/bench_nro.py NRO run ...`; `temp-logs/bench/nro/uniforms.nro` (`rac1-uniforms.nro`) is the one to compare with. `tools/try.sh NAME GAME ROUTE` builds, keeps the NRO and runs; `tools/passwin.py` gives the GPU passes of heavy windows.
+Another NRO: `temp-logs/bench/tools/bench_nro.py NRO run ...`; `temp-logs/bench/nro/glyphs.nro` (`rac1-glyphs.nro`) is the one to compare with. `tools/try.sh NAME GAME ROUTE` builds, keeps the NRO and runs; `tools/passwin.py` gives the GPU passes of heavy windows.
 `bench build ... | tail` hides a failed build: use `set -o pipefail`, or `verify` runs the old one.
 
 ## Pictures

@@ -9,9 +9,10 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
    their depth, 0.4; terrain 1.7, 0.1. A static vertex: 8 ns, 1.1-1.2 vertices a triangle. Next: the shrubs, whose cutout and
    translucent passes draw the same 43k triangles twice (0.44 ms of vertices each), and the mobys' lighting (0.3 ms).
    With Zcull, whole novalis: mobys 1.75, shrubs 1.53 (solid .31, cutout .65, translucent .58), ties 1.52 + .83 depth, terrain 1.05, present .5, effects .5.
-   Left on novalis: 12 single spikes, the same ticks each run (a tick of 12 ms after ones of 3; a 24 ms recording at log tick 3437): not looked into.
-3. Veldin's smoke from tick 6900 is done (60.1 fps, no uneven swaps left there): the effect quads' shorter stages, see Going Commando's page.
-   The same measuring, variants that take turns by frame in one run (`temp-logs/bench/tools/quadturns.py`), may serve the shrubs and mobys.
+   Left on novalis (`tools/spikes.py RUN.log`): ticks 143 and 4898, a new page of text (glyph field, now 7 ms of 14); 1090, 2998, 3722, 4821, 5410,
+   6198, the game's tick late (at 2998 and 5410 from 3 ms to 12): not looked into.
+   With fewer misses the GPU's span can climb to 16.6 ms (2 of 3 runs, none before): it waits for a free screen image, finished pictures queue up. Perhaps a
+   frame more input delay; most likely the tick's own 60 Hz clock against the display's (`between`, `PictureHold`): not proven, look into it first.
 
 SD card: do not use a run with `grep -E 'cannot (be )?read|a WAD (output|stream)' run.log` (four had; none since it was reseated).
 ## Baseline
@@ -30,15 +31,14 @@ Handheld, folders in `temp-logs/bench`. Stock: 2026-12-30, dd657fc89, three runs
 | record avg | 4.7 | 6.4 | 6.3 | 7.8 |
 | gpu avg | 7.2 | 7.0 | 10.6-10.8 | 11.0-11.7 |
 | gpu worst window | 9.0 | 8.7 | 16.0 | 14.5-16.6 |
-Now (stock): veldin 60.01 fps, over 1.25 11-13, tick p95 6.2 (2027-01-01, `*-facing-full`, two runs); novalis 59.98, 12, 9.9, record 7.5, gpu 10.3, worst 13.4
-(`*-rac1-ahead`, one run). (p95, p99: the highest of the three.) `tick` counts from when it was due: at stock it includes lateness.
+Now (stock): veldin 60.01 fps, over 1.25 11-13, tick p95 6.2 (2027-01-01, `*-facing-full`, two runs); novalis 60.00-60.01, 7-8, 9.9, record 7.4,
+gpu 10.3 (see above), worst 13.4 (`*-rac1-glyphs`, `-g2`, `-g3`). (p95, p99: the highest of the three.) `tick` counts from when it was due: at stock it includes lateness.
 
 ## The game thread on novalis (stock)
 - Quick comparisons: `--env OPENRAC_CONTROL_FRAMES=2100` ends novalis after the first heavy stretch (70 s; 59.91 fps).
 - Profile there at b5bc4ddfb: 29% waits and locks, then nothing over 3% (`Voice::run` 2.8, `memmove` 2.6). `bench run`
   does not fetch `pc-samples.txt`: take it off the card (`/switch/openrac`) by FTP after the run.
 - MSAA does nothing in the deko3d renderer: GL_MAX_SAMPLES is 1 (`dkgl_gl.cpp`), so all numbers are at 1 sample.
-- Raised, not looked into: the same uneven swaps in all runs: veldin at ticks 166, 330 and 5041; novalis at 1074, 2998, 3722, 4898, 6199.
 
 ## Building, a new checkout
 `bench build` builds in the `openrac/devkita64-clang` image (from `temp-logs/bench/tools/Dockerfile`: devkitPro's with Clang and
@@ -48,6 +48,8 @@ A new checkout: configure `port/build-switch-dk` (Makefiles), both rac1 decomps 
 image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing builds: `temp-logs/bench/tools/README.md`.
 
 ## Tried
+- Kept: a page of text's distance field in half the time (`glyph_field.cpp`; 12 -> 7-8 uneven swaps). Guessing where its time went failed three times: looped
+  300 times with `OPENRAC_PC_SAMPLES=5` it showed at once. GCC narrows a vector to bytes a number at a time (`store_bytes`).
 - Kept: Zcull (`OPENRAC_DK_ZCULL=0` without; gpu -1.2 to -1.6 ms on both routes). A new way to write a depth image must set
   `need_zcull_invalidate`; prove it with `OPENRAC_DK_SELFTEST=1`, whose depth scenes must hash the same with Zcull off (`tools/zfuzz.sh`).
 - Kept: the strip clipper and shadow volumes reuse their memory (short novalis: recording 9.9 -> 8.8 ms, even 82 -> 96%): the worker waited
@@ -62,8 +64,6 @@ image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing bui
   ms, recording +0.4). With the terrain in it too: slower (56.9 for 58.2 fps short).
   Without the ties that cover few pixels a triangle (`ties-depth-cover.patch`): no gain; nearest-first was measured without it.
 - Kept: no render graph for raster passes (`OPENRAC_RASTER_GRAPH=1` with; recording 10.7 -> 9.8 ms on short novalis); a group's uniforms sent only when they change (-0.3 ms).
-- Kept: effect quads in fewer instructions, done where alpha is 0 (`effect_quad.frag`; veldin 57.66 -> 57.83 fps).
-- Kept: the level's vertices packed, 56 bytes for 72 (`port/scene/packed_vertex.h`; short novalis 57.86 -> 58.21 fps).
 - Kept: lighter shader stages for the static layers and the lit mobys (`TWINS` in `dk_pack.py`; short novalis 53.7 -> 57.8
   fps; `OPENRAC_DK_TWINS_OFF=3` for the old ones; in use when `grep 'drawn with its lighter' run.log` finds them). Veldin's
   picture 3750 differed by 3 pixels in one of three runs with them, in none without: not explained.
@@ -71,7 +71,6 @@ image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing bui
   fps), the sky after the solid terrain (-> 53.7). Not for shrubs: mipmaps read texels far outside a triangle.
 - Taken out, no gain on recording (short novalis, patches in `temp-logs/bench/tools`): fewer cache misses in the visibility loop and
   effect quads told apart sooner (`groups-quads-no-gain.patch`), effect uploads compared by hash (`upload-hash-no-gain.patch`, two runs).
-- Kept: effect quads of one colour by shorter shaders, game memory without a compare: see Going Commando's page.
 - Taken out, no gain: the tiled cache (effects the same, +2 ms a frame in geometry); effect quads' texture alpha tested first (6.77 -> 6.83 ms).
 - Taken out, no gain: one vertex buffer binding (`share-bindings.patch`); the sound mixer's direct path; direct field
   reads in `read_live_moby`. Triangles reordered for vertex reuse gained 0.3 fps but changed single pixels at equal depth.
