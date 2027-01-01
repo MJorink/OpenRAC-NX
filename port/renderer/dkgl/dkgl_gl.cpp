@@ -169,7 +169,27 @@ Target current_target(GLuint framebuffer) {
         t.width = sized->width;
         t.height = sized->height;
     }
+    if (g->window_source != nullptr && (framebuffer == 0 || t.colour == g->window_source)) {
+        settle_window();
+    }
     return t;
+}
+
+void settle_window() {
+    Image* const from = std::exchange(g->window_source, nullptr);
+    if (from == nullptr) {
+        return;
+    }
+    barrier(DkBarrier_Fragments, DkInvalidateFlags_Image);
+    DkImageView src, dst;
+    dkImageViewDefaults(&src, &from->image);
+    dkImageViewDefaults(&dst, &g->default_colour->image);
+    const DkImageRect all{0, 0, 0, std::uint32_t(from->width), std::uint32_t(from->height), 1};
+    dkCmdBufBlitImage(cmd(), &src, &all, &dst, &all, DkBlitFlag_FilterNearest, 0);
+    touch(from);
+    touch(g->default_colour.get());
+    g->need_image_barrier = true;
+    g->target_bound = false;
 }
 
 void reset_bound_state() {
@@ -2801,6 +2821,16 @@ void OPENRAC_GLAPI blit_framebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, 
                                     GLint dx1, GLint dy1, GLbitfield mask, GLenum filter) {
     const Target from = current_target(g->state.read_framebuffer);
     const Target to = current_target(g->state.draw_framebuffer);
+    const auto whole = [](const Image& image, GLint x0, GLint y0, GLint x1, GLint y1) {
+        return image.levels == 1 && x0 == 0 && y0 == 0 && x1 == image.width && y1 == image.height;
+    };
+    if (g->state.draw_framebuffer == 0 && mask == kGlColorBufferBit && from.colour != nullptr
+        && from.colour != to.colour && from.colour->format == to.colour->format
+        && from.width == to.width && from.height == to.height && whole(*from.colour, sx0, sy0, sx1, sy1)
+        && whole(*to.colour, dx0, dy0, dx1, dy1)) {
+        g->window_source = from.colour;  // the finished picture on its way to the window: present() takes it
+        return;
+    }
     transfer_fence();
     barrier(DkBarrier_Fragments, DkInvalidateFlags_Image);
     const auto rect = [](GLint a0, GLint b0, GLint a1, GLint b1, std::uint32_t& flags, std::uint32_t flip) {

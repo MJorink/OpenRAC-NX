@@ -393,6 +393,9 @@ struct Context {
     DkMemBlock constant_attributes = nullptr;  // (0,0,0,1) floats and ints for unfed inputs
 
     ImagePtr default_colour, default_depth;
+    // The image whose whole picture glBlitFramebuffer copied to the default framebuffer, while that copy is put off:
+    // present() sends it to the screen itself. Any other use of either image first makes the copy (settle_window).
+    Image* window_source = nullptr;
     int default_width = 0, default_height = 0;
 
     Diagnostic diagnostic = Diagnostic::None;
@@ -533,6 +536,8 @@ bool load_program(Program& p, const std::string& vertex, const std::string& frag
 // ---- dkgl_gl.cpp ----
 Proc gl_proc(const char* name);
 Target current_target(GLuint framebuffer);
+// Makes the copy to the default framebuffer that was put off (Context::window_source), if there is one.
+void settle_window();
 void reset_bound_state();
 
 }  // namespace openrac::dkgl::detail

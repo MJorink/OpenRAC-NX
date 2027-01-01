@@ -351,6 +351,9 @@ Image::~Image() {
     if (g == nullptr) {
         return;
     }
+    if (g->window_source == this) {
+        g->window_source = nullptr;
+    }
     Retired r;
     r.frame = g->frame;
     r.piece = memory;
@@ -1497,10 +1500,13 @@ void present() {
     transfer_fence();  // a copy-engine write into it (glBlitFramebuffer's copy) comes first
     pass_begin("dk present blit");
     DkCmdBuf c = cmd();
-    touch(g->default_colour.get());
+    // The picture the default framebuffer would only have been a copy of, where there is one.
+    Image* const picture = g->window_source != nullptr ? g->window_source : g->default_colour.get();
+    g->window_source = nullptr;
+    touch(picture);
     cmd_barrier(c, DkBarrier_Fragments, DkInvalidateFlags_Image);
     DkImageView src, dst;
-    dkImageViewDefaults(&src, &g->default_colour->image);
+    dkImageViewDefaults(&src, &picture->image);
     dkImageViewDefaults(&dst, &g->swap_images[std::size_t(index)]);
     const DkImageRect from{0, 0, 0, std::uint32_t(g->default_width), std::uint32_t(g->default_height), 1};
     const DkImageRect to{0, 0, 0, std::uint32_t(g->screen_width), std::uint32_t(g->screen_height), 1};
