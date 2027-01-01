@@ -637,6 +637,9 @@ void load_mods() {
                 settings::save();
             }
         };
+#ifndef __SWITCH__
+    // Not on the Switch: no launcher runs beside the game to change the file, and asking the SD card
+    // for its time once a second held the game thread up for 5 to 7 ms now and then.
     host.built_in_reread = [](std::map<std::string, std::map<std::string, std::string>>& out) {
         if (!settings::reread_keyboard_mouse()) {
             return false;
@@ -644,6 +647,7 @@ void load_mods() {
         out["keyboard-mouse"] = settings::get().keyboard_mouse;
         return true;
     };
+#endif
     // Mods loaded before the window opens (a mod that makes the Vulkan device): what they ask of
     // the keyboard and the cursor is kept for the window (apply_early_mod_input).
     host.take_input = [](std::uint32_t devices) {
