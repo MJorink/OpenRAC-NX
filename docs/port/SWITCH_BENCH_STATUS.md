@@ -9,9 +9,8 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
    their depth, 0.4; terrain 1.7, 0.1. A static vertex: 8 ns, 1.1-1.2 vertices a triangle. Next: the shrubs, whose cutout and
    translucent passes draw the same 43k triangles twice (0.44 ms of vertices each), and the mobys' lighting (0.3 ms).
    (All measured before Zcull was on: measure again.) Novalis' uneven swaps are now at ticks 6300 (22) and 6900 (20) of 65-70.
-3. Veldin from tick 6900 has 46 of its 59 uneven swaps: effect quads, 6.8 of the GPU's 14.3 ms in the last window (5.2M fragments, 46% of
-   alpha 0, mostly gaps inside one smoke texture). For the player to decide: `temp-logs/bench/tools/quad-cut-pixels.patch` cuts quads to what
-   shows: 6.82 -> 6.56 ms, uneven swaps there 46 -> 37, recording +1 ms (one run, not optimised); 108 of 132 pictures change, mostly 1-2 steps.
+3. Veldin's smoke from tick 6900 is done (60.1 fps, no uneven swaps left there): the effect quads' shorter stages, see Going Commando's page.
+   The same measuring, variants that take turns by frame in one run (`temp-logs/bench/tools/quadturns.py`), may serve the shrubs and mobys.
 
 SD card: do not use a run with `grep -E 'cannot (be )?read|a WAD (output|stream)' run.log` (four had; none since it was reseated).
 ## Baseline
@@ -30,7 +29,8 @@ Handheld, folders in `temp-logs/bench`. Stock: 2026-12-30, dd657fc89, three runs
 | record avg | 4.7 | 6.4 | 6.3 | 7.8 |
 | gpu avg | 7.2 | 7.0 | 10.6-10.8 | 11.0-11.7 |
 | gpu worst window | 9.0 | 8.7 | 16.0 | 14.5-16.6 |
-Now (2026-12-31, `*-r1fetch`, one run, stock): veldin 59.87 fps, over 1.25 28, tick p95 6.4; novalis 59.97, 14, 10.7. (p95, p99: the highest of the three.) `tick` counts from when it was due: at stock it includes lateness.
+Now (stock): veldin 60.01 fps, over 1.25 11-13, tick p95 6.2 (2027-01-01, `*-facing-full`, two runs); novalis 59.97, 14, 10.7 (`*-r1fetch`, before the
+shorter smoke, one run). (p95, p99: the highest of the three.) `tick` counts from when it was due: at stock it includes lateness.
 
 ## The game thread on novalis (stock)
 - Quick comparisons: `--env OPENRAC_CONTROL_FRAMES=2100` ends novalis after the first heavy stretch (70 s; 59.91 fps).
@@ -71,7 +71,7 @@ image linked with `OPENRAC_RAC1_PAL_RETAIL_IMAGE`. The scripts for comparing bui
 - Kept: only what was sent of the effects' vertex store is copied (recording 8.6 -> 8.3 ms on short novalis; novalis 58.6 -> 59.0 fps, veldin unchanged).
 - Taken out, no gain on recording (short novalis, patches in `temp-logs/bench/tools`): fewer cache misses in the visibility loop and
   effect quads told apart sooner (`groups-quads-no-gain.patch`), effect uploads compared by hash (`upload-hash-no-gain.patch`, two runs).
-- Kept: effect quads of one colour by a shorter shader, game memory without a compare: see Going Commando's page.
+- Kept: effect quads of one colour by shorter shaders, game memory without a compare: see Going Commando's page.
 - Taken out, no gain: the tiled cache (effects the same, +2 ms a frame in geometry); effect quads' texture alpha tested first (6.77 -> 6.83 ms).
 - Taken out, no gain: one vertex buffer binding (`share-bindings.patch`); the sound mixer's direct path; direct field
   reads in `read_live_moby`. Triangles reordered for vertex reuse gained 0.3 fps but changed single pixels at equal depth.

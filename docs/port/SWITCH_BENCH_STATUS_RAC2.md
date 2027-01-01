@@ -3,10 +3,9 @@
 How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines. Ratchet & Clank's page, with what was
 tried in the renderer both games share: [SWITCH_BENCH_STATUS.md](SWITCH_BENCH_STATUS.md) (read it before renderer work).
 ## Next step
-1. The GPU at 7200-7900 (56-57 fps) and 9364 (56): effect quads (smoke over smoke), then ties and mobys. Not memory: at 1600 MHz the quads take as
-   long, at 384 MHz GPU 12.4 for 14.2 ms. What limits a pixel is not known (see Tried).
-   Cutting the quads to what shows (`tools/quad-cut-pixels.patch`) changes pictures: the player's choice.
-2. Ticks 8148-8320 (56.4 fps): a chain, not one thread: the worker records (13 ms), the game thread presents (0.9), captures (1.1) and hands over; over a
+1. The GPU at 7200-7900 (57-58 fps) and 9364 (58): effect quads (smoke over smoke), then ties and mobys. A smoke pixel costs its shader's
+   instructions and its texel, nothing else (see Tried): fewer of either is the only way on. Not by cutting the quads (`tools/quad-cut-pixels-v2.patch`: no gain here): the player said no.
+2. Ticks 8148-8320 (56.6-57.0 fps): a chain, not one thread: the worker records (13 ms), the game thread presents (0.9), captures (1.1) and hands over; over a
    tick a picture is skipped. So shorten the recording or what frame() still does after `finish_render`; `malloc` is 3%, spread out: leave it.
    The worker's largest: `OcclusionDepth::add`, `draw_layer`, `draw_visible_layer` (cache misses), `hidden`, dkgl's `prepare_draw`.
 3. GPU vertices: "mobys effects" takes 3-4 ms with hardly a fragment at ticks 4492 and 5932-5962.
@@ -20,20 +19,19 @@ tried in the renderer both games share: [SWITCH_BENCH_STATUS.md](SWITCH_BENCH_ST
 - Quick comparisons: `--env OPENRAC_CONTROL_FRAMES=2100`, about 90 s a run. `smoke-aranos` (15 s, by hand) checks a build.
 
 ## Baseline
-Handheld, stock, the whole route, one run each (the last four: two), folders in `temp-logs/bench`.
+Handheld, stock, the whole route, one run each (the last five: two), folders in `temp-logs/bench`.
 
-| | `*-merge-full` | `*-far-full` (v0.5.0) | `*-effects-full` | `*-flat-full` | `*-flatquad-full` | `*-fetch-full` |
-|---|---|---|---|---|---|---|
-| fps | 57.56 | 58.10 | 58.43 | 58.59-58.63 | 58.71-58.76 | 58.85-58.88 |
-| even | 92.2% | 92.7% | 94.0% | 95.1% | 95.3% | 96.0% |
-| p95 / p99 | 17.9 / 32.7 | 17.7 / 31.2 | 17.5 / 31.1 | 17.4 / 26.8 | 17.4 / 22.0 | 17.3 / 19.2 |
-| over 1.25 | 320 | 236 | 173 | 142 | 118-128 | 97-100 |
-| over 2 | 90 | 58 | 65 | 40 | 23-28 | 35 (*) |
-| tick avg / p95 | 9.4 / 15.5 | 9.2 / 14.4 | 8.7 / 12.7 | 7.1 / 10.5 | 7.3 / 10.9 | 7.8 / 11.0 |
-| gpu avg / worst window | 11.2 / 17.1 | 11.1 / 16.4 | 11.2 / 16.8 | 11.2 / 16.8 | 11.0 / 16.0 | 11.1 / 16.2 |
+| | `*-merge-full` | `*-far-full` (v0.5.0) | `*-effects-full` | `*-flat-full` | `*-flatquad-full` | `*-fetch-full` | `*-facing-full` |
+|---|---|---|---|---|---|---|---|
+| fps | 57.56 | 58.10 | 58.43 | 58.59-58.63 | 58.71-58.76 | 58.85-58.88 | 58.91-58.95 |
+| even | 92.2% | 92.7% | 94.0% | 95.1% | 95.3% | 96.0% | 96.0-96.3% |
+| p95 / p99 | 17.9 / 32.7 | 17.7 / 31.2 | 17.5 / 31.1 | 17.4 / 26.8 | 17.4 / 22.0 | 17.3 / 19.2 | 17.3 / 18.8 |
+| over 1.25 | 320 | 236 | 173 | 142 | 118-128 | 97-100 | 80-86 |
+| over 2 | 90 | 58 | 65 | 40 | 23-28 | 35 (*) | 19 |
+| tick avg / p95 | 9.4 / 15.5 | 9.2 / 14.4 | 8.7 / 12.7 | 7.1 / 10.5 | 7.3 / 10.9 | 7.8 / 11.0 | 7.5-7.8 / 10.9 |
+| gpu avg / worst window | 11.2 / 17.1 | 11.1 / 16.4 | 11.2 / 16.8 | 11.2 / 16.8 | 11.0 / 16.0 | 11.1 / 16.2 | 10.9 / 15.5 |
 
-(*) One skipped picture is 33.3 ms, on the line: most of these are 33.4-34. The tick now holds work that was the capture's.
-Slowest stretches now (`tools/stretch.py RUN.log`: by 300 ticks): 8100 56.4 fps, 7500 56.6, 7800 56.7, 7200 57.1, 9300 57.6; 3000 is 60.0.
+(*) One skipped picture is 33.3 ms, on the line: most of these are 33.4-34. Slowest stretches now (`tools/stretch.py RUN.log`: by 300 ticks): 7800 56.7 fps, 8100 56.8, 7500 57.7, 7200 58.2, 9300 58.3.
 A run with `OPENRAC_PC_SAMPLES` leaves its samples on the card: fetch `/switch/openrac/pc-samples.txt` before the next one. By window:
 `tools/win.py NAMES.nm pc-samples.txt window` (`window` is the game thread, `render` the worker, `pool`); the names: `nm -C` of the ELF.
 
@@ -41,7 +39,7 @@ A run with `OPENRAC_PC_SAMPLES` leaves its samples on the card: fetch `/switch/o
 `bench build --game rac2` builds `port/build-switch-rac2` in the `openrac/devkita64-clang` image. `run` and `verify` take the game from the route's
 first line. The console has the game set up from its ISO (`data/port/ntsc`).
 A change to `guest.h`, `libraries.tsv` or the flags of the game's C rebuilds 4100 files (11-18 min: the console falls asleep meanwhile); `ps2float.h` or `guest_hot.h` 9 (40 s).
-Another NRO: `temp-logs/bench/tools/bench_nro.py NRO run ...`; `temp-logs/bench/nro/fetch.nro` is the one to compare with.
+Another NRO: `temp-logs/bench/tools/bench_nro.py NRO run ...`; `temp-logs/bench/nro/facing.nro` (`rac1-facing.nro`) is the one to compare with.
 `bench build ... | tail` hides a failed build: use `set -o pipefail`, or `verify` runs the old one.
 
 ## Pictures
@@ -58,13 +56,15 @@ from run to run, in v0.5.0 too, tens of thousands of pixels: run a build again b
 - Kept: the last tick's effect corners only on demand, the world's camera without the mobys: tick 9.2 -> 8.7 ms.
 - Kept: where the large terrain fragments in view have under 2000 triangles, the smaller ones hide too (`kLeastFar`): the ship seen from outside, the
   first 300 ticks 54.2 -> 59.5 fps ("ties solid" 8.1 -> 3.4 ms, the worker +2.4 ms there); the whole route the same (58.03 -> 58.10). Indoors they hide nothing more.
-- Taken out, no gain: the effect quads' `floor()`s as additions (`tools/quad-no-floor-no-gain.patch`): the pass 12.96 -> 13.07 ms at worst.
+- Kept: those stages in 25-38 instructions for 43: limits at 1, one texture where no pair run is drawn, no division by W where the quad faces the
+  camera (`FLAT_KINDS`; 7500-7800 56.6 -> 57.7 fps, Veldin's smoke 56.7 -> 60.1). 618 pixels in 74 of 255 pictures change, by 2 steps at most.
+- A smoke pixel's cost (`tools/quad-turns-test.patch`, `quadturns.py`: variants take turns by frame): 5.70 ms; not blended, no discard, early depth
+  test 5.64-5.69; texture alone 3.73, constant colour 2.47. `floor()`s as additions: no gain. Added light needs its own `floor()`, or is 8 steps off.
 - Taken out: three frames in flight (`kSlots` 3): 58.03 -> 58.14 fps, inside the spread, for 48 MB and possibly later input.
 - Kept: the ties and shrubs behind the terrain are not drawn (`scene/occlusion_depth.cpp`, `OPENRAC_TERRAIN_HIDES=0` without: 51.7 -> 56.3 fps
   with the next one, gpu worst 26.2 -> 19.3 ms): 92% of the ties' vertices in view at ticks 900-1500. A 256x144 depth buffer, drawn by the worker
   and the pool's helper. 11 pixels in 3 of 79 pictures change (cracks narrower than a cell). Not for Ratchet & Clank: no gain (its baked grid).
-  Traps: a scene is made on the 1 MB stack; GCC loses a write to `(c ? a : b)[i]` of vectors, so run the test with GCC (`nix shell nixpkgs#gcc`).
-  To tune it on the PC: `temp-logs/bench/occ` (the console's terrain, cameras and boxes; `go.sh`, `scan.sh`).
+  Traps: a scene is made on the 1 MB stack; GCC loses a write to `(c ? a : b)[i]` of vectors, so run the test with GCC (`nix shell nixpkgs#gcc`). Tuned on the PC in `temp-logs/bench/occ`.
 - Kept: the mixer runs voice after voice over a block of frames (`Mixer::mix(span)`, the same samples): sound 1.26 -> 0.5 ms a tick at 8150.
 - Kept: of the ties a moving light reaches, only those in view are lit, the rest wait (`light_waiting_ties`): the worker at 8150-8320 16 -> 11 ms.
 - Kept: the visible terrain fragments' opaque triangles as one stream, a draw a material (`merge_terrain`, `OPENRAC_TERRAIN_MERGE=0` without):
@@ -75,5 +75,5 @@ from run to run, in v0.5.0 too, tens of thousands of pixels: run a build again b
   a game function must leave the game stack as the C does: without its locals' last values the path differed from tick 10710 on.
 - `openrac_guest_program_changed` in `level.c`: without it no global's address is kept. The constants' guard belongs in `openrac_ps2_*_any`, not `_ee`.
 - `relight_tie` in lanes: a double sum absorbs an operand that a float sum cut toward zero does not: `add4` drops it first.
-- Kept: CollLine's and CollSphere's loop over a moby's points in lanes (`openrac/ps2points.h`, `decomp-patches/0002`; short: 35.9 -> 46.5 fps).
-- Kept: the EE's floats inline in the translated C (`OPENRAC_PS2_FLOAT_INLINE`; short: 31.0 -> 34.2 fps, p95 89 -> 76 ms).
+- Kept: CollLine's and CollSphere's loop over a moby's points in lanes (`openrac/ps2points.h`, `decomp-patches/0002`; short: 35.9 -> 46.5 fps); the
+  EE's floats inline in the translated C (`OPENRAC_PS2_FLOAT_INLINE`; short: 31.0 -> 34.2 fps, p95 89 -> 76 ms).
