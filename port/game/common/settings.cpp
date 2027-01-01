@@ -634,6 +634,8 @@ void load(const std::filesystem::path& file) {
             known = parse_int(value, -1, 6, s.switch_docked_resolution);
         } else if (key == "switch_lock_strafe") {
             known = parse_bool(value, s.switch_lock_strafe);
+        } else if (key == "switch_steady_frames") {
+            known = parse_bool(value, s.switch_steady_frames);
         } else if (key == "switch_fov") {
             known = parse_int(value, 85, 120, s.switch_fov);
         } else if (key == "msaa") {
@@ -1006,6 +1008,7 @@ bool save() {
         << "switch_handheld_resolution = " << s.switch_handheld_resolution << "\n"
         << "switch_docked_resolution = " << s.switch_docked_resolution << "\n"
         << "switch_lock_strafe = " << (s.switch_lock_strafe ? 1 : 0) << "\n"
+        << "switch_steady_frames = " << (s.switch_steady_frames ? 1 : 0) << "\n"
         << "switch_fov = " << s.switch_fov << "\n"
         << "msaa = " << s.msaa << "\n"
         << "enhanced_rendering = " << (s.enhanced_rendering ? 1 : 0) << "\n"

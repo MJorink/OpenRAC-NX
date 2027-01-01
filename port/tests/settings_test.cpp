@@ -651,6 +651,8 @@ void test_launcher_settings(const std::filesystem::path& file) {
     settings::set_volume(35);
     s.switch_fov = 115;
     s.switch_lock_strafe = false;
+    CHECK(s.switch_steady_frames);  // on unless the player turns it off
+    s.switch_steady_frames = false;
     s.switch_resolution = 2;
     s.switch_handheld_resolution = 3;
     s.switch_docked_resolution = 6;
@@ -663,6 +665,7 @@ void test_launcher_settings(const std::filesystem::path& file) {
     const auto saved = read_file(file);
     settings::load(file);
     CHECK(settings::get().switch_fov == 115 && !settings::get().switch_lock_strafe);
+    CHECK(!settings::get().switch_steady_frames);
     CHECK(settings::get().switch_resolution == 2);
     CHECK(settings::get().switch_handheld_resolution == 3 && settings::get().switch_docked_resolution == 6);
     CHECK(settings::get().controller.camera_x == 150 && settings::get().frame_cap == 30);

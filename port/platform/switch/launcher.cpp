@@ -510,7 +510,8 @@ std::vector<Item> page_items(Page page, PadState& pad) {
     switch (page) {
         case Page::Display:
             list({Row::Aspect, Row::Hud, Row::Resolution, Row::HandheldResolution, Row::DockedResolution, Row::Msaa,
-                  Row::TextureFilter, Row::Anisotropy, Row::DrawDistance, Row::VSync, Row::FrameRate, Row::FrameCap, Row::FrameCounter});
+                  Row::TextureFilter, Row::Anisotropy, Row::DrawDistance, Row::VSync, Row::FrameRate, Row::FrameCap, Row::SteadyFrames,
+                  Row::FrameCounter});
             break;
         case Page::Audio: list({Row::MasterVolume, Row::MusicVolume, Row::SoundVolume, Row::Playback}); break;
         case Page::Gameplay: list({Row::SkipCutscenes, Row::VerboseLog}); break;

@@ -1636,7 +1636,8 @@ int between(std::chrono::steady_clock::time_point next_tick) {
             pacing.picture_hold.clear();
         } else if (pacing.picture_hold.held()
                    && pacing.picture_hold.keeps(
-                       g->render_worker->ready_until(next_tick - PictureHold::kEarly)
+                       g->render_worker->ready_until(next_tick - PictureHold::kEarly),
+                       settings::get().switch_steady_frames
                    )) {
             g_between_stop = "picture held past the tick";
             return 0;

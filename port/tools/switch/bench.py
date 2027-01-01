@@ -166,12 +166,26 @@ def restore_clocks():
 
 # ---- A run ----
 
+SETTINGS = {}  # --set: lines of bench-settings.ini changed for this call
+
+
+def bench_settings():
+    lines = (HERE / "bench-settings.ini").read_text().splitlines()
+    for key, value in SETTINGS.items():
+        at = [i for i, line in enumerate(lines) if line.split(" = ")[0] == key]
+        if not at:
+            sys.exit(f"--set {key}: not in bench-settings.ini")
+        lines[at[0]] = f"{key} = {value}"
+    return ("\n".join(lines) + "\n").encode()
+
+
 def launch(game, env, args):
+    settings = bench_settings()
     nro = game.nro()
     if not nro.exists():
         sys.exit(f"{nro} is missing: bench build")
     ftp_put("".join(f"{k}={v}\n" for k, v in env.items()).encode(), HOME + "/env.txt")
-    ftp_put((HERE / "bench-settings.ini").read_bytes(), SD_BENCH + "/settings.ini")
+    ftp_put(settings, SD_BENCH + "/settings.ini")
     r = subprocess.run(
         ["docker", "run", "--rm", "--network", "host", "-v", f"{nro.parent}:/nro:ro", IMAGE,
          "/opt/devkitpro/tools/bin/nxlink", "-a", IP, "-p", "openrac/openrac-test.nro",
@@ -524,6 +538,7 @@ def main():
         c.add_argument("name")
         c.add_argument("--clocks", default="raised")
         c.add_argument("--env", action="append", default=[], metavar="K=V")
+        c.add_argument("--set", action="append", default=[], metavar="K=V")
         if name == "run":
             c.add_argument("--repeat", type=int, default=1)
             c.add_argument("--label", default="")
@@ -536,6 +551,7 @@ def main():
     c.set_defaults(run=cmd_clocks)
     sub.add_parser("clean").set_defaults(run=cmd_clean)
     a = p.parse_args()
+    SETTINGS.update(kv.split("=", 1) for kv in getattr(a, "set", []))
     a.run(a)
 
 

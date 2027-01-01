@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 
 namespace openrac::frontend {
@@ -151,7 +152,8 @@ std::chrono::steady_clock::duration picture_grace(double cap, std::chrono::durat
 // tick's work and its picture take a little more than a tick together, the picture misses the tick
 // (and picture_grace) every few ticks: swapped late once, in time the next time, the swaps came 24 and
 // 8 ms apart in turn (Novalis). After a miss every picture is therefore swapped where the late one was,
-// one tick after another, until they have been done well before the tick for a second.
+// one tick after another, until they have been done well before the tick for a second. Each beginning and
+// end moves the swaps once by 5 to 9 ms; with the player's `switch_steady_frames` it does not end.
 class PictureHold {
 public:
     // How long before the next tick a picture is done to count as in time while they are held.
@@ -166,10 +168,10 @@ public:
         m_in_time = 0;
     }
     // While held: a picture was done kEarly before the tick, or not. True: it waits for the swap after the
-    // game code; false: the hold has ended, it is swapped now.
-    bool keeps(bool in_time) {
-        m_in_time = in_time ? m_in_time + 1 : 0;
-        m_held = m_in_time < kInTime;
+    // game code; false: the hold has ended, it is swapped now. `stay`: it does not end.
+    bool keeps(bool in_time, bool stay = false) {
+        m_in_time = in_time ? std::min(m_in_time + 1, kInTime) : 0;
+        m_held = stay || m_in_time < kInTime;
         return m_held;
     }
     void clear() { *this = {}; }

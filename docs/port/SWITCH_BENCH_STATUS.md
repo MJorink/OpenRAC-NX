@@ -10,11 +10,10 @@ How to work: [SWITCH_BENCH.md](SWITCH_BENCH.md). Keep this under 80 lines.
    translucent passes draw the same 43k triangles twice (0.44 ms of vertices each), and the mobys' lighting (0.3 ms).
    With Zcull, whole novalis: mobys 1.75, shrubs 1.53 (solid .31, cutout .65, translucent .58), ties 1.52 + .83 depth, terrain 1.05, present .5, effects .5.
    Left on novalis (`tools/spikes.py RUN.log`): 143 and 4898, a new page of text (glyph field, now 7 ms of 14); 2998 and 5410, a tick of the game 8 ms longer;
-   the others: `PictureHold` begins or ends, and the swap moves 5-9 ms. Waits for the player's choice, as pictures then go out later in the tick (input delay):
-   `tools/picture-hold-stays.patch`, once begun it stays: novalis 8 -> 4, even 97.3 -> 99.5% (two runs), veldin 10 -> 6, 85.0 -> 99.6%, aranos 56 -> 52.
+   the others were `PictureHold` ending and beginning again (the swap moves 5-9 ms): with `switch_steady_frames` (on by default, the player's choice, 2027-01-01) it does not end.
+   Off -> on: novalis over 1.25 7-8 -> 4, even 97.2-97.6 -> 99.4-99.5% (three runs), veldin 10-12 -> 5-6, 84-85 -> 99.6% (two); `--set switch_steady_frames=0` for off.
    With fewer misses the GPU's span can climb to 16.6 ms (2 of 3 runs, none before): it waits for a free screen image, finished pictures queue up. Perhaps a
-   frame more input delay. Not clock drift: the swaps step 16.667 ms and keep their place in the tick in both kinds of run. Most likely a late picture that is
-   still shown puts all after it a refresh later, until one is skipped; fewer are skipped now. Not proven (the log has no display times).
+   frame more input delay. Not clock drift; most likely a late picture puts all after it a refresh later until one is skipped. Not proven (no display times in the log).
 
 SD card: do not use a run with `grep -E 'cannot (be )?read|a WAD (output|stream)' run.log` (four had; none since it was reseated).
 ## Baseline
@@ -33,8 +32,8 @@ Handheld, folders in `temp-logs/bench`. Stock: 2026-12-30, dd657fc89, three runs
 | record avg | 4.7 | 6.4 | 6.3 | 7.8 |
 | gpu avg | 7.2 | 7.0 | 10.6-10.8 | 11.0-11.7 |
 | gpu worst window | 9.0 | 8.7 | 16.0 | 14.5-16.6 |
-Now (stock): veldin 60.01 fps, over 1.25 11-13, tick p95 6.2 (2027-01-01, `*-facing-full`, two runs); novalis 60.00-60.01, 7-8, 9.9, record 7.4,
-gpu 10.3 (see above), worst 13.4 (`*-rac1-glyphs`, `-g2`, `-g3`). (p95, p99: the highest of the three.) `tick` counts from when it was due: at stock it includes lateness.
+Now (stock): veldin 60.00 fps, over 1.25 5 (2027-01-01, `*-rac1-steady-vel`); novalis 60.00, 4, 9.9, record 7.4,
+gpu 11.1 (see above), worst 13.4 (`*-rac1-steady-on`). (p95, p99: the highest of the three.) `tick` counts from when it was due: at stock it includes lateness.
 
 ## The game thread on novalis (stock)
 - Quick comparisons: `--env OPENRAC_CONTROL_FRAMES=2100` ends novalis after the first heavy stretch (70 s; 59.91 fps).

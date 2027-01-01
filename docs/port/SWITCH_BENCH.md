@@ -15,7 +15,7 @@ session notes of October and November 2026 are out of the tree; v0.3.0's `docs/p
 | Command | What |
 |---|---|
 | `bench build [--game rac2]` | the deko3d NRO, incremental, in the devkitA64 container; `rac2` is Going Commando, without it Ratchet & Clank |
-| `bench run veldin --clocks C [--repeat N] [--env K=V ...] [--label TEXT]` | replays a route and prints its report |
+| `bench run veldin --clocks C [--repeat N] [--env K=V ...] [--set K=V ...] [--label TEXT]` | replays a route and prints its report; `--set` changes a line of `bench-settings.ini` for the run |
 | `bench verify veldin` | replays and compares the hero's path; not a timing run |
 | `bench report RUN RUN ...` | saved runs side by side (folder names in `temp-logs/bench`) |
 | `bench record NAME --level N [--game rac2]` | the player records a route; L+R+Minus ends it (`--again` replaces one) |

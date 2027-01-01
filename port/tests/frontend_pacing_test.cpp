@@ -430,6 +430,10 @@ void test_pictures_that_miss_the_tick_are_swapped_evenly() {
     CHECK(hold.keeps(false));  // one not in time starts the count again
     for (int i = 1; i < openrac::frontend::PictureHold::kInTime; ++i) CHECK(hold.keeps(true));
     CHECK(!hold.keeps(true) && !hold.held());
+    // With the player's switch_steady_frames it stays, and ends at once when that is turned off.
+    hold.missed();
+    for (int i = 0; i < 3 * openrac::frontend::PictureHold::kInTime; ++i) CHECK(hold.keeps(true, true));
+    CHECK(!hold.keeps(true) && !hold.held());
 
     const auto late = [](const std::vector<double>& gaps) {
         return std::count_if(gaps.begin(), gaps.end(), [](double v) { return v > 20.0; });

@@ -159,6 +159,9 @@ struct Settings {
     int switch_handheld_resolution = -1;  // -1 inherits the common resolution
     int switch_docked_resolution = -1;
     bool switch_lock_strafe = true;
+    // Once a picture has missed its tick, all after it stay swapped after the game code
+    // (frontend::PictureHold): steadier frames, each up to a refresh later on the screen.
+    bool switch_steady_frames = true;
     int switch_fov = 100;  // world-camera tangent scale; 100 preserves the original camera
     renderer::GtaoSettings gtao_settings;
     // Enhanced rendering at all (port/enhanced; the launcher's Mods entry): read at start, Vulkan
