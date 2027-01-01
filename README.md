@@ -2,7 +2,7 @@
 
 A native Nintendo Switch port of **Ratchet & Clank (2002)** and, early, **Ratchet & Clank: Going Commando**, based on [OpenRAC](https://github.com/OpenRAC/OpenRAC).
 
-**Full application mode is required.** Veldin and Novalis run at 59.5 to 59.6 FPS at stock clocks and hold 60 at raised clocks (CPU 1785 MHz, GPU 768 MHz, memory 1600 MHz), measured handheld at 720p on two recorded routes. The app does not apply an overclock automatically. Other planets have not been measured, and a complete playthrough has not been verified.
+**Full application mode is required.** Veldin and Novalis average 60 FPS at stock clocks (CPU 1020 MHz, GPU 307 MHz, memory 1331 MHz), measured handheld at 720p on two recorded routes. The app does not apply an overclock automatically. Other planets have not been measured, and a complete playthrough has not been verified.
 
 [Download releases](https://github.com/MJorink/OpenRAC-NX/releases) · [Build guide](port/platform/switch/README.md) · [Credits](CREDITS.md)
 
@@ -16,11 +16,11 @@ Other disc revisions are currently unsupported. No game files are included.
 
 ### Going Commando (early)
 
-The port also plays **Ratchet & Clank: Going Commando** from your own NTSC-U v1.01 disc (`SCUS_972.68`). It is in the releases since v0.5.0; the [build guide](port/platform/switch/README.md#going-commando) describes it further. On a Switch, only setup and the first level have been tested, where a recorded route runs at 58 FPS at stock clocks. It needs another 2 GiB of free space. **Up Your Arsenal** is shown in the launcher as coming soon.
+The port also plays **Ratchet & Clank: Going Commando** from your own NTSC-U v1.01 disc (`SCUS_972.68`). It is in the releases since v0.5.0; the [build guide](port/platform/switch/README.md#going-commando) describes it further. On a Switch, only setup and the first level have been tested, where a recorded route runs at 59 FPS at stock clocks. It needs another 2 GiB of free space. **Up Your Arsenal** is shown in the launcher as coming soon.
 
 ## Installation
 
-1. Download `OpenRAC-NX-v0.5.0.zip` from the [releases](https://github.com/MJorink/OpenRAC-NX/releases) and copy its `switch` folder to the root of the SD card. It holds the launcher, `OpenRAC-NX.nro`, and the games' programs in `games/`.
+1. Download `OpenRAC-NX-v0.5.1.zip` from the [releases](https://github.com/MJorink/OpenRAC-NX/releases) and copy its `switch` folder to the root of the SD card. It holds the launcher, `OpenRAC-NX.nro`, and the games' programs in `games/`.
 2. Put your supported ISOs in `SD:/switch/openrac/`, under any name.
 3. Open OpenRAC-NX in **full application mode**, choose a game and press **A**. The first time, this prepares the game; then **A** plays it.
 
@@ -45,6 +45,13 @@ SD:/switch/openrac/
 - Memory-card saves stored on the SD card.
 - Native deko3d renderer (the Switch's own GPU API).
 - In-game Video page with Performance, Balanced and Quality presets.
+
+### v0.5.1
+
+- Smoother at stock clocks: Going Commando's Aranos route went from 58.1 to 59.0 FPS with far fewer late frames, and Veldin and Novalis now average 60 FPS.
+- New **Steady frame timing** setting, on by default: even frame times in heavy scenes, for up to one frame more input delay.
+- Fewer hitches when text first appears.
+- Prepared data is kept: Setup does not run again.
 
 ### v0.5.0
 
